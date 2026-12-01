@@ -55,6 +55,25 @@ def cv_step(layout):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_contract_rollout_keeps_historical_default_and_explicit_assignment(self):
+        current = (27, {'steps': [], 'contractRollout': {'minLearnerId': 1612,
+                                                        'legacyVersion': 26}}, None, None)
+        with patch.object(wl, 'read_current', return_value=current), \
+             patch.object(wl, 'read_version', side_effect=lambda _cursor, version: (version, {}, None, None)), \
+             patch('enrolment_api.contracts.prerequisite.enabled', return_value=True):
+            self.assertEqual(wl.effective_layout(FakeCursor([None]), 'apprenticeship', 1610)[0], 26)
+            self.assertEqual(wl.effective_layout(FakeCursor([None]), 'apprenticeship', 1628)[0], 27)
+            self.assertEqual(wl.effective_layout(FakeCursor([(11, None, None)]),
+                                                 'apprenticeship', 670)[0], 11)
+
+    def test_contract_layout_stays_hidden_when_runtime_is_default_off(self):
+        current = (27, {'steps': [], 'contractRollout': {'minLearnerId': 1612,
+                                                        'legacyVersion': 26}}, None, None)
+        with patch.object(wl, 'read_current', return_value=current), \
+             patch.object(wl, 'read_version', side_effect=lambda _cursor, version: (version, {}, None, None)), \
+             patch('enrolment_api.contracts.prerequisite.enabled', return_value=False):
+            self.assertEqual(wl.effective_layout(FakeCursor([None]), 'apprenticeship', 1628)[0], 26)
+
     def test_step_visibility_is_persisted_and_journey_steps_are_protected(self):
         raw = {"steps": [step("personal-details", [], hidden=True), step("ilr-details", [])]}
         layout, _ = wl.normalize_layout(raw, None)
@@ -401,6 +420,32 @@ class PublishViewTests(SimpleTestCase):
         sql = [s for s, _ in cursor.executed]
         self.assertTrue(any("ADD COLUMN IF NOT EXISTS \"Custom_years_in_role\" numeric" in s for s in sql))
         self.assertTrue(any(s.startswith('INSERT INTO enrolment."Wizard_Form_Layouts"') for s in sql))
+
+    def test_first_contract_publication_records_new_learner_boundary(self):
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        previous = {'steps': [step('policies', []), step('initial-assessments', [])]}
+        draft = {'steps': [step('policies', []), step('contract-of-services', []),
+                           step('initial-assessments', [])]}
+        cursor = FakeCursor([('x',), (26, previous, now, 'Admin'), (1612,), (27, now)])
+        result = self._put({'baseVersion': 26, 'layout': draft}, cursor)
+        self.assertEqual(result.status_code, 200, result.content)
+        published = json.loads(result.content)['layout']
+        self.assertEqual(published['contractRollout'], {'minLearnerId': 1612, 'legacyVersion': 26})
+        self.assertTrue(any('LOCK TABLE enrolment."Created_users" IN SHARE MODE' in sql
+                            for sql, _ in cursor.executed))
+        edited, _ = wl.normalize_layout({'steps': draft['steps'],
+                                         'contractRollout': {'minLearnerId': 1, 'legacyVersion': 1}}, published)
+        self.assertEqual(edited['contractRollout'], published['contractRollout'])
+
+    def test_active_contract_rollout_cannot_hide_its_step(self):
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        previous = {'steps': [step('contract-of-services', [])],
+                    'contractRollout': {'minLearnerId': 1612, 'legacyVersion': 26}}
+        hidden = {'steps': [step('contract-of-services', [], hidden=True)]}
+        cursor = FakeCursor([('x',), (27, previous, now, 'Admin')])
+        result = self._put({'baseVersion': 27, 'layout': hidden}, cursor)
+        self.assertEqual(result.status_code, 400)
+        self.assertIn('requires a visible Contract of Services step', result.content.decode())
 
     def test_refuses_when_someone_else_published_first(self):
         cursor = FakeCursor([("x",), (5, {"steps": []}, None, "someone")])

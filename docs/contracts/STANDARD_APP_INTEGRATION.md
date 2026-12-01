@@ -1,56 +1,48 @@
 # Contract of Services in the standard Enrolment application
 
-## Current local run
+## Development database and rollout
 
-The normal Django routes and Vite application are running against the marked local PostgreSQL test database. The application uses its usual login, Admin Dashboard, learner wizard, Learner Profile, and `/contract-invitation/:id` route. The preview routes and fixture adapter are not enabled in this run.
+The normal Django application uses the existing `backend/.env` connection to the Enrolment Corner Neon project (`frosty-hall-78301843`), branch `br-wild-rain-aqcd99bk`, database `neondb`. The Neon branch is named `production`, but it is the team's current development database. Do not change the connection string or rerun the contract schema installation for this rollout.
 
-The local test database already has the contract schema, an explicitly published apprenticeship wizard layout with the contract step between Policies and Initial Assessments, and a **fictional approved test template**. Its static test OTP and suppressed email delivery are limited to this marked test database. These are not business signing credentials or an approved version of the incomplete original terms.
+The current default apprenticeship Enrolment Form Builder layout is **v27**. It contains the native **Contract of Services** step immediately after **Policies** and before **Initial Assessments**. Admins can edit its placement through the normal Builder at `/users/wizard-builder`; while the rollout is active, publishing a default layout that hides the required step is refused. Version 26 and older layouts remain stored. Explicit layout assignments and submitted or checkpoint-pinned versions continue to take precedence.
 
-From the repository root, start the local backend in one PowerShell terminal:
+When the contract step was first published, the server recorded `contractRollout.minLearnerId = 1612` and `contractRollout.legacyVersion = 26` in the layout. New apprenticeship learner IDs at or above that boundary receive a persistent contract requirement. Existing unassigned learners below the boundary continue to resolve v26; pinned learners retain their own version. Commercial learners do not receive the step. Later Builder publications preserve the boundary. `CONTRACT_STANDARD_TEST_LEARNER_IDS` is no longer used for the normal rollout.
+
+## Start the normal application locally
+
+Use the existing development `backend/.env`; it must already target the Neon database above. From the repository root, start Django in one PowerShell terminal. The flags enable the **local process only** and remain off by default in production:
 
 ```powershell
 $env:FRONTEND_URL='http://localhost:3000'
-.\backend\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000 --settings=enrollment_service.settings_contract_phase10 --noreload
+$env:CONTRACT_STANDARD_RUNTIME_ENABLED='1'
+$env:CONTRACT_STANDARD_SCHEMA_APPROVED='1'
+$env:CONTRACT_STANDARD_SIGNING_ENABLED='1'
+$env:CONTRACT_STANDARD_ONBOARDING_ENABLED='1'
+$env:CONTRACT_EMAIL_DELIVERY_ENABLED='0'
+$env:BKSB_ENABLED='false'
+.\backend\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000 --noreload
 ```
 
-Start the regular frontend in another terminal:
+Start the normal Vite application in a second PowerShell terminal:
 
 ```powershell
 $env:VITE_API_TARGET='http://127.0.0.1:8000'
 $env:VITE_CONTRACTS_ENABLED='1'
 $env:VITE_CONTRACT_SIGNING_ENABLED='1'
 Remove-Item Env:VITE_CONTRACT_PREVIEW -ErrorAction SilentlyContinue
-npm --prefix frontend run dev
+npm --prefix frontend run dev -- --host localhost --port 3000 --strictPort
 ```
 
-Open `http://localhost:3000/login`. The Vite default is port 3000 and strict. If port 3000 is occupied, set `FRONTEND_URL=http://localhost:3001` in the backend terminal and run `.\node_modules\.bin\vite.cmd --host localhost --port 3001 --strictPort` from `frontend` with the same frontend environment variables. The current local session uses port 3001 because port 3000 is occupied. The API is `http://127.0.0.1:8000/` and the local PostgreSQL test server is `127.0.0.1:55477`.
+Open `http://localhost:3000/login` and sign in using an existing authorised development account. If those ports are occupied, select free ports and keep `FRONTEND_URL`, `VITE_API_TARGET`, the Django port and the Vite port consistent. The verified local run uses frontend `http://localhost:3002` and backend `http://127.0.0.1:8002`.
 
-Use the normal application to sign in as test staff, select or create an apprenticeship test learner, and open that learner's profile or the Enrolment Form. The published local wizard layout shows Contract of Services after Policies and before Initial Assessments. The Admin Dashboard has Contracts. Employer invitations open the real contract form and persist to the local test database. The usual step completion rules still apply; filling only the contract does not skip other required onboarding steps.
+The normal Admin Portal provides **Contracts** at `/users/contracts` and **Enrolment Form Builder** at `/users/wizard-builder`. An authorised admin can open a new apprenticeship learner's wizard at `/users/<learner-id>/wizard/contract-of-services`. Learners see the same step in their normal onboarding sequence once preceding required steps are complete. The individual **Allow early Initial Assessment** override remains off by default and requires authorised admin action with a reason.
 
-## Shared database review — no changes applied
+## Current completion blockers
 
-The normal backend `.env` points to the shared `neondb` database. A read-only schema inspection found the existing learner, employer, organisation, login, document-template and wizard-layout tables. It found **none** of the nine required contract tables. It also found no published Contract of Services template version and no published wizard layout that exposes the contract step. No DDL, backfill, template publication, layout publication or connection-string change was applied to that database.
+Publishing the wizard does **not** approve or publish the contract legal template. The original terms still lack the remainder of clause 17 and clauses 18–20. There is no approved complete contract template in this development database. The step therefore reports **Contract temporarily unavailable**, does not offer an invitation, and cannot create or sign a new contract. BKSB remains locked for a required learner unless the existing authorised per-learner assessment exception is granted. The exception never marks the contract complete.
 
-The exact additive schema proposal is [`backend/enrolment_api/contracts/schema.sql`](../../backend/enrolment_api/contracts/schema.sql). It creates:
+Complete Programme Catalogue and cohort data are also needed before a real contract can be generated for each supported programme. Programme name, cost, duration and planned dates must resolve from the applicable Programme Structure and cohort; missing values must be reviewed by staff rather than invented. The prior verification found matching local Catalogue configuration for `ME_L4` only; `PCP_L6`, `MM_L6` and `APM_L4` still need appropriate programme and cohort configuration. Verify the current Catalogue before each full journey.
 
-1. `enrolment."Contract_of_services"`
-2. `enrolment."Contract_scopes"`
-3. `enrolment."Employer_organisation_memberships"`
-4. `enrolment."Learner_line_manager_assignments"`
-5. `enrolment."Contract_invitations"`
-6. `enrolment."Contract_corrections"`
-7. `enrolment."Contract_signatures"`
-8. `enrolment."Contract_onboarding_requirements"`
-9. `enrolment."Contract_events"`
+Real employer invitation delivery requires separate email configuration and `CONTRACT_EMAIL_DELIVERY_ENABLED=1`. Do not enable it for local verification. Likewise, `BKSB_ENABLED=false` prevents launching live BKSB assessments during review. The incomplete legal terms must remain unapproved until the missing wording is supplied and authorised.
 
-That file also defines the exact foreign keys, uniqueness rules, indexes, checks and immutability triggers. No changes to existing master-data tables or account tables are proposed. Review the complete SQL before approving any shared-database application.
-
-After an approved schema installation, the standard backend remains off until **all** of `CONTRACT_STANDARD_RUNTIME_ENABLED=1`, `CONTRACT_STANDARD_SCHEMA_APPROVED=1`, `CONTRACT_STANDARD_SIGNING_ENABLED=1`, and `CONTRACT_STANDARD_ONBOARDING_ENABLED=1` are explicitly configured. The schema gate checks that all nine tables exist. The prerequisite is limited to learner IDs explicitly listed in `CONTRACT_STANDARD_TEST_LEARNER_IDS`; when unset, no learner is enrolled by this rollout. A contract-enabled wizard layout can be assigned to selected test learners through the existing layout-version assignment mechanism rather than publishing it for all learners. No such flags or assignments have been enabled on the shared database.
-
-The original contractual text remains incomplete at clause 17 and lacks clauses 18–20. It must remain unapproved, and the signing gate will reject it. Completing and approving the legal template, authorising the database schema, selecting test learners, and setting up real email delivery are separate prerequisites for a non-fictional full journey.
-
-## Contracts Admin workspace
-
-In the normal Admin Portal, open `http://localhost:3001/users/contracts` and use **All Contracts** or **Contract Builder**. The list, counts, search, status filters, correction review, invitation history, PDF artifacts and template versions use the isolated PostgreSQL backend in this local run. A completed agreement can start a separate amendment draft; the original issued and signed PDFs remain immutable. A pending amendment does not revoke already satisfied BKSB evidence.
-
-Invitation email delivery is disabled in the isolated local environment. **Send Invitation** records an attempt and returns a one-time local review link to the authorised admin; the page shows **Invitation Not Sent**. In a reviewed standard installation, email submission additionally requires `CONTRACT_EMAIL_DELIVERY_ENABLED=1` and a configured Azure email transport. A provider-confirmed submission is recorded separately from creating an invitation link. Manual resending rotates the invitation token without changing the contract revision. Neither this flag nor the shared schema gate has been enabled for the shared database.
+Production defaults remain disabled: without the explicit backend and frontend flags above, the contract runtime, onboarding prerequisite, signing routes and normal Contracts UI are not enabled. Learner layout resolution also falls back to pre-rollout v26 when the contract backend runtime is off. The published v27 database layout alone does not activate those features in a production deployment.

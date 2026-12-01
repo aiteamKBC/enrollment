@@ -11,7 +11,8 @@ type ExternalPdf = { id: string; filename: string; status: string; uploadedAt: s
   events: { action: string; reason: string; actor: string; at: string }[] };
 const actionStyle = 'text-[11px] font-semibold text-primary-700 hover:underline disabled:opacity-50';
 const statuses: Record<string, string> = {
-  not_required: 'Not required', not_sent: 'Not yet sent', awaiting_employer: 'Awaiting employer',
+  not_required: 'Not required', legal_unavailable: 'Awaiting approved contract terms',
+  not_sent: 'Not yet sent', awaiting_employer: 'Awaiting employer',
   employer_completing: 'Employer completing', correction_pending: 'Correction under review',
   awaiting_employer_signature: 'Awaiting employer signature',
   awaiting_provider_signature: 'Employer signed · awaiting KBC signature',

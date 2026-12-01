@@ -27,6 +27,18 @@ describe('learner Contract of Services step', () => {
     mock.setSection.mockClear();
   });
 
+  it('states when approved legal terms are unavailable and offers no invitation', async () => {
+    mock.fetch.mockResolvedValue({ required: true, complete: false,
+      state: 'legal_unavailable', legalAvailable: false,
+      message: 'Approved complete contract terms are not available.' });
+    render(<ContractOfServices />);
+    expect(await screen.findByRole('heading', { name: 'Contract temporarily unavailable' })).toBeInTheDocument();
+    expect(screen.getByText('Approved complete contract terms are not available.')).toBeInTheDocument();
+    expect(screen.getByText(/agreement cannot be sent until Kent Business College approves/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to Employer' })).not.toBeInTheDocument();
+    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
+  });
+
   it('shows backend prefill and keeps assessment incomplete until the contract completes', async () => {
     render(<ContractOfServices />);
     expect(await screen.findByRole('heading', { name: 'Not sent' })).toBeInTheDocument();

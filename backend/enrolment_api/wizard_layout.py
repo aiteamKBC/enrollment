@@ -250,9 +250,21 @@ def effective_layout(cursor, kind, learner_id):
     if version is not None:
         return read_version(cursor, version)
     if kind == 'apprenticeship' and learner_id is not None:
+        current = read_current(cursor, kind)
+        rollout = (current[1].get('contractRollout') or {}) if current else {}
+        floor = rollout.get('minLearnerId')
+        legacy_version = rollout.get('legacyVersion')
         from .contracts.prerequisite import enabled, rollout_floor
+        # A shared development layout must not expose an unusable contract step
+        # in a production process whose contract runtime remains default-off.
+        if rollout and isinstance(legacy_version, int) and not enabled():
+            return read_version(cursor, legacy_version)
+        if isinstance(floor, int) and int(learner_id) < floor and isinstance(legacy_version, int):
+            return read_version(cursor, legacy_version)
+        # Older isolated Phase 9 installations use an explicit floor. Keep their
+        # existing historical resolution until they publish a standard rollout.
         floor = rollout_floor()
-        if floor is not None and int(learner_id) < floor and enabled():
+        if not rollout and floor is not None and int(learner_id) < floor and enabled():
             legacy = os.environ.get('CONTRACT_PHASE9_LEGACY_LAYOUT_VERSION', '')
             if legacy == 'none':
                 return None
@@ -486,6 +498,12 @@ def normalize_layout(raw, previous):
             except (ValueError, TypeError) as exc:
                 raise LayoutError(str(exc)) from exc
             layout[key] = copy.deepcopy(value)
+    # The server owns this cutoff. Builder edits may reorder the step, but must
+    # never move the boundary or enrol historical learners retroactively.
+    if previous and isinstance(previous.get('contractRollout'), dict):
+        layout['contractRollout'] = copy.deepcopy(previous['contractRollout'])
+    if previous and isinstance(previous.get('yourModulesCatalogue'), dict):
+        layout['yourModulesCatalogue'] = copy.deepcopy(previous['yourModulesCatalogue'])
     return with_suitability_step(layout), plan
 
 
@@ -833,8 +851,26 @@ def publish_wizard_layout(request):
                     if parent[7] not in (None, kind):
                         return _error("The parent version belongs to another learner type.", 400)
                 layout, plan = normalize_layout(body.get("layout"), parent[1] if parent else None)
+                if kind == 'apprenticeship' and scope == 'default' and layout.get('contractRollout'):
+                    if not any(step['slug'] == 'contract-of-services' and not step['hidden']
+                               for step in layout['steps']):
+                        raise LayoutError('The active contract rollout requires a visible Contract of Services step.')
+                if kind == 'apprenticeship' and scope == 'default' and not layout.get('contractRollout'):
+                    contract_visible = any(step['slug'] == 'contract-of-services' and not step['hidden']
+                                           for step in layout['steps'])
+                    if contract_visible:
+                        # Block concurrent learner INSERTs while recording the
+                        # first ID governed by this new default layout.
+                        cursor.execute('LOCK TABLE enrolment."Created_users" IN SHARE MODE')
+                        cursor.execute('SELECT COALESCE(MAX(id), 0) + 1 FROM enrolment."Created_users"')
+                        layout['contractRollout'] = {
+                            'minLearnerId': cursor.fetchone()[0],
+                            'legacyVersion': current_version,
+                        }
                 from programme_suitability.your_modules import KEY, capture_catalogue, enabled
-                if enabled(layout):
+                if enabled(layout) and (not parent or
+                        layout.get('programmeModules') != parent[1].get('programmeModules') or
+                        not layout.get(KEY)):
                     try:
                         layout[KEY] = capture_catalogue()
                     except ValueError as exc:

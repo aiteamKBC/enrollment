@@ -46,14 +46,36 @@ class Phase7GuardTests(SimpleTestCase):
             cursor.fetchone.return_value = tuple(['present'] * 9)
             self.assertTrue(http_api.standard_database())
 
-    def test_standard_rollout_requires_selected_learner(self):
+    def test_standard_rollout_follows_published_layout_and_automatic_cutoff(self):
+        layout = {'contractRollout': {'minLearnerId': 1612, 'legacyVersion': 26},
+                  'steps': [{'slug': 'contract-of-services', 'hidden': False}]}
+        connection = MagicMock()
         with patch('enrolment_api.contracts.http_api.isolated_database', return_value=False), \
-             patch.dict(os.environ, {'CONTRACT_STANDARD_TEST_LEARNER_IDS': ''}):
-            self.assertFalse(prerequisite.selected_for_rollout(149))
-        with patch('enrolment_api.contracts.http_api.isolated_database', return_value=False), \
-             patch.dict(os.environ, {'CONTRACT_STANDARD_TEST_LEARNER_IDS': '149, 200'}):
-            self.assertTrue(prerequisite.selected_for_rollout(149))
-            self.assertFalse(prerequisite.selected_for_rollout(150))
+             patch.object(prerequisite, 'connections', {'enrolment': connection}), \
+             patch('enrolment_api.wizard_layout.read_current', return_value=(27, layout, None, None)):
+            self.assertFalse(prerequisite.selected_for_rollout(1611))
+            self.assertTrue(prerequisite.selected_for_rollout(1612))
+            layout['steps'][0]['hidden'] = True
+            self.assertFalse(prerequisite.selected_for_rollout(1612))
+
+    def test_new_learner_without_assessment_evidence_has_not_started(self):
+        learner = SimpleNamespace(english_assessments=None, maths_assessments=None,
+                                  ict_assessments=None)
+        rows = MagicMock()
+        rows.exclude.return_value = rows
+        rows.exists.return_value = False
+        rows.only.return_value = []
+        with patch.object(prerequisite.BksbInitialAssessment.objects, 'using') as using:
+            using.return_value.filter.return_value = rows
+            self.assertFalse(prerequisite.assessment_started(1628, learner))
+
+    def test_existing_bksb_attempt_remains_started(self):
+        rows = MagicMock()
+        rows.exclude.return_value = rows
+        rows.exists.return_value = True
+        with patch.object(prerequisite.BksbInitialAssessment.objects, 'using') as using:
+            using.return_value.filter.return_value = rows
+            self.assertTrue(prerequisite.assessment_started(1628))
 
     def test_admin_requires_staff_role_and_grant(self):
         request = RequestFactory().get('/enrolment_api/contracts/admin/')
@@ -208,14 +230,19 @@ class Phase7GuardTests(SimpleTestCase):
 
     def test_original_source_draft_preserves_available_text_and_cannot_publish(self):
         root = Path(__file__).resolve().parents[3]
-        source = (root / 'docs/contracts/reference/Contract Terms - Original Text.md').read_text(encoding='utf-8')
+        source_path = root / 'docs/contracts/reference/Contract Terms - Original Text.md'
         generated = json.loads((root / 'frontend/src/features/contracts/originalTerms.generated.json').read_text(encoding='utf-8'))
-        self.assertEqual(generated['sourceHash'], hashlib.sha256(source.encode('utf-8')).hexdigest())
         self.assertEqual([part['number'] for part in generated['termsParts']], [1, 2, 3, 4, 5])
-        for part in generated['termsParts']:
-            self.assertIn(part['body'], source)
-        for statement in generated['sourceStatements'].values():
-            self.assertIn(statement, source)
+        if source_path.exists():
+            source = source_path.read_text(encoding='utf-8')
+            self.assertEqual(generated['sourceHash'], hashlib.sha256(source.encode('utf-8')).hexdigest())
+            for part in generated['termsParts']:
+                self.assertIn(part['body'], source)
+            for statement in generated['sourceStatements'].values():
+                self.assertIn(statement, source)
+        else:
+            # The private legal reference is deliberately excluded from release.
+            self.assertRegex(generated['sourceHash'], r'^[0-9a-f]{64}$')
         clean = template_management.validate_content(generated)
         self.assertEqual(clean['termsParts'], generated['termsParts'])
         self.assertEqual(clean['sourceStatements'], generated['sourceStatements'])
