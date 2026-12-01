@@ -24,6 +24,7 @@ export interface InitialAssessment {
   error?: string | null;
   attempts?: InitialAssessmentAttempt[];
   directLaunchEnabled?: boolean;
+  contractLaunchAllowed?: boolean;
 }
 
 export interface InitialAssessmentsResponse {

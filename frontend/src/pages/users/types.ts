@@ -644,6 +644,8 @@ export interface PoliciesState {
 }
 
 export interface WizardDraft {
+  /** Server-derived contract prerequisite, never persisted as a wizard answer. */
+  contractOfServices?: { complete: boolean; loading?: boolean; error?: string };
   /** Derived from published rules and the last successful wizard save. */
   programmeModulesCompletion?: { required: boolean; complete: boolean };
   /** PCP module choices, persisted in the existing wizard draft JSON. */
@@ -699,6 +701,7 @@ export const WIZARD_STEPS: WizardStepDef[] = [
   { slug: 'your-modules', label: 'Your Modules' },
   { slug: 'inclusion', label: 'Inclusion' },
   { slug: 'policies', label: 'Policies' },
+  { slug: 'contract-of-services', label: 'Contract of Services' },
   { slug: 'initial-assessments', label: 'Initial Assessments' },
   { slug: 'next-steps', label: 'What Happens Now?' },
 ];

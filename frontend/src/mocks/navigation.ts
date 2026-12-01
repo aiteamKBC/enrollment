@@ -1,6 +1,7 @@
 import type { SidebarNavItem } from '@/components/feature/Sidebar';
 import { CHAT_ENABLED, LEARNER_FEEDBACK_ENABLED, LEARNER_POST_LECTURE_FEEDBACK_ENABLED } from '@/lib/featureFlags';
 import { inclusionLoginUrl } from '@/features/inclusion/navigation';
+import { contractSigningUiEnabled, contractUiEnabled } from '@/features/contracts/featureFlags';
 
 const inclusionLoginHref = inclusionLoginUrl();
 
@@ -60,6 +61,7 @@ export const learnerNavItems: SidebarNavItem[] = [
   // Statutory paperwork the learner signs (Apprenticeship Agreement today, the
   // rest of DOC_TYPES as their generators land).
   { id: 'learner-compliance-documents', label: 'Compliance documents', icon: 'ri-shield-check-line', href: '/learner/compliance-documents' },
+  ...(contractSigningUiEnabled ? [{ id: 'learner-contract-status', label: 'Contract status', icon: 'ri-file-text-line', href: '/learner/contract-status' }] : []),
 
   // Community tools now live on the dashboard. Readiness and Help still use
   // demonstration records, so they are not advertised in learner navigation.
@@ -620,6 +622,7 @@ export const leadershipNavItems: SidebarNavItem[] = [
 // "automations", a form builder, an AI mode store — were removed rather than
 // left rendering fixtures, so the sidebar is now a map of what exists.
 export const adminNavItems: SidebarNavItem[] = [
+  ...(contractUiEnabled ? [{ id: 'admin-contracts', label: 'Contracts', icon: 'ri-file-text-line', href: '/users/contracts' }] : []),
   // Dashboard
   { id: 'admin-dashboard', label: 'Dashboard', icon: 'ri-dashboard-line', href: '/workspace/admin' },
   { id: 'admin-coach-directory', label: 'Coach directory', icon: 'ri-team-line', href: '/admin/coach_directory' },

@@ -191,6 +191,7 @@ export default function InitialAssessments() {
           // in a previously stored status response.
           const directLaunchEnabled = item.directLaunchEnabled ?? false;
           const complete = item.status === 'completed';
+          const contractLaunchBlocked = item.contractLaunchAllowed === false;
           const bksbReady = item.bksbAccountReady === true || item.accessStatus === 'ready';
           // A legacy ENG_NEW deep-link 404 is not an assessment failure.  The
           // dashboard Auto-login path remains valid, so keep the card usable
@@ -229,13 +230,15 @@ export default function InitialAssessments() {
                 type="button"
                 className={learner ? `primary-action ${styles.assessmentButton}` : `${btnPrimary} mt-4`}
               onClick={() => void openBksbAccount(subject)}
-                disabled={loading || working !== null || accountWorking}
+                disabled={loading || working !== null || accountWorking || contractLaunchBlocked}
               >
                 <AppIcon className={working === subject || accountWorking ? 'ri-loader-4-line animate-spin' : complete ? 'ri-file-search-line' : 'ri-external-link-line'} />
-                {working === subject ? 'Opening…' : action}
+                {working === subject ? 'Opening…' : contractLaunchBlocked ? 'Contract required for new access' : action}
               </button>
               <p className="mt-2 text-[11px] text-foreground-500">
-                {complete
+                {contractLaunchBlocked
+                  ? 'Your existing assessment result remains recorded. Complete the employer contract before launching BKSB again.'
+                  : complete
                   ? `Review your completed assessment results and access your ${label} course in BKSB.`
                   : `Open BKSB to access your ${label} course and complete your Initial Assessment.`}
               </p>

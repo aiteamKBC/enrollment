@@ -96,6 +96,7 @@ const RULES: ReadonlyArray<readonly [string, readonly Role[]]> = [
   ['/training-plan', STAFF],
   ['/tutor', STAFF],
   ['/users', STAFF],
+  ['/users/contracts', ADMIN],
 
   // Shared surfaces. Each renders against the viewer's own nav and reads only
   // their own records, so every signed-in account belongs on them.

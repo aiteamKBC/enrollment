@@ -1,4 +1,5 @@
 import { createLogger, defineConfig, loadEnv } from "vite";
+import { readFile } from 'node:fs/promises';
 import { redactLocalLogTokens } from './src/lib/localLogRedaction';
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
@@ -35,6 +36,28 @@ export default defineConfig(({ mode, command }) => {
   plugins: [
     // ...proxyPlugins,
     react(),
+    {
+      name: 'local-contract-pdf-fixtures',
+      apply: 'serve',
+      configureServer(server) {
+        const fixtures = new Set([
+          '/contract-phase8-fictional-unsigned.pdf',
+          '/contract-phase8-original-incomplete-unsigned.pdf',
+        ]);
+        server.middlewares.use(async (request, response, next) => {
+          const path = request.url?.split('?', 1)[0];
+          if (!path || !fixtures.has(path)) return next();
+          try {
+            const content = await readFile(resolve(__dirname, 'dev-fixtures', path.slice(1)));
+            response.setHeader('Content-Type', 'application/pdf');
+            response.end(content);
+          } catch {
+            response.statusCode = 404;
+            response.end('Local contract PDF fixture unavailable.');
+          }
+        });
+      },
+    },
     AutoImport({
       include: [/[\\/]src[\\/].*\.[jt]sx?$/],
       exclude: [/[\\/]src[\\/].*(?:__tests__|\.test\.|\.spec\.|mocks)[\\/].*/],

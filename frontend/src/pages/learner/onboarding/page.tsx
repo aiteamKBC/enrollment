@@ -41,6 +41,11 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   // Resolved against the published layout's steps (see the wizard builder).
   const idx = steps.findIndex((s) => s.slug === stepSlug);
   const currentIndex = idx === -1 ? 0 : idx;
+  // Keep the isolated browser fixture available for automated contract tests.
+  // The ordinary learner journey always follows the published wizard layout.
+  const localContractPreview = import.meta.env.DEV && import.meta.env.VITE_CONTRACT_PREVIEW === '1'
+    && stepSlug === 'contract-of-services'
+    && new URLSearchParams(window.location.search).get('phase9Preview') === '1';
   const goTo = (i: number) => navigate(`/learner/onboarding/${steps[i].slug}`);
 
   // The step tabs are gated, but the URL is not — typing a later step's slug
@@ -54,10 +59,10 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   useEffect(() => {
     if (ready && idx === -1 && steps[0]) {
       navigate(`/learner/onboarding/${steps[0].slug}`, { replace: true });
-    } else if (shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
+    } else if (!localContractPreview && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
       navigate(`/learner/onboarding/${reachableSlug}`, { replace: true });
     }
-  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, navigate]);
+  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, navigate]);
 
   const finish = async () => {
     // Backstop to the step gating: completeness is judged live, so the whole

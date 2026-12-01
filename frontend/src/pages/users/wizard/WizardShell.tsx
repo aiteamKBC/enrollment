@@ -16,6 +16,7 @@ import Ilr from './steps/Ilr';
 import Plr from './steps/Plr';
 import CvJob from './steps/CvJob';
 import Policies from './steps/Policies';
+import ContractOfServices from './steps/ContractOfServices';
 import InitialAssessments from './steps/InitialAssessments';
 import NextSteps from './steps/NextSteps';
 import { StepHeading } from './steps/fields';
@@ -48,6 +49,7 @@ const BODIES_BY_SLUG: Record<string, ComponentType> = {
   'your-modules': YourModules,
   inclusion: Inclusion,
   policies: Policies,
+  'contract-of-services': ContractOfServices,
   'initial-assessments': InitialAssessments,
   'next-steps': NextSteps,
 };
@@ -68,7 +70,7 @@ export const STEP_BODIES: ComponentType[] = WIZARD_STEPS.map((step) => {
  * Policies, …). Those blocks can be moved, so these steps render whatever the
  * layout now puts on them rather than their original component.
  */
-const BLOCK_STEPS = new Set(['introduction', 'before-you-begin', 'plr', 'skills-radar', 'your-modules', 'inclusion', 'policies', 'initial-assessments', 'next-steps']);
+const BLOCK_STEPS = new Set(['introduction', 'before-you-begin', 'plr', 'skills-radar', 'your-modules', 'inclusion', 'policies', 'contract-of-services', 'initial-assessments', 'next-steps']);
 
 /** A step added in the wizard builder, or a block step: its items, in layout order. */
 function LayoutStepBody({ slug, label, custom }: { slug: string; label: string; custom: boolean }) {
@@ -162,7 +164,9 @@ export function WizardShell({
     if (currentIndex === lastIndex && earlierStepsComplete) setReachedLastStep(true);
   }, [currentIndex, lastIndex, earlierStepsComplete]);
   const shownComplete = stepComplete.map((complete, i) =>
-    i === lastIndex ? complete && earlierStepsComplete && reachedLastStep : complete
+    i === lastIndex ? complete && earlierStepsComplete && reachedLastStep
+      : steps[i]?.slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
+        ? complete && Boolean(draft.contractOfServices?.complete) : complete
   );
 
   // What the current step is still missing, recomputed live so the list shrinks

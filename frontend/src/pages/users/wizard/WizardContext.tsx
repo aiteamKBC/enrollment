@@ -11,6 +11,7 @@ import { uploadEnrolmentDocument } from '@/api/enrolmentDocuments';
 import { fetchKsbProfile } from '@/api/curriculum';
 import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
+import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
 import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
@@ -102,6 +103,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       highestFieldQualification: '', gcseEnglish: null, gcseMaths: null,
     },
     policies: { acknowledged: {} },
+    contractOfServices: { complete: false },
   };
 }
 
@@ -166,6 +168,7 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   next.inclusion = prev.inclusion;
   next.programmeSuitability = prev.programmeSuitability;
   next.programmeModulesCompletion = prev.programmeModulesCompletion;
+  next.contractOfServices = prev.contractOfServices;
   // Likewise the programme's KSB list: read from the curriculum, never saved.
   if (next.skillsRadar) next.skillsRadar = { ...next.skillsRadar, programmeKsbIds: prev.skillsRadar?.programmeKsbIds };
   return next;
@@ -291,6 +294,30 @@ export function WizardProvider({
     [layoutOverride, publishedLayout, publishedVersion, isCommercial]
   );
   const steps = useMemo(() => visibleSteps(layout), [layout]);
+  const contractStepVisible = !isCommercial && steps.some(step => step.slug === 'contract-of-services');
+  useEffect(() => {
+    if (!layoutSettled || !contractStepVisible || layoutOverride) return;
+    let cancelled = false;
+    let requestNumber = 0;
+    const refresh = () => {
+      const current = ++requestNumber;
+      void fetchContractOnboarding(userId).then(status => {
+        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
+          contractOfServices: { complete: !status.required || status.complete || status.assessmentAccess === true },
+        }));
+      }).catch(error => {
+        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
+          contractOfServices: { complete: false, error: error instanceof Error ? error.message : 'Contract status is unavailable.' },
+        }));
+      });
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible); };
+  }, [layoutSettled, contractStepVisible, layoutOverride, userId]);
   const completed = useMemo(() => steps.map(step => Boolean(completedBySlug[step.slug])), [steps, completedBySlug]);
   // The assessment endpoint owns its saved configuration snapshot. A missing
   // or failed layout read must not hide a learner's existing result/modules.
@@ -695,6 +722,7 @@ export function WizardProvider({
             delete rest.inclusion;
             delete rest.programmeSuitability;
             delete rest.programmeModulesCompletion;
+            delete rest.contractOfServices;
             delete rest.programmeModules;
             if (ilrLegacyReadOnly && !isCommercial) {
               delete rest.personalDetails;

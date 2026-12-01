@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceShell } from './WorkspaceShell';
+import { mayAccessRoute } from '@/lib/routeAccess';
 
 const auth = {
   account: { id: 114, role: 'staff', displayName: 'Admin 114', email: 'admin@example.test' },
@@ -15,6 +16,7 @@ vi.mock('@/hooks/useAuth.helpers', () => ({
 vi.mock('@/features/pending-signatures/usePendingSignatures', () => ({
   usePendingSignatures: () => ({ data: { count: 0 } }),
 }));
+vi.mock('@/features/contracts/featureFlags', () => ({ contractUiEnabled: true }));
 
 function renderShell(path = '/users') {
   return render(
@@ -41,6 +43,23 @@ describe('Admin navigation', () => {
     auth.isAdmin = false;
     renderShell();
     expect(screen.queryByRole('link', { name: 'Programme Structure' })).not.toBeInTheDocument();
+  });
+
+  it('shows the existing Contracts page after Organisations only to admins', () => {
+    auth.account.role = 'admin';
+    const { container } = renderShell('/users/contracts');
+    const links = within(screen.getByRole('navigation', { name: 'Enrolment navigation' })).getAllByRole('link');
+    const destinations = links.map(link => link.getAttribute('href'));
+    expect(destinations.indexOf('/users/contracts')).toBe(destinations.indexOf('/users/organisations') + 1);
+    expect(container.querySelector('nav a[href="/users/contracts"]')).toHaveAttribute('aria-current', 'page');
+    expect(mayAccessRoute('/users/contracts', { role: 'admin', access: 'super-admin' })).toBe(true);
+    expect(mayAccessRoute('/users/contracts', { role: 'staff', access: 'enrolment' })).toBe(false);
+  });
+
+  it('hides Contracts from non-admin staff navigation', () => {
+    auth.account.role = 'staff';
+    renderShell();
+    expect(screen.queryByRole('link', { name: 'Contracts' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -83,6 +102,7 @@ describe('Admin navigation', () => {
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Users', '/users'],
       ['Organisations', '/users/organisations'],
+      ['Contracts', '/users/contracts'],
       ['Eligibility Applications', '/users/eligibility-applications'],
       ['Eligibility Form Builder', '/users/eligibility-builder'],
       ['Enrolment Form Builder', '/users/wizard-builder'],

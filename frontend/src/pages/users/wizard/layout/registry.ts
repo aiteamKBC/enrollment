@@ -470,6 +470,16 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
     }],
   },
   {
+    slug: 'contract-of-services',
+    label: 'Contract of Services',
+    items: [{
+      key: 'block.contractOfServices', kind: 'block',
+      label: 'Employer Contract of Services',
+      requirable: false, defaultRequired: true,
+      missing: (d) => d.contractOfServices?.complete ? [] : ['Completed employer Contract of Services'],
+    }],
+  },
+  {
     slug: 'initial-assessments',
     label: 'Initial Assessments',
     items: [page('block.initialAssessments', 'English and Maths initial assessments')],

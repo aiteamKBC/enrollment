@@ -3,9 +3,10 @@ import { defaultLayout, layoutForLearner, resolveLayout, visibleSteps } from '@/
 import { configuration } from './fixtures';
 import { SUITABILITY_STEP } from '../wizardStep';
 
-it('uses the published visibility for the fourteen-step apprenticeship journey', () => {
+it('keeps the contract step hidden until an apprenticeship layout publishes it', () => {
   const layout = defaultLayout();
-  expect(layout.steps).toHaveLength(14);
+  expect(layout.steps).toHaveLength(15);
+  expect(layout.steps.find(step => step.slug === 'contract-of-services')?.hidden).toBe(true);
   expect(layout.steps[2].slug).toBe('personal-details');
   expect(layout.steps[5]).toMatchObject(SUITABILITY_STEP);
   expect(layout.steps[6].slug).toBe('cv-job');

@@ -1,6 +1,7 @@
 import { lazy } from 'react';
 import { type RouteObject } from 'react-router-dom';
 import { AccessGate, Home, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
+import { contractSigningUiEnabled, contractUiEnabled } from '@/features/contracts/featureFlags';
 
 const Login = lazy(() => import('@/pages/login/page'));
 const ForgotPassword = lazy(() => import('@/pages/forgot-password/page'));
@@ -31,6 +32,21 @@ const FirstSession = lazy(() => import('@/pages/learner/first-session/page'));
 const EmployerDocuments = lazy(() => import('@/pages/employer/EmployerDocumentsPage'));
 const ContinueInLms = lazy(() => import('@/pages/continue-lms/page'));
 const Profile = lazy(() => import('@/pages/profile/page'));
+const ContractPreview = lazy(() => import('@/features/contracts/ContractPreviewPage'));
+const ContractAdmin = lazy(() => import('@/features/contracts/admin/ContractAdminPage'));
+const ProviderSigning = lazy(() => import('@/features/contracts/ProviderSigningPage'));
+const LearnerContractStatus = lazy(() => import('@/features/contracts/LearnerContractStatusPage'));
+
+const localContractPreviewRoutes: RouteObject[] = import.meta.env.DEV && import.meta.env.VITE_CONTRACT_PREVIEW === '1'
+  ? (() => {
+      const ContractFixture = lazy(() => import('@/features/contracts/ContractFixturePage'));
+      const ContractAdminFixture = lazy(() => import('@/features/contracts/admin/ContractAdminFixturePage'));
+      return [
+        { path: '/contract-preview', element: <ContractFixture /> },
+        { path: '/contract-admin-preview', element: <ContractAdminFixture /> },
+      ];
+    })()
+  : [];
 
 export const enrollmentRoutes: RouteObject[] = [
   { path: '/login', element: <Login /> },
@@ -40,6 +56,8 @@ export const enrollmentRoutes: RouteObject[] = [
   { path: '/apprenticeship_application', element: <Application /> },
   { path: '/coach-booking/:slug', element: <CoachBooking /> },
   { path: '/lms-introduction', element: <Introduction /> },
+  ...localContractPreviewRoutes,
+  ...(contractUiEnabled ? [{ path: '/contract-invitation/:invitationId', element: <ContractPreview /> }] : []),
   { element: <AccessGate />, children: [
     ...['/', '/enrollment', '/choose-workspace'].map(path => ({ path, element: <Home /> })),
     { path: '/users', element: <Users /> },
@@ -54,6 +72,9 @@ export const enrollmentRoutes: RouteObject[] = [
     { path: '/users/eligibility-applications/:applicationId', element: <EligibilityApplications /> },
     { path: '/users/first-sessions', element: <FirstSessions /> },
     { path: '/users/coach-directory', element: <CoachDirectory workspaceRole="compliance" /> },
+    ...(contractUiEnabled ? [{ path: '/users/contracts', element: <ContractAdmin /> }] : []),
+    ...(contractSigningUiEnabled ? [{ path: '/contract-provider/:contractId', element: <ProviderSigning /> }] : []),
+    ...(contractUiEnabled ? [{ path: '/learner/contract-status', element: <LearnerContractStatus /> }] : []),
     { path: '/users/:userId', element: <Board /> },
     { path: '/users/:userId/reviews/:eventKey', element: <ReviewForm /> },
     { path: '/users/:userId/wizard', element: <LearnerOnboardingGate><Wizard /></LearnerOnboardingGate> },
