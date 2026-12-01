@@ -1,0 +1,476 @@
+[
+  {
+    "key": "employer",
+    "title": "Employer & organisation",
+    "description": "Confirm the employer representative and organisation details.",
+    "fields": [
+      {
+        "path": "representative.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.email",
+        "label": "Work email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.position",
+        "label": "Position",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.name",
+        "label": "Organisation name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.address_1",
+        "label": "Address line 1",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.address_2",
+        "label": "Address line 2",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.city",
+        "label": "Town or city",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.county",
+        "label": "County",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.postcode",
+        "label": "Postcode",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.company_registration_number",
+        "label": "Company Registration Number, if applicable",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.size",
+        "label": "Number of employees",
+        "description": "",
+        "kind": "integer",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.levy_status",
+        "label": "Levy status",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.agreement_type",
+        "label": "Agreement type",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "fixed",
+            "label": "Fixed programme"
+          },
+          {
+            "value": "multiple",
+            "label": "Multiple programmes — staff review required"
+          }
+        ]
+      },
+      {
+        "path": "organisation.agreement_expires_at",
+        "label": "Agreement expiry date",
+        "description": "",
+        "kind": "date",
+        "required": true,
+        "visible": true,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "learner",
+    "title": "Learner details",
+    "description": "Check the learner covered by this agreement.",
+    "fields": [
+      {
+        "path": "learner.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "learner.email",
+        "label": "Email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "learner.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "programme",
+    "title": "Programme & Funding",
+    "description": "Review the indicative programme details and select the funding arrangement.",
+    "fields": [
+      {
+        "path": "programme.title",
+        "label": "Apprenticeship Programme Name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.planned_start_date",
+        "label": "Planned Start Date",
+        "description": "",
+        "kind": "date",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.planned_end_date",
+        "label": "Planned End Date",
+        "description": "",
+        "kind": "date",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.duration_months",
+        "label": "Programme Duration",
+        "description": "",
+        "kind": "integer",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.total_cost",
+        "label": "Total Programme Cost",
+        "description": "Indicative total, subject to Initial Assessment and Recognition of Prior Learning.",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "funding.option",
+        "label": "Funding & Payment",
+        "description": "",
+        "kind": "select",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "levy",
+            "label": "Levy Employer",
+            "description": "Funded through your organisation's apprenticeship levy account, subject to available funds."
+          },
+          {
+            "value": "non_levy",
+            "label": "Non-Levy Employer",
+            "description": "Government-supported funding with an employer contribution where applicable."
+          },
+          {
+            "value": "levy_transfer",
+            "label": "Levy Transfer",
+            "description": "Funded through a transfer of apprenticeship levy funds from another employer."
+          }
+        ]
+      },
+      {
+        "path": "programme.programme_ref",
+        "label": "Programme reference",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "programme.schedule",
+        "label": "Published cohort schedule",
+        "description": "",
+        "kind": "object",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "programme.schedule_version",
+        "label": "Published schedule version",
+        "description": "",
+        "kind": "integer",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "programme.delivery_model",
+        "label": "Delivery model",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "manager",
+    "title": "Line Manager & preferences",
+    "description": "Nominate the person who will support this learner.",
+    "fields": [
+      {
+        "path": "functional_skills.english",
+        "label": "English",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "functional_skills.maths",
+        "label": "Maths",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "functional_skills.preferences",
+        "label": "Functional Skills preferences",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "functional_skills.opt_in",
+        "label": "Include additional Functional Skills",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.same_as_representative",
+        "label": "I am also the learner's Line Manager",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.first_name",
+        "label": "First name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.surname",
+        "label": "Surname",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.email",
+        "label": "Work email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.confirmed",
+        "label": "I confirm this Line Manager nomination",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.change_reviewed",
+        "label": "Existing manager change reviewed",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "declarations",
+    "title": "Declarations & terms",
+    "description": "Review declarations and the approved legal text when available.",
+    "fields": [
+      {
+        "path": "representative.authority_declared",
+        "label": "I am authorised to sign on behalf of the employer",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.employer",
+        "label": "I confirm the employer declaration",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.logo_consent",
+        "label": "Optional: allow use of our company logo in marketing",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.data_processing_consent",
+        "label": "Data processing consent (inactive)",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_accepted",
+        "label": "I accept the approved Terms and Conditions",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_version",
+        "label": "Terms version",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": false,
+        "options": []
+      }
+    ]
+  }
+]

@@ -11,6 +11,7 @@ import { LearnerNavIcon } from '@/features/learner-enrolment/EnrolmentVisuals';
 import { enrolmentAsset } from '@/features/learner-enrolment/enrolmentPresentation';
 import learnerStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
 import { UsersPortalArtwork, UsersPortalBrand, UsersPortalBreadcrumb, UsersPortalNavIcon, UsersPortalSidebarBrand } from './UsersPortalVisuals';
+import { contractUiEnabled } from '@/features/contracts/featureFlags';
 
 interface Props {
   children: ReactNode;
@@ -43,7 +44,9 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
     ...(!commercial ? [['/learner/onboarding', 'My enrolment'], ['/learner/onboarding/reviews', 'Reviews'], ['/learner/compliance-documents', 'Compliance documents']] : []),
     ['/learner/first-session', 'First learning session'], ['/lms?self=1', 'Continue to LMS'],
   ] : employer ? [[`/employers/${auth.account?.subjectId}/documents`, 'Documents to sign']] : [
-    ['/users', 'Users'], ['/users/organisations', 'Organisations'], ['/users/eligibility-applications', 'Eligibility Applications'],
+    ['/users', 'Users'], ['/users/organisations', 'Organisations'],
+    ...(contractUiEnabled && auth.account?.role === 'admin' ? [['/users/contracts', 'Contracts']] : []),
+    ['/users/eligibility-applications', 'Eligibility Applications'],
     ['/users/eligibility-builder', 'Eligibility Form Builder'], ['/users/wizard-builder', 'Enrolment Form Builder'],
     ...((isAdmin || auth.account?.role === 'admin') ? [['/users/programme-structure', 'Programme Structure']] : []),
     ['/users/compliance-documents', 'Documents'],

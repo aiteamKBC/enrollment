@@ -7,6 +7,7 @@ import SkillsRadar from '../steps/SkillsRadar';
 import YourModules from '../steps/YourModules';
 import Inclusion from '../steps/Inclusion';
 import Policies from '../steps/Policies';
+import ContractOfServices from '../steps/ContractOfServices';
 import InitialAssessments from '../steps/InitialAssessments';
 import NextSteps from '../steps/NextSteps';
 import { CustomField } from './CustomField';
@@ -31,6 +32,7 @@ const BLOCKS: Record<string, ComponentType> = {
   'block.yourModules': YourModules,
   'block.inclusion': Inclusion,
   'block.policies': Policies,
+  'block.contractOfServices': ContractOfServices,
   'block.initialAssessments': InitialAssessments,
   'block.nextSteps': NextSteps,
 };

@@ -90,7 +90,8 @@ beforeEach(() => {
 
 describe('resolving a layout', () => {
   it('is the standard wizard when nothing is published', () => {
-    expect(visibleSteps(layoutForLearner(resolveLayout(null), false)).map((s) => s.slug)).toEqual(WIZARD_STEPS.map((s) => s.slug));
+    expect(visibleSteps(layoutForLearner(resolveLayout(null), false)).map((s) => s.slug)).toEqual(
+      WIZARD_STEPS.filter(step => step.slug !== 'contract-of-services').map((s) => s.slug));
   });
 
   it('puts back built-in steps and items a published layout does not mention, in their default place', () => {
@@ -192,7 +193,7 @@ describe('the wizard with a published layout', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading enrolment layout');
     expect(screen.queryByRole('tab', { name: 'Personal Details' })).not.toBeInTheDocument();
     resolveLayoutRequest({ layout, version: 13 });
-    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1));
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 2));
     expect(screen.queryByRole('tab', { name: 'Personal Details' })).not.toBeInTheDocument();
   });
 
@@ -250,8 +251,8 @@ describe('the wizard with a published layout', () => {
         </WizardProvider>
       </ToastProvider>
     );
-    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length));
-    expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length);
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1));
+    expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1);
     expect(screen.getByRole('heading', { name: 'Personal Details' })).toBeInTheDocument();
   });
 });

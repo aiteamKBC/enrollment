@@ -1,4 +1,6 @@
 import { useAdminDocumentPreview } from '@/features/compliance-documents/useAdminDocumentPreview';
+import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTab';
+import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
@@ -873,7 +875,7 @@ function WrittenAgreementParties({ document }: { document: WrittenAgreementDocum
   );
 }
 
-function ComplianceDocuments({ kind, learnerId, programme }: { kind: LearnerKind; learnerId: string; programme: string }) {
+function ComplianceDocuments({ kind, learnerId, programme, showContract = false }: { kind: LearnerKind; learnerId: string; programme: string; showContract?: boolean }) {
   const adminPreview = useAdminDocumentPreview(learnerId);
   const [docs, setDocs] = useState<EnrolmentDocument[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -1038,9 +1040,12 @@ function ComplianceDocuments({ kind, learnerId, programme }: { kind: LearnerKind
       <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
       {err && <p className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
       {!loaded && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading documents…</p>}
-      {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && <EmptyState text="No documents" />}
+      {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
       {/* Until the agreement is issued neither party can sign it, and it does
           not appear in the employer's portal — so offer it here. */}
+      {showContract && <LearnerContractTab learnerId={learnerId}
+        legacyDocuments={docs?.filter(d => d.docType === 'contract-of-services') || []}
+        onOpenLegacy={id => { void open(id); }} />}
       {loaded && agreement === null && (
         <div className="flex items-center justify-between gap-3 px-3 py-2 mb-2 border border-dashed border-foreground-200 rounded-lg">
           <span className="text-[12px] text-foreground-500 inline-flex items-center gap-1.5 min-w-0">
@@ -1303,7 +1308,7 @@ function ComplianceDocuments({ kind, learnerId, programme }: { kind: LearnerKind
       )}
       {docs !== null && docs.length > 0 && (
         <div className="divide-y divide-foreground-100 border border-foreground-100 rounded-lg">
-          {docs.map((d) => (
+          {docs.filter(d => !showContract || d.docType !== 'contract-of-services').map((d) => (
             <div key={d.id} className="flex items-center justify-between gap-3 px-3 py-2">
               <span className="text-[12px] text-foreground-700 inline-flex items-center gap-1.5 min-w-0">
                 <i className="ri-file-pdf-line text-red-500 shrink-0" />
@@ -1765,11 +1770,24 @@ function BoardView({
     { id: 'activity', label: 'Activity', icon: History, count: board.activities.length },
   ];
   const requested = search.get('tab');
-  const tab: TabId = tabs.find((t) => t.id === requested)?.id ?? 'overview';
+  const tab: TabId = requested === 'contract-of-services' && !isCommercial ? 'documents'
+    : tabs.find((t) => t.id === requested)?.id ?? 'overview';
+  useEffect(() => {
+    if (requested !== 'contract-of-services' || isCommercial) return;
+    const next = new URLSearchParams(search);
+    next.set('tab', 'documents'); next.set('document', 'contract-of-services');
+    setSearch(next, { replace: true });
+  }, [requested, isCommercial, search, setSearch]);
+  useEffect(() => {
+    if (tab !== 'documents' || search.get('document') !== 'contract-of-services') return;
+    const timer = window.setTimeout(() => document.getElementById('contract-of-services-document')?.scrollIntoView({ block: 'center' }), 300);
+    return () => window.clearTimeout(timer);
+  }, [tab, search]);
   const selectTab = (id: TabId) => {
     const next = new URLSearchParams(search);
     if (id === 'overview') next.delete('tab');
     else next.set('tab', id);
+    if (id !== 'documents') next.delete('document');
     setSearch(next, { replace: true });
   };
 
@@ -2011,7 +2029,7 @@ function BoardView({
           {tab === 'documents' && !isCommercial && (
             <>
               <Card title="Compliance documents" icon={ShieldCheck}>
-                <ComplianceDocuments kind="apprenticeship" learnerId={userId} programme={board.programme.name} />
+                <ComplianceDocuments kind="apprenticeship" learnerId={userId} programme={board.programme.name} showContract={isAdmin && contractUiEnabled} />
               </Card>
               <Card title="Review documents" icon={ClipboardList}>
                 <ReviewDocuments kind="apprenticeship" learnerId={userId} programme={board.programme.name} />

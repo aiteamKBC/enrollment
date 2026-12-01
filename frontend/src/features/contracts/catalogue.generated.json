@@ -1,0 +1,495 @@
+[
+  {
+    "section": "representative",
+    "key": "name",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.contact_name",
+      "eligibility.representative_name"
+    ]
+  },
+  {
+    "section": "representative",
+    "key": "email",
+    "mode": "correction",
+    "kind": "email",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.contact_email",
+      "eligibility.representative_email"
+    ]
+  },
+  {
+    "section": "representative",
+    "key": "phone",
+    "mode": "correction",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "organisation.contact_telephone"
+    ]
+  },
+  {
+    "section": "representative",
+    "key": "position",
+    "mode": "correction",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "organisation.contact_role"
+    ]
+  },
+  {
+    "section": "representative",
+    "key": "authority_declared",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "organisation",
+    "key": "name",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.name"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "address_1",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.address_1",
+      "eligibility.employer_address_line1"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "address_2",
+    "mode": "correction",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "organisation.address_2",
+      "eligibility.employer_address_line2"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "city",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.city_town",
+      "eligibility.employer_town_city"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "county",
+    "mode": "correction",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "organisation.county",
+      "eligibility.employer_county"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "postcode",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.post_code",
+      "eligibility.employer_postcode"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "company_registration_number",
+    "mode": "correction",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "organisation",
+    "key": "size",
+    "mode": "correction",
+    "kind": "integer",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.approx_no_of_employees"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "levy_status",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "organisation.levy_payer"
+    ]
+  },
+  {
+    "section": "organisation",
+    "key": "agreement_type",
+    "mode": "editable",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "organisation",
+    "key": "agreement_expires_at",
+    "mode": "editable",
+    "kind": "date",
+    "required": true,
+    "when": "agreement_type_requires_expiry",
+    "sources": []
+  },
+  {
+    "section": "learner",
+    "key": "name",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "learner.username",
+      "eligibility.first_name+surname"
+    ]
+  },
+  {
+    "section": "learner",
+    "key": "email",
+    "mode": "correction",
+    "kind": "email",
+    "required": true,
+    "when": "",
+    "sources": [
+      "learner.email",
+      "eligibility.work_email"
+    ]
+  },
+  {
+    "section": "learner",
+    "key": "phone",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "learner.phone_number",
+      "eligibility.phone_number"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "programme_ref",
+    "mode": "correction",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "assessment.selected_programme_confirmed",
+      "eligibility.programme",
+      "learner.target_programme",
+      "learner.programme"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "title",
+    "mode": "system",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_structure.programme.title"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "schedule",
+    "mode": "system",
+    "kind": "object",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_structure.programme"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "schedule_version",
+    "mode": "system",
+    "kind": "integer",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_layout.version"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "planned_start_date",
+    "mode": "system",
+    "kind": "date",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_structure.programme.cohorts.startDate"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "planned_end_date",
+    "mode": "system",
+    "kind": "date",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_structure.programme.cohorts.endDate"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "duration_months",
+    "mode": "system",
+    "kind": "integer",
+    "required": false,
+    "when": "",
+    "sources": [
+      "published_structure.programme.durationMonths",
+      "programme_catalogue.duration_months"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "total_cost",
+    "mode": "system",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "programme_catalogue.total_cost"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "delivery_model",
+    "mode": "editable",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "funding",
+    "key": "option",
+    "mode": "editable",
+    "kind": "select",
+    "required": false,
+    "when": "",
+    "sources": [
+      "organisation.levy_payer"
+    ]
+  },
+  {
+    "section": "functional_skills",
+    "key": "english",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "functional_skills",
+    "key": "maths",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "functional_skills",
+    "key": "preferences",
+    "mode": "editable",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "functional_skills",
+    "key": "opt_in",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "line_manager",
+    "key": "same_as_representative",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "line_manager",
+    "key": "first_name",
+    "mode": "editable",
+    "kind": "text",
+    "required": true,
+    "when": "not_same_as_representative",
+    "sources": [
+      "assignment.employer.first_name",
+      "learner.employer.first_name"
+    ]
+  },
+  {
+    "section": "line_manager",
+    "key": "surname",
+    "mode": "editable",
+    "kind": "text",
+    "required": true,
+    "when": "not_same_as_representative",
+    "sources": [
+      "assignment.employer.surname",
+      "learner.employer.surname"
+    ]
+  },
+  {
+    "section": "line_manager",
+    "key": "name",
+    "mode": "system",
+    "kind": "text",
+    "required": false,
+    "when": "",
+    "sources": [
+      "assignment.employer.full_name",
+      "learner.employer.full_name"
+    ]
+  },
+  {
+    "section": "line_manager",
+    "key": "email",
+    "mode": "editable",
+    "kind": "email",
+    "required": true,
+    "when": "not_same_as_representative",
+    "sources": [
+      "assignment.employer.email",
+      "learner.employer.email"
+    ]
+  },
+  {
+    "section": "line_manager",
+    "key": "phone",
+    "mode": "editable",
+    "kind": "text",
+    "required": true,
+    "when": "not_same_as_representative",
+    "sources": [
+      "assignment.employer.mobile",
+      "learner.employer.mobile"
+    ]
+  },
+  {
+    "section": "line_manager",
+    "key": "confirmed",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "line_manager",
+    "key": "change_reviewed",
+    "mode": "system",
+    "kind": "bool",
+    "required": false,
+    "when": "existing_assignment_changed",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "employer",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "logo_consent",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "data_processing_consent",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_version",
+    "mode": "system",
+    "kind": "text",
+    "required": true,
+    "when": "",
+    "sources": [
+      "approved_template.content.termsVersion"
+    ]
+  }
+]

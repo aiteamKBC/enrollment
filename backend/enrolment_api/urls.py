@@ -1,3 +1,4 @@
+import os
 from django.urls import include, path
 from .pending_signatures import pending_signatures
 from .plr_pdf_preview import plr_pdf_preview
@@ -96,3 +97,7 @@ urlpatterns = [
     # signature keeps its id and the signatures already recorded on it.
     path('documents/<str:kind>/<int:learner_id>/<uuid:doc_id>/file/', documents.replace_document_file, name='enrolment-document-file'),
 ]
+
+if (os.environ.get('CONTRACT_PHASE7_API_ENABLED') == '1'
+        or os.environ.get('CONTRACT_STANDARD_RUNTIME_ENABLED') == '1'):
+    urlpatterns.insert(0, path('contracts/', include('enrolment_api.contracts.urls')))

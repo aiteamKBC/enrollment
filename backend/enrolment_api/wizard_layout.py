@@ -38,6 +38,7 @@ Extended ILR save in the same transaction as the rest of the wizard projection.
 """
 import json
 import logging
+import os
 import re
 import secrets
 from decimal import Decimal, InvalidOperation
@@ -99,6 +100,7 @@ BUILTIN_STEP_TABLES = {
     "before-you-begin": ("Wizard_Before_You_Begin", "wizard_before_you_begin_learner_uniq", True),
     "inclusion": ("Wizard_Inclusion", "wizard_inclusion_learner_uniq", True),
     "policies": ("Wizard_Policies", "wizard_policies_learner_uniq", True),
+    "contract-of-services": ("Wizard_Contract_Of_Services", "wizard_contract_of_services_learner_uniq", True),
     "initial-assessments": ("Wizard_Initial_Assessments", "wizard_initial_assessments_learner_uniq", True),
     "next-steps": ("Wizard_Next_Steps", "wizard_next_steps_learner_uniq", True),
 }
@@ -116,6 +118,7 @@ BUILTIN_STEP_LABELS = {
     "your-modules": "Your Modules",
     "inclusion": "Inclusion",
     "policies": "Policies",
+    "contract-of-services": "Contract of Services",
     "initial-assessments": "Initial Assessments",
     "next-steps": "What Happens Now?",
 }
@@ -244,7 +247,18 @@ def effective_layout(cursor, kind, learner_id):
     )
     assignment = cursor.fetchone()
     version = next((value for value in assignment if value is not None), None) if assignment else None
-    return read_version(cursor, version) if version is not None else read_current(cursor, kind)
+    if version is not None:
+        return read_version(cursor, version)
+    if kind == 'apprenticeship' and learner_id is not None:
+        from .contracts.prerequisite import enabled, rollout_floor
+        floor = rollout_floor()
+        if floor is not None and int(learner_id) < floor and enabled():
+            legacy = os.environ.get('CONTRACT_PHASE9_LEGACY_LAYOUT_VERSION', '')
+            if legacy == 'none':
+                return None
+            if legacy.isdecimal():
+                return read_version(cursor, int(legacy))
+    return read_current(cursor, kind)
 
 
 def record_layout_progress(cursor, kind, learner_id, version, *, checkpoint=False, submitted=False, actor=None):

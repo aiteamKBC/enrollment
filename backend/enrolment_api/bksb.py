@@ -1074,9 +1074,16 @@ def initial_assessments(request, kind, learner_id):
     missing = _learner_error(kind, learner_id)
     if missing:
         return missing
+    from .contracts.prerequisite import bksb_denial
+    if denial := bksb_denial(kind, learner_id, operation='status'):
+        return denial
+    from .contracts.prerequisite import active_attempt, check as contract_check
+    contract_launch_allowed = kind != 'apprenticeship' or contract_check(learner_id)[0]
     client = BksbClient()
     if not client.enabled:
-        return JsonResponse({"enabled": False, "assessments": [{"subject": subject, "status": STATUS_ERROR, "error": "BKSB is unavailable.", "directLaunchEnabled": False} for subject in SUBJECTS]})
+        return JsonResponse({"enabled": False, "assessments": [{"subject": subject, "status": STATUS_ERROR,
+            "error": "BKSB is unavailable.", "directLaunchEnabled": False,
+            "contractLaunchAllowed": contract_launch_allowed or active_attempt(learner_id, subject)} for subject in SUBJECTS]})
     try:
         courses = client.licensed_courses()
         output = []
@@ -1092,6 +1099,7 @@ def initial_assessments(request, kind, learner_id):
                 _set_error(row, _safe_error(exc))
             item = _status_json(row)
             item["directLaunchEnabled"] = direct_launch_enabled
+            item["contractLaunchAllowed"] = contract_launch_allowed or active_attempt(learner_id, subject)
             output.append(item)
         return JsonResponse({"enabled": True, "assessments": output})
     except Exception as exc:  # noqa: BLE001 - external integration boundary
@@ -1109,6 +1117,9 @@ def launch_initial_assessment(request, kind, learner_id, subject):
     missing = _learner_error(kind, learner_id)
     if missing:
         return missing
+    from .contracts.prerequisite import bksb_denial
+    if denial := bksb_denial(kind, learner_id, operation='launch', subject=subject):
+        return denial
     client = BksbClient()
     try:
         courses = client.licensed_courses()
@@ -1242,6 +1253,9 @@ def auto_login_account(request, kind, learner_id):
         requested_subject = str(request.GET.get("subject") or "english").strip().casefold()
         if requested_subject not in SUBJECTS:
             return _no_store(JsonResponse({"error": "Unknown assessment subject."}, status=400))
+        from .contracts.prerequisite import bksb_denial
+        if denial := bksb_denial(kind, learner_id, operation='account', subject=requested_subject):
+            return _no_store(denial)
         learner = _learner(kind, learner_id)
         if learner is None:
             return _no_store(JsonResponse({"error": "Learner not found."}, status=404))

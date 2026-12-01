@@ -29,3 +29,9 @@ coverage/
 test-results/
 playwright-report/
 IMPLEMENTATION_PROGRESS.md
+docs/contracts/reference/*.pdf
+frontend/dev-fixtures/
+frontend/public/contract-phase8-*.pdf
+docs/contracts/preview/
+docs/contracts/screenshots/
+backend/enrollment_service/settings_contract_phase*.py

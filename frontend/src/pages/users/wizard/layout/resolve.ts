@@ -22,7 +22,7 @@ export function defaultLayout(): WizardLayout {
       slug: s.slug,
       label: s.label,
       builtin: true,
-      hidden: false,
+      hidden: s.slug === 'contract-of-services',
       items: s.items.map((key) => ({ key, builtin: true, hidden: false })),
     })),
   };
@@ -50,7 +50,7 @@ function resolveLegacyCustomType(item: LayoutItem): LayoutItem {
 }
 
 /** Steps, and blocks wherever they sit, that only apprenticeship learners take. */
-const APPRENTICESHIP_ONLY_STEPS = new Set(['inclusion']);
+const APPRENTICESHIP_ONLY_STEPS = new Set(['inclusion', 'contract-of-services']);
 const APPRENTICESHIP_ONLY_ITEMS = new Set(['block.inclusion', 'ild.niApplied', 'ild.healthConditions', 'ild.primaryHealth', 'ild.additionalSupport', 'ild.workingHours']);
 
 /**
@@ -146,7 +146,8 @@ export function resolveLayout(saved: WizardLayout | null | undefined): WizardLay
     const at = def.slug === SUITABILITY_STEP.slug && cvIndex >= 0 ? cvIndex : Math.min(index, steps.length);
     // This new informational step requires an explicit publication. Historical
     // layouts retain their original visible journey and completion denominator.
-    steps.splice(at, 0, { slug: def.slug, label: def.label, builtin: true, hidden: def.slug === 'your-modules', items: [] });
+    steps.splice(at, 0, { slug: def.slug, label: def.label, builtin: true,
+      hidden: def.slug === 'your-modules' || def.slug === 'contract-of-services', items: [] });
   });
 
   if (saved.programmeSuitability?.enabled) {

@@ -215,6 +215,12 @@ def rule_for(path):
     # Exact path only: the learner's attendance APIs still require a session.
     if path == '/learner_api/attendance-mode/review/':
         return None
+    # The contract invitation flow authenticates each request with a
+    # scoped, verified contract session. All other enrolment APIs stay gated.
+    if ((os.environ.get('CONTRACT_PHASE7_API_ENABLED') == '1'
+            or os.environ.get('CONTRACT_STANDARD_RUNTIME_ENABLED') == '1')
+            and path.startswith('/enrolment_api/contracts/external/')):
+        return None
     # A post-event attendee arrives from an emailed, high-entropy bearer link.
     # The view validates only a hash and exposes forms for that token's event;
     # keeping this narrow prefix public lets guests respond without opening any

@@ -352,7 +352,7 @@ describe('the builder page', () => {
     renderBuilder();
     expect(await screen.findByText(/nothing has been published from the builder yet/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Publish changes/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Removed steps (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Removed steps (1)' })).toBeInTheDocument();
     await openStep('Personal Details');
     expect(screen.getByText('First Name')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Publish changes/ })).toBeDisabled();

@@ -1,4 +1,4 @@
-import { Bookmark, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, FilePenLine, Files, FileUser, Funnel, GraduationCap, Home, Layers3, UserRound, UsersRound } from 'lucide-react';
+import { Bookmark, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, FileCheck2, FilePenLine, Files, FileUser, Funnel, GraduationCap, Home, Layers3, UserRound, UsersRound } from 'lucide-react';
 
 /** Users-only presentation. These components have no application state or actions. */
 export function UsersPortalFilterIcon() {
@@ -11,7 +11,7 @@ export function UsersPortalBrand() {
 
 export function UsersPortalNavIcon({ path }: { path: string }) {
   const icons = {
-    '/users': UsersRound, '/users/eligibility-applications': FileUser,
+    '/users': UsersRound, '/users/contracts': FileCheck2, '/users/eligibility-applications': FileUser,
     '/users/eligibility-builder': FilePenLine, '/users/wizard-builder': CalendarCheck,
     '/users/programme-structure': Layers3, '/users/compliance-documents': Files,
     '/admin/suitability-rpl-report': ChartNoAxesColumnIncreasing,

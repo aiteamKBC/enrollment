@@ -14,8 +14,10 @@ import SkillsRadar from '../steps/SkillsRadar';
 import YourModules from '../steps/YourModules';
 import Inclusion from '../steps/Inclusion';
 import Policies from '../steps/Policies';
+import ContractOfServices from '../steps/ContractOfServices';
 import InitialAssessments from '../steps/InitialAssessments';
 import NextSteps from '../steps/NextSteps';
+import { defaultLayout, resolveLayout, visibleSteps } from '../layout/resolve';
 
 describe('wizard step order', () => {
   it('follows the onboarding flow, with slugs (page addresses) unchanged', () => {
@@ -33,6 +35,7 @@ describe('wizard step order', () => {
       // Added 2026-10: the inclusion assessment, before the policies are read.
       ['inclusion', 'Inclusion'],
       ['policies', 'Policies'],
+      ['contract-of-services', 'Contract of Services'],
       ['initial-assessments', 'Initial Assessments'],
       ['next-steps', 'What Happens Now?'],
     ]);
@@ -56,7 +59,26 @@ describe('wizard step order', () => {
     expect(bodyFor('your-modules')).toBe(YourModules);
     expect(bodyFor('inclusion')).toBe(Inclusion);
     expect(bodyFor('policies')).toBe(Policies);
+    expect(bodyFor('contract-of-services')).toBe(ContractOfServices);
     expect(bodyFor('initial-assessments')).toBe(InitialAssessments);
     expect(bodyFor('next-steps')).toBe(NextSteps);
+  });
+});
+
+describe('Contract of Services layout rollout', () => {
+  it('preserves historical publications without a visible contract step', () => {
+    const historical = defaultLayout();
+    historical.steps = historical.steps.filter(step => step.slug !== 'contract-of-services');
+    const resolved = resolveLayout(historical);
+    expect(resolved.steps.find(step => step.slug === 'contract-of-services')?.hidden).toBe(true);
+    expect(visibleSteps(resolved).some(step => step.slug === 'contract-of-services')).toBe(false);
+  });
+
+  it('shows the explicitly published step between policies and assessment', () => {
+    const publication = defaultLayout();
+    publication.steps.find(step => step.slug === 'contract-of-services')!.hidden = false;
+    const slugs = visibleSteps(resolveLayout(publication)).map(step => step.slug);
+    expect(slugs.indexOf('contract-of-services')).toBe(slugs.indexOf('policies') + 1);
+    expect(slugs.indexOf('initial-assessments')).toBe(slugs.indexOf('contract-of-services') + 1);
   });
 });

@@ -75,6 +75,18 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(screen.queryByText(/BKSB access:/)).not.toBeInTheDocument();
   });
 
+  it('shows completed evidence while blocking new BKSB access after exception revocation', async () => {
+    fetchInitialAssessments.mockResolvedValueOnce({ enabled: true, assessments: [
+      { subject: 'english', status: 'completed', result: 'Fictional Level 2', level: 'Level 2', contractLaunchAllowed: false },
+      { subject: 'maths', status: 'not_started', contractLaunchAllowed: false },
+    ] });
+    renderStep();
+    expect(await screen.findByText('Level 2')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Contract required for new access' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Contract required for new access' })[0]).toBeDisabled();
+    expect(autoLoginBksbAccount).not.toHaveBeenCalled();
+  });
+
   it('navigates the reserved tab on a successful Auto-login response', async () => {
     const tab = { closed: false, opener: null, close: vi.fn(), location: { replace: vi.fn(), href: '' } };
     vi.mocked(window.open).mockReturnValue(tab as unknown as Window);

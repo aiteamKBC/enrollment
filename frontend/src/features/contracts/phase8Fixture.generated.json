@@ -1,0 +1,138 @@
+{
+  "id": "ca0710d9-f3b0-479f-aceb-073f474c56e8",
+  "revision": 5,
+  "status": "awaiting_employer_signature",
+  "document": {
+    "issueId": "f977578c-4c08-4376-95e0-5db82677ea87",
+    "sha256": "2d3b4d50bd33599e0a5bdbb4b6978f5f2589ed049f9f9a46309282fb659dd22f",
+    "issuedAt": "2026-12-01T09:47:35.147005+00:00",
+    "termsVersion": "PHASE8-FICTIONAL-TEST-8e950ed6"
+  },
+  "answers": {
+    "funding": {
+      "option": "non_levy"
+    },
+    "learner": {
+      "name": "Avery 8e950ed6 Example",
+      "email": "learner-8e950ed6@example.test",
+      "phone": "020 0000 0001"
+    },
+    "programme": {
+      "title": "Marketing Executive Level 4",
+      "schedule": {
+        "name": "Fictional January cohort",
+        "start": "2027-01-01",
+        "endDate": "2028-12-31",
+        "modules": [
+          {
+            "title": "Fictional campaign planning",
+            "sessions": 12
+          },
+          {
+            "title": "Fictional evaluation",
+            "sessions": 10
+          }
+        ],
+        "duration": "24 months",
+        "deliveryNotes": "Fictional day release with guided workplace learning."
+      },
+      "total_cost": "6000.00",
+      "programme_ref": "ME_L4",
+      "delivery_model": "day-release",
+      "duration_months": 24,
+      "planned_end_date": "2028-12-31",
+      "planned_start_date": "2027-01-01"
+    },
+    "declarations": {
+      "employer": true,
+      "terms_accepted": true,
+      "terms_version": "PHASE8-FICTIONAL-TEST-8e950ed6"
+    },
+    "line_manager": {
+      "name": "Jamie Manager",
+      "email": "manager-8e950ed6@example.test",
+      "phone": "020 0000 0002",
+      "surname": "Manager",
+      "confirmed": true,
+      "first_name": "Jamie",
+      "same_as_representative": false
+    },
+    "organisation": {
+      "city": "London",
+      "name": "Fictional Phase8 8e950ed6 Ltd",
+      "size": 12,
+      "postcode": "E1 1AA",
+      "address_1": "14 Fictional Road",
+      "levy_status": "no",
+      "agreement_type": "fixed",
+      "agreement_expires_at": "2027-11-29",
+      "company_registration_number": "00000000"
+    },
+    "representative": {
+      "name": "Morgan Example",
+      "email": "rep-8e950ed6@example.test",
+      "phone": "020 0000 0000",
+      "authority_declared": true
+    },
+    "functional_skills": {
+      "opt_in": false
+    }
+  },
+  "fields": {},
+  "conflicts": [],
+  "existingManager": null,
+  "corrections": [],
+  "sectionConfirmations": {
+    "employer": true,
+    "learner": true,
+    "programme": true
+  },
+  "legal": {
+    "status": "approved",
+    "version": "PHASE8-FICTIONAL-TEST-8e950ed6",
+    "sections": [
+      {
+        "number": 1,
+        "heading": "Fictional Part 1 - isolated test only",
+        "body": "**1.1 Fictional clause 1.1**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.2 Fictional clause 1.2**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.3 Fictional clause 1.3**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.4 Fictional clause 1.4**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.5 Fictional clause 1.5**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.6 Fictional clause 1.6**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.7 Fictional clause 1.7**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.8 Fictional clause 1.8**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.9 Fictional clause 1.9**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.10 Fictional clause 1.10**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.11 Fictional clause 1.11**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**1.12 Fictional clause 1.12**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text."
+      },
+      {
+        "number": 2,
+        "heading": "Fictional Part 2 - isolated test only",
+        "body": "**2.1 Fictional clause 2.1**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.2 Fictional clause 2.2**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.3 Fictional clause 2.3**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.4 Fictional clause 2.4**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.5 Fictional clause 2.5**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.6 Fictional clause 2.6**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.7 Fictional clause 2.7**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.8 Fictional clause 2.8**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.9 Fictional clause 2.9**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.10 Fictional clause 2.10**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.11 Fictional clause 2.11**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**2.12 Fictional clause 2.12**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text."
+      },
+      {
+        "number": 3,
+        "heading": "Fictional Part 3 - isolated test only",
+        "body": "**3.1 Fictional clause 3.1**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.2 Fictional clause 3.2**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.3 Fictional clause 3.3**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.4 Fictional clause 3.4**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.5 Fictional clause 3.5**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.6 Fictional clause 3.6**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.7 Fictional clause 3.7**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.8 Fictional clause 3.8**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.9 Fictional clause 3.9**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.10 Fictional clause 3.10**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.11 Fictional clause 3.11**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**3.12 Fictional clause 3.12**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text."
+      },
+      {
+        "number": 4,
+        "heading": "Fictional Part 4 - isolated test only",
+        "body": "**4.1 Fictional clause 4.1**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.2 Fictional clause 4.2**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.3 Fictional clause 4.3**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.4 Fictional clause 4.4**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.5 Fictional clause 4.5**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.6 Fictional clause 4.6**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.7 Fictional clause 4.7**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.8 Fictional clause 4.8**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.9 Fictional clause 4.9**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.10 Fictional clause 4.10**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.11 Fictional clause 4.11**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**4.12 Fictional clause 4.12**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text."
+      },
+      {
+        "number": 5,
+        "heading": "Fictional Part 5 - isolated test only",
+        "body": "**5.1 Fictional clause 5.1**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.2 Fictional clause 5.2**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.3 Fictional clause 5.3**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.4 Fictional clause 5.4**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.5 Fictional clause 5.5**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.6 Fictional clause 5.6**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.7 Fictional clause 5.7**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.8 Fictional clause 5.8**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.9 Fictional clause 5.9**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.10 Fictional clause 5.10**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.11 Fictional clause 5.11**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text.\n\n**5.12 Fictional clause 5.12**\nThis synthetic wording is solely for local integration testing. It does not create a business obligation or replace approved legal text."
+      }
+    ],
+    "declarations": [
+      {
+        "key": "authority",
+        "text": "Fictional authority declaration for isolated tests only.",
+        "required": true
+      },
+      {
+        "key": "employer",
+        "text": "Fictional employer declaration for isolated tests only.",
+        "required": true
+      },
+      {
+        "key": "terms",
+        "text": "Fictional terms declaration for isolated tests only.",
+        "required": true
+      }
+    ]
+  }
+}
