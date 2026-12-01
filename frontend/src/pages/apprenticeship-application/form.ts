@@ -33,7 +33,7 @@ export type Question =
   | (Base & { kind: 'number' })
   | (Base & { kind: 'date'; autoComplete?: string; allowFuture?: boolean })
   | (Base & { kind: 'choice' | 'select'; options: readonly string[]; optionLabels?: Readonly<Record<string, string>> })
-  | (Base & { kind: 'yesno' });
+  | (Base & { kind: 'yesno'; optionLabels?: Readonly<Record<'Yes' | 'No', string>> });
 export type Note = { kind: 'note'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
 export type ContentBlock = { kind: 'heading' | 'description'; key: string; text: string };
 
@@ -134,7 +134,7 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
       case 'number': return { ...base, kind: 'number' };
       // A custom date may be a future one, such as a planned start.
       case 'date': return { ...base, kind: 'date', allowFuture: true };
-      case 'yesno': return { ...base, kind: 'yesno' };
+      case 'yesno': return { ...base, kind: 'yesno', optionLabels: item.optionLabels };
       case 'dropdown': return { ...base, kind: 'select', options: item.options ?? [] };
       default: return { ...base, kind: 'text', maxLength: MAX_CUSTOM_TEXT };
     }

@@ -42,6 +42,8 @@ export interface EligibilityItem {
   required?: boolean;
   /** A built-in choice question's answer list (undefined = the standard list), or a custom dropdown's options. */
   options?: string[];
+  /** Display wording for a custom Yes / No question; stored answers remain boolean. */
+  optionLabels?: { Yes: string; No: string };
   // ── custom questions only ──
   label?: string;
   type?: EligibilityQuestionType;

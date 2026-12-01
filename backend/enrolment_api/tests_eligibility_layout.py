@@ -317,6 +317,24 @@ class NormalizeLayoutTests(SimpleTestCase):
         self.assertEqual(item(el.public_layout(layout, include_screening_rules=True), saved["key"])["screeningRule"],
                          {"eligibleAnswers": ["Yes"]})
 
+    def test_yesno_display_labels_keep_stable_screening_answers(self):
+        raw = with_items(standard_layout(), "residency", custom(
+            "Can you complete it?", "yesno", required=True,
+            optionLabels={"Yes": "Yes, I will complete it", "No": "No, I cannot"},
+            screeningRule={"eligibleAnswers": ["Yes"]},
+        ))
+        layout, _ = el.normalize_layout(raw, None)
+        saved = item(layout, "cf_can_you_complete_it")
+        self.assertEqual(saved["optionLabels"], {"Yes": "Yes, I will complete it", "No": "No, I cannot"})
+        self.assertEqual(saved["screeningRule"], {"eligibleAnswers": ["Yes"]})
+        self.assertEqual(item(el.public_layout(layout), saved["key"])["optionLabels"], saved["optionLabels"])
+
+    def test_yesno_display_labels_cannot_be_empty_or_identical(self):
+        for labels in ({"Yes": "", "No": "No"}, {"Yes": "Same", "No": "same"}, {"Yes": "Yes"}):
+            raw = with_items(standard_layout(), "residency", custom("Can you complete it?", "yesno", optionLabels=labels))
+            with self.subTest(labels=labels), self.assertRaises(LayoutError):
+                el.normalize_layout(raw, None)
+
     def test_choice_screening_rule_requires_both_outcomes_and_cannot_be_hidden(self):
         for rule in ({"eligibleAnswers": []}, {"eligibleAnswers": ["Yes", "No"]},
                      {"eligibleAnswers": ["Maybe"]}):

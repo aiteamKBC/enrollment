@@ -80,6 +80,7 @@ export interface QuestionDraft {
   label: string;
   type: EligibilityQuestionType;
   options: string[];
+  optionLabels: { Yes: string; No: string };
   helpText: string;
   required: boolean;
   condition: EligibilityCondition | null;
@@ -91,6 +92,7 @@ export function questionDraftFrom(item?: EligibilityItem): QuestionDraft {
     label: item?.label ?? '',
     type: item?.type ?? 'text',
     options: item?.options ?? [],
+    optionLabels: { Yes: item?.optionLabels?.Yes ?? 'Yes', No: item?.optionLabels?.No ?? 'No' },
     helpText: item?.helpText ?? '',
     required: item?.required ?? false,
     condition: item?.condition ?? null,
@@ -110,6 +112,7 @@ export function saveCustomQuestion(
     label: draft.label,
     type: draft.type,
     options: !contentOnly && draft.type === 'dropdown' ? draft.options : undefined,
+    optionLabels: draft.type === 'yesno' ? draft.optionLabels : undefined,
     helpText: !contentOnly ? draft.helpText || undefined : undefined,
     required: contentOnly ? false : draft.required,
     condition: contentOnly ? null : draft.condition,
@@ -216,6 +219,12 @@ export function problems(layout: EligibilityLayout): string[] {
         }
       }
       if (!item.builtin && !item.label?.trim()) out.add('Every question needs a label.');
+      if (!item.builtin && item.type === 'yesno' && item.optionLabels) {
+        const yes = item.optionLabels.Yes?.trim();
+        const no = item.optionLabels.No?.trim();
+        if (!yes || !no) out.add(`“${label}” needs a label for both Yes and No.`);
+        else if (yes.toLowerCase() === no.toLowerCase()) out.add(`“${label}” needs different Yes and No labels.`);
+      }
       const list = item.builtin ? item.options : item.type === 'dropdown' ? item.options ?? [] : undefined;
       if (list) {
         const answers = list.map((o) => o.trim()).filter(Boolean);

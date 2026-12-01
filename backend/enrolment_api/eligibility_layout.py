@@ -544,6 +544,15 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
         item["helpText"] = help_text
     if question_type == "dropdown":
         item["options"] = _clean_options(raw_item.get("options"))
+    if question_type == "yesno" and raw_item.get("optionLabels") is not None:
+        labels = raw_item["optionLabels"]
+        if not isinstance(labels, dict) or set(labels) != {"Yes", "No"}:
+            raise LayoutError(f"'{label}' needs a Yes label and a No label.")
+        yes_label = _clean_text(labels["Yes"], "Yes label", 150)
+        no_label = _clean_text(labels["No"], "No label", 150)
+        if yes_label.casefold() == no_label.casefold():
+            raise LayoutError(f"'{label}' needs different Yes and No labels.")
+        item["optionLabels"] = {"Yes": yes_label, "No": no_label}
     condition = _clean_condition(raw_item.get("condition"))
     if condition:
         item["condition"] = condition

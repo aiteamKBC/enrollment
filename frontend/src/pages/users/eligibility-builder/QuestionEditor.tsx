@@ -45,6 +45,11 @@ export function QuestionEditor({
   if (!draft.label.trim()) errors.push(isContent ? 'Enter the content.' : 'Enter the question.');
   if (isDropdown && options.length === 0) errors.push('Add at least one answer to the dropdown.');
   if (isDropdown && new Set(options).size !== options.length) errors.push('Each answer must be different.');
+  if (draft.type === 'yesno') {
+    const labels = [draft.optionLabels.Yes.trim(), draft.optionLabels.No.trim()];
+    if (labels.some((label) => !label)) errors.push('Enter a label for both Yes and No.');
+    else if (labels[0].toLowerCase() === labels[1].toLowerCase()) errors.push('Yes and No must have different labels.');
+  }
   if (draft.condition && (!source || draft.condition.values.length === 0)) {
     errors.push('Choose the question and at least one answer that shows this one.');
   }
@@ -64,6 +69,7 @@ export function QuestionEditor({
       label: draft.label.trim(),
       helpText: draft.helpText.trim(),
       options: isDropdown ? options : [],
+      optionLabels: { Yes: draft.optionLabels.Yes.trim(), No: draft.optionLabels.No.trim() },
     });
   };
 
@@ -138,6 +144,19 @@ export function QuestionEditor({
             </div>}
           </div>
         )}
+        {draft.type === 'yesno' && (
+          <fieldset className="grid gap-3 rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2 sm:grid-cols-2">
+            <legend className="px-1 text-[12px] font-medium text-foreground-600">Answer labels applicants see</legend>
+            {(['Yes', 'No'] as const).map((answer) => (
+              <label key={answer} className="block text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-${answer.toLowerCase()}-label`}>
+                {answer} label
+                <input id={`${idPrefix}-${answer.toLowerCase()}-label`} className={`${inputClass} mt-1`} maxLength={150}
+                  value={draft.optionLabels[answer]}
+                  onChange={(e) => set({ optionLabels: { ...draft.optionLabels, [answer]: e.target.value } })} />
+              </label>
+            ))}
+          </fieldset>
+        )}
         {(draft.type === 'yesno' || isDropdown) && (
           <fieldset className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
             <legend className="px-1 text-[12px] font-medium text-foreground-600">Automatic eligibility screening</legend>
@@ -157,7 +176,7 @@ export function QuestionEditor({
                       onChange={() => set({ screeningRule: { eligibleAnswers: draft.screeningRule!.eligibleAnswers.includes(answer)
                         ? draft.screeningRule!.eligibleAnswers.filter(value => value !== answer)
                         : [...draft.screeningRule!.eligibleAnswers, answer] } })} />
-                    {answer} passes
+                    {draft.type === 'yesno' ? draft.optionLabels[answer as 'Yes' | 'No'] || answer : answer} passes
                   </label>
                 ))}
               </div>
@@ -204,7 +223,7 @@ export function QuestionEditor({
                     {source.answers.map((answer) => (
                       <label key={answer} className="flex items-center gap-2 text-[12px] text-foreground-700">
                         <input type="checkbox" className="accent-primary-500" checked={draft.condition!.values.includes(answer)} onChange={() => toggleValue(answer)} />
-                        {answer}
+                        {source.item.type === 'yesno' ? source.item.optionLabels?.[answer as 'Yes' | 'No'] ?? answer : answer}
                       </label>
                     ))}
                   </div>
