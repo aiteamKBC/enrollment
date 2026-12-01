@@ -47,6 +47,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from . import eligibility_form as form
+from .eligibility_conditions import rules_of
 from .auth import enrolment_login_required
 from .wizard_layout import LayoutError, _actor, _clean_options, _clean_text, _clean_texts, _slug
 
@@ -445,6 +446,19 @@ def _clean_condition(raw):
         return None
     if not isinstance(raw, dict):
         raise LayoutError("A condition must be an object.")
+    if "rules" in raw:
+        rules = raw["rules"]
+        if raw.get("mode") not in {"all", "any"} or not isinstance(rules, list) or not 1 <= len(rules) <= 5:
+            raise LayoutError("Choose All or Any and add 1 to 5 display rules.")
+        cleaned = []
+        for rule in rules:
+            if not isinstance(rule, dict) or not isinstance(rule.get("field"), str) or not ITEM_KEY_RE.match(rule["field"]):
+                raise LayoutError("Each display rule must name a valid question.")
+            if rule.get("operator") not in {"is", "is_not", "greater_than", "less_than"}:
+                raise LayoutError("Choose a valid comparison for each display rule.")
+            cleaned.append({"field": rule["field"], "operator": rule["operator"],
+                            "value": _clean_text(rule.get("value"), "A condition answer", 300)})
+        return {"mode": raw["mode"], "rules": cleaned}
     field, values = raw.get("field"), raw.get("values")
     if not isinstance(field, str) or not ITEM_KEY_RE.match(field):
         raise LayoutError("A condition must name the question it depends on.")
@@ -655,33 +669,67 @@ def _retire_programme_section(sections):
 
 def _check_conditions(sections):
     items = {i["key"]: i for s in sections for i in s["items"]}
+    positions = {i["key"]: n for n, i in enumerate(i for s in sections for i in s["items"])}
+    visible = {i["key"] for s in sections if not s["hidden"] for i in s["items"] if not i["hidden"]}
     for item in items.values():
         condition = item.get("condition")
         # A removed question's condition is checked again if it is restored.
         if not condition or item.get("hidden"):
             continue
         label = item.get("label") or item["key"]
-        trigger = items.get(condition["field"])
-        if trigger is None:
-            raise LayoutError(f"'{label}' depends on a question that is not in the form.")
-        if trigger is item:
-            raise LayoutError(f"'{label}' cannot depend on itself.")
-        answers = _answers_of(trigger)
-        if answers is None:
-            raise LayoutError(
-                f"'{label}' can only depend on a question with set answers: a list of choices, "
-                "a dropdown or a yes/no question."
-            )
-        unknown = [value for value in condition["values"] if value not in answers]
-        if unknown:
-            raise LayoutError(f"'{label}' depends on answers the form no longer offers: {', '.join(unknown)}.")
-        seen, current = {item["key"]}, trigger
-        while current.get("condition"):
-            following = current["condition"]["field"]
-            if following in seen:
-                raise LayoutError(f"'{label}' is part of a loop of questions that depend on each other.")
-            seen.add(following)
-            current = items.get(following) or {}
+        _mode, rules = rules_of(condition)
+        for rule in rules:
+            trigger = items.get(rule["field"])
+            if trigger is None:
+                raise LayoutError(f"'{label}' depends on a question that is not in the form.")
+            if trigger is item:
+                raise LayoutError(f"'{label}' cannot depend on itself.")
+            if rule["field"] not in visible:
+                raise LayoutError(f"'{label}' depends on a removed or hidden question.")
+            # Old publications can still be read; new publishes use the current visual order.
+            if "rules" in condition and positions[rule["field"]] >= positions[item["key"]]:
+                raise LayoutError(f"'{label}' must depend on an earlier question.")
+            answers = _answers_of(trigger)
+            if answers is not None:
+                if rule["operator"] not in {"is", "is_not"}:
+                    raise LayoutError(f"'{label}' needs a choice comparison for this question.")
+                if rule["value"] not in answers:
+                    raise LayoutError(f"'{label}' depends on an answer the form no longer offers: {rule['value']}.")
+            else:
+                if trigger.get("builtin"):
+                    kind = form.FIELD_BY_KEY.get(trigger["key"], (None, None))[1]
+                    kind = "date" if kind == "date" else "number" if kind == "number" else None
+                else:
+                    kind = trigger.get("type") if trigger.get("type") in {"number", "date"} else None
+                if kind is None:
+                    raise LayoutError(f"'{label}' can only depend on a question with set answers: a list of choices, a dropdown or a yes/no question."
+                                      if "rules" not in condition else f"'{label}' can only depend on a choice, number or date question.")
+                if rule["operator"] not in {"greater_than", "less_than"}:
+                    raise LayoutError(f"'{label}' needs a greater-than or less-than comparison.")
+                try:
+                    if kind == "date":
+                        from datetime import date
+                        if date.fromisoformat(rule["value"]).isoformat() != rule["value"]:
+                            raise ValueError()
+                    else:
+                        from decimal import Decimal
+                        if not Decimal(rule["value"]).is_finite():
+                            raise ValueError()
+                except (ValueError, OverflowError, ArithmeticError):
+                    raise LayoutError(f"'{label}' needs a valid {kind} for its display rule.")
+
+        def visit(current, seen):
+            if not current.get("condition"):
+                return
+            for following in rules_of(current["condition"])[1]:
+                field = following["field"]
+                if field in seen:
+                    raise LayoutError(f"'{label}' is part of a loop of questions that depend on each other.")
+                next_item = items.get(field)
+                if next_item:
+                    visit(next_item, seen | {field})
+
+        visit(item, {item["key"]})
 
 
 def _check_locked(sections):
@@ -778,8 +826,13 @@ def normalize_layout(raw, previous, historical=None):
     _retire_programme_section(sections)
     for section in sections:
         for item in section["items"]:
-            if item.get("condition") and item["condition"]["field"] in renamed:
-                item["condition"]["field"] = renamed[item["condition"]["field"]]
+            if item.get("condition"):
+                condition = item["condition"]
+                if "rules" in condition:
+                    for rule in condition["rules"]:
+                        rule["field"] = renamed.get(rule["field"], rule["field"])
+                else:
+                    condition["field"] = renamed.get(condition["field"], condition["field"])
     _check_conditions(sections)
     _check_locked(sections)
 

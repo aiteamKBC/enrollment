@@ -22,11 +22,23 @@ export const QUESTION_TYPES: { value: EligibilityQuestionType; label: string }[]
   { value: 'description', label: 'Description' },
 ];
 
-/** Show a question only while another question's answer is one of `values` ("Yes"/"No" for a yes/no question). */
-export interface EligibilityCondition {
+/** Original published condition shape ("Yes"/"No" for a yes/no question). */
+export interface LegacyEligibilityCondition {
   field: string;
   values: string[];
 }
+
+export interface EligibilityConditionRule {
+  field: string;
+  operator: 'is' | 'is_not' | 'greater_than' | 'less_than';
+  value: string;
+}
+
+/** Legacy conditions remain readable in already published layouts. */
+export type EligibilityCondition = LegacyEligibilityCondition | {
+  mode: 'all' | 'any';
+  rules: EligibilityConditionRule[];
+};
 
 /** For a required choice question, all answers outside this list fail screening. */
 export interface EligibilityScreeningRule {

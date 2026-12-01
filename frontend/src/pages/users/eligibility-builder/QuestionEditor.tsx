@@ -5,6 +5,8 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 import { conditionSources, questionDraftFrom, type QuestionDraft } from './builderOps';
 import { OptionsEditor } from './OptionsEditor';
+import { ConditionEditor } from './ConditionEditor';
+import { conditionRules, newCondition, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
 
 /**
  * Add or edit one custom question: label, type, dropdown answers, help text,
@@ -15,11 +17,13 @@ import { OptionsEditor } from './OptionsEditor';
  */
 export function QuestionEditor({
   layout,
+  sectionSlug,
   item,
   onSave,
   onCancel,
 }: {
   layout: EligibilityLayout;
+  sectionSlug: string;
   /** The question being edited; absent when adding. */
   item?: EligibilityItem;
   onSave: (draft: QuestionDraft) => void;
@@ -34,8 +38,7 @@ export function QuestionEditor({
   const published = Boolean(item?.column || (item && /^cf_/.test(item.key)));
   const set = (patch: Partial<QuestionDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
-  const sources = useMemo(() => conditionSources(layout, item?.key), [layout, item?.key]);
-  const source = draft.condition ? sources.find((s) => s.item.key === draft.condition!.field) : undefined;
+  const sources = useMemo(() => conditionSources(layout, item?.key, sectionSlug), [layout, item?.key, sectionSlug]);
   const isDropdown = draft.type === 'dropdown';
   const isContent = draft.type === 'heading' || draft.type === 'description';
   const options = draft.options.map((o) => o.trim()).filter(Boolean);
@@ -50,8 +53,14 @@ export function QuestionEditor({
     if (labels.some((label) => !label)) errors.push('Enter a label for both Yes and No.');
     else if (labels[0].toLowerCase() === labels[1].toLowerCase()) errors.push('Yes and No must have different labels.');
   }
-  if (draft.condition && (!source || draft.condition.values.length === 0)) {
-    errors.push('Choose the question and at least one answer that shows this one.');
+  if (draft.condition) {
+    const rules = conditionRules(draft.condition).rules;
+    if (!rules.length || rules.some(rule => {
+      const source = sources.find(entry => entry.item.key === rule.field);
+      return !source || !rule.value || source.kind === 'choice' && (!['is', 'is_not'].includes(rule.operator) || !source.answers.includes(rule.value))
+        || source.kind === 'number' && (!['greater_than', 'less_than'].includes(rule.operator) || !Number.isFinite(Number(rule.value)))
+        || source.kind === 'date' && (!['greater_than', 'less_than'].includes(rule.operator) || !validConditionDate(rule.value));
+    })) errors.push('Complete every display rule using an earlier question and a valid answer.');
   }
   if (draft.screeningRule && (draft.condition || !draft.required || !['yesno', 'dropdown'].includes(draft.type)
     || draft.screeningRule.eligibleAnswers.length === 0
@@ -76,14 +85,6 @@ export function QuestionEditor({
   const chooseType = (type: EligibilityQuestionType) =>
     set({ type, options: type === 'dropdown' && draft.options.length === 0 ? ['', ''] : draft.options,
       screeningRule: type === draft.type ? draft.screeningRule : null });
-
-  const toggleValue = (value: string) => {
-    if (!draft.condition) return;
-    const values = draft.condition.values.includes(value)
-      ? draft.condition.values.filter((v) => v !== value)
-      : [...draft.condition.values, value];
-    set({ condition: { ...draft.condition, values } });
-  };
 
   const idPrefix = `question-editor-${item?.key ?? 'new'}`;
 
@@ -195,42 +196,12 @@ export function QuestionEditor({
               className="accent-primary-500"
               checked={Boolean(draft.condition)}
               disabled={sources.length === 0 || Boolean(draft.screeningRule)}
-              onChange={(e) => set({ condition: e.target.checked ? { field: '', values: [] } : null })}
+              onChange={(e) => set({ condition: e.target.checked ? newCondition() : null })}
             />
-            Only ask this question for certain answers to another question
+            Only ask this question when display rules match
           </label>
-          {sources.length === 0 && <p className="mt-1 text-[11px] text-foreground-400">There is no question with set answers (a list, dropdown or yes/no) to depend on.</p>}
-          {draft.condition && (
-            <div className="mt-3 space-y-2">
-              <label className="block text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-source`}>
-                When this question…
-                <select
-                  id={`${idPrefix}-source`}
-                  className={`${inputClass} mt-1 cursor-pointer`}
-                  value={draft.condition.field}
-                  onChange={(e) => set({ condition: e.target.value ? { field: e.target.value, values: [] } : { field: '', values: [] } })}
-                >
-                  <option value="">Select a question…</option>
-                  {sources.map((s) => (
-                    <option key={s.item.key} value={s.item.key}>{s.section.title} › {itemLabel(layout, s.item)}</option>
-                  ))}
-                </select>
-              </label>
-              {source && (
-                <fieldset>
-                  <legend className="text-[12px] font-medium text-foreground-600">…is answered with any of</legend>
-                  <div className="mt-1 max-h-48 space-y-1 overflow-y-auto pr-1">
-                    {source.answers.map((answer) => (
-                      <label key={answer} className="flex items-center gap-2 text-[12px] text-foreground-700">
-                        <input type="checkbox" className="accent-primary-500" checked={draft.condition!.values.includes(answer)} onChange={() => toggleValue(answer)} />
-                        {source.item.type === 'yesno' ? source.item.optionLabels?.[answer as 'Yes' | 'No'] ?? answer : answer}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
-            </div>
-          )}
+          {sources.length === 0 && <p className="mt-1 text-[11px] text-foreground-400">Add an earlier choice, number or date question first.</p>}
+          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} />}
         </div>}
       </div>
 

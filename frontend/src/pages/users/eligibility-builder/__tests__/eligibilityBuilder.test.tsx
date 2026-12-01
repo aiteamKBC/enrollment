@@ -110,6 +110,12 @@ describe('layout edits', () => {
     expect(sources).not.toContain('firstName');
   });
 
+  it('offers only earlier questions when adding a question to a section', () => {
+    const sources = conditionSources(defaultLayout(), undefined, 'employment').map(source => source.item.key);
+    expect(sources).toContain('employmentStatus');
+    expect(sources).not.toContain('residencyStatus');
+  });
+
   it('finds what would stop a publish', () => {
     let layout = defaultLayout();
     expect(problems(layout)).toEqual([]);
@@ -442,8 +448,9 @@ describe('builder page', () => {
     await user.type(within(editor).getByRole('textbox', { name: 'Question' }), 'Which visa do you hold?');
     await user.click(within(editor).getByRole('checkbox', { name: /Mandatory/ }));
     await user.click(within(editor).getByRole('checkbox', { name: /Only ask this question/ }));
-    await user.selectOptions(within(editor).getByRole('combobox', { name: /When this question/ }), 'residencyStatus');
-    await user.click(within(editor).getByRole('checkbox', { name: 'Other' }));
+    await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
+    await user.click(within(editor).getByRole('button', { name: 'Please provide your residency status?' }));
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'Other');
     await user.click(within(editor).getByRole('button', { name: /Add question/ }));
 
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
@@ -455,7 +462,7 @@ describe('builder page', () => {
     const added = sectionItems(publishedLayout(), 'residency').at(-1)!;
     expect(added).toMatchObject({
       builtin: false, label: 'Which visa do you hold?', type: 'text', required: true,
-      condition: { field: 'residencyStatus', values: ['Other'] },
+      condition: { mode: 'all', rules: [{ field: 'residencyStatus', operator: 'is', value: 'Other' }] },
     });
   });
 

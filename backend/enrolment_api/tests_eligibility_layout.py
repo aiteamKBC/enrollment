@@ -206,6 +206,27 @@ class RegistryTests(SimpleTestCase):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_new_rules_require_earlier_visible_sources_and_valid_types(self):
+        raw = with_items(standard_layout(), "residency",
+                         custom("Choose", "yesno", key="new_choice"),
+                         custom("Start", "date", key="new_date"),
+                         custom("Details", key="new_details", condition={"mode": "all", "rules": [
+                             {"field": "new_choice", "operator": "is", "value": "Yes"},
+                             {"field": "new_date", "operator": "greater_than", "value": "2026-01-01"},
+                         ]}))
+        saved, _ = el.normalize_layout(raw, None)
+        rules = item(saved, "cf_details")["condition"]["rules"]
+        self.assertEqual([rule["field"] for rule in rules], ["cf_choose", "cf_start"])
+        with self.assertRaisesMessage(LayoutError, "earlier question"):
+            reversed_raw = with_items(standard_layout(), "residency",
+                                      custom("Details", key="new_details", condition={"mode": "all", "rules": [
+                                          {"field": "new_choice", "operator": "is", "value": "Yes"}]}),
+                                      custom("Choose", "yesno", key="new_choice"))
+            el.normalize_layout(reversed_raw, None)
+        item(raw, "new_choice")["hidden"] = True
+        with self.assertRaisesMessage(LayoutError, "hidden question"):
+            el.normalize_layout(raw, None)
+
     def test_pictured_builtin_questions_cannot_be_hidden_or_removed(self):
         for key in ef.FORM_PROTECTED_FIELDS:
             with self.subTest(key=key):
