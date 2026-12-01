@@ -8,6 +8,7 @@ import { completedContractUrl, contractInvitationAction, fetchContractOnboarding
 
 const LABELS: Record<ContractOnboardingState, string> = {
   not_required: 'Not required',
+  legal_unavailable: 'Contract temporarily unavailable',
   not_sent: 'Not sent',
   awaiting_employer: 'Awaiting Employer',
   employer_completing: 'Employer completing the agreement',
@@ -76,7 +77,9 @@ export default function ContractOfServices() {
 
   return <div className="max-w-3xl space-y-5">
     <StepHeading title="Contract of Services" />
-    <p className="text-sm text-foreground-600">Your employer representative reviews and signs this agreement. You can send the secure invitation and follow its progress here.</p>
+    <p className="text-sm text-foreground-600">{status?.state === 'legal_unavailable'
+      ? 'The agreement cannot be sent until Kent Business College approves the complete contractual terms.'
+      : 'Your employer representative reviews and signs this agreement. You can send the secure invitation and follow its progress here.'}</p>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
     {!status ? <p className="text-sm text-foreground-500">Loading contract status…</p> : <>
       <section className="rounded-2xl border border-foreground-200 bg-white p-5 shadow-sm" aria-label="Employer contract status">

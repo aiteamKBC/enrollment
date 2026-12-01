@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from enrolment_api.document_templates.models import IssuedTemplate
 from enrolment_api.models import BksbInitialAssessment
-from learner_api.models import EnrolmentUser, LearnerProfile
+from learner_api.models import EnrolmentUser
 from login.models import LoginAccount
 
 from . import assessment_override, phase8, services
@@ -40,13 +40,21 @@ def rollout_floor():
 
 
 def selected_for_rollout(learner_id):
-    """Standard operation is limited to explicitly selected learner IDs."""
+    """Cover new apprentices from the published layout's immutable cutoff."""
     from .http_api import isolated_database
     if isolated_database():
         floor = rollout_floor()
         return floor is not None and learner_id >= floor
-    ids = os.environ.get('CONTRACT_STANDARD_TEST_LEARNER_IDS', '')
-    return str(learner_id) in {part.strip() for part in ids.split(',') if part.strip().isdecimal()}
+    from enrolment_api.wizard_layout import read_current
+    with connections[DB].cursor() as cursor:
+        current = read_current(cursor, 'apprenticeship')
+    if current is None:
+        return False
+    layout = current[1]
+    floor = (layout.get('contractRollout') or {}).get('minLearnerId')
+    return (isinstance(floor, int) and int(learner_id) >= floor
+            and any(step.get('slug') == 'contract-of-services' and not step.get('hidden')
+                    for step in layout.get('steps', [])))
 
 
 def assessment_started(learner_id, learner=None):
@@ -62,8 +70,9 @@ def assessment_started(learner_id, learner=None):
     learner = learner or EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
     if learner.english_assessments or learner.maths_assessments or learner.ict_assessments:
         return True
-    profile = LearnerProfile.objects.using(DB).filter(enrolment_id=learner_id).first()
-    return bool(profile and profile.initial_assessments)
+    # LearnerProfile has no Initial Assessments field. The legacy saved answers
+    # on Created_users and the BKSB attempt rows above are the actual evidence.
+    return False
 
 
 def requirement_for(learner_id):

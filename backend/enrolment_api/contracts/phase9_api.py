@@ -51,6 +51,14 @@ def _current_contract(learner_id):
     learner = EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
     if learner.learner_type in {'commercial', 'Commercial'}:
         raise ContractConflict('This learner does not use an apprenticeship contract.')
+    version = _version()
+    if version is None:
+        # Existing journeys retain their pinned template. A new journey cannot
+        # begin until complete legal terms have been approved and published.
+        scope = ContractScope.objects.using(DB).filter(
+            learner_id=learner_id, status='active',
+            contract__organisation_id=learner.organisation_id).select_related('contract').order_by('-created_at').first()
+        return (scope.contract, scope) if scope else (None, None)
     from .prefill import prepare_prefill
     prepared = prepare_prefill(learner_id)
     programme = prepared['answers'].get('programme', {}).get('programme_ref')
@@ -65,9 +73,6 @@ def _current_contract(learner_id):
     scope = scopes.first()
     if scope:
         return scope.contract, scope
-    version = _version()
-    if version is None:
-        return None, None
     return services.create_prefilled_draft(
         learner_id=learner_id, template_version_id=version.pk,
         provider_signature_required=version.content['signatureRequirements']['provider'])
@@ -99,7 +104,7 @@ def _status(learner_id, *, share_link=None):
     assessment_access = allowed or prerequisite.assessment_started(learner_id)
     contract, scope = _current_contract(learner_id)
     if contract is None:
-        return {'required': True, 'state': 'not_sent', 'complete': False,
+        return {'required': True, 'state': 'legal_unavailable', 'complete': False,
                 'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': allowed,
                 'prerequisiteReason': reason,
                 'legalAvailable': False, 'message': 'Approved complete contract terms are not available.'}

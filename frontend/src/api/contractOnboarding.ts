@@ -1,6 +1,6 @@
 import { contractRequest } from '@/features/contracts/httpClient';
 
-export type ContractOnboardingState = 'not_required' | 'not_sent' | 'awaiting_employer'
+export type ContractOnboardingState = 'not_required' | 'legal_unavailable' | 'not_sent' | 'awaiting_employer'
   | 'employer_completing' | 'correction_pending' | 'awaiting_employer_signature'
   | 'awaiting_provider_signature' | 'completed' | 'invitation_expired';
 
