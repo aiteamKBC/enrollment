@@ -88,6 +88,15 @@
 @media (max-width: 359px) {
   .enrolment-admin-shell > header { padding-inline: 9px; gap: 8px; }
 }
+@media (min-width: 2000px) {
+  .enrolment-admin-shell { --up-sidebar-width: 260px; }
+  .up-profile-copy > span,
+  .enrolment-admin-shell .up-navigation > ul a { font-size: 0.75rem; }
+  .up-profile-copy > small { font-size: 0.625rem; }
+  .up-sidebar-brand strong { font-size: 1rem; line-height: 1.4; }
+  .up-sidebar-brand small { font-size: 0.5625rem; line-height: 1.4; }
+  .enrolment-admin-shell .up-navigation > ul a { min-height: 2.25rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .enrolment-admin-shell *, .enrolment-admin-shell *::before, .enrolment-admin-shell *::after { transition: none !important; }
 }

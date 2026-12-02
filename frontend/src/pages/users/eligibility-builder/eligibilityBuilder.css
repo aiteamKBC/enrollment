@@ -70,6 +70,21 @@
 .eligibility-builder-page .eb-question-summary > select { border-radius: 18px; }
 .eligibility-builder-page .eb-question-summary > label { white-space: nowrap; }
 
+@media (min-width: 2000px) {
+  .eligibility-builder-page .eb-breadcrumb { font-size: 0.6875rem; }
+  .eligibility-builder-page .eb-page-heading h1 { font-size: 1.875rem; }
+  .eligibility-builder-page .eb-page-heading p { font-size: 0.75rem; }
+  .eligibility-builder-page .eb-hero,
+  .eligibility-builder-page .eb-hero-copy { min-height: 190px; }
+  .eligibility-builder-page .eb-hero-image { width: min(18vw, 400px); bottom: -12px; }
+  .eligibility-builder-page .eb-hero h2 { font-size: 1.5625rem; }
+  .eligibility-builder-page .eb-hero p,
+  .eligibility-builder-page .eb-question-copy > p:first-child { font-size: 0.75rem; }
+  .eligibility-builder-page .eb-sections > div:first-child p { font-size: 0.8125rem; }
+  .eligibility-builder-page .eb-question-copy > p { font-size: 0.6875rem; }
+  .eligibility-builder-page .eb-question-copy > div { font-size: 0.625rem; }
+}
+
 @media (min-width: 1024px) {
   .eligibility-builder-page .eb-sections { width: 290px; }
 }
