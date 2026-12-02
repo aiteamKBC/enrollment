@@ -86,7 +86,7 @@ export function QuestionEditor({
   const chooseType = (type: EligibilityQuestionType) =>
     set({ type, options: type === 'dropdown' && draft.options.length === 0 ? ['', ''] : draft.options,
       screeningRule: type === draft.type ? draft.screeningRule : null,
-      condition: type === 'heading' ? null : draft.condition });
+      condition: draft.condition });
 
   const idPrefix = `question-editor-${item?.key ?? 'new'}`;
 
@@ -186,7 +186,7 @@ export function QuestionEditor({
           <input id={`${idPrefix}-help`} className={`${inputClass} mt-1`} value={draft.helpText} onChange={(e) => set({ helpText: e.target.value })} />
         </label>}
 
-        {draft.type !== 'heading' && <div className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
+        <div className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
           <label className="flex items-center gap-2 text-[12px] font-medium text-foreground-700">
             <input
               type="checkbox"
@@ -195,11 +195,11 @@ export function QuestionEditor({
               disabled={sources.length === 0 || Boolean(draft.screeningRule)}
               onChange={(e) => set({ condition: e.target.checked ? newCondition() : null })}
             />
-            {draft.type === 'description' ? 'Only show this description when display rules match' : 'Only ask this question when display rules match'}
+            {isContent ? `Only show this ${draft.type} when display rules match` : 'Only ask this question when display rules match'}
           </label>
           {sources.length === 0 && <p className="mt-1 text-[11px] text-foreground-400">Add an earlier choice, number or date question first.</p>}
-          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} subject={draft.type === 'description' ? 'description' : 'question'} />}
-        </div>}
+          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} subject={draft.type === 'heading' || draft.type === 'description' ? draft.type : 'question'} />}
+        </div>
       </div>
 
       {tried && errors.length > 0 && (

@@ -491,6 +491,21 @@ class NormalizeLayoutTests(SimpleTestCase):
         republished, _ = el.normalize_layout(saved, saved)
         self.assertEqual(item(republished, "cf_employment_guidance")["condition"], condition)
 
+    def test_heading_keeps_a_display_rule_without_answer_storage(self):
+        condition = {"mode": "all", "rules": [
+            {"field": "employmentStatus", "operator": "is", "value": "Self employment"}
+        ]}
+        raw = with_items(standard_layout(), "employment",
+                         custom("Self-employment details", "heading", key="new_heading", condition=condition))
+        saved, columns = el.normalize_layout(raw, None)
+        heading = item(saved, "cf_self_employment_details")
+        self.assertEqual(heading["condition"], condition)
+        self.assertNotIn("column", heading)
+        self.assertFalse(heading["required"])
+        self.assertEqual(columns, {})
+        republished, _ = el.normalize_layout(saved, saved)
+        self.assertEqual(item(republished, "cf_self_employment_details")["condition"], condition)
+
     def test_removing_an_answer_a_condition_relies_on_is_refused(self):
         raw = with_items(standard_layout(), "personal-details",
                          custom("Why marketing?", key="new_b", condition={"field": "programme", "values": ["Marketing Manager Level 6"]}))

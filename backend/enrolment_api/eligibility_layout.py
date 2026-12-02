@@ -552,10 +552,9 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
     if content_only:
         if raw_item.get("screeningRule") is not None:
             raise LayoutError(f"'{label}' cannot affect eligibility because it does not collect an answer.")
-        if question_type == "description":
-            condition = _clean_condition(raw_item.get("condition"))
-            if condition:
-                item["condition"] = condition
+        condition = _clean_condition(raw_item.get("condition"))
+        if condition:
+            item["condition"] = condition
         return item
     help_text = _clean_text(raw_item.get("helpText"), "Help text", 500, required=False)
     if help_text:

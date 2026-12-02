@@ -8,21 +8,6 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 const TYPES = new Set<string>(QUESTION_TYPES.map((t) => t.value));
 const MOVED_TO_RESIDENCY = ['fullAddress', ...ADDRESS_GROUPS.fullAddress, 'postcode', 'attendedFundedTraining', 'fundedTrainingCompletedOn'];
 
-/** Keep the England-hours declaration after the other Employment questions,
- * including layouts published before the Employment form was reordered. */
-function placeEmploymentDeclarationLast(items: EligibilityItem[]): EligibilityItem[] {
-  const declaration = items.find(item => item.builtin && item.key === 'majorityHoursInEngland');
-  if (!declaration) return items;
-  const without = items.filter(item => item !== declaration);
-  let lastQuestion = -1;
-  without.forEach((item, index) => {
-    const builtin = item.builtin ? BUILTIN_ITEMS[item.key] : undefined;
-    if (!builtin || isBuiltinQuestion(builtin)) lastQuestion = index;
-  });
-  without.splice(lastQuestion + 1, 0, declaration);
-  return without;
-}
-
 /** Keep the restriction notice immediately below Employment Status while
  * preserving whether an admin removed it from the published layout. */
 function placeEmploymentNoticeAfterStatus(items: EligibilityItem[]): EligibilityItem[] {
@@ -120,7 +105,7 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
       title: typeof s.title === 'string' && s.title.trim() ? s.title : standard?.title ?? 'Section',
       builtin: Boolean(standard),
       hidden: Boolean(s.hidden),
-      items: s.slug === 'employment' ? placeEmploymentDeclarationLast(items) : items,
+      items,
     };
     if (typeof s.description === 'string') section.description = s.description;
     sections.push(section);
@@ -163,7 +148,7 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
     const position = items.findIndex(item => item.key === 'employerPostcode') + 1;
     items.splice(position || items.length, 0, ...['workplaceArrangement', 'mainWorkplacePostcode'].map(key => ({ key, builtin: true, hidden: false })));
     employment.items = items;
-    employment.items = placeEmploymentDeclarationLast(placeEmploymentNoticeAfterStatus(employment.items));
+    employment.items = placeEmploymentNoticeAfterStatus(employment.items);
   }
   // Published layouts created before the Residency redesign may still carry
   // address or funded-training items in their old sections. Move those items

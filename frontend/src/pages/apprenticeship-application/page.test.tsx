@@ -91,6 +91,28 @@ it('shows a conditional description only for its configured employment answers',
   expect(guidance()).not.toBeInTheDocument();
 });
 
+it('shows a conditional heading only for its configured employment answer', async () => {
+  const layout = defaultLayout();
+  layout.sections.find(section => section.slug === 'employment')!.items.push({
+    key: 'cf_self_employment_heading', builtin: false, hidden: false, type: 'heading',
+    label: 'Self-employment details',
+    condition: { mode: 'all', rules: [
+      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+    ] },
+  });
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  fillPersonalDetails();
+  next();
+  await screen.findByText(/^Section 2 of/);
+  const heading = () => screen.queryByRole('heading', { name: 'Self-employment details' });
+  expect(heading()).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Your Employment Status/), { target: { value: 'Self employment' } });
+  expect(heading()).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Your Employment Status/), { target: { value: 'In paid employment' } });
+  expect(heading()).not.toBeInTheDocument();
+});
+
 function fillPersonalDetails(programme = 'Marketing Manager Level 6') {
   type(/First Name/, 'Sam');
   type(/Surname/, 'Example');
@@ -473,15 +495,18 @@ it('uses the employment dropdown for all statuses and preserves paid answers whi
   expect(screen.getByLabelText(/Job Title/)).toHaveValue('Marketing Executive');
 });
 
-it('keeps the England-hours declaration at the end of published Employment questions', () => {
+it.each([false, true])('preserves the chosen position of the England-hours declaration (workplace preview: %s)', (workplaceEnabled) => {
   const layout = defaultLayout();
   const employment = layout.sections.find(section => section.slug === 'employment')!;
   const declaration = employment.items.find(item => item.key === 'majorityHoursInEngland')!;
-  employment.items = [declaration, ...employment.items.filter(item => item !== declaration)];
-  const resolved = resolveLayout(layout);
+  employment.items = employment.items.filter(item => item !== declaration);
+  const beforeEmail = employment.items.findIndex(item => item.key === 'representativeEmail');
+  employment.items.splice(beforeEmail, 0, declaration);
+  const resolved = resolveLayout(layout, workplaceEnabled);
   const resolvedEmployment = resolved.sections.find(section => section.slug === 'employment')!;
-  const questionKeys = resolvedEmployment.items.filter(item => item.key !== 'note.representative' && item.key !== 'note.employmentRequirements').map(item => item.key);
-  expect(questionKeys.at(-1)).toBe('majorityHoursInEngland');
+  const questionKeys = resolvedEmployment.items.map(item => item.key);
+  expect(questionKeys.indexOf('majorityHoursInEngland')).toBe(questionKeys.indexOf('representativeName') + 1);
+  expect(questionKeys.indexOf('representativeEmail')).toBe(questionKeys.indexOf('majorityHoursInEngland') + 1);
 });
 
 it('blocks navigation and direct submission for every non-paid employment status', async () => {

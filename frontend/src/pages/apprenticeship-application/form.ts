@@ -124,7 +124,7 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
   if (!item.builtin) {
     if (item.type === 'heading' || item.type === 'description') {
       return { kind: item.type, key: item.key, text: item.label ?? '',
-        shown: item.type === 'description' && item.condition ? conditionShown(item.condition, questions) : undefined };
+        shown: item.condition ? conditionShown(item.condition, questions) : undefined };
     }
     const base = {
       key: item.key,
