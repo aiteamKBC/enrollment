@@ -25,6 +25,7 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 import { conditionRules } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
+import { plainText } from '../wizard/layout/richFormat';
 import { OptionsEditor } from './OptionsEditor';
 import { QuestionEditor } from './QuestionEditor';
 import {
@@ -48,6 +49,7 @@ const enrolmentNav = roleNavMap.apprentice;
 /** The left-hand entry for the page heading, ahead of the sections. */
 const PAGE = '__page';
 const EMAIL = '__activation_email';
+const MIN_VISIBLE_COPY_VERSION = 21;
 
 const TYPE_LABEL: Record<string, string> = Object.fromEntries(QUESTION_TYPES.map((t) => [t.value, t.label]));
 
@@ -220,14 +222,9 @@ export default function EligibilityBuilderPage() {
   return (
     <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Eligibility form" pageSubtitle="Edit the public apprenticeship eligibility form">
       <div className="eligibility-builder-page admin-console-page min-w-0">
-        <header className="eb-page-heading">
-          <nav aria-label="Breadcrumb" className="eb-breadcrumb"><Link to="/users"><AppIcon className="ri-home-4-line" /> Users</Link><span aria-hidden="true">&rsaquo;</span><span>Eligibility Form Builder</span></nav>
-          <h1>Apprenticeship eligibility form</h1>
-          <p>Edit the public eligibility form and its eligible applicant activation email. Published changes apply to new form visitors and applicants who submit the new version.</p>
-        </header>
         <section className="eb-hero" aria-labelledby="eb-hero-title">
           <svg className="eb-hero-wave" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="eb-wave-fill"><stop stopColor="#f5eafa"/><stop offset="1" stopColor="#dfc1f7"/></linearGradient></defs><path fill="url(#eb-wave-fill)" d="M0 0H800C940 0 930 120 1110 120C1340 120 1390 -25 1550 30Q1600 45 1600 80V120H0Z"/><path fill="none" stroke="#e9bd43" strokeWidth="1.5" d="M630 0H800C940 0 930 120 1110 120"/></svg>
-          <div className="eb-hero-copy"><span className="eb-hero-icon" aria-hidden="true"><AppIcon className="ri-survey-line" /></span><div><h2 id="eb-hero-title">Build and manage your eligibility form</h2><p>Customise the sections and questions, set which fields are mandatory, and control what information is shown to applicants.</p></div></div>
+          <div className="eb-hero-copy"><span className="eb-hero-icon" aria-hidden="true"><svg className="h-[1.2em] w-[1.2em]" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="20" stroke="white" strokeWidth="3" /><path d="M12 24.5c3 2.5 5.5 5 8.5 7.5C25.5 25.5 31 19.5 36 15.5" stroke="#4ade80" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span><div><h2 id="eb-hero-title">Eligibility form builder</h2><p>Customise the sections and questions, set which fields are mandatory, and control what information is shown to applicants. Published changes apply to new form visitors and applicants who submit the new version.</p></div></div>
           <img className="eb-hero-image" src="/images/eligibility/eligibility-builder-hero.png" alt="" />
         </section>
         <div className="eb-publication-row">
@@ -276,7 +273,7 @@ export default function EligibilityBuilderPage() {
                 <SelectMenu
                   value={sourceVersion?.toString() ?? ''}
                   onChange={(value) => setSourceVersion(value ? Number(value) : null)}
-                  options={versions.filter((entry) => entry.version !== version).map((entry) => ({
+                  options={versions.filter((entry) => entry.version >= MIN_VISIBLE_COPY_VERSION && entry.version !== version).map((entry) => ({
                     value: String(entry.version),
                     label: `v${entry.version}${entry.publishedAt ? ` · ${new Date(entry.publishedAt).toLocaleDateString('en-GB')}` : ''}${entry.publishedBy ? ` · ${entry.publishedBy}` : ''}`,
                   }))}
@@ -300,15 +297,6 @@ export default function EligibilityBuilderPage() {
                     : 'Copying opens the selected version in the editor without saving it. The live form stays unchanged until you publish.'}
               </p>
             </div>
-            {(draftId !== null || copiedFromVersion !== null || dirty || !version) && <p className="mt-3 text-[12px] text-foreground-500" aria-live="polite">
-              {draftId !== null && <span className="mr-2 font-medium text-primary-700">Editing saved draft · </span>}
-              {draftId === null && copiedFromVersion !== null && <span className="mr-2 font-medium text-primary-700">Editing unsaved copy · </span>}
-              {dirty ? (
-                <span className="font-medium text-amber-700"><AppIcon className="ri-edit-circle-line mr-1 inline" />You have unpublished changes.</span>
-              ) : !version ? (
-                'Showing the standard form — nothing has been published from the builder yet.'
-              ) : null}
-            </p>}
             <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
               <SectionList
                 layout={layout}
@@ -447,7 +435,7 @@ function PageEditor({ layout, edit }: { layout: EligibilityLayout; edit: (fn: (l
     <section aria-label="Form heading" className="eb-editor min-w-0 flex-1 space-y-4 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 p-5 shadow-sm">
       <p className="text-[12px] text-foreground-500">The purple banner at the top of the form.</p>
       {PAGE_TEXT_SLOTS.map((slot) => (
-        <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} />
+        <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} showHistoryButtons={false} />
       ))}
     </section>
   );
@@ -515,8 +503,8 @@ function SectionEditor({
 
   return (
     <section aria-label={`${section.title || 'Untitled'} section`} className="eb-editor min-w-0 flex-1 rounded-2xl border border-foreground-200/60 bg-background-50 shadow-sm">
-      <div className="grid gap-3 border-b border-foreground-100 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <label className="min-w-[220px] text-[12px] font-medium text-foreground-600" htmlFor="eligibility-section-name">
+      <div className="grid gap-3 border-b border-foreground-100 px-6 py-5 sm:grid-cols-[1fr_auto] sm:items-end">
+        <label className="eb-section-field min-w-[220px] text-[12px] font-medium text-foreground-600" htmlFor="eligibility-section-name">
           Section name
           <input id="eligibility-section-name" className={`${inputClass} mt-1`} value={section.title} onChange={(e) => edit((l) => updateSection(l, section.slug, { title: e.target.value }))} />
         </label>
@@ -530,7 +518,7 @@ function SectionEditor({
           />
           Show this section to applicants
         </label>
-        <label className="text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor="eligibility-section-description">
+        <label className="eb-section-field text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor="eligibility-section-description">
           Description
           <input
             id="eligibility-section-description"
@@ -629,6 +617,9 @@ function ItemRow({
   const note = def?.kind === 'note';
   const contentOnly = !item.builtin && (item.type === 'heading' || item.type === 'description');
   const label = itemLabel(layout, item);
+  const descriptionSummary = contentOnly && item.type === 'description'
+    ? plainText(label).replace(/\s+/g, ' ').trim()
+    : null;
   const locked = isLocked(item);
   const removalProtected = isRemovalProtected(item);
   const usedInScreening = Boolean(item.screeningRule || (item.builtin && SCREENING_PROTECTED_FIELDS.has(item.key)));
@@ -663,7 +654,9 @@ function ItemRow({
     <div className="eb-question rounded-xl border border-foreground-100 bg-background-50 px-3 py-2.5">
       <div className="eb-question-summary flex flex-wrap items-center gap-2">
         <div className="eb-question-copy min-w-0 flex-[1_1_16rem]">
-          <p className="break-words text-[13px] font-medium text-foreground-900">{label}</p>
+          <p className={`break-words text-[13px] text-foreground-900 ${descriptionSummary !== null ? 'line-clamp-2 font-normal leading-relaxed' : 'font-medium'}`}>
+            {descriptionSummary ?? label}
+          </p>
           {hint && !note && <p className="mt-0.5 break-words text-[12px] text-foreground-500">{hint}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">
@@ -745,7 +738,7 @@ function ItemRow({
       {item.builtin && expanded && (
         <div className="mt-3 space-y-4 border-t border-foreground-100 pt-3">
           {slots.map((slot) => (
-            <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} />
+            <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} showHistoryButtons={false} />
           ))}
           {list && (question?.optionLabels || question?.options) && (
             <div className="space-y-2">
@@ -800,7 +793,6 @@ function PublishDialog({ layout, publishing, onCancel, onConfirm }: { layout: El
           Everyone who opens the form from now on sees these changes. Applications already submitted are not changed;
           anyone part-way through is asked to check their answers before submitting.
         </p>
-        <p className="mt-3 text-[12px] text-foreground-600">New question answers will be saved in the application answers record.</p>
         {issues.length > 0 && (
           <ul role="alert" className="mt-3 list-disc space-y-0.5 rounded-lg border border-red-200 bg-red-50 py-2 pl-7 pr-3 text-[12px] text-red-700">
             {issues.map((issue) => <li key={issue}>{issue}</li>)}

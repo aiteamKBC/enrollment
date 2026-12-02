@@ -5,6 +5,7 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 import { conditionSources, questionDraftFrom, type QuestionDraft } from './builderOps';
 import { OptionsEditor } from './OptionsEditor';
+import { DescriptionEditor } from './DescriptionEditor';
 import { ConditionEditor } from './ConditionEditor';
 import { conditionRules, newCondition, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
 
@@ -84,7 +85,8 @@ export function QuestionEditor({
 
   const chooseType = (type: EligibilityQuestionType) =>
     set({ type, options: type === 'dropdown' && draft.options.length === 0 ? ['', ''] : draft.options,
-      screeningRule: type === draft.type ? draft.screeningRule : null });
+      screeningRule: type === draft.type ? draft.screeningRule : null,
+      condition: draft.condition });
 
   const idPrefix = `question-editor-${item?.key ?? 'new'}`;
 
@@ -92,20 +94,15 @@ export function QuestionEditor({
     <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-4" role="group" aria-label={item ? `Edit ${itemLabel(layout, item)}` : 'New question'}>
       <p className="mb-3 text-[13px] font-semibold text-foreground-900">{item ? (isContent ? 'Edit content block' : 'Edit question') : (isContent ? 'New content block' : 'New question')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-label`}>
-          {draft.type === 'heading' ? 'Heading text' : draft.type === 'description' ? 'Description / instructions' : 'Question'}
-          {draft.type === 'description' ? (
-            <textarea
-              id={`${idPrefix}-label`}
-              rows={4}
-              maxLength={20_000}
-              className={`${inputClass} mt-1`}
-              value={draft.label}
-              onChange={(e) => set({ label: e.target.value })}
-              aria-invalid={tried && !draft.label.trim() ? true : undefined}
-              placeholder="Enter information or instructions for applicants"
-            />
-          ) : (
+        {draft.type === 'description' ? (
+          <div className="sm:col-span-2">
+            <label className="text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-label`}>Description / instructions</label>
+            <DescriptionEditor id={`${idPrefix}-label`} value={draft.label}
+              onChange={label => set({ label })} invalid={tried && !draft.label.trim()} />
+          </div>
+        ) : (
+          <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-label`}>
+            {draft.type === 'heading' ? 'Heading text' : 'Question'}
             <input
               id={`${idPrefix}-label`}
               maxLength={300}
@@ -115,8 +112,8 @@ export function QuestionEditor({
               aria-invalid={tried && !draft.label.trim() ? true : undefined}
               placeholder={draft.type === 'heading' ? 'e.g. GCSEs' : 'e.g. How many hours a week do you work?'}
             />
-          )}
-        </label>
+          </label>
+        )}
         <label className="block text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-type`}>
           Field type
           <select
@@ -189,7 +186,7 @@ export function QuestionEditor({
           <input id={`${idPrefix}-help`} className={`${inputClass} mt-1`} value={draft.helpText} onChange={(e) => set({ helpText: e.target.value })} />
         </label>}
 
-        {!isContent && <div className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
+        <div className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
           <label className="flex items-center gap-2 text-[12px] font-medium text-foreground-700">
             <input
               type="checkbox"
@@ -198,11 +195,11 @@ export function QuestionEditor({
               disabled={sources.length === 0 || Boolean(draft.screeningRule)}
               onChange={(e) => set({ condition: e.target.checked ? newCondition() : null })}
             />
-            Only ask this question when display rules match
+            {isContent ? `Only show this ${draft.type} when display rules match` : 'Only ask this question when display rules match'}
           </label>
           {sources.length === 0 && <p className="mt-1 text-[11px] text-foreground-400">Add an earlier choice, number or date question first.</p>}
-          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} />}
-        </div>}
+          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} subject={draft.type === 'heading' || draft.type === 'description' ? draft.type : 'question'} />}
+        </div>
       </div>
 
       {tried && errors.length > 0 && (
