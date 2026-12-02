@@ -222,14 +222,9 @@ export default function EligibilityBuilderPage() {
   return (
     <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Eligibility form" pageSubtitle="Edit the public apprenticeship eligibility form">
       <div className="eligibility-builder-page admin-console-page min-w-0">
-        <header className="eb-page-heading">
-          <nav aria-label="Breadcrumb" className="eb-breadcrumb"><Link to="/users"><AppIcon className="ri-home-4-line" /> Users</Link><span aria-hidden="true">&rsaquo;</span><span>Eligibility Form Builder</span></nav>
-          <h1>Apprenticeship eligibility form</h1>
-          <p>Edit the public eligibility form and its eligible applicant activation email. Published changes apply to new form visitors and applicants who submit the new version.</p>
-        </header>
         <section className="eb-hero" aria-labelledby="eb-hero-title">
           <svg className="eb-hero-wave" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="eb-wave-fill"><stop stopColor="#f5eafa"/><stop offset="1" stopColor="#dfc1f7"/></linearGradient></defs><path fill="url(#eb-wave-fill)" d="M0 0H800C940 0 930 120 1110 120C1340 120 1390 -25 1550 30Q1600 45 1600 80V120H0Z"/><path fill="none" stroke="#e9bd43" strokeWidth="1.5" d="M630 0H800C940 0 930 120 1110 120"/></svg>
-          <div className="eb-hero-copy"><span className="eb-hero-icon" aria-hidden="true"><AppIcon className="ri-survey-line" /></span><div><h2 id="eb-hero-title">Build and manage your eligibility form</h2><p>Customise the sections and questions, set which fields are mandatory, and control what information is shown to applicants.</p></div></div>
+          <div className="eb-hero-copy"><span className="eb-hero-icon" aria-hidden="true"><AppIcon className="ri-survey-line" /></span><div><h2 id="eb-hero-title">Eligibility form builder</h2><p>Customise the sections and questions, set which fields are mandatory, and control what information is shown to applicants. Published changes apply to new form visitors and applicants who submit the new version.</p></div></div>
           <img className="eb-hero-image" src="/images/eligibility/eligibility-builder-hero.png" alt="" />
         </section>
         <div className="eb-publication-row">
