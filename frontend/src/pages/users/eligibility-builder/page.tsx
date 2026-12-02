@@ -435,7 +435,7 @@ function PageEditor({ layout, edit }: { layout: EligibilityLayout; edit: (fn: (l
     <section aria-label="Form heading" className="eb-editor min-w-0 flex-1 space-y-4 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 p-5 shadow-sm">
       <p className="text-[12px] text-foreground-500">The purple banner at the top of the form.</p>
       {PAGE_TEXT_SLOTS.map((slot) => (
-        <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} />
+        <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} showHistoryButtons={false} />
       ))}
     </section>
   );
@@ -738,7 +738,7 @@ function ItemRow({
       {item.builtin && expanded && (
         <div className="mt-3 space-y-4 border-t border-foreground-100 pt-3">
           {slots.map((slot) => (
-            <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} />
+            <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} showHistoryButtons={false} />
           ))}
           {list && (question?.optionLabels || question?.options) && (
             <div className="space-y-2">

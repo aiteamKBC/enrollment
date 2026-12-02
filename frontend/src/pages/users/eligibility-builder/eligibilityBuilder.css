@@ -9,7 +9,7 @@
 .eligibility-builder-page {
   --eb-ink: #27104f;
   --eb-border: #e8dcf8;
-  padding: 16px 24px 24px;
+  padding: 16px 40px 24px;
   color: var(--eb-ink);
 }
 
@@ -48,10 +48,17 @@
 .eligibility-builder-page .eb-sections > ol > li:has([aria-current='step']), .eligibility-builder-page .eb-sections > div > button[aria-current='step'] { background: #eee0fc; border: 1px solid #bf8cf3; }
 .eligibility-builder-page .eb-sections button > span:first-child { border-color: #b18bd9; color: #441582; }
 .eligibility-builder-page .eb-sections > div:last-child > button { border: 1px dashed #d8bdf3; box-shadow: none; font-weight: 700; }
-.eligibility-builder-page .eb-editor { color: #21113d; }
+.eligibility-builder-page .eb-editor { --eb-field-width: 60rem; color: #21113d; }
 .eligibility-builder-page .eb-editor > div:first-child { border-color: #f0e8fa; }
 .eligibility-builder-page .eb-editor label { color: #221337; }
 .eligibility-builder-page .eb-editor input:not([type='checkbox']), .eligibility-builder-page .eb-editor select, .eligibility-builder-page .eb-editor textarea { border-color: #e5d5f8; background: #fdfbff; box-shadow: 0 1px 3px #5c298a0b; border-radius: 9px; max-width: 100%; }
+.eligibility-builder-page .eb-editor .wb-text-editor,
+.eligibility-builder-page .eb-editor input:not([type='checkbox']):not([type='radio']),
+.eligibility-builder-page .eb-editor textarea,
+.eligibility-builder-page .eb-editor iframe,
+.eligibility-builder-page .eb-editor details {
+  max-width: min(100%, var(--eb-field-width));
+}
 .eligibility-builder-page .eb-editor input[type='checkbox'] { accent-color: #7823bc; }
 .eligibility-builder-page .eb-editor label:has(> #eligibility-section-name) { min-width: 0; }
 .eligibility-builder-page .eb-editor > ol { padding: 10px 22px; }
@@ -74,6 +81,7 @@
   .eligibility-builder-page .eb-sections { flex-basis: 260px; }
 }
 @media (max-width: 1023px) {
+  .eligibility-builder-page { padding-inline: 24px; }
   .eligibility-builder-page .eb-sections { flex-basis: auto; }
   .eligibility-builder-page .eb-hero-copy { width: 70%; }
   .eligibility-builder-page .eb-hero-icon { flex-basis: 58px; height: 64px; font-size: 30px; }
