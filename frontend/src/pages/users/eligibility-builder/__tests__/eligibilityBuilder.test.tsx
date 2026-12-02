@@ -158,6 +158,25 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('summarises long descriptions and offers Markdown formatting while editing', async () => {
+    const layout = defaultLayout();
+    const body = '### **Representative information**\n\nPlease provide accurate details for the authorised representative.';
+    layout.sections[0].items.unshift({ key: 'cf_guidance', builtin: false, hidden: false,
+      type: 'description', label: body });
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    const summary = screen.getByText('Representative information Please provide accurate details for the authorised representative.');
+    expect(summary).toHaveClass('line-clamp-2');
+    fireEvent.click(screen.getByRole('button', { name: /Edit ### \*\*Representative information\*\*/ }));
+    const editor = screen.getByRole('textbox', { name: 'Description / instructions' }) as HTMLTextAreaElement;
+    expect(editor).toHaveValue(body);
+    const start = editor.value.indexOf('accurate');
+    editor.setSelectionRange(start, start + 'accurate'.length);
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(editor.value).toContain('**accurate**');
+  });
+
   it('opens an earlier version without saving, discards it, then saves and archives an explicit draft', async () => {
     const live = defaultLayout();
     const earlier = defaultLayout();

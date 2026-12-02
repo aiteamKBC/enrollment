@@ -25,6 +25,7 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 import { conditionRules } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
+import { plainText } from '../wizard/layout/richFormat';
 import { OptionsEditor } from './OptionsEditor';
 import { QuestionEditor } from './QuestionEditor';
 import {
@@ -629,6 +630,9 @@ function ItemRow({
   const note = def?.kind === 'note';
   const contentOnly = !item.builtin && (item.type === 'heading' || item.type === 'description');
   const label = itemLabel(layout, item);
+  const descriptionSummary = contentOnly && item.type === 'description'
+    ? plainText(label).replace(/\s+/g, ' ').trim()
+    : null;
   const locked = isLocked(item);
   const removalProtected = isRemovalProtected(item);
   const usedInScreening = Boolean(item.screeningRule || (item.builtin && SCREENING_PROTECTED_FIELDS.has(item.key)));
@@ -663,7 +667,9 @@ function ItemRow({
     <div className="eb-question rounded-xl border border-foreground-100 bg-background-50 px-3 py-2.5">
       <div className="eb-question-summary flex flex-wrap items-center gap-2">
         <div className="eb-question-copy min-w-0 flex-[1_1_16rem]">
-          <p className="break-words text-[13px] font-medium text-foreground-900">{label}</p>
+          <p className={`break-words text-[13px] text-foreground-900 ${descriptionSummary !== null ? 'line-clamp-2 font-normal leading-relaxed' : 'font-medium'}`}>
+            {descriptionSummary ?? label}
+          </p>
           {hint && !note && <p className="mt-0.5 break-words text-[12px] text-foreground-500">{hint}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">

@@ -55,6 +55,17 @@ it('does not ask for Title, including in an older published layout', async () =>
   expect(screen.getByLabelText(/Work Email Address/)).toBeInTheDocument();
 });
 
+it('renders Markdown in a published description block without showing formatting marks', async () => {
+  const layout = defaultLayout();
+  layout.sections[0].items.unshift({ key: 'cf_guidance', builtin: false, hidden: false,
+    type: 'description', label: '### **Representative information**\n\nPlease provide **accurate details**.' });
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  expect(screen.getByRole('heading', { name: 'Representative information' })).toBeInTheDocument();
+  expect(screen.getByText('accurate details', { selector: 'strong' })).toBeInTheDocument();
+  expect(screen.queryByText(/### \*\*/)).not.toBeInTheDocument();
+});
+
 function fillPersonalDetails(programme = 'Marketing Manager Level 6') {
   type(/First Name/, 'Sam');
   type(/Surname/, 'Example');

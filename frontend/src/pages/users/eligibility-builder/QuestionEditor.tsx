@@ -5,6 +5,7 @@ import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type Elig
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 import { conditionSources, questionDraftFrom, type QuestionDraft } from './builderOps';
 import { OptionsEditor } from './OptionsEditor';
+import { DescriptionEditor } from './DescriptionEditor';
 import { ConditionEditor } from './ConditionEditor';
 import { conditionRules, newCondition, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
 
@@ -92,20 +93,15 @@ export function QuestionEditor({
     <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-4" role="group" aria-label={item ? `Edit ${itemLabel(layout, item)}` : 'New question'}>
       <p className="mb-3 text-[13px] font-semibold text-foreground-900">{item ? (isContent ? 'Edit content block' : 'Edit question') : (isContent ? 'New content block' : 'New question')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-label`}>
-          {draft.type === 'heading' ? 'Heading text' : draft.type === 'description' ? 'Description / instructions' : 'Question'}
-          {draft.type === 'description' ? (
-            <textarea
-              id={`${idPrefix}-label`}
-              rows={4}
-              maxLength={20_000}
-              className={`${inputClass} mt-1`}
-              value={draft.label}
-              onChange={(e) => set({ label: e.target.value })}
-              aria-invalid={tried && !draft.label.trim() ? true : undefined}
-              placeholder="Enter information or instructions for applicants"
-            />
-          ) : (
+        {draft.type === 'description' ? (
+          <div className="sm:col-span-2">
+            <label className="text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-label`}>Description / instructions</label>
+            <DescriptionEditor id={`${idPrefix}-label`} value={draft.label}
+              onChange={label => set({ label })} invalid={tried && !draft.label.trim()} />
+          </div>
+        ) : (
+          <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-label`}>
+            {draft.type === 'heading' ? 'Heading text' : 'Question'}
             <input
               id={`${idPrefix}-label`}
               maxLength={300}
@@ -115,8 +111,8 @@ export function QuestionEditor({
               aria-invalid={tried && !draft.label.trim() ? true : undefined}
               placeholder={draft.type === 'heading' ? 'e.g. GCSEs' : 'e.g. How many hours a week do you work?'}
             />
-          )}
-        </label>
+          </label>
+        )}
         <label className="block text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-type`}>
           Field type
           <select
