@@ -1,20 +1,40 @@
-import type { Topic, WeightedKsb } from './catalogApi';
+import type { SourceCurriculum, Topic, WeightedKsb } from './catalogApi';
 import { catalogueFocus } from './catalogControls';
 
-export function CurriculumContent({ topics, ksbs, embedded = false }: {
+function hours(value: string | null | undefined, state?: string) {
+  if (state === 'missing' || value == null) return 'Hours missing';
+  return `${value} planned OTJ hours`;
+}
+
+export function CurriculumContent({ topics, ksbs, sourceCurriculum, embedded = false }: {
   topics: Topic[];
   ksbs: WeightedKsb[];
+  sourceCurriculum?: SourceCurriculum;
   embedded?: boolean;
 }) {
+  const sourceWeeks = new Map((sourceCurriculum?.weeks ?? []).map(week => [week.week, week]));
   const panel = embedded ? 'border-t border-background-200 pt-3'
     : 'rounded-xl border border-background-200 bg-background-50 p-4 sm:p-5';
   return <div className="grid items-start gap-5 lg:grid-cols-2">
     <section className={`min-w-0 space-y-3 ${panel}`}>
       <h3 className="font-semibold">Weekly topics</h3>
-      {topics.length ? topics.map(topic => <details key={topic.id ?? topic.week} className="border-t border-background-200 pt-2">
-        <summary className={`cursor-pointer text-sm font-semibold ${catalogueFocus}`}>Week {topic.week}</summary>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground-700">{topic.content}</p>
-      </details>) : <p className="text-sm text-foreground-600">No weekly topics recorded.</p>}
+      {topics.length ? topics.map(topic => {
+        const week = sourceWeeks.get(topic.week);
+        return <details key={topic.id ?? topic.week} className="border-t border-background-200 pt-2">
+          <summary className={`cursor-pointer text-sm font-semibold ${catalogueFocus}`}>
+            Week {topic.week}{week && <span className="ms-2 font-normal text-foreground-600">· {hours(week.planned_otj_hours, week.hours_state)}</span>}
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground-700">{topic.content}</p>
+          {week && <div className="mt-3 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Component breakdown</p>
+            {week.components.length ? <ul className="space-y-1 text-sm">{week.components.map(component => <li key={component.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-background-100 px-2 py-1.5">
+              <span className="break-words">{component.type.replaceAll('_', ' ')} <span className="text-xs text-foreground-500">({component.source_status})</span></span>
+              <strong className="tabular-nums">{hours(component.planned_otj_hours, component.hours_state)}</strong>
+            </li>)}</ul> : <p className="text-sm text-foreground-600">No active component hours recorded for this week.</p>}
+          </div>}
+        </details>;
+      }) : <p className="text-sm text-foreground-600">No weekly topics recorded.</p>}
     </section>
     <section className={`min-w-0 space-y-3 ${panel}`}>
       <h3 className="font-semibold">Knowledge, skills and behaviours</h3>

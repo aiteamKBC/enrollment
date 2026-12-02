@@ -15,6 +15,7 @@ from datetime import date, datetime, time as time_value
 from hashlib import sha256
 from urllib.parse import unquote, urlsplit
 
+from psycopg import IsolationLevel
 from psycopg.rows import dict_row
 
 from .lms_readonly import LmsReadUnavailable, READER_ROLE, _connect_safely
@@ -25,17 +26,21 @@ SOURCE_PROJECT_ID = 'green-term-97168878'
 SOURCE_BRANCH_ID = 'br-raspy-sky-abvs8lq9'
 SOURCE_DATABASE = 'neondb'
 MAX_COHORT_ROWS = 2_000
+MAX_GROUP_ROWS = 5_000
+MAX_MODULE_ROWS = 5_000
 MAX_WEEK_ROWS = 5_000
+MAX_COMPONENT_ROWS = 50_000
 MAX_KSB_ROWS = 500
+MAX_STANDARD_ROWS = 100
 
 _IDENTIFIER = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$')
 _REQUIRED_COLUMNS = {
-    'programmes': {'programme_id', 'name', 'level', 'description', 'status', 'standard_ref', 'standard_version', 'updated_at'},
+    'programmes': {'programme_id', 'name', 'level', 'description', 'status', 'standard_ref', 'standard_version', 'required_otjh', 'updated_at'},
     'cohorts': {'cohort_id', 'cohort_name', 'programme_id', 'start_date', 'end_date', 'duration_months', 'epa_months', 'apprenticeship_end_date', 'status', 'updated_at'},
     'groups': {'group_id', 'group_name', 'cohort_id', 'programme_id', 'session_week_day', 'session_start_time', 'session_end_time', 'status', 'updated_at'},
-    'modules': {'module_catalogue_id', 'programme_id', 'cohort_id', 'group_id', 'title', 'sessions_number', 'start_date', 'end_date', 'status', 'updated_at'},
+    'modules': {'module_catalogue_id', 'programme_id', 'cohort_id', 'group_id', 'title', 'sessions_number', 'start_date', 'end_date', 'status', 'source_type', 'source_id', 'updated_at'},
     'weeks': {'id', 'module_catalogue_id', 'week_number', 'title', 'display_order', 'status', 'updated_at'},
-    'components': {'id', 'week_id', 'module_catalogue_id', 'status'},
+    'components': {'id', 'week_id', 'module_catalogue_id', 'type', 'expected_otjh', 'status'},
     'ksb_component_mappings': {'component_id', 'standard_ksb_id', 'weight', 'weight_class', 'classification', 'status'},
     'ksb_standard_definitions': {'id', 'standard_ref', 'standard_version', 'ksb_code', 'ksb_type', 'ksb_description', 'updated_at'},
 }
@@ -55,60 +60,68 @@ ORDER BY table_name, ordinal_position
 """
 _PROGRAMME_SQL = """
 SELECT p.programme_id, p.name, p.level, p.description, p.status,
-       p.standard_ref, p.standard_version, p.updated_at
+       p.standard_ref, p.standard_version, p.required_otjh, p.updated_at
 FROM curriculum.programmes p
 WHERE p.programme_id = %s
 LIMIT 2
 """
-_HIERARCHY_SQL = f"""
-SELECT c.cohort_id, c.cohort_name, c.start_date, c.end_date,
+_COHORTS_SQL = f"""
+SELECT c.cohort_id, c.cohort_name, c.programme_id, c.start_date, c.end_date,
        c.duration_months, c.epa_months, c.apprenticeship_end_date,
-       c.status AS cohort_status, c.updated_at AS cohort_updated_at,
-       g.group_id, g.group_name, g.session_week_day, g.session_start_time,
-       g.session_end_time, g.status AS group_status,
-       g.updated_at AS group_updated_at,
-       m.module_catalogue_id, m.title AS module_title, m.sessions_number,
-       m.start_date AS module_start_date, m.end_date AS module_end_date,
-       m.status AS module_status, m.updated_at AS module_updated_at
+       c.status, c.updated_at
 FROM curriculum.cohorts c
-LEFT JOIN curriculum.groups g
-  ON g.cohort_id = c.cohort_id AND g.programme_id = c.programme_id
-LEFT JOIN curriculum.modules m
-  ON m.group_id = g.group_id AND m.cohort_id = c.cohort_id
- AND m.programme_id = c.programme_id
-WHERE c.programme_id = %s AND c.start_date >= %s
-ORDER BY c.start_date, c.cohort_id, g.group_id,
-         m.start_date NULLS LAST, m.module_catalogue_id
+WHERE c.programme_id = %s
+ORDER BY c.start_date NULLS FIRST, c.cohort_id
 LIMIT {MAX_COHORT_ROWS + 1}
 """
+
+_GROUPS_SQL = f"""
+SELECT g.group_id, g.group_name, g.cohort_id, g.programme_id,
+       g.session_week_day, g.session_start_time, g.session_end_time,
+       g.status, g.updated_at
+FROM curriculum.groups g
+WHERE g.programme_id = %s
+ORDER BY g.cohort_id NULLS FIRST, g.group_id
+LIMIT {MAX_GROUP_ROWS + 1}
+"""
+
+_MODULES_SQL = f"""
+SELECT m.module_catalogue_id, m.programme_id, m.cohort_id, m.group_id,
+       m.title, m.sessions_number, m.start_date, m.end_date, m.status,
+       m.source_type, m.source_id, m.updated_at
+FROM curriculum.modules m
+WHERE m.programme_id = %s
+ORDER BY m.cohort_id NULLS FIRST, m.group_id NULLS FIRST,
+         m.start_date NULLS FIRST, m.module_catalogue_id
+LIMIT {MAX_MODULE_ROWS + 1}
+"""
 _WEEKS_SQL = f"""
-WITH selected_modules AS (
-  SELECT m.module_catalogue_id
-  FROM curriculum.modules m
-  JOIN curriculum.cohorts c
-    ON c.cohort_id = m.cohort_id AND c.programme_id = m.programme_id
-  WHERE m.programme_id = %s AND c.start_date >= %s
-    AND c.status IN ('active', 'planned') AND m.status = 'active'
-)
 SELECT w.id, w.module_catalogue_id, w.week_number, w.title,
        w.display_order, w.status, w.updated_at
 FROM curriculum.weeks w
-JOIN selected_modules sm ON sm.module_catalogue_id = w.module_catalogue_id
+JOIN curriculum.modules m ON m.module_catalogue_id = w.module_catalogue_id
 WHERE w.status = 'active'
+  AND m.programme_id = %s
 ORDER BY w.module_catalogue_id, w.display_order, w.week_number, w.id
 LIMIT {MAX_WEEK_ROWS + 1}
+"""
+
+_COMPONENTS_SQL = f"""
+SELECT c.id, c.week_id, c.module_catalogue_id, c.type,
+       c.expected_otjh::text AS expected_otjh, c.status
+FROM curriculum.components c
+JOIN curriculum.weeks w
+  ON w.id = c.week_id AND w.module_catalogue_id = c.module_catalogue_id
+JOIN curriculum.modules m ON m.module_catalogue_id = c.module_catalogue_id
+WHERE m.programme_id = %s AND w.status = 'active'
+ORDER BY c.module_catalogue_id, c.week_id, c.id
+LIMIT {MAX_COMPONENT_ROWS + 1}
 """
 _KSBS_SQL = f"""
 WITH selected_modules AS (
   SELECT DISTINCT m.module_catalogue_id
   FROM curriculum.modules m
-  JOIN curriculum.cohorts c
-    ON c.cohort_id = m.cohort_id AND c.programme_id = m.programme_id
-  JOIN curriculum.groups g
-    ON g.group_id = m.group_id AND g.cohort_id = m.cohort_id
-   AND g.programme_id = m.programme_id AND g.status = 'active'
-  WHERE m.programme_id = %s AND c.start_date >= %s
-    AND c.status IN ('active', 'planned') AND m.status = 'active'
+  WHERE m.programme_id = %s
 ), coverage AS (
   SELECT c.module_catalogue_id, km.standard_ksb_id,
          COUNT(*) AS mapping_count,
@@ -165,6 +178,21 @@ ORDER BY d.ksb_code
 LIMIT {MAX_KSB_ROWS + 1}
 """
 
+_STANDARD_OPTIONS_SQL = f"""
+SELECT d.standard_ref, d.standard_version,
+       COUNT(DISTINCT d.id) AS mapped_ksb_count
+FROM curriculum.modules m
+JOIN curriculum.components c
+  ON c.module_catalogue_id = m.module_catalogue_id AND c.status = 'active'
+JOIN curriculum.ksb_component_mappings km
+  ON km.component_id = c.id AND km.status = 'active'
+JOIN curriculum.ksb_standard_definitions d ON d.id = km.standard_ksb_id
+WHERE m.programme_id = %s
+GROUP BY d.standard_ref, d.standard_version
+ORDER BY d.standard_ref, d.standard_version
+LIMIT {MAX_STANDARD_ROWS + 1}
+"""
+
 
 def _valid_identifier(value):
     return isinstance(value, str) and bool(_IDENTIFIER.fullmatch(value))
@@ -202,14 +230,20 @@ def canonical_fingerprint(value):
 
 def catalogue_query_sql():
     """Expose immutable SQL templates for plan verification tests only."""
-    return (_PROGRAMME_SQL, _HIERARCHY_SQL, _WEEKS_SQL, _KSBS_SQL)
+    return (
+        _PROGRAMME_SQL, _COHORTS_SQL, _GROUPS_SQL, _MODULES_SQL,
+        _WEEKS_SQL, _COMPONENTS_SQL, _STANDARD_OPTIONS_SQL, _KSBS_SQL,
+    )
 
 
-def read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, standard_version):
-    if not all(_valid_identifier(item) for item in (programme_id, standard_ref, standard_version)):
-        raise ValueError('Provide valid LMS catalogue identifiers.')
-    if not isinstance(cohort_start_date, date):
-        raise ValueError('Provide a cohort start date filter.')
+def read_catalogue_snapshot(programme_id, cohort_start_date=None, standard_ref=None, standard_version=None):
+    """Read one complete programme scope; legacy date arguments are ignored."""
+    if not _valid_identifier(programme_id):
+        raise ValueError('Provide a valid LMS Programme ID.')
+    if (standard_ref is None) != (standard_version is None):
+        raise ValueError('Choose both the LMS standard and version.')
+    if standard_ref is not None and not all(_valid_identifier(item) for item in (standard_ref, standard_version)):
+        raise ValueError('Provide valid LMS standard identifiers.')
     if not _source_identity_is_exact():
         raise LmsReadUnavailable('catalogue_source_identity_mismatch')
 
@@ -221,6 +255,9 @@ def read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, stand
     result = None
     try:
         connection.read_only = True
+        # All hierarchy queries must see one source state. A concurrent LMS
+        # edit between SELECTs must never look like a removed child record.
+        connection.isolation_level = IsolationLevel.REPEATABLE_READ
         with connection.cursor(row_factory=dict_row) as cursor:
             def execute(name, sql, params=()):
                 before = time.perf_counter()
@@ -248,23 +285,42 @@ def read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, stand
             if len(programmes) != 1:
                 raise LmsReadUnavailable('catalogue_programme_not_found')
             programme = programmes[0]
-            if programme['standard_ref'] != standard_ref or programme['standard_version'] != standard_version:
-                raise LmsReadUnavailable('catalogue_standard_mismatch')
-            hierarchy = execute('hierarchy', _HIERARCHY_SQL, (programme_id, cohort_start_date))
-            weeks = execute('weekly_topics', _WEEKS_SQL, (programme_id, cohort_start_date))
+            cohorts = execute('cohorts', _COHORTS_SQL, (programme_id,))
+            groups = execute('groups', _GROUPS_SQL, (programme_id,))
+            modules = execute('modules', _MODULES_SQL, (programme_id,))
+            weeks = execute('weekly_topics', _WEEKS_SQL, (programme_id,))
+            components = execute('curriculum_components', _COMPONENTS_SQL, (programme_id,))
+            standard_options = execute('standard_options', _STANDARD_OPTIONS_SQL, (programme_id,))
+            direct_standard = (programme['standard_ref'], programme['standard_version'])
+            option_pairs = {(row['standard_ref'], row['standard_version']) for row in standard_options}
+            if all(direct_standard):
+                resolved_standard = direct_standard
+            elif standard_ref is not None and (standard_ref, standard_version) in option_pairs:
+                resolved_standard = (standard_ref, standard_version)
+            elif len(option_pairs) == 1:
+                resolved_standard = next(iter(option_pairs))
+            else:
+                resolved_standard = (None, None)
             ksbs = execute('module_ksb_coverage', _KSBS_SQL, (
-                programme_id, cohort_start_date, standard_ref, standard_version,
-            ))
+                programme_id, *resolved_standard,
+            )) if all(resolved_standard) else []
             for row in ksbs:
                 if isinstance(row['module_weights'], str):
                     row['module_weights'] = json.loads(row['module_weights'])
                 if not isinstance(row['module_weights'], list):
                     raise LmsReadUnavailable('catalogue_weight_payload_invalid')
-            if len(hierarchy) > MAX_COHORT_ROWS or len(weeks) > MAX_WEEK_ROWS or len(ksbs) > MAX_KSB_ROWS:
+            if (len(cohorts) > MAX_COHORT_ROWS or len(groups) > MAX_GROUP_ROWS
+                    or len(modules) > MAX_MODULE_ROWS or len(weeks) > MAX_WEEK_ROWS
+                    or len(components) > MAX_COMPONENT_ROWS or len(ksbs) > MAX_KSB_ROWS
+                    or len(standard_options) > MAX_STANDARD_ROWS):
                 raise LmsReadUnavailable('catalogue_result_incomplete')
             result = _json_value({
-                'programme': programme, 'hierarchy': hierarchy,
-                'weeks': weeks, 'ksbs': ksbs,
+                'programme': programme, 'cohorts': cohorts, 'groups': groups,
+                'modules': modules, 'weeks': weeks, 'components': components,
+                'ksbs': ksbs, 'standard_options': standard_options,
+                'resolved_standard': {
+                    'standard_ref': resolved_standard[0], 'standard_version': resolved_standard[1],
+                },
             })
     except LmsReadUnavailable:
         raise
@@ -285,7 +341,7 @@ def read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, stand
     payload_bytes = len(json.dumps(result, separators=(',', ':'), ensure_ascii=False).encode('utf-8'))
     metrics = {
         'query_count': len(query_metrics),
-        'data_query_count': 4,
+        'data_query_count': 8 if result['resolved_standard']['standard_ref'] else 7,
         'rows_returned': sum(item['rows'] for item in query_metrics),
         'payload_bytes': payload_bytes,
         'payload_kb': round(payload_bytes / 1024, 2),
@@ -293,7 +349,7 @@ def read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, stand
         'queries': query_metrics,
     }
     warnings = []
-    if metrics['query_count'] != 6:
+    if metrics['query_count'] != metrics['data_query_count'] + 2:
         warnings.append('Unexpected LMS SQL query count.')
     if metrics['payload_bytes'] > 512 * 1024:
         warnings.append('The LMS preview payload is larger than 512 KB.')

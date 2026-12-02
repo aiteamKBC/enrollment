@@ -17,14 +17,28 @@ export type ProgrammeCounts = { cohorts: number; groups: number; scheduled_modul
 export type ProgrammeListRecord = Programme & { counts?: ProgrammeCounts };
 export type Cohort = CatalogRecord & {
   name: string; start_date: string; training_end_date: string; duration_days: number;
-  epa_period: number; epa_unit: string; apprenticeship_end_date: string;
+  epa_period: number | null; epa_unit: string; apprenticeship_end_date: string | null;
   training_duration_months: number | null; apprenticeship_duration_months: number | null;
   automatic_training_end_date: string; training_end_override: string | null; apprenticeship_end_override: string | null;
+  source_status?: string;
 };
 export type Group = CatalogRecord & {
-  cohort_id: string; name: string; coach_id: string | null; weekday: number; start_time: string; end_time: string;
+  cohort_id: string; name: string; coach_id: string | null; weekday: number | null; start_time: string | null; end_time: string | null;
+  source_status?: string;
 };
 export type Topic = { id?: string; week: number; content: string };
+export type CurriculumComponent = {
+  id: string; type: string; source_status: string;
+  planned_otj_hours: string | null; hours_state: 'available' | 'missing';
+};
+export type CurriculumWeek = Topic & {
+  source_status: string; planned_otj_hours: string | null;
+  hours_state: 'available' | 'missing'; components: CurriculumComponent[];
+};
+export type SourceCurriculum = {
+  hours_state?: 'available' | 'incomplete' | 'missing_curriculum';
+  planned_otj_hours?: string | null; week_count?: number; weeks?: CurriculumWeek[];
+};
 export type ModuleRevisionRef = { id: string; number: number };
 export type KsbMappingWeight = {
   total_weight: string; mapping_count: number;
@@ -37,12 +51,16 @@ export type KsbMappingWeight = {
 export type WeightedKsb = Pick<Ksb, 'id' | 'code' | 'description'> & { mapping_weight?: KsbMappingWeight };
 export type PinnedCurriculum = ModuleRevisionRef & {
   name: string; weeks: number; books: number | null; reviews: number | null; lectures: number | null;
-  ksbs: WeightedKsb[]; weekly_topics: Topic[];
+  ksbs: WeightedKsb[]; weekly_topics: Topic[]; source_curriculum?: SourceCurriculum;
 };
 export type CurriculumModule = CatalogRecord & {
   name: string; weeks: number; books: number | null; reviews: number | null; lectures: number | null;
   ksb_ids: string[]; weekly_topics: Topic[];
   ksb_weights?: Record<string, KsbMappingWeight>;
+  source_curriculum?: SourceCurriculum;
+  source_cohort_external_id?: string; source_group_external_id?: string; source_status?: string;
+  source_relationship?: string; lms_source_type?: string; lms_source_id?: string;
+  scheduled_start_date?: string | null; scheduled_end_date?: string | null;
   current_revision: ModuleRevisionRef | null;
 };
 export type Delivery = CatalogRecord & {

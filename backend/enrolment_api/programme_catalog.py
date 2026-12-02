@@ -1,7 +1,6 @@
 import json
 import logging
 import re
-from datetime import date
 from decimal import Decimal
 from functools import partial, wraps
 
@@ -28,6 +27,8 @@ from programme_suitability.catalog_serializers import (
     ModuleCommercialCountsSerializer, ProgrammeListSerializer, ProgrammeSerializer,
 )
 from programme_suitability.catalog_services import staff_members, write_module_content
+from programme_suitability import catalog_sync
+from programme_suitability.catalog_models import CatalogLmsSyncRun
 from programme_suitability.permissions import is_staff
 from enrollment_service.lms_readonly import LmsReadUnavailable
 
@@ -121,17 +122,16 @@ def lms_scope(data):
     unknown = set(data) - allowed
     if unknown:
         raise ValidationError({key: 'This field is not accepted.' for key in sorted(unknown)})
-    try:
-        start = date.fromisoformat(data.get('cohort_start_date', ''))
-    except (TypeError, ValueError) as exc:
-        raise ValidationError({'cohort_start_date': 'Enter a valid cohort start date.'}) from exc
-    values = (
-        data.get('programme_id', '').strip(), start,
-        data.get('standard_ref', '').strip(), data.get('standard_version', '').strip(),
-    )
-    if not all(values[index] for index in (0, 2, 3)):
-        raise ValidationError({'source': 'Programme, standard and standard version are required.'})
-    return values
+    programme_id = (data.get('programme_id') or '').strip()
+    standard_ref = (data.get('standard_ref') or '').strip() or None
+    standard_version = (data.get('standard_version') or '').strip() or None
+    if not programme_id:
+        raise ValidationError({'programme_id': 'Programme ID is required.'})
+    if (standard_ref is None) != (standard_version is None):
+        raise ValidationError({'standard': 'Choose both the standard and version.'})
+    # cohort_start_date is accepted only so an older client can transition; the
+    # full-programme reader never applies it.
+    return programme_id, None, standard_ref, standard_version
 
 
 def find(queryset, pk):
@@ -403,11 +403,8 @@ def lms_import(request):
     fingerprint = data.get('preview_fingerprint', '')
     if not re.fullmatch(r'[0-9a-f]{64}', fingerprint):
         raise ValidationError({'preview_fingerprint': 'Preview the LMS import before approval.'})
-    pricing = data.get('pricing')
-    if not isinstance(pricing, dict):
-        raise ValidationError({'pricing': 'Enter the Enrolment-owned programme pricing before approval.'})
     result = approve_import(
-        fingerprint, *scope, pricing, _actor(request),
+        fingerprint, *scope, data.get('pricing'), _actor(request),
         module_counts=data.get('module_counts'),
         acknowledge_performance_warnings=data.get('acknowledge_performance_warnings') is True,
     )
@@ -430,7 +427,44 @@ def lms_link_status(request, programme_id):
 def lms_check_updates(request, programme_id):
     lms_body(request)
     programme = find(CatalogProgramme.objects.all(), programme_id)
-    return JsonResponse(check_updates(programme))
+    return JsonResponse(catalog_sync.check(programme))
+
+
+@catalog_access
+@require_http_methods(['GET', 'PATCH'])
+def lms_sync_settings(request, programme_id):
+    programme = find(CatalogProgramme.objects.all(), programme_id)
+    setting = catalog_sync.get_setting(programme)
+    if request.method == 'PATCH':
+        data = body(request)
+        if set(data) != {'enabled', 'interval_value', 'interval_unit', 'mode'}:
+            raise ValidationError({'sync': 'Submit enabled, interval value, unit and mode.'})
+        account = getattr(request, 'login_account', None)
+        user = getattr(request, 'user', None)
+        administrator = account.role == 'admin' if account else bool(user and user.is_superuser)
+        if data['mode'] == 'safe_auto' and not administrator:
+            raise CatalogError('Administrator access is required to enable automatic application.', 403)
+        try:
+            setting = catalog_sync.configure(programme, **data)
+        except Exception as exc:
+            from django.core.exceptions import ValidationError as DjangoValidationError
+            if isinstance(exc, DjangoValidationError):
+                raise ValidationError(exc.message_dict) from exc
+            raise
+    last_applied = (CatalogLmsSyncRun.objects.filter(programme=programme, status='success', applied__gt=0)
+                    .order_by('-created_at').values_list('created_at', flat=True).first())
+    runs = CatalogLmsSyncRun.objects.filter(programme=programme).order_by('-created_at')[:20]
+    return JsonResponse({
+        'enabled': setting.enabled, 'interval_value': setting.interval_value,
+        'interval_unit': setting.interval_unit, 'mode': setting.mode,
+        'last_success_at': setting.last_success_at, 'last_applied_at': last_applied,
+        'next_sync_at': setting.next_sync_at,
+        'status': setting.status, 'pending_changes': setting.pending_changes,
+        'last_error': setting.last_error,
+        'history': [{'id': str(run.pk), 'kind': run.kind, 'status': run.status,
+                     'detected': run.detected, 'applied': run.applied,
+                     'error_code': run.error_code, 'created_at': run.created_at} for run in runs],
+    })
 
 
 @catalog_access
@@ -458,6 +492,6 @@ def lms_apply_updates(request, programme_id):
     if type(revision) is not int or revision < 1:
         raise ValidationError({'programme_revision': 'Reload the programme before applying changes.'})
     programme = find(CatalogProgramme.objects.all(), programme_id)
-    return JsonResponse(apply_updates(
+    return JsonResponse(catalog_sync.approve(
         programme, fingerprint, selected, _actor(request), revision, archive_keys=archive_keys,
     ))
