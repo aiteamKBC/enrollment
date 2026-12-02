@@ -5,14 +5,9 @@ import { ModuleTimeline } from '@/features/programme-suitability/your-modules/Mo
 import { useWizard } from '../WizardContext.helpers';
 
 export default function YourModules() {
-  const { userId, isCommercial, ilrSavedAt, radarImpact, radarBoundModules, retryRadarImpact, suitability } = useWizard();
+  const { userId, isCommercial, radarImpact, radarBoundModules, retryRadarImpact, suitability } = useWizard();
   const [state, setState] = useState<{ data?: YourModulesData; error?: string }>({});
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const refresh = () => setRetry(value => value + 1);
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, []);
   useEffect(() => {
     let cancelled = false;
     setState({});
@@ -20,7 +15,7 @@ export default function YourModules() {
       .then(data => { if (!cancelled) setState({ data }); })
       .catch((error: Error) => { if (!cancelled) setState({ error: error.message }); });
     return () => { cancelled = true; };
-  }, [userId, isCommercial, retry, ilrSavedAt, suitability?.state?.selectedProgramme]);
+  }, [userId, isCommercial, retry, suitability?.state?.selectedProgramme]);
   const reload = () => { setRetry(value => value + 1); retryRadarImpact?.(); };
   const retryButton = <button type="button" className="mt-2 rounded-lg border border-purple-300 px-3 py-1 text-sm text-purple-900" onClick={reload}>Retry</button>;
   if (state.error) return <section aria-label="Your Modules"><h2 className="text-xl font-semibold">Your Modules</h2><p role="alert" className="mt-3 text-red-700">{state.error}</p>{retryButton}</section>;

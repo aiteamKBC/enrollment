@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultLayout, layoutForLearner, resolveLayout, visibleSteps } from '@/pages/users/wizard/layout/resolve';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 import { moduleResults, permittedOfferings, type Offering, type YourModulesData } from '../your-modules/model';
@@ -12,6 +12,7 @@ import YourModules from '@/pages/users/wizard/steps/YourModules';
 let data: YourModulesData;
 let impact: ModuleImpact;
 let bound: BoundModule[];
+afterEach(() => vi.useRealTimers());
 const offering = (id: string, moduleId: string, cohortId: string, start: string): Offering => ({
   id, moduleId, cohortId, programmeId: 'programme-uuid', cohortName: cohortId === 'home' ? 'February 2027' : 'October 2026',
   groupName: `Genuine group ${id}`, groupId: `group-${id}`, start, end: '2028-02-20',
@@ -145,7 +146,7 @@ it('renders the actual table and separate delivery bars with no allocation or LM
   expect(screen.getByTestId('offering-social-last')).toHaveTextContent('Extends beyond');
   expect(screen.getByTestId('offering-planning-alternative')).toBeVisible();
   expect(screen.getByTestId('offering-technology-alternative')).toBeVisible();
-  expect(mock.request.mock.calls).toEqual([['/enrolment_api/programme-suitability/apprenticeship/41/your-modules/']]);
+  expect(mock.request).toHaveBeenCalledExactlyOnceWith('/enrolment_api/programme-suitability/apprenticeship/41/your-modules/');
   expect(mock.wizard.setSection).not.toHaveBeenCalled();
   expect(mock.wizard.saveIlr).not.toHaveBeenCalled();
   expect(mock.wizard.saveModules).not.toHaveBeenCalled();
@@ -163,6 +164,53 @@ it('updates from refreshed saved Skills Radar answers without changing programme
   expect(screen.queryByTestId('offering-planning-alternative')).not.toBeInTheDocument();
   expect(screen.queryByTestId('offering-technology-alternative')).not.toBeInTheDocument();
   expect(screen.getByTestId('offering-social-home')).toBeVisible();
+});
+
+it('keeps the loaded step on focus, visibility and ordinary saves, and fetches again on re-entry', async () => {
+  const view = render(<YourModules />);
+  await screen.findByRole('table', { name: '' });
+  fireEvent(window, new Event('focus'));
+  fireEvent(document, new Event('visibilitychange'));
+  fireEvent(window, new Event('online'));
+  mock.wizard.ilrSavedAt = 'new-save';
+  view.rerender(<YourModules />);
+  expect(mock.request).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('offering-social-home')).toBeVisible();
+  expect(screen.queryByText(/Loading Your Modules/)).not.toBeInTheDocument();
+  view.unmount();
+  mock.request.mockResolvedValue({ ...data, programmeName: 'Updated Programme Structure name' });
+  render(<YourModules />);
+  expect(await screen.findByText(/Updated Programme Structure name/)).toBeVisible();
+  expect(mock.request).toHaveBeenCalledTimes(2);
+});
+
+it('preserves verified Potential Prior Learning and alternatives during saving without adding wait messages or timers', async () => {
+  vi.useFakeTimers();
+  mock.wizard.ilrSaving = true;
+  render(<YourModules />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByRole('table', { name: '' })).toBeVisible();
+  expect(screen.getByText('Potential Prior Learning')).toBeVisible();
+  expect(screen.getByTestId('offering-social-first')).toBeVisible();
+  await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
+  expect(screen.getByText('Potential Prior Learning')).toBeVisible();
+  expect(screen.getByTestId('offering-social-first')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText(/waiting for|until saving completes/i)).not.toBeInTheDocument();
+  expect(mock.request).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Loading Your Modules/)).not.toBeInTheDocument();
+});
+
+it('ignores a late response from a step that has already been left', async () => {
+  let finishOldRead!: (value: YourModulesData) => void;
+  mock.request.mockImplementationOnce(() => new Promise(resolve => { finishOldRead = resolve; }));
+  const first = render(<YourModules />);
+  first.unmount();
+  render(<YourModules />);
+  expect(await screen.findByRole('table', { name: '' })).toBeVisible();
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  await act(async () => { finishOldRead({ ...data, programmeName: 'Previous step response' }); });
+  expect(screen.queryByText(/Previous step response/)).not.toBeInTheDocument();
 });
 
 it('keeps individual results accurate when one verified indication opens alternatives for an unavailable module', async () => {

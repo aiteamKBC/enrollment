@@ -198,6 +198,22 @@ class YourModulesTests(TestCase):
                 patch.object(wizard_layout, 'read_version', return_value=None) as saved, \
                 patch.object(wizard_layout, 'read_current') as latest:
             self.assertEqual(published_layout('apprenticeship', 41), (None, None))
-        saved.assert_called_once_with(cursor, 99)
+        saved.assert_called_once_with(cursor, 99, layout_keys=('steps', KEY, 'contractRollout'))
         latest.assert_not_called()
         self.assertTrue(all(sql.startswith('SELECT') for sql, _ in cursor.executed))
+
+    def test_projects_only_programme_definitions_without_loading_unrelated_assessment_snapshots(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.assessment.selected_programme = 'local-programme'
+        self.assessment.configuration = {'programmes': [{'id': 'local-programme', 'catalogueId': str(self.programme.pk)}],
+                                         'unrelatedSnapshot': 'synthetic-large-field' * 1000}
+        self.assessment.save(update_fields=['configuration', 'selected_programme'])
+        with CaptureQueriesContext(connection) as captured:
+            result = self.data()
+        self.assertEqual(result['status'], 'ready')
+        self.assertEqual(result['programmeId'], str(self.programme.pk))
+        query = captured.captured_queries[0]['sql']
+        self.assertIn('programmes', query)
+        self.assertNotIn('"responses"', query)
+        self.assertNotIn('"result"', query)

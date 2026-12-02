@@ -109,18 +109,22 @@ it('exact title offers stay informational, stacked under one academic label with
   expect(within(screen.getByRole('region',{name:'Module scheduling timeline'})).queryByRole('combobox')).toBeNull();
 });
 
-it('refetches on return to focus and includes newly available offerings without polling or a code change', async () => {
+it('keeps schedules on window return and reads new offerings when the step is reopened', async () => {
   const initial=response(); const next=response();
   next.modules[0].offerings.push({...next.modules[0].offerings[0],id:'new-lms-delivery',group:'G3',groupId:'group-3',start:'2028-07-01'});
   next.offeringCount=3;
   vi.mocked(request).mockResolvedValueOnce(initial).mockResolvedValueOnce(next);
-  const { container }=render(<ModuleSchedulingPreview programme={programme} selection={selection} homeCohort={home} scheduleContext={context} />);
+  const { container, unmount }=render(<ModuleSchedulingPreview programme={programme} selection={selection} homeCohort={home} scheduleContext={context} />);
   await waitFor(() => expect(container.querySelectorAll('[data-offering-id]')).toHaveLength(2));
   expect(container.querySelectorAll('[data-offering-id]')).toHaveLength(2);
   fireEvent(window,new Event('focus'));
-  await waitFor(()=>expect(container.querySelectorAll('[data-offering-id]')).toHaveLength(3));
-  expect(container.querySelector('[data-offering-id="new-lms-delivery"]')).not.toBeNull();
   fireEvent(window,new Event('focus')); fireEvent(document,new Event('visibilitychange'));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(container.querySelectorAll('[data-offering-id]')).toHaveLength(2);
+  unmount();
+  const reopened = render(<ModuleSchedulingPreview programme={programme} selection={selection} homeCohort={home} scheduleContext={context} />);
+  await waitFor(()=>expect(reopened.container.querySelectorAll('[data-offering-id]')).toHaveLength(3));
+  expect(reopened.container.querySelector('[data-offering-id="new-lms-delivery"]')).not.toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   expect(vi.mocked(request).mock.calls.every(call=>call.length===1)).toBe(true);
 });

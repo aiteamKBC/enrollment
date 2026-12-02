@@ -19,11 +19,14 @@ const human = (value: string) => ({ draft: 'Draft', invited: 'Awaiting Employer'
   awaiting_provider_signature: 'Awaiting Provider Signature', completed: 'Completed',
   cancelled: 'Cancelled', superseded: 'Superseded' } as Record<string, string>)[value] || value.replaceAll('_', ' ');
 
-export default function ContractAdminPage({ previewData }: { previewData?: { rows: Summary[]; detail: Detail; templates: TemplateOverview } }) {
+export default function ContractAdminPage({ previewData, templateOnly = false, onDirtyChange }: {
+  previewData?: { rows: Summary[]; detail: Detail; templates: TemplateOverview };
+  templateOnly?: boolean; onDirtyChange?: (dirty: boolean) => void;
+}) {
   const preview = Boolean(previewData);
-  const linkedId = !preview && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('contractId') : null;
+  const linkedId = !preview && !templateOnly && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('contractId') : null;
   const initialContractId = linkedId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linkedId) ? linkedId : null;
-  const [tab, setTab] = useState<'contracts' | 'builder'>('contracts');
+  const [tab, setTab] = useState<'contracts' | 'builder'>(templateOnly ? 'builder' : 'contracts');
   const [query, setQuery] = useState(initialContractId || '');
   const [search, setSearch] = useState(initialContractId || '');
   const [status, setStatus] = useState('');
@@ -56,6 +59,10 @@ export default function ContractAdminPage({ previewData }: { previewData?: { row
     if (preview) return;
     setLoading(true); setError('');
     try {
+      if (templateOnly) {
+        setTemplates(await contractRequest<TemplateOverview>('/admin/templates/'));
+        return;
+      }
       const params = new URLSearchParams({ page: String(page), pageSize: '25' });
       if (search) params.set('q', search);
       if (status) params.set('status', status);
@@ -73,7 +80,7 @@ export default function ContractAdminPage({ previewData }: { previewData?: { row
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contracts.'); }
     finally { setLoading(false); }
-  }, [preview, selectedId, page, search, status, needsReview]);
+  }, [preview, templateOnly, selectedId, page, search, status, needsReview]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
     const key = templates?.draft ? `${templates.draft.baseVersion}:${templates.draft.revision}` : '';
@@ -86,6 +93,8 @@ export default function ContractAdminPage({ previewData }: { previewData?: { row
     `${row.id} ${row.learner.name} ${row.learner.id} ${row.organisation.name} ${row.programmeRef || ''}`.toLowerCase().includes(query.toLowerCase())) : rows, [preview, rows, query, status]);
   const selected = detail && detail.id === selectedId ? detail : null;
   const draftDirty = Boolean(content && templates?.draft && JSON.stringify(content) !== JSON.stringify(templates.draft.content));
+  useEffect(() => { onDirtyChange?.(draftDirty); }, [draftDirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const createContract = async (learnerId: number) => {
     if (preview || !templates?.current) return;
     try {
@@ -114,16 +123,17 @@ export default function ContractAdminPage({ previewData }: { previewData?: { row
       await reload();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); }
   };
-  const frame = <div className="cos-admin">
+  const frame = <div className={`cos-admin${templateOnly ? ' cos-admin-template-only' : ''}`}>
     {import.meta.env.DEV && preview ? <div className="cos-admin-preview"><ShieldCheck size={17} /> Fictional contract records · original incomplete Terms source · no database connection or actions</div> : null}
     {tab === 'contracts' ? <><div className="cos-admin-heading"><div><span className="cos-admin-kicker">ENROLMENT WORKSPACE · CONTRACTS</span><h1>Contract of Services</h1><p>Review drafts, resolve corrections and manage approved template versions.</p></div><button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Refresh</button></div>
     <div className="cos-admin-stats"><div><span>Total Contracts</span><strong>{summary.total}</strong></div><div><span>Needs Review</span><strong>{summary.needsReview}</strong></div><div><span>Completed Contracts</span><strong>{summary.completed}</strong></div></div></> : null}
-    <div className="cos-admin-tabs" role="tablist" aria-label="Contract management">
+    {!templateOnly && <div className="cos-admin-tabs" role="tablist" aria-label="Contract management">
       {(['contracts', 'builder'] as const).map(item => <button key={item} type="button" role="tab" aria-selected={tab === item} className={tab === item ? 'active' : ''} onClick={() => { if (tab === 'builder' && item !== 'builder' && draftDirty && !window.confirm('Leave Contract Builder with unsaved changes?')) return; setTab(item); }}>{item === 'contracts' ? 'All Contracts' : 'Contract Builder'}</button>)}
-    </div>
+    </div>}
     {error ? <div className="cos-admin-alert error" role="alert">{error}</div> : null}
     {notice ? <div className="cos-admin-alert" role="status">{notice}</div> : null}
-    {loading ? <div className="cos-admin-card">Loading contracts…</div> : null}
+    {loading ? <div className="cos-admin-card">{templateOnly ? 'Loading contract template…' : 'Loading contracts…'}</div> : null}
+    {templateOnly && error ? <button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Retry contract template</button> : null}
     {!loading && tab === 'contracts' ? <div className="cos-admin-grid">
       <section className="cos-admin-card"><div className="cos-admin-card-head"><h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span></div>
         <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} />
@@ -137,5 +147,5 @@ export default function ContractAdminPage({ previewData }: { previewData?: { row
     {!loading && tab === 'builder' ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={action} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
     {pdfUrl ? <div className="cos-admin-pdf-overlay" role="dialog" aria-modal="true" aria-label={`${pdfLabel} preview`}><div className="cos-admin-pdf-viewer" id="cos-admin-pdf-viewer"><div className="cos-admin-pdf-toolbar"><strong>{pdfLabel}</strong><button type="button" onClick={() => setPdfPage(value => Math.max(1, value - 1))}>Previous page</button><span>Page {pdfPage}</span><button type="button" onClick={() => setPdfPage(value => value + 1)}>Next page</button><button type="button" onClick={() => setPdfZoom(value => Math.max(50, value - 25))}>−</button><span>{pdfZoom}%</span><button type="button" onClick={() => setPdfZoom(value => Math.min(200, value + 25))}>+</button><button type="button" onClick={() => void document.getElementById('cos-admin-pdf-viewer')?.requestFullscreen()}>Full screen</button><a href={pdfUrl} download="contract.pdf">Download</a><button type="button" onClick={() => setPdfUrl('')}>Close</button></div><iframe title={pdfLabel} src={`${pdfUrl}#page=${pdfPage}&zoom=${pdfZoom}`} /></div></div> : null}
   </div>;
-  return preview ? frame : <AdminPage title="Contracts" subtitle="Contract of Services" icon="ri-file-text-line" heroTitle="Contract management" heroBlurb="Drafts, correction review and approved template versions in one place." compact>{frame}</AdminPage>;
+  return preview || templateOnly ? frame : <AdminPage title="Contracts" subtitle="Contract of Services" icon="ri-file-text-line" heroTitle="Contract management" heroBlurb="Drafts, correction review and approved template versions in one place." compact>{frame}</AdminPage>;
 }

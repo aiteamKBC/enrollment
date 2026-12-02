@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { SAFEGUARDING_URL } from '@/api/wizardInclusion';
 import { formatSystemTimestamp } from '@/lib/format';
@@ -25,16 +24,6 @@ export default function Inclusion() {
   const { checking, error, refresh } = inclusionCheck;
   const status = draft.inclusion;
   const done = Boolean(status?.completed);
-
-  // Back from the Safeguarding tab: look again, unless a look is under way.
-  useEffect(() => {
-    if (done) return;
-    const onReturn = () => {
-      if (document.visibilityState === 'visible' && !checking) refresh();
-    };
-    document.addEventListener('visibilitychange', onReturn);
-    return () => document.removeEventListener('visibilitychange', onReturn);
-  }, [done, checking, refresh]);
 
   const respondedOn = status?.respondedAt
     ? formatSystemTimestamp(status.respondedAt, { day: 'numeric', month: 'short', year: 'numeric' })

@@ -8,7 +8,7 @@ import {
   type InitialAssessmentSubject,
 } from '@/api/bksb';
 import { formatSystemTimestamp } from '@/lib/format';
-import { btnPrimary } from '../../components/ui';
+import { btnPrimary, btnSecondary } from '../../components/ui';
 import { useWizard } from '../WizardContext.helpers';
 import { useText } from '../layout/textsContext';
 import { StepHeading } from './fields';
@@ -108,20 +108,6 @@ export default function InitialAssessments() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Returning from a BKSB tab is the normal sync trigger. Opening a link never
-  // marks a card complete; the backend reads the provider session/result here.
-  useEffect(() => {
-    const onReturn = () => {
-      if (document.visibilityState === 'visible' && !loading) void refresh({ preserveError: true, background: true });
-    };
-    document.addEventListener('visibilitychange', onReturn);
-    window.addEventListener('pageshow', onReturn);
-    return () => {
-      document.removeEventListener('visibilitychange', onReturn);
-      window.removeEventListener('pageshow', onReturn);
-    };
-  }, [loading, refresh]);
-
   const bySubject = useMemo(() => new Map(assessments.map((item) => [item.subject, item])), [assessments]);
 
   const reserveTab = () => {
@@ -161,6 +147,9 @@ export default function InitialAssessments() {
       {learner && <FinalStepHeader title={t('block.initialAssessments.title')} />}
       <div className={learner ? styles.informationPanel : undefined}>
         {!learner && <StepHeading title={t('block.initialAssessments.title')} />}
+        <button type="button" className={btnSecondary} disabled={loading} onClick={() => void refresh()}>
+          Refresh assessment status
+        </button>
         <h3 className="mt-5 text-[15px] font-semibold text-foreground-900">{t('block.initialAssessments.what')}</h3>
         <p className="mt-1 text-[13px] leading-relaxed text-foreground-700">
           {t('block.initialAssessments.whatBody')}

@@ -222,13 +222,16 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(screen.getAllByText('Not Started')).toHaveLength(2);
   });
 
-  it('keeps the existing cards and hides transient errors on a return-to-tab refresh', async () => {
+  it('does not refresh on window return and supports explicit status checks', async () => {
     renderStep();
     expect(await screen.findByRole('button', { name: 'Start Maths Assessment' })).toBeInTheDocument();
     await waitFor(() => expect(fetchInitialAssessments).toHaveBeenCalledTimes(1));
-    fetchInitialAssessments.mockRejectedValueOnce(new Error('temporary refocus failure'));
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    fireEvent(window, new Event('focus'));
+    fireEvent(window, new Event('pageshow'));
+    expect(fetchInitialAssessments).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh assessment status' }));
     await waitFor(() => expect(fetchInitialAssessments).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: 'Start Maths Assessment' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

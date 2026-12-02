@@ -1,5 +1,5 @@
 import { ddmmToIso, ageFromDob, WizardContext, useWizard, type WizardContextValue } from './WizardContext.helpers';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   fetchExtendedIlr,
   peekExtendedIlr,
@@ -311,12 +311,8 @@ export function WizardProvider({
         }));
       });
     };
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', onVisible); };
+    return () => { cancelled = true; };
   }, [layoutSettled, contractStepVisible, layoutOverride, userId]);
   const completed = useMemo(() => steps.map(step => Boolean(completedBySlug[step.slug])), [steps, completedBySlug]);
   // The assessment endpoint owns its saved configuration snapshot. A missing
@@ -327,7 +323,7 @@ export function WizardProvider({
     steps.some(step => step.slug === 'programme-suitability'));
   const suitability = useSuitability(kindForSeed, userId, loadSuitability, publishedVersion,
     ['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) || layout.programmeSuitability?.enabled === false);
-  const modules = useModulesConfiguration(kindForSeed, userId, Boolean(suitability.selectionConfirmed || suitability.state?.selectedProgramme || suitability.status === 'SUBMITTED'), publishedVersion);
+  const modules = useModulesConfiguration(kindForSeed, userId, Boolean(suitability.selectionConfirmed || suitability.state?.selectedProgramme || suitability.status === 'SUBMITTED'), publishedVersion, false);
   const apmStaffReview = isApmStaffReview(readOnlyLearnerSteps, board.programme.name || '', suitability.state);
   // Unconfirmed staff reviews cannot use the learner modules endpoint (which
   // requires confirmation and may pin a snapshot). Read published metadata only.
@@ -343,7 +339,7 @@ export function WizardProvider({
     if (!modules.data) return;
     moduleServerLoaded.current = true;
     moduleRevisionRef.current = modules.data.selectionRevision ?? 0;
-    // A focus refresh may acknowledge another tab; keep this tab's unsaved edits.
+    // A step-entry refresh may acknowledge another tab; keep unsaved edits.
     if (moduleEditRef.current !== moduleSavedEditRef.current) return;
     const saved = modules.data.savedSelection ?? undefined;
     setSavedModuleChoice(saved);
@@ -458,8 +454,9 @@ export function WizardProvider({
     configuration: layout.programmeModules, configurationVersion: publishedVersion,
     selectedProgramme: suitability.state?.selectedProgramme || 'APM_L4', savedSelection: null,
   } : null), [radarModulesData, layout.programmeModules, publishedVersion, suitability.state?.selectedProgramme]);
+  const [catalogueRetry, setCatalogueRetry] = useState(0);
   const radarCatalogue = useCatalogue(Boolean(layout.skillsRadarCatalogues) && hydrated, kind, userId, programmeName,
-    catalogueModules, radarModulesError, !layoutSettled || (Boolean(layout.skillsRadarCatalogues) && !hydrated));
+    catalogueModules, radarModulesError, !layoutSettled || (Boolean(layout.skillsRadarCatalogues) && !hydrated), catalogueRetry);
   const managedRadar = radarCatalogue.enabled && !(radarCatalogue.data && !radarCatalogue.data.catalogue);
   const radarGrouping = useMemo(() => managedRadar ? radarCatalogue.grouping : pcpRadar ? resolvePcpRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
     modules.data, radarProfile.programme === programmeName ? radarProfile.error || modules.error : modules.error) : mmRadar ? resolveMmRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
@@ -472,14 +469,13 @@ export function WizardProvider({
   useEffect(() => {
     if (!impactEnabled) return;
     const reload = () => setImpactRetry(value => value + 1);
-    window.addEventListener('focus', reload);
     window.addEventListener(SCREENING_RULE_CHANGED, reload);
     return () => {
-      window.removeEventListener('focus', reload);
       window.removeEventListener(SCREENING_RULE_CHANGED, reload);
     };
   }, [impactEnabled]);
-  const impactKey = `${kind}:${userId}:${ilrSavedAt}:${impactRetry}`;
+  // Ordinary saves must not restart the wizard's readiness checks.
+  const impactKey = `${kind}:${userId}:${programmeName}:${impactRetry}`;
   const [impactResult, setImpactResult] = useState<{ key: string; data: ModuleImpact | null; error: string }>({ key: '', data: null, error: '' });
   useEffect(() => {
     if (!impactEnabled) return;
@@ -492,6 +488,14 @@ export function WizardProvider({
   const impactSettled = !impactEnabled || impactResult.key === impactKey;
   const radarImpact = impactEnabled && impactSettled ? impactResult.data : null;
   const radarImpactError = impactEnabled && impactSettled ? impactResult.error : '';
+  const learningRefreshRef = useRef(() => {});
+  learningRefreshRef.current = () => {
+    // Configuration reads already in flight can finish on the first entry.
+    if (modules.data || modules.error) modules.retry();
+    if (radarCatalogue.enabled && !radarCatalogue.loading) setCatalogueRetry(value => value + 1);
+    if (impactEnabled) setImpactRetry(value => value + 1);
+  };
+  const refreshLearningStep = useCallback(() => learningRefreshRef.current(), []);
   const effectiveRadarIds = useMemo(() => {
     if (radarGrouping?.status !== 'ready' || !impactSettled) return undefined;
     const selectedProgramme = (apmStaffReview ? radarModulesData : modules.data)?.selectedProgramme;
@@ -637,6 +641,7 @@ export function WizardProvider({
         radarImpact, modules.data?.selectedProgramme, draft.skillsRadar.standardId ?? '') : [],
       radarImpactError,
       retryRadarImpact: () => setImpactRetry((value) => value + 1),
+      refreshLearningStep,
       importPlrPdf: (file, enteredUln, signal) => {
         if (!canEditUln || draft.plr.loadError) return Promise.reject(new Error('PLR import is not available right now.'));
         const target = `${kind}/${userId}`;

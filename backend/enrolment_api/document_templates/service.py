@@ -74,7 +74,9 @@ def current_versions():
     result = {key: reference(seed(key)) for key in seeds()['templates']}
     if ready():
         latest_number = TemplateVersion.objects.filter(template_id=OuterRef('template_id')).order_by('-number').values('number')[:1]
-        for version in TemplateVersion.objects.filter(number=Subquery(latest_number)):
+        # Other editors (including Contract of Services) share this storage,
+        # but own different content schemas and must use their own readers.
+        for version in TemplateVersion.objects.filter(number=Subquery(latest_number), document_key__in=seeds()['templates']):
             result[version.template_id] = reference(version.content, version)
     return result
 
@@ -82,7 +84,7 @@ def current_versions():
 def index():
     available = ready()
     current = current_versions()
-    drafts = {row.template_id: row for row in TemplateDraft.objects.all()} if available else {}
+    drafts = {row.template_id: row for row in TemplateDraft.objects.filter(document_key__in=seeds()['templates'])} if available else {}
     result = []
     for identifier in sorted(set(current) | set(drafts)):
         published = current.get(identifier); draft = drafts.get(identifier)

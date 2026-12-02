@@ -8,6 +8,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError, connections
+from django.db.models.fields.json import KeyTransform
 from django.http import JsonResponse
 from django.utils import timezone
 
@@ -66,12 +67,14 @@ def unavailable(message, version=None):
 def published_layout(kind, learner_id):
     from enrolment_api.wizard_layout import CONN, effective_layout
     with connections[CONN].cursor() as cursor:
-        current = effective_layout(cursor, kind, learner_id)
+        current = effective_layout(cursor, kind, learner_id, layout_keys=('steps', KEY, 'contractRollout'))
     return (current[0], current[1]) if current else (None, None)
 
 
 def learner_data(kind, learner_id, today=None):
-    row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+    row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
+        programme_definitions=KeyTransform('programmes', 'configuration'),
+    ).only('selected_programme', 'selection_confirmed_at').first()
     if not row or not row.selection_confirmed_at or not row.selected_programme:
         return unavailable('Confirm your programme in Programme Suitability before viewing Your Modules.')
     version, layout = published_layout(kind, learner_id)
@@ -81,7 +84,7 @@ def learner_data(kind, learner_id, today=None):
     if snapshot.get('format') != 1:
         return unavailable('The published Programme Structure snapshot is unavailable. Please contact admissions.', version)
     # Assessment recommendation and mutable live catalogue names never determine identity.
-    definition = next((p for p in row.configuration.get('programmes', []) if p['id'] == row.selected_programme), {})
+    definition = next((p for p in (row.programme_definitions or []) if p['id'] == row.selected_programme), {})
     explicit = str(definition.get('catalogueId') or row.selected_programme)
     code = PROGRAMME_CODES.get(row.selected_programme)
     matches = [p for p in snapshot['programmes'] if explicit in (p['id'], p['code'])]

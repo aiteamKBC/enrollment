@@ -55,6 +55,21 @@ def cv_step(layout):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_projected_layout_keeps_assignment_precedence_and_uses_bound_json_keys(self):
+        keys = ('steps', 'yourModulesCatalogue', 'contractRollout')
+        for assignment, expected in [((9, 8, 7), 9), ((None, 8, 7), 8), ((None, None, 7), 7)]:
+            with self.subTest(assignment=assignment):
+                layout = {'steps': [], 'yourModulesCatalogue': {'format': 1}, 'contractRollout': None}
+                cursor = FakeCursor([assignment, (True,), (expected, layout, None, None, 'default', None, None, 'apprenticeship', False)])
+                with patch.object(wl, 'read_current') as latest:
+                    result = wl.effective_layout(cursor, 'apprenticeship', 41, layout_keys=keys)
+                self.assertEqual(result[:2], (expected, layout))
+                latest.assert_not_called()
+                sql, params = cursor.executed[-1]
+                self.assertIn('jsonb_build_object(', sql)
+                self.assertEqual(params, [value for key in keys for value in (key, key)] + [expected])
+                self.assertTrue(all(sql.startswith('SELECT') for sql, _ in cursor.executed))
+
     def test_contract_rollout_keeps_historical_default_and_explicit_assignment(self):
         current = (27, {'steps': [], 'contractRollout': {'minLearnerId': 1612,
                                                         'legacyVersion': 26}}, None, None)

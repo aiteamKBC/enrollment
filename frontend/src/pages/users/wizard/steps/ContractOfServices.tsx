@@ -42,11 +42,6 @@ export default function ContractOfServices() {
   }, [isCommercial, userId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => {
-    const onReturn = () => { if (document.visibilityState === 'visible') void refresh(); };
-    document.addEventListener('visibilitychange', onReturn);
-    return () => document.removeEventListener('visibilitychange', onReturn);
-  }, [refresh]);
 
   const act = async (action: 'send' | 'resend' | 'copy') => {
     setBusy(true);

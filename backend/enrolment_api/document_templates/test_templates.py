@@ -161,9 +161,11 @@ class TemplateWorkflowTests(TestCase):
 
     def test_all_templates_listed_with_category_and_status(self):
         result = self.payload(self.request(views.templates))
-        self.assertEqual(len(result['results']), 8)
+        static = [row for row in result['results'] if not row.get('dynamic')]
+        self.assertEqual(len(static), 8)
+        self.assertTrue(any(row['templateId'] == 'suitability-rpl-report' and row.get('dynamic') for row in result['results']))
         self.assertFalse(result['setupRequired'])
-        self.assertTrue(all(r['publishedVersion']['number'] == 0 for r in result['results']))
+        self.assertTrue(all(r['publishedVersion']['number'] == 0 for r in static))
 
     def test_admin_only_and_csrf_enforced_for_new_writes(self):
         self.assertEqual(self.request(views.templates, staff=False).status_code, 403)
@@ -209,7 +211,9 @@ class TemplateWorkflowTests(TestCase):
         saved = self.save(seed('ilr'))
         preview = self.payload(self.request(views.preview, 'POST', {'revision': saved['revision']}, identifier='ilr'))
         self.assertTrue(preview['sample']); self.assertTrue(preview['previewToken'])
-        self.assertGreater(len(preview['missingFields']), 0)
+        # The current ILR fixture supplies all sample fields; missing learner
+        # data is exercised separately by the real-data binding tests.
+        self.assertEqual(preview['missingFields'], [])
         self.assertEqual(IssuedTemplate.objects.count(), 0)
         self.assertEqual(RenderHistory.objects.count(), 0)
 
@@ -420,7 +424,11 @@ class TemplateWorkflowTests(TestCase):
                 after = source._serialize_form(review, self.learner, None)
                 self.assertEqual(after['answers'], signed['answers']); self.assertEqual(after['template']['id'], first['id'])
                 with patch.object(source, '_lookup', return_value=(self.learner, review, None, None)):
-                    refused = self.request(inspect.unwrap(source.enrolment_review_form), 'PATCH', {'answers': {}},
+                    # The review body now explicitly requires a platform staff
+                    # actor before evaluating its signed-content lock.
+                    request = self.factory.patch('/synthetic-review/', data=json.dumps({'answers': {}}), content_type='application/json')
+                    request.login_account = SimpleNamespace(role='admin')
+                    refused = inspect.unwrap(source.enrolment_review_form)(request,
                         kind='apprenticeship', pk=self.learner.pk, event_key=review.event_key)
                     self.assertEqual(refused.status_code, 409)
                 archived = RenderHistory.objects.get(issue__source_id=str(review.pk), issue__document_key=key).payload
