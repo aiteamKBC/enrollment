@@ -11,9 +11,9 @@ import {
 } from '@/api/apprenticeshipApplication';
 import { isRecordedPath } from '@/lib/activityTrail';
 import routes from '@/router/config';
-import { defaultLayout, resolveLayout } from './layout/resolve';
+import { defaultLayout, itemLabel, resolveLayout } from './layout/resolve';
 import type { EligibilityLayout } from './layout/types';
-import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, UNKNOWN_POSTCODE } from './form';
+import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYMENT_RESTRICTION_ERROR, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, UNKNOWN_POSTCODE } from './form';
 import { formSections, toPayload } from './form';
 import { WORKPLACE_LABELS } from '@/api/apprenticeshipApplication';
 
@@ -64,6 +64,31 @@ it('renders Markdown in a published description block without showing formatting
   expect(screen.getByRole('heading', { name: 'Representative information' })).toBeInTheDocument();
   expect(screen.getByText('accurate details', { selector: 'strong' })).toBeInTheDocument();
   expect(screen.queryByText(/### \*\*/)).not.toBeInTheDocument();
+});
+
+it('shows a conditional description only for its configured employment answers', async () => {
+  const layout = defaultLayout();
+  layout.sections.find(section => section.slug === 'employment')!.items.push({
+    key: 'cf_employment_guidance', builtin: false, hidden: false, type: 'description',
+    label: 'Employment guidance for applicants',
+    condition: { mode: 'any', rules: [
+      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+      { field: 'employmentStatus', operator: 'is', value: 'Not in paid employment, looking for work and available to start work' },
+      { field: 'employmentStatus', operator: 'is', value: 'Not in paid employment, not looking for work and/or not available to start work' },
+    ] },
+  });
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  fillPersonalDetails();
+  next();
+  await screen.findByText(/^Section 2 of/);
+  const guidance = () => screen.queryByText('Employment guidance for applicants');
+  expect(guidance()).not.toBeInTheDocument();
+  const status = screen.getByLabelText(/Your Employment Status/);
+  fireEvent.change(status, { target: { value: 'Self employment' } });
+  expect(guidance()).toBeInTheDocument();
+  fireEvent.change(status, { target: { value: 'In paid employment' } });
+  expect(guidance()).not.toBeInTheDocument();
 });
 
 function fillPersonalDetails(programme = 'Marketing Manager Level 6') {
@@ -494,11 +519,8 @@ it('allows Previous and return to Employment so a restricted applicant can corre
   await heading('Residency');
 });
 
-it.each(['missing', 'hidden'] as const)('shows the exact linked restriction notice in a published layout with a %s notice', async state => {
+it('shows the exact linked restriction notice in the standard form', async () => {
   const layout = defaultLayout();
-  const employment = layout.sections.find(section => section.slug === 'employment')!;
-  if (state === 'missing') employment.items = employment.items.filter(item => item.key !== 'note.employmentRequirements');
-  else employment.items.find(item => item.key === 'note.employmentRequirements')!.hidden = true;
   vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 3 });
   await open();
   fillPersonalDetails(); next();
@@ -519,6 +541,25 @@ it.each(['missing', 'hidden'] as const)('shows the exact linked restriction noti
   expect(screen.getByLabelText(/Employer Representative Email/)).toHaveAttribute('aria-invalid', 'true');
   fillEmployment(); next();
   await heading('Residency');
+});
+
+it.each(['missing', 'hidden'] as const)('keeps a %s employment notice removed after resolving a published layout', async state => {
+  const layout = defaultLayout();
+  const employment = layout.sections.find(section => section.slug === 'employment')!;
+  if (state === 'missing') employment.items = employment.items.filter(item => item.key !== 'note.employmentRequirements');
+  else employment.items.find(item => item.key === 'note.employmentRequirements')!.hidden = true;
+  const resolved = resolveLayout(layout);
+  const notice = resolved.sections.find(section => section.slug === 'employment')!.items.find(item => item.key === 'note.employmentRequirements')!;
+  expect(notice.hidden).toBe(true);
+  expect(itemLabel(resolved, notice)).toBe('Information: apprenticeship employment requirements');
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 3 });
+  await open();
+  fillPersonalDetails(); next();
+  await heading('Employment');
+  fireEvent.change(screen.getByLabelText(/Your Employment Status/), { target: { value: 'Self employment' } });
+  expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  expect(screen.getByText(EMPLOYMENT_RESTRICTION_ERROR)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Continue/ })).toBeDisabled();
 });
 
 it('shows where a postcode in England is, and says nothing under any other postcode', async () => {

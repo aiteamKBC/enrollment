@@ -242,6 +242,8 @@ export default function ApprenticeshipApplicationPage() {
   const section = sections[index];
   const last = index === sections.length - 1;
   const employmentRestricted = index >= employmentStep && isEmploymentRestricted(answers.employmentStatus);
+  const employmentNoticeVisible = section.items.some(item =>
+    item.kind === 'note' && item.key === EMPLOYMENT_REQUIREMENTS_NOTICE_KEY && isNoteShown(item, answers));
   const percent = Math.round(((index + 1) / sections.length) * 100);
   const SectionIcon = section.icon;
 
@@ -411,6 +413,7 @@ export default function ApprenticeshipApplicationPage() {
                 return <h3 key={item.key} className="border-b border-foreground-200 pb-1.5 pt-4 text-[16px] font-semibold text-foreground-900">{item.text}</h3>;
               }
               if (item.kind === 'description') {
+                if (!isShown(item, answers)) return null;
                 return <div key={item.key} className="py-2.5"><RichText source={item.text}
                   classes={{ container: 'space-y-3 text-[13px] leading-relaxed text-foreground-600', heading: 'text-[16px] font-semibold text-foreground-900', subheading: 'text-[14px] font-semibold text-foreground-900', paragraph: '', list: 'list-disc space-y-1 pl-6', link: 'text-primary-600 hover:underline break-words' }} />
                 </div>;
@@ -485,6 +488,9 @@ export default function ApprenticeshipApplicationPage() {
             <p>Please contact our Admissions Team at <a href={`mailto:${EMPLOYMENT_CONTACT_EMAIL}`}>{EMPLOYMENT_CONTACT_EMAIL}</a>.</p>
           </div>}
           {submitError && <p className={styles.alert} role="alert">{submitError}</p>}
+          {employmentRestricted && !employmentNoticeVisible && (
+            <p id="employment-restriction-message" className={styles.error}>{EMPLOYMENT_RESTRICTION_ERROR}</p>
+          )}
 
           <div className={styles.actions}>
             {index > 0 && (
@@ -497,7 +503,9 @@ export default function ApprenticeshipApplicationPage() {
               className={styles.primary}
               disabled={submitting || verifyingEmployer || employmentRestricted}
               aria-busy={submitting || verifyingEmployer}
-              aria-describedby={employmentRestricted ? EMPLOYMENT_REQUIREMENTS_NOTICE_KEY : undefined}
+              aria-describedby={employmentRestricted
+                ? employmentNoticeVisible ? EMPLOYMENT_REQUIREMENTS_NOTICE_KEY : 'employment-restriction-message'
+                : undefined}
             >
               {verifyingEmployer ? 'Verifying postcode…' : last ? (submitting ? 'Submitting…' : 'Submit application') : 'Continue'}
               <ArrowRight aria-hidden="true" />

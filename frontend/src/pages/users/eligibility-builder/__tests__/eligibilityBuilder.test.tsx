@@ -158,6 +158,29 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('lets an admin attach an employment answer rule to a description and publish it', async () => {
+    const layout = defaultLayout();
+    layout.sections.find(section => section.slug === 'employment')!.items.push({
+      key: 'cf_employment_guidance', builtin: false, hidden: false,
+      type: 'description', label: 'Employment guidance',
+    });
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Employment' }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit Employment guidance/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only show this description when display rules match' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    await publish();
+    const saved = publishedLayout().sections.flatMap(section => section.items)
+      .find(entry => entry.key === 'cf_employment_guidance');
+    expect(saved?.condition).toMatchObject({ mode: 'all', rules: [
+      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+    ] });
+  });
+
   it('summarises long descriptions and offers Markdown formatting while editing', async () => {
     const layout = defaultLayout();
     const body = '### **Representative information**\n\nPlease provide accurate details for the authorised representative.';

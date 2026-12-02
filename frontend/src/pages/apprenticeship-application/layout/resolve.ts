@@ -23,16 +23,14 @@ function placeEmploymentDeclarationLast(items: EligibilityItem[]): EligibilityIt
   return without;
 }
 
-/** Keep the restriction notice immediately below Employment Status, even for
- * layouts published before the notice was added or reordered. */
+/** Keep the restriction notice immediately below Employment Status while
+ * preserving whether an admin removed it from the published layout. */
 function placeEmploymentNoticeAfterStatus(items: EligibilityItem[]): EligibilityItem[] {
   const status = items.find(item => item.builtin && item.key === 'employmentStatus');
-  if (!status) return items;
   const notice = items.find(item => item.builtin && item.key === 'note.employmentRequirements');
+  if (!status || !notice) return items;
   const without = items.filter(item => item !== notice);
-  without.splice(without.indexOf(status) + 1, 0, {
-    ...notice, key: 'note.employmentRequirements', builtin: true, hidden: false,
-  });
+  without.splice(without.indexOf(status) + 1, 0, notice);
   return without;
 }
 
@@ -258,7 +256,9 @@ export function itemLabel(layout: EligibilityLayout, item: EligibilityItem): str
   if (!item.builtin) return item.label?.trim() || (item.type === 'heading' ? 'Untitled heading' : item.type === 'description' ? 'Untitled description' : 'Untitled question');
   const def = BUILTIN_ITEMS[item.key];
   if (!def) return item.key;
-  if (def.kind === 'note') return 'Information: employer representative';
+  if (def.kind === 'note') return item.key === 'note.employmentRequirements'
+    ? 'Information: apprenticeship employment requirements'
+    : 'Information: employer representative';
   return textFor(layout.texts, `${item.key}.label`);
 }
 

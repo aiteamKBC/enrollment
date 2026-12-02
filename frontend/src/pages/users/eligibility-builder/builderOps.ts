@@ -116,7 +116,7 @@ export function saveCustomQuestion(
     optionLabels: draft.type === 'yesno' ? draft.optionLabels : undefined,
     helpText: !contentOnly ? draft.helpText || undefined : undefined,
     required: contentOnly ? false : draft.required,
-    condition: contentOnly ? null : draft.condition,
+    condition: draft.type === 'heading' ? null : draft.condition,
     screeningRule: !contentOnly ? draft.screeningRule : null,
   };
   if (key) return { layout: updateItem(layout, key, fields), key };

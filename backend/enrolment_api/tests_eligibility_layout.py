@@ -475,6 +475,22 @@ class NormalizeLayoutTests(SimpleTestCase):
         with self.assertRaisesMessage(LayoutError, "no longer offers: Maybe"):
             el.normalize_layout(unknown, None)
 
+    def test_description_keeps_a_display_rule_without_answer_storage(self):
+        condition = {"mode": "any", "rules": [
+            {"field": "employmentStatus", "operator": "is", "value": value}
+            for value in ef.EMPLOYMENT_STATUSES[1:]
+        ]}
+        raw = with_items(standard_layout(), "employment",
+                         custom("Employment guidance", "description", key="new_guidance", condition=condition))
+        saved, columns = el.normalize_layout(raw, None)
+        guidance = item(saved, "cf_employment_guidance")
+        self.assertEqual(guidance["condition"], condition)
+        self.assertNotIn("column", guidance)
+        self.assertFalse(guidance["required"])
+        self.assertNotIn("custom_employment_guidance", columns)
+        republished, _ = el.normalize_layout(saved, saved)
+        self.assertEqual(item(republished, "cf_employment_guidance")["condition"], condition)
+
     def test_removing_an_answer_a_condition_relies_on_is_refused(self):
         raw = with_items(standard_layout(), "personal-details",
                          custom("Why marketing?", key="new_b", condition={"field": "programme", "values": ["Marketing Manager Level 6"]}))

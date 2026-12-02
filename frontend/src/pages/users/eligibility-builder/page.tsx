@@ -301,15 +301,6 @@ export default function EligibilityBuilderPage() {
                     : 'Copying opens the selected version in the editor without saving it. The live form stays unchanged until you publish.'}
               </p>
             </div>
-            {(draftId !== null || copiedFromVersion !== null || dirty || !version) && <p className="mt-3 text-[12px] text-foreground-500" aria-live="polite">
-              {draftId !== null && <span className="mr-2 font-medium text-primary-700">Editing saved draft · </span>}
-              {draftId === null && copiedFromVersion !== null && <span className="mr-2 font-medium text-primary-700">Editing unsaved copy · </span>}
-              {dirty ? (
-                <span className="font-medium text-amber-700"><AppIcon className="ri-edit-circle-line mr-1 inline" />You have unpublished changes.</span>
-              ) : !version ? (
-                'Showing the standard form — nothing has been published from the builder yet.'
-              ) : null}
-            </p>}
             <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
               <SectionList
                 layout={layout}
@@ -806,7 +797,6 @@ function PublishDialog({ layout, publishing, onCancel, onConfirm }: { layout: El
           Everyone who opens the form from now on sees these changes. Applications already submitted are not changed;
           anyone part-way through is asked to check their answers before submitting.
         </p>
-        <p className="mt-3 text-[12px] text-foreground-600">New question answers will be saved in the application answers record.</p>
         {issues.length > 0 && (
           <ul role="alert" className="mt-3 list-disc space-y-0.5 rounded-lg border border-red-200 bg-red-50 py-2 pl-7 pr-3 text-[12px] text-red-700">
             {issues.map((issue) => <li key={issue}>{issue}</li>)}

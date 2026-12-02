@@ -9,11 +9,12 @@ type Rules = { mode: 'all' | 'any'; rules: EligibilityConditionRule[] };
 
 const emptyRule = (): EligibilityConditionRule => ({ field: '', operator: 'is', value: '' });
 
-export function ConditionEditor({ layout, sources, value, onChange }: {
+export function ConditionEditor({ layout, sources, value, onChange, subject = 'question' }: {
   layout: EligibilityLayout;
   sources: Source[];
   value: EligibilityCondition;
   onChange: (condition: EligibilityCondition) => void;
+  subject?: 'question' | 'description';
 }) {
   const current = conditionRules(value);
   const [search, setSearch] = useState<Record<number, string>>({});
@@ -108,8 +109,8 @@ export function ConditionEditor({ layout, sources, value, onChange }: {
     {current.rules.length < MAX_CONDITION_RULES && <button type="button" className="text-[12px] font-medium text-primary-700 hover:underline"
       onClick={() => setRules({ ...current, rules: [...current.rules, emptyRule()] })}>+ Add rule</button>}
     <p className="text-[11px] text-foreground-500">{summary
-      ? `This question appears when ${summary}.`
-      : current.rules.length ? 'Complete every rule to preview when this question appears.' : 'Add a rule to choose when this question appears.'}</p>
+      ? `This ${subject} appears when ${summary}.`
+      : current.rules.length ? `Complete every rule to preview when this ${subject} appears.` : `Add a rule to choose when this ${subject} appears.`}</p>
     {valid && <div className="rounded-lg border border-primary-100 bg-primary-50/40 p-3 text-[12px]">
       <p className="font-medium text-foreground-700">Try example answers</p>
       {Array.from(new Set(current.rules.map(rule => rule.field))).map(field => {

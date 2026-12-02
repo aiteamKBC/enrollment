@@ -36,7 +36,7 @@ export type Question =
   | (Base & { kind: 'choice' | 'select'; options: readonly string[]; optionLabels?: Readonly<Record<string, string>> })
   | (Base & { kind: 'yesno'; optionLabels?: Readonly<Record<'Yes' | 'No', string>> });
 export type Note = { kind: 'note'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
-export type ContentBlock = { kind: 'heading' | 'description'; key: string; text: string };
+export type ContentBlock = { kind: 'heading' | 'description'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
 
 export interface Section {
   workplaceEnabled?: boolean;
@@ -74,7 +74,7 @@ export function isEmploymentRestricted(value: AnswerValue | undefined): boolean 
 
 export const isQuestion = (item: Question | Note | ContentBlock): item is Question =>
   item.kind !== 'note' && item.kind !== 'heading' && item.kind !== 'description';
-export const isShown = (question: Question, answers: Answers, depth = 0) => !question.shown || question.shown(answers, depth);
+export const isShown = (item: Question | ContentBlock, answers: Answers, depth = 0) => !item.shown || item.shown(answers, depth);
 export const isNoteShown = (note: Note, answers: Answers, depth = 0) => !note.shown || note.shown(answers, depth);
 export const emptyAnswer = (question: Question): AnswerValue => (question.kind === 'yesno' ? null : '');
 export const answerFor = (answers: Answers, question: Question): AnswerValue => answers[question.key] ?? emptyAnswer(question);
@@ -123,7 +123,8 @@ function combineShown(...predicates: Array<((answers: Answers, depth: number) =>
 function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map<string, Question>): Question | Note | ContentBlock | null {
   if (!item.builtin) {
     if (item.type === 'heading' || item.type === 'description') {
-      return { kind: item.type, key: item.key, text: item.label ?? '' };
+      return { kind: item.type, key: item.key, text: item.label ?? '',
+        shown: item.type === 'description' && item.condition ? conditionShown(item.condition, questions) : undefined };
     }
     const base = {
       key: item.key,
