@@ -61,7 +61,7 @@
 }
 .eligibility-builder-page .eb-editor input[type='checkbox'] { accent-color: #7823bc; }
 .eligibility-builder-page .eb-editor label:has(> #eligibility-section-name) { min-width: 0; }
-.eligibility-builder-page .eb-section-field { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; column-gap: 18px; }
+.eligibility-builder-page .eb-section-field { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; column-gap: 12px; }
 .eligibility-builder-page .eb-section-field > input { margin-top: 0; }
 .eligibility-builder-page .eb-editor > ol { padding: 10px 22px; }
 .eligibility-builder-page .eb-question { border-color: #eee4fb; background: #ffffff80; padding: 7px 16px; box-shadow: 0 1px 4px #69329809; }
