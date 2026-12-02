@@ -103,9 +103,9 @@
   grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
   align-items: start;
   gap: 12px 32px;
-  padding: 16px 0;
+  padding: 18px 0;
 }
-.prompt { display: grid; gap: 6px; padding-top: 6px; }
+.prompt { display: grid; gap: 8px; padding: 6px 8px 0 12px; }
 .label { font-size: 0.8125rem; font-weight: 700; line-height: 1.5; color: var(--app-text); }
 .number { margin-right: 2px; }
 .required { color: #e11d48; }
@@ -224,6 +224,7 @@
 
 @media (max-width: 860px) {
   .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .prompt { padding-inline: 0; }
 }
 
 @media (max-width: 760px) {
