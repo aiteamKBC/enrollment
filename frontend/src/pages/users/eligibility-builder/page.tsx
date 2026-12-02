@@ -503,8 +503,8 @@ function SectionEditor({
 
   return (
     <section aria-label={`${section.title || 'Untitled'} section`} className="eb-editor min-w-0 flex-1 rounded-2xl border border-foreground-200/60 bg-background-50 shadow-sm">
-      <div className="grid gap-3 border-b border-foreground-100 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <label className="min-w-[220px] text-[12px] font-medium text-foreground-600" htmlFor="eligibility-section-name">
+      <div className="grid gap-3 border-b border-foreground-100 px-6 py-5 sm:grid-cols-[1fr_auto] sm:items-end">
+        <label className="eb-section-field min-w-[220px] text-[12px] font-medium text-foreground-600" htmlFor="eligibility-section-name">
           Section name
           <input id="eligibility-section-name" className={`${inputClass} mt-1`} value={section.title} onChange={(e) => edit((l) => updateSection(l, section.slug, { title: e.target.value }))} />
         </label>
@@ -518,7 +518,7 @@ function SectionEditor({
           />
           Show this section to applicants
         </label>
-        <label className="text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor="eligibility-section-description">
+        <label className="eb-section-field text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor="eligibility-section-description">
           Description
           <input
             id="eligibility-section-description"
