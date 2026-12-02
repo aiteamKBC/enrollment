@@ -24,6 +24,17 @@
   --app-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23241638' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+.container { max-width: 900px; }
+.brandBar { min-height: 92px; }
+.brandBar img { width: 150px; height: 68px; }
+.hero { gap: 24px; padding: 28px 32px; }
+.heroCopy { min-width: 0; }
+.heroCopy > p:first-child { margin-bottom: 8px; }
+.hero h1 { font-size: clamp(26px, 3vw, 34px); }
+.hero .heroCopy > h1 + p { max-width: 520px; margin: 10px 0 0; line-height: 1.6; }
+.heroIcon { flex-basis: 82px; height: 82px; border-radius: 20px; }
+.heroIcon svg { width: 48px; height: 48px; }
+
 :global(html[data-theme="dark"]) .page {
   --app-brand: oklch(0.78 0.12 295);
   --app-track: var(--theme-surface-secondary);
@@ -52,6 +63,10 @@
 }
 
 .card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
+  margin-inline: auto;
   margin-top: 26px;
   padding: 24px 28px;
   border: 1px solid var(--app-border);
@@ -85,9 +100,9 @@
 .questions { display: grid; }
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
   align-items: start;
-  gap: 12px 44px;
+  gap: 12px 32px;
   padding: 16px 0;
 }
 .prompt { display: grid; gap: 6px; padding-top: 6px; }
@@ -95,7 +110,8 @@
 .number { margin-right: 2px; }
 .required { color: #e11d48; }
 .hint { font-size: 12px; line-height: 1.6; color: var(--app-text-secondary); }
-.control { display: grid; gap: 8px; }
+.control { display: grid; gap: 8px; width: 100%; max-width: 500px; }
+.descriptionBlock { padding: 10px 0; overflow-wrap: anywhere; }
 
 .input {
   width: 100%;
@@ -206,13 +222,22 @@
 .spin { animation: application-spin 1s linear infinite; }
 @keyframes application-spin { to { transform: rotate(360deg); } }
 
+@media (max-width: 860px) {
+  .row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
+
 @media (max-width: 760px) {
   .card { padding: 20px 16px; }
   .progressRow { grid-template-columns: auto auto; justify-content: space-between; row-gap: 12px; }
   .track { grid-row: 2; grid-column: 1 / -1; }
-  .row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .options { grid-template-columns: minmax(0, 1fr); }
   .actions > button { flex: 1 1 auto; }
+}
+
+@media (max-width: 560px) {
+  .brandBar { min-height: 84px; }
+  .brandBar img { width: 138px; height: 66px; }
+  .hero { padding: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

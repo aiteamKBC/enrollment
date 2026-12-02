@@ -49,6 +49,7 @@ const enrolmentNav = roleNavMap.apprentice;
 /** The left-hand entry for the page heading, ahead of the sections. */
 const PAGE = '__page';
 const EMAIL = '__activation_email';
+const MIN_VISIBLE_COPY_VERSION = 21;
 
 const TYPE_LABEL: Record<string, string> = Object.fromEntries(QUESTION_TYPES.map((t) => [t.value, t.label]));
 
@@ -277,7 +278,7 @@ export default function EligibilityBuilderPage() {
                 <SelectMenu
                   value={sourceVersion?.toString() ?? ''}
                   onChange={(value) => setSourceVersion(value ? Number(value) : null)}
-                  options={versions.filter((entry) => entry.version !== version).map((entry) => ({
+                  options={versions.filter((entry) => entry.version >= MIN_VISIBLE_COPY_VERSION && entry.version !== version).map((entry) => ({
                     value: String(entry.version),
                     label: `v${entry.version}${entry.publishedAt ? ` · ${new Date(entry.publishedAt).toLocaleDateString('en-GB')}` : ''}${entry.publishedBy ? ` · ${entry.publishedBy}` : ''}`,
                   }))}

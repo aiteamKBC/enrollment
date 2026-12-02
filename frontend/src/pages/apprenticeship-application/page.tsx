@@ -415,7 +415,7 @@ export default function ApprenticeshipApplicationPage() {
               }
               if (item.kind === 'description') {
                 if (!isShown(item, answers)) return null;
-                return <div key={item.key} className="py-2.5"><RichText source={item.text}
+                return <div key={item.key} className={styles.descriptionBlock}><RichText source={item.text}
                   classes={{ container: 'space-y-3 text-[13px] leading-relaxed text-foreground-600', heading: 'text-[16px] font-semibold text-foreground-900', subheading: 'text-[14px] font-semibold text-foreground-900', paragraph: '', list: 'list-disc space-y-1 pl-6', link: 'text-primary-600 hover:underline break-words' }} />
                 </div>;
               }
@@ -522,24 +522,24 @@ export default function ApprenticeshipApplicationPage() {
 function Frame({ hero, children }: { hero?: { eyebrow: string; title: string; intro: string }; children: ReactNode }) {
   return (
     <main className={`${frame.page} ${styles.page}`}>
-      <div className={frame.container}>
+      <div className={`${frame.container} ${styles.container}`}>
         <div className={`${frame.brandBar} ${styles.brandBar}`}>
           <img src="/assets/kbc-logo.png" alt="Kent Business College" width="175" height="80" />
         </div>
         {hero && (
-          <header className={frame.hero}>
-            <div className={frame.heroCopy}>
+          <header className={`${frame.hero} ${styles.hero}`}>
+            <div className={`${frame.heroCopy} ${styles.heroCopy}`}>
               <p className={frame.eyebrow}>{hero.eyebrow}</p>
               <h1>{hero.title}</h1>
               <p>{hero.intro}</p>
             </div>
-            <div className={frame.heroIcon} aria-hidden="true"><ClipboardCheck strokeWidth={1.3} /></div>
+            <div className={`${frame.heroIcon} ${styles.heroIcon}`} aria-hidden="true"><ClipboardCheck strokeWidth={1.3} /></div>
           </header>
         )}
         {children}
         <footer className={`${frame.footer} ${styles.footer}`}>
           <span>Kent Business College</span>
-          <span>Learning support, one conversation at a time.</span>
+          <span>Contact us: office@kentbusinesscollege.org</span>
         </footer>
       </div>
     </main>
