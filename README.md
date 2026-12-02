@@ -10,9 +10,10 @@ attendance and ongoing study remain in LMS. Existing LMS source files were prese
 
 ## Local startup
 
-Prerequisites: Python 3.14, Node 24/npm, and PostgreSQL 18. Existing pinned dependency
-versions are retained. The prepared local `.env` files contain credentials and are ignored
-by Git. `.env.example` files contain the shareable variable names.
+Prerequisites: Python 3.14, Node 24/npm, and access to the reviewed PostgreSQL 18
+Enrolment Corner database. Existing pinned dependency versions are retained.
+The local `.env` files contain credentials and are ignored by Git. The
+`.env.example` files contain shareable variable names and placeholders only.
 
 From this repository:
 
@@ -20,24 +21,34 @@ From this repository:
 python -m venv backend/.venv
 backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
 npm --prefix frontend ci
+if (-not (Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+if (-not (Test-Path frontend/.env)) { Copy-Item frontend/.env.example frontend/.env }
 ```
 
-If checking out elsewhere, create `backend/.env` and `frontend/.env` from their examples,
-then supply the actual credentials. The prepared database is Enrolment Corner; do not
-point this service at the original LMS database.
+Supply the approved Enrolment Corner `DATABASE_URL`, its matching
+`ENROLLMENT_DATABASE_HOST`, a local `DJANGO_SECRET_KEY`, and the backend-only LMS
+reader settings in `backend/.env`. Keep `frontend/.env` free of database credentials.
+The database is Enrolment Corner; never point `DATABASE_URL` at LMS. Existing
+team members may keep their ignored `.env` files instead of replacing them.
 
 In separate terminals:
 
 ```powershell
-backend/.venv/Scripts/python.exe backend/manage.py runserver 127.0.0.1:8000
+backend/.venv/Scripts/python.exe backend/manage.py runserver 127.0.0.1:8000 --noreload
 npm --prefix frontend run dev
 ```
 
-Open http://localhost:3000. The dev server requires port 3000 and stops if it is
+Open http://localhost:3001. The dev server requires port 3001 and stops if it is
 already in use. Vite proxies API requests to `VITE_API_TARGET`, normally
 http://127.0.0.1:8000. `/health/` is a liveness endpoint; it does not claim database or
 Microsoft availability. Existing account passwords are copied; browser sessions and
 password-reset sessions are independent. Production must use HTTPS and secure cookies.
+
+In the normal local development server, Contracts and signing are enabled by default.
+Only an active staff admin with Enrolment or Super Admin access can use the Contracts
+administration API. An explicit `0` in any Contracts flag disables that gate.
+Production builds and non-DEBUG backends remain default-off. A published onboarding
+layout and its rollout rules still determine which learners receive a contract.
 
 For the manual Programme Structure catalogue, see the
 [catalogue API and migration guide](backend/programme_suitability/PROGRAMME_CATALOG.md).
@@ -55,8 +66,45 @@ For the manual Programme Structure catalogue, see the
 | `MICROSOFT_SSO_*` | Optional sign-in registration; register the new callback separately |
 | `INCLUSION_SSO_*`, `SUPPORT_TICKETS_DATABASE_URL` | Optional support/inclusion integration |
 | `LMS_URL`, `LMS_HANDOFF_URL`, `LMS_HANDOFF_SECRET` | Study destination and signed handoff |
+| `LMS_READONLY_DATABASE_URL`, `LMS_READONLY_PROJECT_ID`, `LMS_READONLY_BRANCH_ID`, `LMS_READONLY_DATABASE_NAME` | Backend-only Programme Structure LMS reader; use the approved `enrolment_modules_reader` connection for LMS project `green-term-97168878`, branch `br-raspy-sky-abvs8lq9`, database `neondb` |
+| `CONTRACT_STANDARD_RUNTIME_ENABLED`, `CONTRACT_STANDARD_SCHEMA_APPROVED`, `CONTRACT_STANDARD_SIGNING_ENABLED`, `CONTRACT_STANDARD_ONBOARDING_ENABLED` | Default to 1 in local DEBUG only; explicit values override; production defaults off |
 | `frontend/.env`: `VITE_API_TARGET`, `VITE_LMS_URL` | Local API proxy and browser study destination; never put credentials in Vite variables |
+| `VITE_CONTRACTS_ENABLED`, `VITE_CONTRACT_SIGNING_ENABLED` | Optional explicit frontend overrides; local Vite development defaults on, production build defaults off |
 | `integrations/.env` | Receiver credentials for the existing LMS database; load only into the receiver process |
+
+The LMS reader checks the configured source identity and requires a read-only
+transaction under `enrolment_modules_reader`. Without the approved reader URL,
+manual LMS previews and automatic checks report unavailable; Programme Structure's
+Enrolment-owned catalogue remains available. No LMS credentials belong in Git or
+the frontend.
+
+### Contracts schema
+
+The reviewed shared Enrolment Corner database already contains the Contracts
+tables. A newly created database needs the existing Enrolment and login schema
+first, followed by the reviewed Contracts SQL in
+`backend/enrolment_api/contracts/schema.sql`,
+`schema_external_documents.sql` and `schema_assessment_override.sql`.
+These are SQL schema requirements, not Django migrations. Have the database
+owner review the target and schema before applying them; local startup does
+not install or alter these tables. The Contracts runtime gate also checks
+that its required tables are present.
+
+### Automatic LMS checks
+
+Manual Sync Now works through the web application. For programme-level automatic
+checks, run this separate server-side process with the same backend environment:
+
+```powershell
+backend/.venv/Scripts/python.exe backend/manage.py run_lms_catalog_sync --poll-seconds 60
+```
+
+Keep it running under a process supervisor when automatic checks are required,
+including when no administrator has a browser open. Automatic sync is disabled
+for each programme until an authorised administrator configures it; the worker
+does not enable it. Redis can accelerate cache and Channels traffic but is not
+required for ordinary local pages. Document delivery, invitations and Teams
+booking require the corresponding Azure, mail and Microsoft Graph settings.
 
 The prepared handoff URL is deliberately empty until the receiver is deployed.
 `backend/.env` and `integrations/.env` contain the matching generated signing secret.
