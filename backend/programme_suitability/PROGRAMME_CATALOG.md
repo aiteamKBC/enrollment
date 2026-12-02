@@ -70,16 +70,46 @@ arithmetic so input changes can show reconciled results before anything is saved
 - UUIDs are internal. `source_system`, optional `external_id`, `source_revision` and
   `last_synced_at` are separate read-only metadata in the manual API. Non-empty external
   IDs are unique per source and entity type. Source-owned records are read-only in the
-  manual API. A future adapter must map source identities,
-  use the programme as the write transaction boundary, and explicitly define ownership
-  and conflict handling. The Django-only functions in `catalog_services.py` validate
-  costs, dates, staff roles, parent scoping, module/KSB/topic links and delivery revision
-  selection. An importer should call the same rules after parsing and append rather
-  than update snapshots. There is no LMS client, schema assumption or import here.
+  manual API. LMS import and synchronisation use stable source links and the programme
+  as the approval transaction boundary. The Django-only functions in
+  `catalog_services.py` validate costs, dates, staff roles, parent scoping,
+  module/KSB/topic links and delivery revision selection.
 - DELETE archives, not deletes. Ancestor archival makes descendants read-only without
   changing their records. Retire live deliveries before archiving a module; archived KSBs
   remain on linked templates but cannot be added to new templates. Removed topics are
   archived by week; re-adding a week keeps its record ID.
+
+## LMS import and synchronisation
+
+LMS Import requires a Programme ID. It reads all related cohorts regardless of date,
+including undated modules, and resolves a standard/version from LMS relationships when
+unambiguous. If several versions remain possible, the administrator must choose one.
+The LMS reader uses the `enrolment_modules_reader` role in a read-only transaction;
+Enrolment never writes to LMS.
+
+Active `curriculum.components.expected_otjh` values supply planned OTJ hours. The
+import preserves individual component values, weekly totals, zero versus missing hours,
+and module totals in immutable curriculum revisions. Scheduled deliveries retain their
+pinned revision. LMS module start and end dates stay attached to the template and
+delivery source records; missing dates remain NULL rather than being inferred from a
+cohort. EPA months and apprenticeship end dates for LMS-linked cohorts are LMS-owned.
+
+When a Programme ID is already linked, import reuses Enrolment-owned pricing, EPA cost,
+funding band and EPA organisation. Existing module Progress Reviews and Books remain
+unchanged; missing counts on new modules remain unconfigured until supplied. Check
+Updates fetches a complete source snapshot, compares stable source identities and
+shows only changes for approval. Repeated checks leave unchanged records and pinned
+revisions untouched. Removals, archiving, changed hours, schedules and EPA values
+always need administrator approval.
+
+Each linked programme can enable automatic checks at an interval of at least 15
+minutes. The default mode detects changes and requires approval. An authorised
+administrator can explicitly choose safe automatic application for supported additions
+and metadata updates; sensitive changes remain pending. Automatic sync is disabled by
+default. A separate server-side process must run
+`python manage.py run_lms_catalog_sync` for scheduled checks, including when no browser
+is open. The process records checks, applied updates, failures and retry times. Manual
+Sync Now uses the same comparison and approval workflow.
 
 ## HTTP contract
 
@@ -175,12 +205,22 @@ nullable end-date override and enforces date order when it is present. Existing
 delivery dates continue to use their pinned weeks. The live catalogue requires
 all six migrations. They create no seed data.
 
+`0023_catalog_lms_curriculum_hours` adds source scheduling metadata and stored
+curriculum hours. `0024_lms_sync_settings_and_nullable_epa` permits missing LMS EPA
+months and adds persistent sync settings and history; new settings default to disabled.
+`0025_backfill_lms_cohort_source_values` copies authoritative EPA months and
+apprenticeship end dates from accepted LMS cohort links. These three migrations are
+additive to existing programme, pricing, learner and curriculum revision records. Run
+them once through Django's `default` alias when `default` and `enrolment` refer to the
+same physical database. LMS readiness requires migration 0025.
+
 To activate live persistence, load the current checkout in the Django process used by
 the frontend, restarting a non-reloading server such as Daphne. On the approved Enrolment
 database, review the migration plan and apply the pending `programme_suitability`
-migrations through `0018_catalog_delivery_end_date` on the `default` alias. Then check that
-`readiness/` reports `ready` and `programmes/` returns the list in an authenticated
-Enrolment staff session. Writes use the existing CSRF handshake.
+migrations through `0025_backfill_lms_cohort_source_values` on the `default` alias. Then
+check that `readiness/` and `lms/readiness/` report `ready`, and `programmes/` returns
+the list in an authenticated Enrolment staff session. Writes use the existing CSRF
+handshake.
 
 To inspect schema consistency without applying anything:
 

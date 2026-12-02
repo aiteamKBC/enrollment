@@ -29,6 +29,7 @@ urlpatterns = [
     path('programme-structure/catalog/lms/import/', programme_catalog.lms_import, name='programme-catalog-lms-import'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/lms/', programme_catalog.lms_link_status, name='programme-catalog-lms-link'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/lms/check/', programme_catalog.lms_check_updates, name='programme-catalog-lms-check'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/lms/sync-settings/', programme_catalog.lms_sync_settings, name='programme-catalog-lms-sync-settings'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/lms/apply/', programme_catalog.lms_apply_updates, name='programme-catalog-lms-apply'),
     path('programme-structure/catalog/programmes/', programme_catalog.programmes, name='programme-catalog-programmes'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/', programme_catalog.programme_detail, name='programme-catalog-programme'),
