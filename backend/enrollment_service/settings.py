@@ -33,6 +33,15 @@ from config.legacy_settings import *  # noqa: F401,F403,E402
 
 INSTALLED_APPS = [*INSTALLED_APPS, 'programme_suitability']
 
+# The reviewed Contracts schema is available in the normal local database.
+# Explicit environment values, including 0, always take precedence. Production
+# keeps every gate disabled unless its deployment configuration opts in.
+if DEBUG:
+    os.environ.setdefault('CONTRACT_STANDARD_RUNTIME_ENABLED', '1')
+    os.environ.setdefault('CONTRACT_STANDARD_SCHEMA_APPROVED', '1')
+    os.environ.setdefault('CONTRACT_STANDARD_SIGNING_ENABLED', '1')
+    os.environ.setdefault('CONTRACT_STANDARD_ONBOARDING_ENABLED', '1')
+
 ROOT_URLCONF = 'enrollment_service.urls'
 WSGI_APPLICATION = 'enrollment_service.wsgi.application'
 ASGI_APPLICATION = 'enrollment_service.asgi.application'
@@ -41,7 +50,7 @@ CSRF_COOKIE_NAME = 'enrollment_csrftoken'
 if DEBUG:
     # Local Vite must stay trusted even when a deployment-origin env override is present.
     CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
-        *CSRF_TRUSTED_ORIGINS, 'http://localhost:3000', 'http://127.0.0.1:3000',
+        *CSRF_TRUSTED_ORIGINS, 'http://localhost:3001', 'http://127.0.0.1:3001',
     ]))
 ENROLLMENT_SESSION_COOKIE_NAME = 'enrollment_session'
 LMS_URL = os.environ.get('LMS_URL', '').rstrip('/')
