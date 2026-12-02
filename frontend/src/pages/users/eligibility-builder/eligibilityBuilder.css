@@ -28,7 +28,7 @@
 .eligibility-builder-page .eb-hero p { font-size: 12px; line-height: 1.5; }
 .eligibility-builder-page .eb-hero-image { position: absolute; width: clamp(400px, 21vw, 500px); height: auto; object-fit: contain; right: 18%; bottom: -24px; z-index: 1; pointer-events: none; }
 .eligibility-builder-page .eb-publication-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 36px 0 16px; min-height: 36px; }
-.eligibility-builder-page .eb-version-slot { min-width: 0; }
+.eligibility-builder-page .eb-version-slot { min-width: 0; position: relative; top: 6px; }
 .eligibility-builder-page .eb-version-slot p { color: #332448; }
 .eligibility-builder-page .eb-version-badge { display: inline-block; padding: 1px 9px; margin-right: 6px; border-radius: 15px; background: #f9e5ad; color: #4c3213; font-weight: 650; }
 .eligibility-builder-page .eb-publication-actions { justify-content: flex-end; }
