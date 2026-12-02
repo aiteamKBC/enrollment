@@ -48,7 +48,7 @@ def calculate_cohort_schedule(start, training_months, epa_period, *, cohort=None
     legacy = cohort is not None and training_months is None
     if not legacy and (type(training_months) is not int or not 1 <= training_months <= 120):
         raise ValidationError({'training_duration_months': 'Enter a planned duration between 1 and 120 months.'})
-    if not 0 <= epa_period <= 3650:
+    if epa_period is not None and not 0 <= epa_period <= 3650:
         raise ValidationError({'epa_period': 'Enter an EPA period between 0 and 3650 months.'})
     try:
         automatic_end = cohort.training_end_date if legacy else inclusive_month_end(start, training_months)
@@ -154,7 +154,7 @@ def validate_delivery(programme, group_id, module_id, start, *, end=None, cohort
     return revision
 
 
-def write_module_content(module, *, ksb_ids=None, topics=None, ksb_weights=None):
+def write_module_content(module, *, ksb_ids=None, topics=None, ksb_weights=None, source_curriculum=None):
     if getattr(module, '_prefetched_objects_cache', None):
         module._prefetched_objects_cache.clear()
     if ksb_ids is not None:
@@ -167,16 +167,18 @@ def write_module_content(module, *, ksb_ids=None, topics=None, ksb_weights=None)
             module.weekly_topics.update_or_create(
                 week=topic['week'], defaults={'content': topic['content'], 'archived_at': None},
             )
-    return snapshot_module(module, ksb_weights=ksb_weights)
+    return snapshot_module(module, ksb_weights=ksb_weights, source_curriculum=source_curriculum)
 
 
-def snapshot_module(module, *, ksb_weights=None):
+def snapshot_module(module, *, ksb_weights=None, source_curriculum=None):
+    previous = module.revisions.first() if module.source_system == 'lms' else None
     if module.source_system == 'lms' and ksb_weights is None:
-        previous = module.revisions.first()
         ksb_weights = {
             item['id']: item['mapping_weight'] for item in previous.ksbs
             if 'mapping_weight' in item
         } if previous else {}
+    if module.source_system == 'lms' and source_curriculum is None:
+        source_curriculum = previous.source_curriculum if previous else {}
     ksb_weights = ksb_weights or {}
     return CatalogModuleRevision.objects.create(
         module=module, number=module.revision, name=module.name, weeks=module.weeks,
@@ -186,6 +188,7 @@ def snapshot_module(module, *, ksb_weights=None):
               for ksb in module.ksbs.order_by('code', 'id')],
         weekly_topics=[{'id': str(topic.pk), 'week': topic.week, 'content': topic.content}
                        for topic in module.weekly_topics.filter(archived_at__isnull=True).order_by('week')],
+        source_curriculum=source_curriculum or {},
     )
 
 

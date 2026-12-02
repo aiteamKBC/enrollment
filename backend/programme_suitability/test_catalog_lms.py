@@ -10,7 +10,9 @@ from enrollment_service.lms_catalogue_source import canonical_fingerprint, catal
 from learner_api.models import StaffUser
 from login.models import LoginAccount
 from login.sessions import COOKIE_NAME, issue_session
-from .catalog_lms import CatalogLmsError, apply_updates, approve_import, check_updates, normalize_snapshot
+from .catalog_lms import (
+    CatalogLmsError, _existing_enrolment_values, apply_updates, approve_import, check_updates, normalize_snapshot,
+)
 from .catalog_models import (
     CatalogDelivery, CatalogModule, CatalogModuleRevision, CatalogProgramme, CatalogSourceLink,
 )
@@ -40,6 +42,14 @@ def raw_snapshot():
         'weeks': [
             {'id': 'w1', 'module_catalogue_id': 'm1', 'week_number': 1, 'title': 'Introduction', 'display_order': 0, 'status': 'active', 'updated_at': '2026-11-24T10:00:00'},
             {'id': 'w2', 'module_catalogue_id': 'm1', 'week_number': 2, 'title': 'Reading Week', 'display_order': 1, 'status': 'active', 'updated_at': '2026-11-24T10:00:00'},
+        ],
+        'components': [
+            {'id': 'a1', 'week_id': 'w1', 'module_catalogue_id': 'm1', 'type': 'live_session',
+             'expected_otjh': '0.00', 'status': 'active'},
+            {'id': 'a2', 'week_id': 'w2', 'module_catalogue_id': 'm1', 'type': 'reading',
+             'expected_otjh': '2.50', 'status': 'active'},
+            {'id': 'a3', 'week_id': 'w2', 'module_catalogue_id': 'm1', 'type': 'video',
+             'expected_otjh': '99.00', 'status': 'inactive'},
         ],
         'ksbs': [{
             'id': '130', 'ksb_code': 'B1', 'ksb_type': 'Behaviour',
@@ -78,24 +88,27 @@ MODULE_COUNTS = {'m1': {'reviews': 4, 'books': 2}}
 
 
 class LmsCatalogueQueryTests(SimpleTestCase):
-    def test_queries_are_bounded_and_never_select_raw_components(self):
+    def test_complete_programme_queries_are_bounded_and_component_hours_are_explicit(self):
         queries = catalogue_query_sql()
-        self.assertEqual(len(queries), 4)
+        self.assertEqual(len(queries), 8)
         self.assertTrue(all('SELECT *' not in query.upper() for query in queries))
         self.assertTrue(all('LIMIT ' in query.upper() for query in queries))
-        self.assertNotIn('c.title', queries[3])
-        self.assertIn('GROUP BY c.module_catalogue_id, km.standard_ksb_id', queries[3])
-        self.assertIn('SUM(km.weight)::text AS total_weight', queries[3])
-        self.assertIn("km.classification = 'possible'", queries[3])
-        self.assertIn("w.status = 'active'", queries[3])
-        self.assertIn('w.id = c.week_id', queries[3])
-        self.assertIn("g.status = 'active'", queries[3])
+        self.assertNotIn('start_date >=', '\n'.join(queries))
+        self.assertIn('m.start_date', queries[3])
+        self.assertIn('m.end_date', queries[3])
+        self.assertIn('c.expected_otjh::text', queries[5])
+        self.assertIn('GROUP BY c.module_catalogue_id, km.standard_ksb_id', queries[7])
+        self.assertIn('SUM(km.weight)::text AS total_weight', queries[7])
+        self.assertIn("km.classification = 'possible'", queries[7])
+        self.assertIn("w.status = 'active'", queries[7])
+        self.assertIn('w.id = c.week_id', queries[7])
 
     def test_normalization_preserves_reading_week_and_distinct_module_coverage(self):
         result = snapshot()
         self.assertEqual(result['counts'], {
             'programmes': 1, 'cohorts': 1, 'groups': 1, 'modules': 1,
-            'weekly_topics': 2, 'ksbs': 1,
+            'weekly_topics': 2, 'components': 3, 'active_components': 2,
+            'scheduled_modules': 1, 'unassigned_modules': 0, 'ksbs': 1,
         })
         self.assertEqual(result['modules'][0]['weekly_topics'][1]['content'], 'Reading Week')
         self.assertEqual(result['modules'][0]['ksb_ids'], ['130'])
@@ -103,6 +116,65 @@ class LmsCatalogueQueryTests(SimpleTestCase):
         self.assertEqual((result['modules'][0]['ksb_weights']['130']['hard_count'],
                           result['modules'][0]['ksb_weights']['130']['soft_count']), (26, 1))
         self.assertNotIn('possible_classification_count', result['modules'][0]['ksb_weights']['130'])
+        curriculum = result['modules'][0]['source_curriculum']
+        self.assertEqual(curriculum['planned_otj_hours'], '2.50')
+        self.assertEqual(curriculum['weeks'][0]['planned_otj_hours'], '0.00')
+        self.assertEqual(curriculum['weeks'][1]['planned_otj_hours'], '2.50')
+        self.assertEqual(len(curriculum['weeks'][1]['components']), 2)
+
+    def test_null_module_dates_are_preserved_without_cohort_inference(self):
+        source = raw_snapshot()
+        source['hierarchy'][0]['module_start_date'] = None
+        source['hierarchy'][0]['module_end_date'] = None
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        module = result['modules'][0]
+        self.assertIsNone(module['start_date'])
+        self.assertIsNone(module['end_date'])
+        self.assertFalse(module['delivery_eligible'])
+
+    def test_programme_module_without_cohort_preserves_relationship_status_and_source_metadata(self):
+        source = raw_snapshot()
+        row = source.pop('hierarchy')[0]
+        source['cohorts'] = [{
+            'cohort_id': row['cohort_id'], 'cohort_name': row['cohort_name'],
+            'start_date': row['start_date'], 'end_date': row['end_date'],
+            'duration_months': row['duration_months'], 'epa_months': row['epa_months'],
+            'apprenticeship_end_date': row['apprenticeship_end_date'],
+            'status': 'inactive', 'updated_at': row['cohort_updated_at'],
+        }]
+        source['groups'] = []
+        source['modules'] = [{
+            'module_catalogue_id': row['module_catalogue_id'], 'cohort_id': None, 'group_id': None,
+            'title': row['module_title'], 'sessions_number': row['sessions_number'],
+            'start_date': None, 'end_date': None, 'status': 'draft',
+            'source_type': 'mba-legacy', 'source_id': 'legacy-17', 'updated_at': row['module_updated_at'],
+        }]
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        module = result['modules'][0]
+        self.assertEqual(result['cohorts'][0]['source_status'], 'inactive')
+        self.assertEqual((module['relationship'], module['source_status']), ('programme_module', 'draft'))
+        self.assertEqual((module['lms_source_type'], module['lms_source_id']), ('mba-legacy', 'legacy-17'))
+        self.assertEqual(result['counts']['unassigned_modules'], 1)
+        self.assertFalse(module['delivery_eligible'])
+
+    def test_missing_component_hours_and_missing_curriculum_are_not_zero(self):
+        source = raw_snapshot()
+        source['components'][1]['expected_otjh'] = None
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        curriculum = result['modules'][0]['source_curriculum']
+        self.assertEqual(curriculum['weeks'][0]['planned_otj_hours'], '0.00')
+        self.assertEqual(curriculum['weeks'][0]['hours_state'], 'available')
+        self.assertIsNone(curriculum['weeks'][1]['planned_otj_hours'])
+        self.assertEqual(curriculum['weeks'][1]['hours_state'], 'missing')
+        self.assertIsNone(curriculum['planned_otj_hours'])
+        self.assertEqual(curriculum['hours_state'], 'incomplete')
+
+        source['weeks'] = []
+        source['components'] = []
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        curriculum = result['modules'][0]['source_curriculum']
+        self.assertIsNone(curriculum['planned_otj_hours'])
+        self.assertEqual(curriculum['hours_state'], 'missing_curriculum')
 
     def test_possible_classification_is_validated_without_losing_any_weight_class(self):
         source = raw_snapshot()
@@ -226,13 +298,68 @@ class LmsCataloguePersistenceTests(TestCase):
     def test_import_is_persistent_linked_and_idempotent(self, mocked_preview):
         mocked_preview.return_value = preview()
         first = approve_import('a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0', PRICING, '41', module_counts=MODULE_COUNTS)
-        second = approve_import('a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0', PRICING, '41', module_counts=MODULE_COUNTS)
+        second = approve_import(
+            'a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0',
+            {'total_cost': '9999', 'epa_cost': '9999', 'funding_band_maximum': '9999', 'epao': 'Wrong'},
+            '41', module_counts={'m1': {'reviews': 0, 'books': 0}},
+        )
         self.assertTrue(first['created'])
         self.assertFalse(second['created'])
+        self.assertTrue(second['pricing_reused'])
         self.assertEqual(CatalogProgramme.objects.count(), 1)
         self.assertEqual(CatalogModule.objects.count(), 1)
         self.assertEqual(CatalogDelivery.objects.count(), 1)
         self.assertEqual(CatalogSourceLink.objects.filter(source_entity_type='weekly_topic').count(), 2)
+        self.assertEqual(CatalogDelivery.objects.get().module_revision.source_curriculum['planned_otj_hours'], '2.50')
+        programme = CatalogProgramme.objects.get()
+        module = CatalogModule.objects.get()
+        self.assertEqual((str(programme.total_cost), str(programme.epa_cost), programme.epao),
+                         ('6000.00', '1000.00', 'EPA Org'))
+        self.assertEqual((module.reviews, module.books), (4, 2))
+
+        links = {(row.source_entity_type, row.source_entity_id, row.local_entity_type): row
+                 for row in CatalogSourceLink.objects.all()}
+        saved = _existing_enrolment_values(snapshot(), links)
+        self.assertEqual(saved['pricing']['funding_band_maximum'], '7000.00')
+        self.assertEqual(saved['module_counts']['m1'], {'reviews': 4, 'books': 2})
+
+    @patch('programme_suitability.catalog_lms.normalize_snapshot')
+    @patch('programme_suitability.catalog_lms.read_catalogue_snapshot')
+    @patch('programme_suitability.catalog_lms.preview_import')
+    def test_module_date_changes_are_detected_and_applied_without_new_curriculum_revision(
+            self, mocked_preview, mocked_read, mocked_normalize):
+        mocked_preview.return_value = preview()
+        imported = approve_import(
+            'a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0',
+            PRICING, '41', module_counts=MODULE_COUNTS,
+        )
+        programme = CatalogProgramme.objects.get(pk=imported['programme_id'])
+        changed = deepcopy(snapshot())
+        changed['modules'][0]['start_date'] = '2027-07-05'
+        changed['modules'][0]['end_date'] = '2027-07-18'
+        changed['fingerprint'] = 'b' * 64
+        mocked_read.return_value = {'metrics': {'query_count': 10}, 'performance_warnings': []}
+        mocked_normalize.return_value = changed
+
+        changes = check_updates(programme)['changes']
+        selected = [item['key'] for item in changes]
+        self.assertEqual(
+            {(item['entity_type'], frozenset(field['field'] for field in item['fields'])) for item in changes},
+            {
+                ('module_template', frozenset(('start_date', 'end_date'))),
+                ('module_delivery', frozenset(('start_date', 'end_date'))),
+            },
+        )
+
+        apply_updates(programme, changed['fingerprint'], selected, '41', programme.revision)
+        module = CatalogModule.objects.get()
+        delivery = CatalogDelivery.objects.get()
+        self.assertEqual((module.scheduled_start_date, module.scheduled_end_date),
+                         (date(2027, 7, 5), date(2027, 7, 18)))
+        self.assertEqual((delivery.start_date, delivery.end_date),
+                         (date(2027, 7, 5), date(2027, 7, 18)))
+        self.assertEqual(module.revisions.count(), 1)
+        self.assertEqual(check_updates(programme)['changes'], [])
 
     @patch('programme_suitability.catalog_lms.preview_import')
     def test_three_class_weight_breakdown_is_pinned_without_duplicating_records(self, mocked_preview):
@@ -269,20 +396,53 @@ class LmsCataloguePersistenceTests(TestCase):
         self.assertEqual(module.lectures, 2)
 
     @patch('programme_suitability.catalog_lms.preview_import')
-    def test_missing_counts_are_rejected_but_explicit_zero_is_preserved(self, mocked_preview):
+    def test_blank_optional_funding_band_is_persisted_as_missing(self, mocked_preview):
+        mocked_preview.return_value = preview()
+        pricing = {**PRICING, 'funding_band_maximum': ''}
+        approve_import('a' * 64, 'PROG-ME-L4', None, None, None, pricing, '41', module_counts=MODULE_COUNTS)
+        self.assertIsNone(CatalogProgramme.objects.get().funding_band_maximum)
+
+    @patch('programme_suitability.catalog_lms.preview_import')
+    def test_out_of_range_source_week_is_audited_without_becoming_a_schedulable_topic(self, mocked_preview):
+        source = raw_snapshot()
+        source['weeks'][1]['week_number'] = 999999
+        normalized = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        mocked_preview.return_value = preview(normalized)
+
+        approve_import(
+            'a' * 64, 'PROG-ME-L4', None, None, None, PRICING, '41',
+            module_counts=MODULE_COUNTS,
+        )
+
+        revision = CatalogModuleRevision.objects.get()
+        self.assertEqual([week['week'] for week in revision.source_curriculum['weeks']], [1, 999999])
+        self.assertEqual(list(revision.module.weekly_topics.values_list('week', flat=True)), [1])
+        self.assertEqual(CatalogSourceLink.objects.filter(source_entity_type='weekly_topic').count(), 1)
+
+    @patch('programme_suitability.catalog_lms.preview_import')
+    def test_missing_counts_remain_missing_and_partial_counts_are_rejected(self, mocked_preview):
         mocked_preview.return_value = preview()
         scope = ('a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0', PRICING, '41')
-        for counts in (None, {}, {'m1': {'reviews': 0}}, {'m1': {'reviews': None, 'books': 0}}):
+        for counts in ({'m1': {'reviews': 0}}, {'m1': {'reviews': None, 'books': 0}}):
             with self.assertRaises(Exception):
                 approve_import(*scope, module_counts=counts)
             self.assertFalse(CatalogProgramme.objects.exists())
+        approve_import(*scope, module_counts=None)
+        module = CatalogModule.objects.get()
+        self.assertEqual((module.reviews, module.books), (None, None))
+        self.assertEqual((module.revisions.first().reviews, module.revisions.first().books), (None, None))
+
+    @patch('programme_suitability.catalog_lms.preview_import')
+    def test_explicit_zero_counts_are_preserved(self, mocked_preview):
+        mocked_preview.return_value = preview()
+        scope = ('a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0', PRICING, '41')
         approve_import(*scope, module_counts={'m1': {'reviews': 0, 'books': 0}})
         module = CatalogModule.objects.get()
         self.assertEqual((module.reviews, module.books), (0, 0))
         self.assertEqual((module.revisions.first().reviews, module.revisions.first().books), (0, 0))
 
     @patch('programme_suitability.catalog_lms.preview_import')
-    def test_each_previewed_module_requires_its_own_counts(self, mocked_preview):
+    def test_each_new_module_may_omit_counts_without_becoming_zero(self, mocked_preview):
         expanded = snapshot()
         second = deepcopy(expanded['modules'][0])
         second['id'], second['name'] = 'm2', 'Second LMS module'
@@ -290,12 +450,9 @@ class LmsCataloguePersistenceTests(TestCase):
         expanded['modules'].append(second)
         mocked_preview.return_value = preview(expanded)
         scope = ('a' * 64, 'PROG-ME-L4', date(2027, 1, 1), 'ST0596', '1.0', PRICING, '41')
-        with self.assertRaises(Exception):
-            approve_import(*scope, module_counts=MODULE_COUNTS)
-        self.assertFalse(CatalogProgramme.objects.exists())
-        approve_import(*scope, module_counts=MODULE_COUNTS | {'m2': {'reviews': 0, 'books': 1}})
+        approve_import(*scope, module_counts=MODULE_COUNTS)
         self.assertEqual({row.external_id: (row.reviews, row.books) for row in CatalogModule.objects.all()},
-                         {'m1': (4, 2), 'm2': (0, 1)})
+                         {'m1': (4, 2), 'm2': (None, None)})
 
     @patch('programme_suitability.catalog_lms.preview_import')
     def test_atomic_import_rolls_back_invalid_group_schedule(self, mocked_preview):
@@ -489,6 +646,8 @@ class LmsCataloguePersistenceTests(TestCase):
         self.assertEqual(first_delivery.module_revision_id, first_revision)
         self.assertEqual((CatalogModule.objects.count(), CatalogDelivery.objects.count()), (2, 2))
         new_module = CatalogModule.objects.get(external_id='m2')
+        self.assertEqual((new_module.reviews, new_module.books), (None, None))
+        self.assertEqual((new_module.revisions.first().reviews, new_module.revisions.first().books), (None, None))
         self.assertEqual(new_module.revisions.first().ksbs[0]['mapping_weight']['hard_weight'], '40.00')
         self.assertEqual(new_module.revisions.first().ksbs[0]['mapping_weight']['possible_weight'], '10.00')
         programme.refresh_from_db()
@@ -551,18 +710,27 @@ class LmsCatalogueApiTests(TestCase):
         self.assertFalse(CatalogProgramme.objects.exists())
 
     @patch('programme_suitability.catalog_lms.preview_import')
-    def test_import_api_requires_counts_for_each_module(self, mocked_preview):
+    def test_import_api_keeps_omitted_counts_missing_and_reuses_linked_pricing(self, mocked_preview):
         mocked_preview.return_value = preview()
         payload = self.payload | {'preview_fingerprint': 'a' * 64, 'pricing': PRICING}
         url = '/enrolment_api/programme-structure/catalog/lms/import/'
-        missing = self.client.post(url, payload, content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
-        self.assertEqual(missing.status_code, 400, missing.content[:700])
-        self.assertIn('module_counts', missing.json()['fields'])
-        self.assertFalse(CatalogProgramme.objects.exists())
-        created = self.client.post(url, payload | {'module_counts': {'m1': {'reviews': 0, 'books': 0}}},
-                                   content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
+        missing_pricing = self.client.post(
+            url, self.payload | {'preview_fingerprint': 'a' * 64},
+            content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf,
+        )
+        self.assertEqual(missing_pricing.status_code, 400, missing_pricing.content[:700])
+        self.assertIn('pricing', missing_pricing.json()['fields'])
+        created = self.client.post(url, payload, content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
         self.assertEqual(created.status_code, 201, created.content[:700])
-        self.assertEqual((CatalogModule.objects.get().reviews, CatalogModule.objects.get().books), (0, 0))
+        self.assertEqual((CatalogModule.objects.get().reviews, CatalogModule.objects.get().books), (None, None))
+
+        reused = self.client.post(
+            url, self.payload | {'preview_fingerprint': 'a' * 64},
+            content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf,
+        )
+        self.assertEqual(reused.status_code, 200, reused.content[:700])
+        self.assertTrue(reused.json()['pricing_reused'])
+        self.assertEqual(str(CatalogProgramme.objects.get().total_cost), '6000.00')
 
     @patch('programme_suitability.catalog_lms.preview_import')
     def test_counts_patch_persists_and_reprices_future_delivery(self, mocked_preview):

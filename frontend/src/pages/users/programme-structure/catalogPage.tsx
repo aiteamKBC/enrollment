@@ -230,7 +230,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
   const matching = allProgrammes.filter(row => (statusFilter === 'all' || row.status === statusFilter) &&
     `${row.name} ${row.code} ${row.status} level ${row.level}`.toLowerCase().includes(query.trim().toLowerCase()));
   const matchingCohorts = activeRows(detail?.cohorts ?? [], showArchived).filter(row =>
-    `${row.name} ${row.start_date} ${row.training_end_date} ${showDate(row.start_date)} ${showDate(row.training_end_date)}`.toLowerCase().includes(cohortQuery.trim().toLowerCase()));
+    `${row.name} ${row.source_status ?? ''} ${row.start_date} ${row.training_end_date} ${showDate(row.start_date)} ${showDate(row.training_end_date)}`.toLowerCase().includes(cohortQuery.trim().toLowerCase()));
 
   useLayoutEffect(() => {
     if (!detailRequest.loading && !listing.loading) restore();
@@ -538,8 +538,9 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <ListSearch label="Search cohorts" query={cohortQuery} onSearch={setCohortQuery} />
               <RecordList labels={['Training dates', 'Planned duration', 'EPA period', 'Apprenticeship end', 'Groups']}
                 rows={matchingCohorts.map(row => ({
-                  id: row.id, name: row.name, caption: row.archived_at ? 'Archived' : undefined,
-                  cells: [showDateRange(row.start_date, row.training_end_date), plannedDuration(row), `${row.epa_period} ${row.epa_unit}`, showDate(row.apprenticeship_end_date), activeRows(detail.groups, showArchived).filter(item => item.cohort_id === row.id).length],
+                  id: row.id, name: row.name,
+                  caption: [row.source_status, row.archived_at ? 'Archived' : ''].filter(Boolean).join(' · ') || undefined,
+                  cells: [showDateRange(row.start_date, row.training_end_date), plannedDuration(row), row.epa_period == null ? 'Not configured' : `${row.epa_period} ${row.epa_unit}`, showDate(row.apprenticeship_end_date), activeRows(detail.groups, showArchived).filter(item => item.cohort_id === row.id).length],
                   open: () => navigateCohort(row.id),
                 }))} empty={cohortQuery.trim() ? 'No cohorts match your search.' : 'No cohorts yet. Add a cohort before creating groups.'}
                 onClearSearch={cohortQuery.trim() ? () => setCohortQuery('') : undefined} />
@@ -549,7 +550,8 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 actions={recordActions('cohorts', cohort, cohort.name, programmeLocked)} />
               <Stats items={[
                 ['Training dates', showDateRange(cohort.start_date, cohort.training_end_date)],
-                ['Planned duration', plannedDuration(cohort)], ['EPA period', `${cohort.epa_period} ${cohort.epa_unit}`],
+                ['Planned duration', plannedDuration(cohort)], ['EPA period', cohort.epa_period == null ? 'Not configured' : `${cohort.epa_period} ${cohort.epa_unit}`],
+                ...(cohort.source_status ? [['LMS status', cohort.source_status] as [string, ReactNode]] : []),
                 ...(cohort.training_duration_months == null || cohort.training_end_override
                   ? [['Training days', cohort.duration_days] as [string, ReactNode]] : []),
                 ['Apprenticeship end', showDate(cohort.apprenticeship_end_date)], ['Total apprenticeship duration', totalApprenticeshipDuration(cohort)],
@@ -557,8 +559,9 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <Heading title="Groups" description="Groups belong to this cohort and have their own delivery schedule."
                 actions={!cohortLocked && <AddButton label="Add group" onClick={() => editRecord({ resource: 'groups', parentId: cohort.id })} />} />
               <RecordList labels={['Skills Coach', 'Delivery day', 'Start time', 'End time']} rows={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id).map(row => ({
-                id: row.id, name: row.name, caption: row.archived_at ? 'Archived' : undefined,
-                cells: [staffName(row.coach_id, staff?.coaches), weekdays[row.weekday - 1], showTime(row.start_time), showTime(row.end_time)],
+                id: row.id, name: row.name,
+                caption: [row.source_status, row.archived_at ? 'Archived' : ''].filter(Boolean).join(' · ') || undefined,
+                cells: [staffName(row.coach_id, staff?.coaches), row.weekday ? weekdays[row.weekday - 1] : 'Not set', showTime(row.start_time), showTime(row.end_time)],
                 open: () => navigateGroup(row.id),
               }))} empty="No groups in this cohort. Add a group to schedule modules." />
             </>}
@@ -567,7 +570,8 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 actions={recordActions('groups', group, group.name, cohortLocked, cohort.id)} />
               <Stats items={[
                 ['Programme', programme.name], ['Cohort', cohort.name], ['Skills Coach', staffName(group.coach_id, staff?.coaches)],
-                ['Weekly schedule', `${weekdays[group.weekday - 1]} · ${showTime(group.start_time)}–${showTime(group.end_time)}`],
+                ['Weekly schedule', group.weekday ? `${weekdays[group.weekday - 1]} · ${showTime(group.start_time)}–${showTime(group.end_time)}` : 'Not set'],
+                ...(group.source_status ? [['LMS status', group.source_status] as [string, ReactNode]] : []),
               ]} />
               <Heading title="Scheduled modules" description="Choose or create a template when scheduling a module for this group."
                 actions={!groupLocked && <div className="flex flex-wrap gap-2">
@@ -589,6 +593,8 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <Stats items={[
                 ['Start date', showDate(delivery.start_date)], ['End date', showDate(delivery.end_date)], ['Group', group.name],
                 ['Tutor', staffName(delivery.tutor_id, staff?.tutors)], ['Revision', `v${delivery.curriculum.number} (pinned)`],
+                ['Weeks', delivery.curriculum.weeks],
+                ['Planned OTJ hours', delivery.curriculum.source_curriculum?.planned_otj_hours ?? 'Missing'],
                 ['Sessions', delivery.curriculum.lectures ?? 'Not set'],
                 ['Progress reviews', delivery.curriculum.reviews ?? 'Not set'], ['Books', delivery.curriculum.books ?? 'Not set'],
               ]} />
@@ -602,7 +608,8 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <section id="pinned-curriculum" tabIndex={-1} className="scroll-mt-24 space-y-3" aria-labelledby="pinned-title">
                 <Heading id="pinned-title" title={`Pinned curriculum v${delivery.curriculum.number}`}
                   description="This is the curriculum snapshot used for this delivery." />
-                <CurriculumContent topics={delivery.curriculum.weekly_topics} ksbs={delivery.curriculum.ksbs} />
+                <CurriculumContent topics={delivery.curriculum.weekly_topics} ksbs={delivery.curriculum.ksbs}
+                  sourceCurriculum={delivery.curriculum.source_curriculum} />
               </section>
             </>}
             {section === 'curriculum' && !cohort && !template && <>
@@ -633,11 +640,15 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               {curriculumTab === 'templates' && <>
               <Heading title="Module templates" description="Manage reusable modules and their revisions. Scheduled modules keep their pinned revision."
                 actions={!programmeLocked && <AddButton label="Add module template" onClick={() => editRecord({ resource: 'modules' })} />} />
-              <RecordList labels={preview ? ['Latest revision', 'Sessions', 'Progress reviews', 'Books'] : ['Latest revision', 'Weeks', 'Lectures', 'Reviews', 'Books']}
+              <RecordList labels={preview ? ['Latest revision', 'Start date', 'End date', 'Weeks', 'Planned OTJ'] : ['Latest revision', 'Start date', 'End date', 'Weeks', 'Lectures', 'Reviews', 'Books', 'Planned OTJ']}
                 rows={activeRows(detail.modules, showArchived).map(row => ({
-                  id: row.id, name: row.name, caption: row.archived_at ? 'Archived' : undefined,
-                  cells: [row.current_revision ? `v${row.current_revision.number}` : 'Not set', ...(preview ? [] : [row.weeks]),
-                    row.lectures ?? 'Not set', row.reviews ?? 'Not set', row.books ?? 'Not set'],
+                  id: row.id, name: row.name, caption: [row.source_status, row.source_relationship, row.archived_at ? 'Archived' : ''].filter(Boolean).join(' · ') || undefined,
+                  cells: [row.current_revision ? `v${row.current_revision.number}` : 'Not set',
+                    row.scheduled_start_date ? showDate(row.scheduled_start_date) : 'Missing',
+                    row.scheduled_end_date ? showDate(row.scheduled_end_date) : 'Missing',
+                    row.source_curriculum?.week_count ?? row.weeks,
+                    ...(preview ? [] : [row.lectures ?? 'Not set', row.reviews ?? 'Not set', row.books ?? 'Not set']),
+                    row.source_curriculum?.planned_otj_hours ?? 'Missing'],
                   open: () => navigation.go({ programmeId, section: 'curriculum', templateId: row.id }),
                 }))} empty="No templates yet. Add one to define curriculum, topics and delivery counts." />
               </>}
@@ -662,17 +673,22 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               </div>
             </>}
             {template && <>
-              <Heading title={template.name} description={`Reusable template${template.current_revision ? ` · Latest revision v${template.current_revision.number}` : ''}`}
+              <Heading title={template.name} description={`${template.source_system === 'lms' ? 'LMS module instance' : 'Reusable template'}${template.current_revision ? ` · Latest revision v${template.current_revision.number}` : ''}`}
                 actions={programme.source_system === 'lms' && template.source_system === 'lms' && !template.archived_at
                   ? <button className={action} onClick={() => editRecord({ resource: 'modules', record: template })}>Edit Progress Reviews and Books</button>
                   : recordActions('modules', template, template.name, programmeLocked)} />
               <Stats items={[
                 ...(preview ? [] : [['Duration', `${template.weeks} weeks`] as [string, ReactNode]]),
+                ['Source start date', template.scheduled_start_date ? showDate(template.scheduled_start_date) : 'Missing'],
+                ['Source end date', template.scheduled_end_date ? showDate(template.scheduled_end_date) : 'Missing'],
+                ['Curriculum weeks', template.source_curriculum?.week_count ?? template.weeks],
+                ['Planned OTJ hours', template.source_curriculum?.planned_otj_hours ?? 'Missing'],
                 [preview ? 'Sessions' : 'Lectures', template.lectures ?? 'Not set'],
                 [preview ? 'Progress reviews' : 'Reviews', template.reviews ?? 'Not set'], ['Books', template.books ?? 'Not set'],
               ]} />
-              <CurriculumContent topics={template.weekly_topics} ksbs={detail.ksbs.filter(row => template.ksb_ids.includes(row.id))
-                .map(row => ({ ...row, ...(template.ksb_weights?.[row.id] ? { mapping_weight: template.ksb_weights[row.id] } : {}) }))} />
+              <CurriculumContent topics={template.weekly_topics} sourceCurriculum={template.source_curriculum}
+                ksbs={detail.ksbs.filter(row => template.ksb_ids.includes(row.id))
+                  .map(row => ({ ...row, ...(template.ksb_weights?.[row.id] ? { mapping_weight: template.ksb_weights[row.id] } : {}) }))} />
             </>}
           </div>}
         </DataPanel>}

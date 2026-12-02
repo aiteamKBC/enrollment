@@ -206,6 +206,27 @@ class RegistryTests(SimpleTestCase):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_new_rules_require_earlier_visible_sources_and_valid_types(self):
+        raw = with_items(standard_layout(), "residency",
+                         custom("Choose", "yesno", key="new_choice"),
+                         custom("Start", "date", key="new_date"),
+                         custom("Details", key="new_details", condition={"mode": "all", "rules": [
+                             {"field": "new_choice", "operator": "is", "value": "Yes"},
+                             {"field": "new_date", "operator": "greater_than", "value": "2026-01-01"},
+                         ]}))
+        saved, _ = el.normalize_layout(raw, None)
+        rules = item(saved, "cf_details")["condition"]["rules"]
+        self.assertEqual([rule["field"] for rule in rules], ["cf_choose", "cf_start"])
+        with self.assertRaisesMessage(LayoutError, "earlier question"):
+            reversed_raw = with_items(standard_layout(), "residency",
+                                      custom("Details", key="new_details", condition={"mode": "all", "rules": [
+                                          {"field": "new_choice", "operator": "is", "value": "Yes"}]}),
+                                      custom("Choose", "yesno", key="new_choice"))
+            el.normalize_layout(reversed_raw, None)
+        item(raw, "new_choice")["hidden"] = True
+        with self.assertRaisesMessage(LayoutError, "hidden question"):
+            el.normalize_layout(raw, None)
+
     def test_pictured_builtin_questions_cannot_be_hidden_or_removed(self):
         for key in ef.FORM_PROTECTED_FIELDS:
             with self.subTest(key=key):
@@ -316,6 +337,24 @@ class NormalizeLayoutTests(SimpleTestCase):
         self.assertNotIn("screeningRule", item(el.public_layout(layout), saved["key"]))
         self.assertEqual(item(el.public_layout(layout, include_screening_rules=True), saved["key"])["screeningRule"],
                          {"eligibleAnswers": ["Yes"]})
+
+    def test_yesno_display_labels_keep_stable_screening_answers(self):
+        raw = with_items(standard_layout(), "residency", custom(
+            "Can you complete it?", "yesno", required=True,
+            optionLabels={"Yes": "Yes, I will complete it", "No": "No, I cannot"},
+            screeningRule={"eligibleAnswers": ["Yes"]},
+        ))
+        layout, _ = el.normalize_layout(raw, None)
+        saved = item(layout, "cf_can_you_complete_it")
+        self.assertEqual(saved["optionLabels"], {"Yes": "Yes, I will complete it", "No": "No, I cannot"})
+        self.assertEqual(saved["screeningRule"], {"eligibleAnswers": ["Yes"]})
+        self.assertEqual(item(el.public_layout(layout), saved["key"])["optionLabels"], saved["optionLabels"])
+
+    def test_yesno_display_labels_cannot_be_empty_or_identical(self):
+        for labels in ({"Yes": "", "No": "No"}, {"Yes": "Same", "No": "same"}, {"Yes": "Yes"}):
+            raw = with_items(standard_layout(), "residency", custom("Can you complete it?", "yesno", optionLabels=labels))
+            with self.subTest(labels=labels), self.assertRaises(LayoutError):
+                el.normalize_layout(raw, None)
 
     def test_choice_screening_rule_requires_both_outcomes_and_cannot_be_hidden(self):
         for rule in ({"eligibleAnswers": []}, {"eligibleAnswers": ["Yes", "No"]},

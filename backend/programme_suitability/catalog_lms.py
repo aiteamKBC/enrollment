@@ -74,6 +74,26 @@ def _iso_date(value, field):
     return _date(value, field).isoformat()
 
 
+def _optional_iso_date(value, field):
+    return _iso_date(value, field) if value not in (None, '') else None
+
+
+def _otj_decimal(value):
+    if value is None:
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise CatalogLmsError('The LMS component planned OTJ value is invalid.', 'lms_invalid_otj_hours', 409) from exc
+    if not number.is_finite() or number < 0:
+        raise CatalogLmsError('The LMS component planned OTJ value is invalid.', 'lms_invalid_otj_hours', 409)
+    return number
+
+
+def _decimal_text(value):
+    return format(value, 'f')
+
+
 _WEIGHT_COUNTS = ('mapping_count', 'hard_count', 'soft_count', 'possible_count', 'main_count', 'secondary_count')
 _WEIGHT_TOTALS = ('total_weight', 'hard_weight', 'soft_weight', 'possible_weight', 'main_weight', 'secondary_weight')
 
@@ -126,56 +146,114 @@ def _mapping_weight(value):
                               'lms_ksb_weight_incomplete', 409) from exc
 
 
-def normalize_snapshot(raw, *, programme_id, cohort_start_date, standard_ref, standard_version):
+def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_ref=None, standard_version=None):
     source_programme = raw['programme']
     if source_programme['programme_id'] != programme_id:
         raise CatalogLmsError('The LMS returned a different programme.', 'lms_source_identity_conflict', 409)
     if source_programme['status'] != 'active':
         raise CatalogLmsError('The selected LMS programme is not active.', 'lms_programme_inactive', 409)
 
+    resolved = raw.get('resolved_standard') or {}
+    resolved_ref = resolved.get('standard_ref') or source_programme.get('standard_ref') or standard_ref
+    resolved_version = resolved.get('standard_version') or source_programme.get('standard_version') or standard_version
+    standard_options = [{
+        'standard_ref': row['standard_ref'], 'standard_version': row['standard_version'],
+        'mapped_ksb_count': row.get('mapped_ksb_count'),
+    } for row in raw.get('standard_options', [])]
+
+    if 'cohorts' in raw:
+        cohort_rows, group_rows, module_rows = raw['cohorts'], raw['groups'], raw['modules']
+    else:
+        # Transitional compatibility for already accepted date-scoped snapshots.
+        hierarchy = raw.get('hierarchy', [])
+        cohort_rows = [{
+            'cohort_id': row['cohort_id'], 'cohort_name': row['cohort_name'],
+            'start_date': row['start_date'], 'end_date': row['end_date'],
+            'duration_months': row['duration_months'], 'epa_months': row['epa_months'],
+            'apprenticeship_end_date': row['apprenticeship_end_date'],
+            'status': row['cohort_status'], 'updated_at': row['cohort_updated_at'],
+        } for row in hierarchy]
+        group_rows = [{
+            'group_id': row['group_id'], 'group_name': row['group_name'], 'cohort_id': row['cohort_id'],
+            'session_week_day': row['session_week_day'], 'session_start_time': row['session_start_time'],
+            'session_end_time': row['session_end_time'], 'status': row['group_status'],
+            'updated_at': row['group_updated_at'],
+        } for row in hierarchy if row.get('group_id')]
+        module_rows = [{
+            'module_catalogue_id': row['module_catalogue_id'], 'cohort_id': row['cohort_id'],
+            'group_id': row['group_id'], 'title': row['module_title'],
+            'sessions_number': row['sessions_number'], 'start_date': row['module_start_date'],
+            'end_date': row['module_end_date'], 'status': row['module_status'],
+            'source_type': row.get('source_type'), 'source_id': row.get('source_id'),
+            'updated_at': row['module_updated_at'],
+        } for row in hierarchy if row.get('module_catalogue_id')]
+
     cohorts, groups, modules = {}, {}, {}
-    for row in raw['hierarchy']:
-        if row['cohort_status'] not in ('active', 'planned'):
-            continue
+    for row in cohort_rows:
         cohort_id = row['cohort_id']
         cohorts[cohort_id] = {
             'id': cohort_id, 'name': row['cohort_name'],
             'start_date': _iso_date(row['start_date'], 'cohort start date'),
             'training_end_date': _iso_date(row['end_date'], 'cohort training end date'),
-            'training_duration_months': row['duration_months'], 'epa_period': row['epa_months'] or 0,
+            'training_duration_months': row['duration_months'], 'epa_period': row['epa_months'],
             'apprenticeship_end_date': _iso_date(row['apprenticeship_end_date'], 'apprenticeship end date') if row['apprenticeship_end_date'] else None,
-            'source_revision': str(row['cohort_updated_at']),
+            'source_status': row['status'], 'source_revision': str(row['updated_at']),
         }
-        if not row['group_id'] or row['group_status'] != 'active':
-            continue
+
+    for row in group_rows:
         group_id = row['group_id']
         weekday = WEEKDAYS.get(str(row['session_week_day'] or '').strip().lower())
-        if not weekday:
-            raise CatalogLmsError(f'Group {row["group_name"]} has no valid weekly delivery day.', 'lms_invalid_schedule')
         groups[group_id] = {
-            'id': group_id, 'cohort_id': cohort_id, 'name': row['group_name'], 'weekday': weekday,
-            'start_time': _time(row['session_start_time'], 'group start time'),
-            'end_time': _time(row['session_end_time'], 'group end time'),
-            'source_revision': str(row['group_updated_at']),
+            'id': group_id, 'cohort_id': row['cohort_id'], 'name': row['group_name'], 'weekday': weekday,
+            'start_time': (_time(row['session_start_time'], 'group start time')
+                           if row['session_start_time'] not in (None, '') else None),
+            'end_time': (_time(row['session_end_time'], 'group end time')
+                         if row['session_end_time'] not in (None, '') else None),
+            'source_status': row['status'], 'source_revision': str(row['updated_at']),
         }
-        if not row['module_catalogue_id'] or row['module_status'] != 'active':
-            continue
+
+    for row in module_rows:
         module_id = row['module_catalogue_id']
+        cohort_id, group_id = row.get('cohort_id'), row.get('group_id')
+        relationship = 'group_scheduled' if group_id else 'cohort_scheduled' if cohort_id else 'programme_module'
+        start_date = _optional_iso_date(row.get('start_date'), 'module start date')
+        end_date = _optional_iso_date(row.get('end_date'), 'module end date')
         modules[module_id] = {
-            'id': module_id, 'group_id': group_id, 'name': row['module_title'],
-            'sessions': row['sessions_number'],
-            'start_date': _iso_date(row['module_start_date'], 'module start date'),
-            'end_date': _iso_date(row['module_end_date'], 'module end date'),
-            'source_revision': str(row['module_updated_at']), 'weekly_topics': [],
-            'ksb_ids': [], 'ksb_weights': {},
+            'id': module_id, 'cohort_id': cohort_id, 'group_id': group_id,
+            'name': row.get('title', row.get('module_title')), 'sessions': row['sessions_number'],
+            'start_date': start_date, 'end_date': end_date,
+            'source_status': row.get('status', row.get('module_status')),
+            'relationship': relationship, 'lms_source_type': row.get('source_type') or '',
+            'lms_source_id': row.get('source_id') or '',
+            'delivery_eligible': bool(group_id and start_date and end_date),
+            'source_revision': str(row.get('updated_at', row.get('module_updated_at'))),
+            'weekly_topics': [], 'ksb_ids': [], 'ksb_weights': {},
         }
+
+    components_by_week = {}
+    for row in raw.get('components', []):
+        hours = _otj_decimal(row.get('expected_otjh'))
+        components_by_week.setdefault(row['week_id'], []).append({
+            'id': str(row['id']), 'type': row['type'], 'source_status': row['status'],
+            'planned_otj_hours': _decimal_text(hours) if hours is not None else None,
+            'hours_state': 'available' if hours is not None else 'missing',
+        })
 
     for week in raw['weeks']:
         module = modules.get(week['module_catalogue_id'])
         if module is not None:
+            components = components_by_week.get(week['id'], [])
+            active_components = [item for item in components if item['source_status'] == 'active']
+            if not active_components or any(item['planned_otj_hours'] is None for item in active_components):
+                weekly_total, hours_state = None, 'missing'
+            else:
+                weekly_total = sum(Decimal(item['planned_otj_hours']) for item in active_components)
+                hours_state = 'available'
             module['weekly_topics'].append({
                 'id': week['id'], 'week': week['week_number'], 'content': week['title'],
-                'source_revision': str(week['updated_at']),
+                'source_status': week['status'], 'source_revision': str(week['updated_at']),
+                'planned_otj_hours': _decimal_text(weekly_total) if weekly_total is not None else None,
+                'hours_state': hours_state, 'components': components,
             })
 
     ksbs = {}
@@ -206,13 +284,31 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date, standard_ref, st
     for module in modules.values():
         module['weekly_topics'].sort(key=lambda item: (item['week'], item['id']))
         module['ksb_ids'].sort()
+        weeks = module['weekly_topics']
+        if not weeks:
+            total, hours_state = None, 'missing_curriculum'
+        elif any(item['planned_otj_hours'] is None for item in weeks):
+            total, hours_state = None, 'incomplete'
+        else:
+            total = sum(Decimal(item['planned_otj_hours']) for item in weeks)
+            hours_state = 'available'
+        module['source_curriculum'] = {
+            'hours_state': hours_state,
+            'planned_otj_hours': _decimal_text(total) if total is not None else None,
+            'week_count': len(weeks),
+            'weeks': [{key: value for key, value in item.items() if key != 'source_revision'} for item in weeks],
+        }
 
     programme = {
         'id': programme_id, 'name': source_programme['name'], 'code': programme_id,
         'level': _level(source_programme['level']), 'description': source_programme['description'] or '',
-        'standard': standard_ref, 'standard_version': standard_version,
+        'standard': resolved_ref or '', 'standard_version': resolved_version or '',
+        'standard_options': standard_options,
+        'standard_resolution_required': not bool(resolved_ref and resolved_version),
+        'required_otjh': (str(source_programme.get('required_otjh'))
+                          if source_programme.get('required_otjh') is not None else None),
         'source_revision': str(source_programme['updated_at']),
-        '_scope': {'cohort_start_date': cohort_start_date.isoformat()},
+        '_scope': {'scope_version': 'full_programme'},
     }
     normalized = {
         'programme': programme,
@@ -225,6 +321,13 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date, standard_ref, st
         'programmes': 1, 'cohorts': len(cohorts), 'groups': len(groups),
         'modules': len(modules),
         'weekly_topics': sum(len(item['weekly_topics']) for item in modules.values()),
+        'components': sum(len(topic['components']) for item in modules.values() for topic in item['weekly_topics']),
+        'active_components': sum(
+            component['source_status'] == 'active'
+            for item in modules.values() for topic in item['weekly_topics'] for component in topic['components']
+        ),
+        'scheduled_modules': sum(bool(item['cohort_id']) for item in modules.values()),
+        'unassigned_modules': sum(not item['cohort_id'] for item in modules.values()),
         'ksbs': len(ksbs),
     }
     normalized['fingerprint'] = canonical_fingerprint(normalized)
@@ -238,14 +341,19 @@ def _state(entity_type, row):
     state = {key: value for key, value in row.items() if key not in ignored and key != 'import_status'}
     if entity_type == 'module_template':
         return {
-            **{key: state[key] for key in ('id', 'name', 'sessions', 'ksb_ids')},
+            **{key: state[key] for key in (
+                'id', 'name', 'sessions', 'ksb_ids', 'cohort_id', 'group_id',
+                'start_date', 'end_date', 'source_status', 'relationship',
+                'lms_source_type', 'lms_source_id',
+            )},
             'ksb_weights': state['ksb_weights'],
+            'source_curriculum': state['source_curriculum'],
             'weekly_topics': [{
                 'id': topic['id'], 'week': topic['week'], 'content': topic['content'],
             } for topic in state['weekly_topics']],
         }
     if entity_type == 'module_delivery':
-        return {key: state[key] for key in ('id', 'group_id', 'start_date', 'end_date')}
+        return {key: state[key] for key in ('id', 'cohort_id', 'group_id', 'start_date', 'end_date', 'source_status')}
     return state
 
 
@@ -255,7 +363,8 @@ def _entities(snapshot):
         result.update({(entity_type, row['id']): row for row in snapshot[key]})
     for module in snapshot['modules']:
         result[('module_template', module['id'])] = module
-        result[('module_delivery', module['id'])] = module
+        if module['delivery_eligible']:
+            result[('module_delivery', module['id'])] = module
         for topic in module['weekly_topics']:
             result[('weekly_topic', topic['id'])] = {**topic, 'module_id': module['id']}
     return result
@@ -273,7 +382,46 @@ def _source_links():
     )
 
 
-def preview_import(programme_id, cohort_start_date, standard_ref, standard_version, *, links_ready=True):
+def _existing_enrolment_values(snapshot, links):
+    """Return Enrolment-owned values for a linked programme without consulting LMS."""
+    programme_link = links.get(('programme', snapshot['programme']['id'], 'programme'))
+    if programme_link is None:
+        return None
+    programme = CatalogProgramme.objects.get(pk=programme_link.local_record_id)
+    module_links = {
+        source_id: links.get(('module_template', source_id, 'module_template'))
+        for source_id in (module['id'] for module in snapshot['modules'])
+    }
+    module_ids = [link.local_record_id for link in module_links.values() if link is not None]
+    modules = {str(module.pk): module for module in CatalogModule.objects.filter(pk__in=module_ids)}
+    counts = {}
+    for source_id, link in module_links.items():
+        if link is None:
+            continue
+        module = modules.get(str(link.local_record_id))
+        if module is not None:
+            counts[source_id] = {'reviews': module.reviews, 'books': module.books}
+    missing_pricing = [
+        field for field in ('total_cost', 'epa_cost')
+        if getattr(programme, field) is None
+    ]
+    return {
+        'programme_id': str(programme.pk),
+        'pricing': {
+            'total_cost': str(programme.total_cost) if programme.total_cost is not None else None,
+            'epa_cost': str(programme.epa_cost) if programme.epa_cost is not None else None,
+            'funding_band_maximum': (
+                str(programme.funding_band_maximum) if programme.funding_band_maximum is not None else None
+            ),
+            'epao': programme.epao or None,
+        },
+        'pricing_complete': not missing_pricing,
+        'missing_pricing_fields': missing_pricing,
+        'module_counts': counts,
+    }
+
+
+def preview_import(programme_id, cohort_start_date=None, standard_ref=None, standard_version=None, *, links_ready=True):
     raw = read_catalogue_snapshot(programme_id, cohort_start_date, standard_ref, standard_version)
     snapshot = normalize_snapshot(
         raw, programme_id=programme_id, cohort_start_date=cohort_start_date,
@@ -290,15 +438,27 @@ def preview_import(programme_id, cohort_start_date, standard_ref, standard_versi
             status = 'conflict'
             conflicts.append(f'Programme code {programme_id} already belongs to an unlinked catalogue record.')
         _entities(snapshot)[(entity_type, source_id)]['import_status'] = status
-    missing = []
+    missing, blocking = [], []
     if not snapshot['cohorts']:
-        missing.append('No eligible cohorts were found for the selected start date.')
+        blocking.append('No cohorts were found for this programme.')
+    if snapshot['programme']['standard_resolution_required']:
+        blocking.append('Choose one of the LMS standard and version options before import.')
+    invalid_groups = [group['name'] for group in snapshot['groups']
+                      if not group['weekday'] or not group['start_time'] or not group['end_time']]
+    if invalid_groups:
+        missing.append('One or more LMS groups has no complete weekly schedule; missing values were preserved.')
     if any(not module['weekly_topics'] for module in snapshot['modules']):
         missing.append('One or more modules has no active weekly topics.')
+    if any(len(_catalogue_topics(module)) != len(module['weekly_topics']) for module in snapshot['modules']):
+        missing.append(
+            'One or more LMS weeks is outside the supported scheduling range 1–520; '
+            'the source week and hours remain preserved in the curriculum revision but are not scheduled locally.'
+        )
     return {
         'snapshot': snapshot, 'preview_fingerprint': snapshot['fingerprint'],
-        'conflicts': conflicts, 'missing_fields': missing,
-        'can_import': not conflicts and bool(snapshot['cohorts']),
+        'existing_programme': _existing_enrolment_values(snapshot, links),
+        'conflicts': conflicts, 'missing_fields': [*blocking, *missing],
+        'can_import': not conflicts and bool(snapshot['cohorts']) and not blocking,
         'metrics': raw['metrics'], 'performance_warnings': raw['performance_warnings'],
     }
 
@@ -328,7 +488,9 @@ def _programme_values(source, pricing):
     if total < 0 or epa < 0 or epa > total or total != total.to_integral_value() or epa != epa.to_integral_value():
         raise ValidationError({'pricing': 'Costs must be whole pounds and EPA cost cannot exceed the total.'})
     funding = pricing.get('funding_band_maximum')
-    if funding not in (None, ''):
+    if funding in (None, ''):
+        funding = None
+    else:
         funding = Decimal(str(funding))
         if funding < 0 or funding != funding.to_integral_value():
             raise ValidationError({'funding_band_maximum': 'Enter a whole-pound funding band maximum.'})
@@ -347,27 +509,32 @@ def _create_cohort(programme, source):
         raise CatalogLmsError(f'Cohort {source["name"]} has an invalid duration.', 'lms_invalid_duration')
     automatic_end = inclusive_month_end(start, duration)
     source_end = _date(source['training_end_date'], 'cohort training end date')
-    automatic_apprenticeship = inclusive_month_end(start, duration + source['epa_period'])
-    source_apprenticeship = _date(source['apprenticeship_end_date'], 'apprenticeship end date') if source['apprenticeship_end_date'] else automatic_apprenticeship
+    automatic_apprenticeship = (inclusive_month_end(start, duration + source['epa_period'])
+                                if source['epa_period'] is not None else None)
+    source_apprenticeship = (_date(source['apprenticeship_end_date'], 'apprenticeship end date')
+                             if source['apprenticeship_end_date'] else None)
     schedule = calculate_cohort_schedule(
         start, duration, source['epa_period'],
         training_end_override=source_end if source_end != automatic_end else None,
-        apprenticeship_end_override=source_apprenticeship if source_apprenticeship != automatic_apprenticeship else None,
+        apprenticeship_end_override=(source_apprenticeship if source_apprenticeship != automatic_apprenticeship else None),
     )
     return CatalogCohort.objects.create(
         programme=programme, name=source['name'], start_date=start,
-        epa_period=source['epa_period'], **schedule,
+        epa_period=source['epa_period'], source_status=source.get('source_status', ''),
+        source_apprenticeship_end_date=source_apprenticeship, **schedule,
         source_system=SOURCE_SYSTEM, external_id=source['id'],
         source_revision=source['source_revision'], last_synced_at=timezone.now(),
     )
 
 
 def _create_group(cohort, source):
-    start, end = time.fromisoformat(source['start_time']), time.fromisoformat(source['end_time'])
-    validate_group_times(start, end)
+    start = time.fromisoformat(source['start_time']) if source['start_time'] else None
+    end = time.fromisoformat(source['end_time']) if source['end_time'] else None
+    if start is not None and end is not None:
+        validate_group_times(start, end)
     return CatalogGroup.objects.create(
         cohort=cohort, name=source['name'], weekday=source['weekday'],
-        start_time=start, end_time=end, source_system=SOURCE_SYSTEM,
+        start_time=start, end_time=end, source_status=source.get('source_status', ''), source_system=SOURCE_SYSTEM,
         external_id=source['id'], source_revision=source['source_revision'], last_synced_at=timezone.now(),
     )
 
@@ -381,27 +548,51 @@ def _create_ksb(programme, source):
     )
 
 
+def _module_source_values(source):
+    return {
+        'source_cohort_external_id': source.get('cohort_id') or '',
+        'source_group_external_id': source.get('group_id') or '',
+        'source_status': source.get('source_status') or '',
+        'source_relationship': source.get('relationship') or '',
+        'lms_source_type': source.get('lms_source_type') or '',
+        'lms_source_id': source.get('lms_source_id') or '',
+        'scheduled_start_date': (_date(source['start_date'], 'module start date')
+                                 if source.get('start_date') else None),
+        'scheduled_end_date': (_date(source['end_date'], 'module end date')
+                               if source.get('end_date') else None),
+    }
+
+
+def _catalogue_topics(source):
+    """Return schedulable topics while preserving every raw week in source_curriculum."""
+    return [item for item in source['weekly_topics']
+            if type(item.get('week')) is int and 1 <= item['week'] <= 520]
+
+
 def _create_module(programme, source, ksb_by_source, counts=None):
-    weeks = max(1, source['sessions'] or 0, *(topic['week'] for topic in source['weekly_topics']))
-    validate_module_topics(weeks, [item['week'] for item in source['weekly_topics']])
+    catalogue_topics = _catalogue_topics(source)
+    weeks = max(1, source['sessions'] or 0, *(topic['week'] for topic in catalogue_topics))
+    validate_module_topics(weeks, [item['week'] for item in catalogue_topics])
     module = CatalogModule.objects.create(
         programme=programme, name=source['name'], weeks=weeks, lectures=source['sessions'],
         books=counts['books'] if counts is not None else None,
         reviews=counts['reviews'] if counts is not None else None,
+        **_module_source_values(source),
         source_system=SOURCE_SYSTEM, external_id=source['id'],
         source_revision=source['source_revision'], last_synced_at=timezone.now(),
     )
-    topics = [{'week': item['week'], 'content': item['content']} for item in source['weekly_topics']]
+    topics = [{'week': item['week'], 'content': item['content']} for item in catalogue_topics]
     revision = write_module_content(
         module, ksb_ids=[ksb_by_source[item].pk for item in source['ksb_ids']], topics=topics,
         ksb_weights={str(ksb_by_source[item].pk): source['ksb_weights'][item] for item in source['ksb_ids']},
+        source_curriculum=source['source_curriculum'],
     )
     return module, revision
 
 
 @transaction.atomic
-def approve_import(preview_fingerprint, programme_id, cohort_start_date, standard_ref, standard_version,
-                   pricing, actor, *, module_counts=None, acknowledge_performance_warnings=False):
+def approve_import(preview_fingerprint, programme_id, cohort_start_date=None, standard_ref=None, standard_version=None,
+                   pricing=None, actor='', *, module_counts=None, acknowledge_performance_warnings=False):
     preview = preview_import(programme_id, cohort_start_date, standard_ref, standard_version)
     if preview['preview_fingerprint'] != preview_fingerprint:
         raise CatalogLmsError('The LMS data changed after preview. Preview the import again.', 'lms_preview_stale', 409)
@@ -419,11 +610,19 @@ def approve_import(preview_fingerprint, programme_id, cohort_start_date, standar
     ).first()
     if existing_link:
         programme = CatalogProgramme.objects.get(pk=existing_link.local_record_id)
-        return {'programme_id': str(programme.pk), 'created': False, 'counts': snapshot['counts']}
+        return {
+            'programme_id': str(programme.pk), 'created': False, 'counts': snapshot['counts'],
+            'pricing_reused': True,
+        }
 
     expected_modules = {module['id'] for module in snapshot['modules']}
-    if not isinstance(module_counts, dict) or set(module_counts) != expected_modules:
-        raise ValidationError({'module_counts': 'Enter Progress Reviews and Books for every previewed module.'})
+    if module_counts is None:
+        module_counts = {}
+    if not isinstance(module_counts, dict):
+        raise ValidationError({'module_counts': 'Module counts must be an object.'})
+    unknown_modules = set(module_counts) - expected_modules
+    if unknown_modules:
+        raise ValidationError({'module_counts': 'Counts were supplied for a module outside this preview.'})
     validated_counts = {}
     for module_id, values in module_counts.items():
         serializer = ModuleCommercialCountsSerializer(data=values)
@@ -442,23 +641,25 @@ def approve_import(preview_fingerprint, programme_id, cohort_start_date, standar
     deliveries = {}
     topics_by_source = {}
     for source in snapshot['modules']:
-        module, revision = _create_module(programme, source, ksb_by_source, validated_counts[source['id']])
+        module, revision = _create_module(programme, source, ksb_by_source, validated_counts.get(source['id']))
         modules[source['id']] = module
-        for topic, local in zip(source['weekly_topics'], module.weekly_topics.order_by('week', 'id')):
+        for topic, local in zip(_catalogue_topics(source), module.weekly_topics.order_by('week', 'id')):
             topics_by_source[topic['id']] = local
-        start, source_end = _date(source['start_date'], 'module start date'), _date(source['end_date'], 'module end date')
-        group = group_by_source[source['group_id']]
-        validate_delivery_dates(
-            start, source_end, group.cohort.start_date, group.cohort.effective_training_end_date,
-            weeks=revision.weeks,
-        )
-        automatic_end = delivery_end(start, revision.weeks)
-        deliveries[source['id']] = CatalogDelivery.objects.create(
-            group=group, module=module, module_revision=revision,
-            start_date=start, end_date_override=source_end if source_end != automatic_end else None,
-            source_system=SOURCE_SYSTEM, external_id=source['id'],
-            source_revision=source['source_revision'], last_synced_at=timezone.now(),
-        )
+        if source['delivery_eligible']:
+            start = _date(source['start_date'], 'module start date')
+            source_end = _date(source['end_date'], 'module end date')
+            group = group_by_source[source['group_id']]
+            validate_delivery_dates(
+                start, source_end, group.cohort.start_date, group.cohort.effective_training_end_date,
+                weeks=revision.weeks,
+            )
+            automatic_end = delivery_end(start, revision.weeks)
+            deliveries[source['id']] = CatalogDelivery.objects.create(
+                group=group, module=module, module_revision=revision,
+                start_date=start, end_date_override=source_end if source_end != automatic_end else None,
+                source_system=SOURCE_SYSTEM, external_id=source['id'],
+                source_revision=source['source_revision'], last_synced_at=timezone.now(),
+            )
 
     _link('programme', snapshot['programme'], 'programme', programme, actor)
     for source in snapshot['cohorts']:
@@ -469,8 +670,9 @@ def approve_import(preview_fingerprint, programme_id, cohort_start_date, standar
         _link('ksb', source, 'ksb', ksb_by_source[source['id']], actor)
     for source in snapshot['modules']:
         _link('module_template', source, 'module_template', modules[source['id']], actor)
-        _link('module_delivery', source, 'module_delivery', deliveries[source['id']], actor)
-        for topic in source['weekly_topics']:
+        if source['id'] in deliveries:
+            _link('module_delivery', source, 'module_delivery', deliveries[source['id']], actor)
+        for topic in _catalogue_topics(source):
             _link('weekly_topic', {**topic, 'module_id': source['id']}, 'weekly_topic', topics_by_source[topic['id']], actor)
     return {'programme_id': str(programme.pk), 'created': True, 'counts': snapshot['counts']}
 
@@ -500,11 +702,34 @@ def _hard_weight(value):
 
 def _module_curriculum_changed(previous, current):
     if any(previous.get(key) != current.get(key)
-           for key in ('name', 'sessions', 'ksb_ids', 'weekly_topics')):
+           for key in ('name', 'sessions', 'ksb_ids', 'weekly_topics', 'source_curriculum')):
         return True
     old_weights, new_weights = previous.get('ksb_weights') or {}, current.get('ksb_weights') or {}
     return any(_hard_weight(old_weights.get(ksb_id)) != _hard_weight(new_weights.get(ksb_id))
                for ksb_id in set(old_weights) | set(new_weights))
+
+
+def _review_values(entity_type, value):
+    if value is None:
+        return None
+    fields = {
+        'programme': ('name', 'level', 'description'),
+        'cohort': ('name', 'start_date', 'training_end_date', 'training_duration_months',
+                   'epa_period', 'apprenticeship_end_date', 'source_status'),
+        'group': ('name', 'weekday', 'start_time', 'end_time', 'source_status'),
+        'ksb': ('code', 'description', 'kind'),
+        'module_template': ('name', 'start_date', 'end_date', 'sessions', 'source_status'),
+        'module_delivery': ('start_date', 'end_date', 'source_status'),
+    }.get(entity_type, ())
+    result = {field: value.get(field) for field in fields if field in value}
+    if entity_type == 'module_template':
+        curriculum = value.get('source_curriculum') or {}
+        result.update({
+            'planned_otj_hours': curriculum.get('planned_otj_hours'),
+            'curriculum_weeks': curriculum.get('week_count'),
+            'hours_state': curriculum.get('hours_state'),
+        })
+    return result
 
 
 def repin_future_deliveries(module, revision):
@@ -534,13 +759,11 @@ def check_updates(programme):
     root = _source_links().filter(local_entity_type='programme', local_record_id=programme.pk).first()
     if not root:
         raise CatalogLmsError('This programme is not linked to LMS.', 'lms_not_linked', 404)
-    scope = root.accepted_state.get('_scope') or {}
-    start = _date(scope.get('cohort_start_date'), 'linked cohort filter')
     standard_ref = root.accepted_state.get('standard')
     standard_version = root.accepted_state.get('standard_version')
-    raw = read_catalogue_snapshot(root.source_entity_id, start, standard_ref, standard_version)
+    raw = read_catalogue_snapshot(root.source_entity_id, None, standard_ref or None, standard_version or None)
     snapshot = normalize_snapshot(
-        raw, programme_id=root.source_entity_id, cohort_start_date=start,
+        raw, programme_id=root.source_entity_id,
         standard_ref=standard_ref, standard_version=standard_version,
     )
     current = _entities(snapshot)
@@ -553,6 +776,7 @@ def check_updates(programme):
     local_ids = [programme.pk, *cohort_ids, *group_ids, *module_ids, *topic_ids, *delivery_ids, *ksb_ids]
     links = list(_source_links().filter(local_record_id__in=local_ids))
     changes = []
+    unchanged_count = 0
     seen = set()
     for link in links:
         if link.source_entity_type == 'weekly_topic':
@@ -575,6 +799,8 @@ def check_updates(programme):
             changes.append({'key': f'{link.source_entity_type}:{link.source_entity_id}:{link.local_entity_type}',
                             'state': state, 'entity_type': link.source_entity_type,
                             'source_id': link.source_entity_id, 'fields': fields})
+        else:
+            unchanged_count += 1
     for (entity_type, source_id), source in current.items():
         if entity_type == 'weekly_topic':
             continue
@@ -582,9 +808,22 @@ def check_updates(programme):
         if (entity_type, source_id, local_type) not in seen:
             changes.append({'key': f'{entity_type}:{source_id}:{local_type}', 'state': 'new',
                             'entity_type': entity_type, 'source_id': source_id, 'fields': []})
+    accepted_by_key = {(link.source_entity_type, link.source_entity_id, link.local_entity_type): link.accepted_state
+                       for link in links}
+    for change in changes:
+        entity_type, source_id = change['entity_type'], change['source_id']
+        accepted = accepted_by_key.get((entity_type, source_id, change['key'].rsplit(':', 1)[-1]))
+        incoming = current.get((entity_type, source_id))
+        template_name = (current.get(('module_template', source_id)) or
+                         accepted_by_key.get(('module_template', source_id, 'module_template')) or {}).get('name')
+        change['display_name'] = ((incoming or {}).get('name') or (accepted or {}).get('name') or
+                                  (incoming or {}).get('code') or (accepted or {}).get('code') or template_name or source_id)
+        change['existing_values'] = _review_values(entity_type, accepted)
+        change['incoming_values'] = _review_values(entity_type, incoming)
     return {
         'programme_id': str(programme.pk), 'preview_fingerprint': snapshot['fingerprint'],
-        'changes': changes, 'has_changes': bool(changes), 'snapshot': snapshot,
+        'changes': changes, 'unchanged_count': unchanged_count,
+        'has_changes': bool(changes), 'snapshot': snapshot,
         'metrics': raw['metrics'], 'performance_warnings': raw['performance_warnings'],
     }
 
@@ -634,7 +873,7 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
                 if any(value is None for value in ksb_map.values()):
                     raise CatalogLmsError('Select all new module KSBs before the module.', 'lms_change_dependency', 409)
                 local, _revision = _create_module(locked, source, ksb_map)
-                for topic, local_topic in zip(source['weekly_topics'], local.weekly_topics.order_by('week', 'id')):
+                for topic, local_topic in zip(_catalogue_topics(source), local.weekly_topics.order_by('week', 'id')):
                     _link('weekly_topic', {**topic, 'module_id': source['id']}, 'weekly_topic', local_topic, actor)
             else:
                 group = linked('group', source['group_id'])
@@ -678,11 +917,11 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
             start = _date(source['start_date'], 'cohort start date')
             automatic = inclusive_month_end(start, source['training_duration_months'])
             source_end = _date(source['training_end_date'], 'cohort training end date')
-            automatic_apprenticeship = inclusive_month_end(
+            automatic_apprenticeship = (inclusive_month_end(
                 start, source['training_duration_months'] + source['epa_period'],
-            )
+            ) if source['epa_period'] is not None else None)
             source_apprenticeship = (_date(source['apprenticeship_end_date'], 'apprenticeship end date')
-                                     if source['apprenticeship_end_date'] else automatic_apprenticeship)
+                                     if source['apprenticeship_end_date'] else None)
             schedule = calculate_cohort_schedule(
                 start, source['training_duration_months'], source['epa_period'], cohort=local,
                 training_end_override=source_end if source_end != automatic else None,
@@ -691,33 +930,46 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
             )
             local.name, local.start_date = source['name'], start
             local.epa_period = source['epa_period']
+            local.source_apprenticeship_end_date = source_apprenticeship
+            local.source_status = source.get('source_status', '')
             for field, value in schedule.items():
                 setattr(local, field, value)
         elif local_type == 'group':
             local.name, local.weekday = source['name'], source['weekday']
-            local.start_time, local.end_time = time.fromisoformat(source['start_time']), time.fromisoformat(source['end_time'])
-            validate_group_times(local.start_time, local.end_time)
+            local.start_time = time.fromisoformat(source['start_time']) if source['start_time'] else None
+            local.end_time = time.fromisoformat(source['end_time']) if source['end_time'] else None
+            local.source_status = source.get('source_status', '')
+            if local.start_time is not None and local.end_time is not None:
+                validate_group_times(local.start_time, local.end_time)
         elif local_type == 'ksb':
             for field in ('code', 'description', 'kind', 'standard', 'standard_version'):
                 setattr(local, field, source[field])
         elif local_type == 'module_template':
             current_state = _state(entity_type, source)
+            source_values = _module_source_values(source)
+            schedule_changed = any(getattr(local, field) != value for field, value in source_values.items())
+            for field, value in source_values.items():
+                setattr(local, field, value)
             if not _module_curriculum_changed(link.accepted_state, current_state):
                 # Preserve source-only Soft/Possible changes for auditing without
                 # creating a new curriculum revision or repinning delivery.
+                if schedule_changed:
+                    local.revision += 1
                 local.source_revision, local.last_synced_at = source['source_revision'], timezone.now()
-                local.save(update_fields=['source_revision', 'last_synced_at'])
+                local.save()
                 link.accepted_state = current_state
                 link.accepted_fingerprint = canonical_fingerprint(current_state)
                 link.source_revision = source['source_revision']
+                link.local_revision = local.revision
                 link.last_synced_at, link.last_synced_by = timezone.now(), actor
                 link.save()
                 applied += 1
                 continue
             ksb_links = _source_links().filter(local_entity_type='ksb', source_entity_id__in=source['ksb_ids'])
-            topics = [{'week': item['week'], 'content': item['content']} for item in source['weekly_topics']]
+            catalogue_topics = _catalogue_topics(source)
+            topics = [{'week': item['week'], 'content': item['content']} for item in catalogue_topics]
             local.name = source['name']
-            local.weeks = max(1, source['sessions'] or 0, *(item['week'] for item in source['weekly_topics']))
+            local.weeks = max(1, source['sessions'] or 0, *(item['week'] for item in catalogue_topics))
             local.lectures = source['sessions']
             validate_module_topics(local.weeks, [item['week'] for item in source['weekly_topics']])
             local.revision += 1
@@ -729,6 +981,7 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
             new_revision = write_module_content(
                 local, ksb_ids=[weight_ids[item] for item in source['ksb_ids']], topics=topics,
                 ksb_weights={weight_ids[item]: source['ksb_weights'][item] for item in source['ksb_ids']},
+                source_curriculum=source['source_curriculum'],
             )
             repin_future_deliveries(local, new_revision)
             topic_links = _source_links().filter(

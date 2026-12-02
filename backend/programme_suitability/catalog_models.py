@@ -115,9 +115,11 @@ class CatalogCohort(CatalogRecord):
     training_end_date = models.DateField()
     training_end_override = models.DateField(null=True, blank=True)
     apprenticeship_end_override = models.DateField(null=True, blank=True)
+    source_status = models.CharField(max_length=40, blank=True)
     training_duration_months = bounded_integer(1, 120, null=True, blank=True, editable=False)
-    epa_period = bounded_integer(0, 3650)
+    epa_period = bounded_integer(0, 3650, null=True, blank=True)
     epa_unit = models.CharField(max_length=10, choices=EpaUnit)
+    source_apprenticeship_end_date = models.DateField(null=True, blank=True)
 
     @property
     def effective_training_end_date(self):
@@ -129,6 +131,8 @@ class CatalogCohort(CatalogRecord):
 
     @property
     def apprenticeship_end_date(self):
+        if self.source_system == 'lms':
+            return self.source_apprenticeship_end_date
         return self.apprenticeship_end_override or automatic_apprenticeship_end(
             self.start_date, self.effective_training_end_date, self.training_duration_months,
             self.epa_period, self.epa_unit, training_overridden=self.training_end_override is not None,
@@ -136,7 +140,8 @@ class CatalogCohort(CatalogRecord):
 
     @property
     def apprenticeship_duration_months(self):
-        return self.training_duration_months + self.epa_period if self.training_duration_months is not None else None
+        return (self.training_duration_months + self.epa_period
+                if self.training_duration_months is not None and self.epa_period is not None else None)
 
     class Meta(CatalogRecord.Meta):
         ordering = ('start_date', 'name', 'id')
@@ -151,9 +156,10 @@ class CatalogGroup(CatalogRecord):
     cohort = models.ForeignKey(CatalogCohort, related_name='groups', on_delete=models.PROTECT)
     name = models.CharField(max_length=200)
     coach_id = models.UUIDField(null=True, blank=True)
-    weekday = bounded_integer(1, 7)
-    start_time = models.TimeField()
-    end_time = models.TimeField()
+    weekday = bounded_integer(1, 7, null=True, blank=True)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    source_status = models.CharField(max_length=40, blank=True)
 
     class Meta(CatalogRecord.Meta):
         ordering = ('name', 'id')
@@ -186,6 +192,14 @@ class CatalogModule(CatalogRecord):
     reviews = bounded_integer(0, 10000, null=True, blank=True)
     lectures = bounded_integer(0, 10000, null=True, blank=True)
     ksbs = models.ManyToManyField(CatalogKsb, blank=True, related_name='curriculum_modules')
+    source_cohort_external_id = models.CharField(max_length=200, blank=True)
+    source_group_external_id = models.CharField(max_length=200, blank=True)
+    source_status = models.CharField(max_length=40, blank=True)
+    source_relationship = models.CharField(max_length=40, blank=True)
+    lms_source_type = models.CharField(max_length=100, blank=True)
+    lms_source_id = models.CharField(max_length=200, blank=True)
+    scheduled_start_date = models.DateField(null=True, blank=True)
+    scheduled_end_date = models.DateField(null=True, blank=True)
 
     class Meta(CatalogRecord.Meta):
         ordering = ('name', 'id')
@@ -214,6 +228,7 @@ class CatalogModuleRevision(models.Model):
     lectures = bounded_integer(0, 10000, null=True, blank=True)
     ksbs = models.JSONField(default=list)
     weekly_topics = models.JSONField(default=list)
+    source_curriculum = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -304,3 +319,30 @@ class CatalogSourceLink(models.Model):
                 name='catalog_source_scope_idx',
             ),
         ]
+
+
+class CatalogLmsSyncSetting(models.Model):
+    programme = models.OneToOneField(CatalogProgramme, primary_key=True, related_name='lms_sync_setting', on_delete=models.CASCADE)
+    enabled = models.BooleanField(default=False)
+    interval_value = models.PositiveIntegerField(default=1)
+    interval_unit = models.CharField(max_length=7, default='days')
+    mode = models.CharField(max_length=20, default='approval')
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    next_sync_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, default='idle')
+    pending_changes = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+    lease_token = models.UUIDField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CatalogLmsSyncRun(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    programme = models.ForeignKey(CatalogProgramme, related_name='lms_sync_runs', on_delete=models.CASCADE)
+    kind = models.CharField(max_length=12)
+    status = models.CharField(max_length=20)
+    detected = models.JSONField(default=dict)
+    applied = models.PositiveIntegerField(default=0)
+    error_code = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

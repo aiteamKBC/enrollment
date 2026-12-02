@@ -413,7 +413,8 @@ export function CatalogEditor({ editor, detail, staff, staffLoading, staffError,
             ]} />
             <details key={selectedModule?.value} className="space-y-3">
               <summary className={`cursor-pointer text-sm font-semibold text-primary-700 ${catalogueFocus}`}>View KSBs and weekly topics</summary>
-              <CurriculumContent topics={selectedCurriculum.weekly_topics} ksbs={coveredKsbs} embedded />
+              <CurriculumContent topics={selectedCurriculum.weekly_topics} ksbs={coveredKsbs}
+                sourceCurriculum={selectedCurriculum.source_curriculum} embedded />
             </details>
           </section>}
           {!creatingTemplate && canCreateTemplate && parentsReady && !revisionField.options?.length &&

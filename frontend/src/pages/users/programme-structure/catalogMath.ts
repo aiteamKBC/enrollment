@@ -139,7 +139,7 @@ export function cohortSchedule(start: string, trainingMonths: number | null, epa
   };
 }
 
-export const showTime = (time: string) => time.slice(0, 5);
+export const showTime = (time: string | null | undefined) => time ? time.slice(0, 5) : 'Not set';
 
 export function moduleEnd(start: string, weeks: number) {
   const first = utcDate(start);

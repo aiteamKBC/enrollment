@@ -9,7 +9,7 @@ REQUIRED_MIGRATIONS = (
     '0017_catalog_programme_optional_duration',
     '0018_catalog_delivery_end_date',
 )
-LMS_LINK_MIGRATION = '0019_catalog_lms_source_links'
+LMS_REQUIRED_MIGRATION = '0025_backfill_lms_cohort_source_values'
 
 
 def catalogue_schema_ready():
@@ -26,5 +26,5 @@ def catalogue_lms_schema_ready():
     alias = router.db_for_write(CatalogProgramme) or DEFAULT_DB_ALIAS
     recorder = MigrationRecorder(connections[alias])
     return recorder.has_table() and recorder.migration_qs.filter(
-        app='programme_suitability', name=LMS_LINK_MIGRATION,
+        app='programme_suitability', name=LMS_REQUIRED_MIGRATION,
     ).exists()

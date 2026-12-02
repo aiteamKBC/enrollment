@@ -73,7 +73,7 @@ class CohortSerializer(CatalogSerializer):
     training_end_date = serializers.DateField(source='effective_training_end_date', read_only=True)
     automatic_training_end_date = serializers.DateField(source='training_end_date', read_only=True)
     duration_days = serializers.IntegerField(read_only=True)
-    apprenticeship_end_date = serializers.DateField(read_only=True)
+    apprenticeship_end_date = serializers.DateField(read_only=True, allow_null=True)
     apprenticeship_duration_months = serializers.IntegerField(read_only=True, allow_null=True)
     training_duration_months = serializers.IntegerField(min_value=1, max_value=120)
 
@@ -84,11 +84,14 @@ class CohortSerializer(CatalogSerializer):
             'training_duration_months', 'duration_days', 'apprenticeship_end_date',
             'apprenticeship_duration_months',
             'automatic_training_end_date', 'training_end_override', 'apprenticeship_end_override',
+            'source_status',
         )
-        read_only_fields = METADATA + ('training_end_date', 'epa_unit')
+        read_only_fields = METADATA + ('training_end_date', 'epa_unit', 'source_status')
 
     def validate(self, attrs):
         saved = self.instance
+        if saved is not None and saved.source_system == 'lms':
+            raise serializers.ValidationError({'cohort': 'LMS-owned cohort dates and EPA values are read-only. Use Check Updates.'})
         start, epa = self.value(attrs, 'start_date'), self.value(attrs, 'epa_period')
         training_months = self.value(attrs, 'training_duration_months')
         training_override = self.value(attrs, 'training_end_override')
@@ -121,12 +124,14 @@ class LocalTimeField(serializers.TimeField):
 
 class GroupSerializer(CatalogSerializer):
     cohort_id = serializers.UUIDField()
-    start_time = LocalTimeField()
-    end_time = LocalTimeField()
+    weekday = serializers.IntegerField(min_value=1, max_value=7, required=True, allow_null=False)
+    start_time = LocalTimeField(required=True, allow_null=False)
+    end_time = LocalTimeField(required=True, allow_null=False)
 
     class Meta(CatalogSerializer.Meta):
         model = CatalogGroup
-        fields = METADATA + ('cohort_id', 'name', 'coach_id', 'weekday', 'start_time', 'end_time')
+        fields = METADATA + ('cohort_id', 'name', 'coach_id', 'weekday', 'start_time', 'end_time', 'source_status')
+        read_only_fields = METADATA + ('source_status',)
 
     def validate(self, attrs):
         services.group_cohort(self.context['programme'], self.value(attrs, 'cohort_id'), group=self.instance, manual=True)
@@ -173,10 +178,22 @@ class ModuleSerializer(CatalogSerializer):
 
     current_revision = serializers.SerializerMethodField()
     ksb_weights = serializers.SerializerMethodField()
+    source_curriculum = serializers.SerializerMethodField()
 
     class Meta(CatalogSerializer.Meta):
         model = CatalogModule
-        fields = METADATA + ('name', 'weeks', 'books', 'reviews', 'lectures', 'ksb_ids', 'weekly_topics', 'current_revision', 'ksb_weights')
+        fields = METADATA + (
+            'name', 'weeks', 'books', 'reviews', 'lectures', 'ksb_ids', 'weekly_topics',
+            'current_revision', 'ksb_weights', 'source_curriculum',
+            'source_cohort_external_id', 'source_group_external_id', 'source_status',
+            'source_relationship', 'lms_source_type', 'lms_source_id',
+            'scheduled_start_date', 'scheduled_end_date',
+        )
+        read_only_fields = METADATA + (
+            'source_curriculum', 'source_cohort_external_id', 'source_group_external_id',
+            'source_status', 'source_relationship', 'lms_source_type', 'lms_source_id',
+            'scheduled_start_date', 'scheduled_end_date',
+        )
 
     def latest_revision(self, instance):
         prefetched = getattr(instance, 'latest_revisions', None)
@@ -190,6 +207,10 @@ class ModuleSerializer(CatalogSerializer):
         revision = self.latest_revision(instance)
         return {item['id']: item['mapping_weight'] for item in revision.ksbs
                 if 'mapping_weight' in item} if revision else {}
+
+    def get_source_curriculum(self, instance):
+        revision = self.latest_revision(instance)
+        return revision.source_curriculum if revision else {}
 
     def to_representation(self, instance):
         result = super().to_representation(instance)
@@ -242,7 +263,10 @@ class ModuleCommercialCountsSerializer(serializers.Serializer):
 class PinnedCurriculumSerializer(serializers.ModelSerializer):
     class Meta:
         model = CatalogModuleRevision
-        fields = ('id', 'number', 'name', 'weeks', 'books', 'reviews', 'lectures', 'ksbs', 'weekly_topics')
+        fields = (
+            'id', 'number', 'name', 'weeks', 'books', 'reviews', 'lectures',
+            'ksbs', 'weekly_topics', 'source_curriculum',
+        )
 
 
 class DeliverySerializer(CatalogSerializer):

@@ -11,6 +11,7 @@ import { SYSTEM_TIME_ZONE } from '@/lib/format';
 import { ADDRESS_GROUPS, REQUIRED_ADDRESS_FIELDS, STRUCTURED_ADDRESS_FIELDS, APPLICATION_FIELDS, BUILTIN_ITEMS, CUSTOM_SECTION_ICON, WORKPLACE_FIELDS, builtinSection, isBuiltinQuestion, textFor } from './layout/registry';
 import { builtinOptions, isLocked, sectionDescription } from './layout/resolve';
 import type { EligibilityCondition, EligibilityItem, EligibilityLayout } from './layout/types';
+import { conditionMatches } from './layout/conditions';
 
 export type AnswerValue = string | boolean | null;
 /** What the form holds while it is being filled in, by question key: dates stay '' until chosen, yes/no stays null. */
@@ -33,7 +34,7 @@ export type Question =
   | (Base & { kind: 'number' })
   | (Base & { kind: 'date'; autoComplete?: string; allowFuture?: boolean })
   | (Base & { kind: 'choice' | 'select'; options: readonly string[]; optionLabels?: Readonly<Record<string, string>> })
-  | (Base & { kind: 'yesno' });
+  | (Base & { kind: 'yesno'; optionLabels?: Readonly<Record<'Yes' | 'No', string>> });
 export type Note = { kind: 'note'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
 export type ContentBlock = { kind: 'heading' | 'description'; key: string; text: string };
 
@@ -94,12 +95,14 @@ export function formPage(layout: EligibilityLayout): FormPage {
   };
 }
 
-/** Shown while `condition`'s question is itself shown and answered with one of its values. */
+/** Show only when the configured earlier questions are visible and their rules match. */
 function conditionShown(condition: EligibilityCondition, questions: Map<string, Question>) {
   return (answers: Answers, depth: number) => {
-    const trigger = questions.get(condition.field);
-    if (!trigger || depth > 10 || !isShown(trigger, answers, depth + 1)) return false;
-    return condition.values.includes(answerLabel(answers[condition.field]));
+    if (depth > 10) return false;
+    return conditionMatches(condition, field => {
+      const trigger = questions.get(field);
+      return trigger && isShown(trigger, answers, depth + 1) ? answers[field] : null;
+    });
   };
 }
 
@@ -134,7 +137,7 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
       case 'number': return { ...base, kind: 'number' };
       // A custom date may be a future one, such as a planned start.
       case 'date': return { ...base, kind: 'date', allowFuture: true };
-      case 'yesno': return { ...base, kind: 'yesno' };
+      case 'yesno': return { ...base, kind: 'yesno', optionLabels: item.optionLabels };
       case 'dropdown': return { ...base, kind: 'select', options: item.options ?? [] };
       default: return { ...base, kind: 'text', maxLength: MAX_CUSTOM_TEXT };
     }
@@ -329,7 +332,7 @@ export function toPayload(answers: Answers, sections: Section[], layoutVersion: 
   }
   const custom: Record<string, CustomAnswer> = {};
   for (const question of asked.values()) {
-    if (question.custom) custom[question.key] = shown(question.key) ? answers[question.key] ?? null : null;
+    if (question.custom && shown(question.key)) custom[question.key] = answers[question.key] ?? null;
   }
   return {
     ...(builtin as unknown as ApprenticeshipApplication),
