@@ -569,7 +569,7 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
 
   if (question.kind === 'choice' || question.kind === 'yesno') {
     const options = question.kind === 'yesno'
-      ? [{ label: 'Yes', value: true }, { label: 'No', value: false }]
+      ? [{ label: question.optionLabels?.Yes ?? 'Yes', value: true }, { label: question.optionLabels?.No ?? 'No', value: false }]
       : question.options.map(option => ({ label: question.optionLabels?.[option] ?? option, value: option }));
     return (
       <div className={styles.row}>

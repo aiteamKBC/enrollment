@@ -22,6 +22,7 @@ import {
 } from '@/pages/apprenticeship-application/layout/registry';
 import { builtinOptions, isLocked, isRemovalProtected, itemLabel, resolveLayout, sectionDescription } from '@/pages/apprenticeship-application/layout/resolve';
 import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
+import { conditionRules } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
 import { OptionsEditor } from './OptionsEditor';
@@ -235,7 +236,7 @@ export default function EligibilityBuilderPage() {
               {dirty ? (
                 <span className="font-medium text-amber-700"><AppIcon className="ri-edit-circle-line mr-1 inline" />You have unpublished changes.</span>
               ) : version ? (
-                <>Published version {version}{updatedAt ? ` · ${new Date(updatedAt).toLocaleString('en-GB')}` : ''}{updatedBy ? ` · ${updatedBy}` : ''}</>
+                <><span className="eb-version-badge">Published version {version}</span>{updatedAt ? ` · ${new Date(updatedAt).toLocaleString('en-GB')}` : ''}{updatedBy ? ` · ${updatedBy}` : ''}</>
               ) : (
                 'Showing the standard form — nothing has been published from the builder yet.'
               )}
@@ -299,18 +300,16 @@ export default function EligibilityBuilderPage() {
                     : 'Copying opens the selected version in the editor without saving it. The live form stays unchanged until you publish.'}
               </p>
             </div>
-            <p className="text-[12px] text-foreground-500" aria-live="polite">
+            {(draftId !== null || copiedFromVersion !== null || dirty || !version) && <p className="mt-3 text-[12px] text-foreground-500" aria-live="polite">
               {draftId !== null && <span className="mr-2 font-medium text-primary-700">Editing saved draft · </span>}
               {draftId === null && copiedFromVersion !== null && <span className="mr-2 font-medium text-primary-700">Editing unsaved copy · </span>}
               {dirty ? (
                 <span className="font-medium text-amber-700"><AppIcon className="ri-edit-circle-line mr-1 inline" />You have unpublished changes.</span>
-              ) : version ? (
-                <>Published version {version}{updatedAt ? ` · ${new Date(updatedAt).toLocaleString('en-GB')}` : ''}{updatedBy ? ` · ${updatedBy}` : ''}</>
-              ) : (
+              ) : !version ? (
                 'Showing the standard form — nothing has been published from the builder yet.'
-              )}
-            </p>
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+              ) : null}
+            </p>}
+            <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
               <SectionList
                 layout={layout}
                 selected={selected}
@@ -558,7 +557,7 @@ function SectionEditor({
         {shown.map((item, i) => (
           <li key={item.key}>
             {editing === item.key ? (
-              <QuestionEditor layout={layout} item={item} onSave={saveQuestion} onCancel={() => setEditing(null)} />
+              <QuestionEditor layout={layout} sectionSlug={section.slug} item={item} onSave={saveQuestion} onCancel={() => setEditing(null)} />
             ) : (
               <ItemRow
                 layout={layout}
@@ -576,7 +575,7 @@ function SectionEditor({
 
       <div className="px-5 pb-5">
         {editing === 'new' ? (
-          <QuestionEditor layout={layout} onSave={saveQuestion} onCancel={() => setEditing(null)} />
+          <QuestionEditor layout={layout} sectionSlug={section.slug} onSave={saveQuestion} onCancel={() => setEditing(null)} />
         ) : (
           <button ref={addRef} type="button" className={btnSecondary} onClick={() => setEditing('new')}>
             <AppIcon className="ri-add-line" />Add question
@@ -640,9 +639,16 @@ function ItemRow({
   const slots = item.builtin ? ITEM_TEXT_SLOTS[item.key] ?? [] : [];
   const list = builtinOptions(item);
   const otherSections = layout.sections.filter((s) => s.slug !== section.slug);
-  const trigger = item.condition ? findItem(layout, item.condition.field) : question?.followUpOf ? findItem(layout, question.followUpOf.key) : undefined;
-  const shownFor = item.condition?.values ?? (question?.followUpOf ? [question.followUpOf.value ? 'Yes' : 'No'] : []);
-  const conditionText = trigger && shownFor.length > 0 ? `Asked when “${itemLabel(layout, trigger)}” is ${shownFor.join(' / ')}` : '';
+  const conditionText = item.condition ? (() => {
+    const { mode, rules } = conditionRules(item.condition);
+    return `Asked when ${rules.map(rule => {
+      const source = findItem(layout, rule.field);
+      return `“${source ? itemLabel(layout, source) : rule.field}” ${rule.operator.replaceAll('_', ' ')} ${rule.value}`;
+    }).join(mode === 'all' ? ' and ' : ' or ')}`;
+  })() : question?.followUpOf ? (() => {
+    const source = findItem(layout, question.followUpOf.key);
+    return source ? `Asked when “${itemLabel(layout, source)}” is ${question.followUpOf.value ? 'Yes' : 'No'}` : '';
+  })() : '';
   const hint = question ? textFor(layout.texts, `${item.key}.hint`) : item.helpText;
   // Information is all wording, so it opens with its wording showing.
   const [expanded, setExpanded] = useState(note);
@@ -675,7 +681,6 @@ function ItemRow({
               </span>
             )}
             {item.screeningRule && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Eligibility rule — {item.screeningRule.eligibleAnswers.join(' / ')} pass</span>}
-            {question?.postcode && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">Postcode checked and located</span>}
             {conditionText && (
               <span className="group relative inline-flex cursor-help items-center rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" tabIndex={0} role="img" aria-label={conditionText}>
                 <AppIcon className="ri-link" />

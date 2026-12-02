@@ -932,24 +932,25 @@ def clean_application(payload, today=None, layout=None):
             problems[item["key"]] = str(exc)
             values[item["key"]] = None
 
+    from .eligibility_conditions import matches
+
     by_key = {item["key"]: item for item in custom}
 
     def shown(item, depth=0):
         condition = item.get("condition")
         if not condition:
             return True
-        field = condition.get("field")
         if depth > 10:
             return False
-        if field in by_key:
-            if not shown(by_key[field], depth + 1):
-                return False
-            value = values.get(field)
-        elif field in asked:
-            value = row.get(FIELD_BY_KEY[field][0])
-        else:
-            return False
-        return _answer_label(value) in (condition.get("values") or [])
+
+        def answer(field):
+            if field in by_key:
+                return values.get(field) if shown(by_key[field], depth + 1) else None
+            if field in asked:
+                return row.get(FIELD_BY_KEY[field][0])
+            return None
+
+        return matches(condition, answer)
 
     for item in custom:
         key, column = item["key"], item["column"]

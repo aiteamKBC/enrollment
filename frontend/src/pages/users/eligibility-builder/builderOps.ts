@@ -5,6 +5,7 @@
  */
 import { BUILTIN_ITEMS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
 import { answersOf, isLocked, itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
+import { conditionRules, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
 import type {
   EligibilityCondition,
   EligibilityItem,
@@ -80,6 +81,7 @@ export interface QuestionDraft {
   label: string;
   type: EligibilityQuestionType;
   options: string[];
+  optionLabels: { Yes: string; No: string };
   helpText: string;
   required: boolean;
   condition: EligibilityCondition | null;
@@ -91,6 +93,7 @@ export function questionDraftFrom(item?: EligibilityItem): QuestionDraft {
     label: item?.label ?? '',
     type: item?.type ?? 'text',
     options: item?.options ?? [],
+    optionLabels: { Yes: item?.optionLabels?.Yes ?? 'Yes', No: item?.optionLabels?.No ?? 'No' },
     helpText: item?.helpText ?? '',
     required: item?.required ?? false,
     condition: item?.condition ?? null,
@@ -110,6 +113,7 @@ export function saveCustomQuestion(
     label: draft.label,
     type: draft.type,
     options: !contentOnly && draft.type === 'dropdown' ? draft.options : undefined,
+    optionLabels: draft.type === 'yesno' ? draft.optionLabels : undefined,
     helpText: !contentOnly ? draft.helpText || undefined : undefined,
     required: contentOnly ? false : draft.required,
     condition: contentOnly ? null : draft.condition,
@@ -156,28 +160,39 @@ function followUpOf(item: EligibilityItem): string | undefined {
 
 /** Shown items asked only for some answer to `key`. */
 export function dependents(layout: EligibilityLayout, key: string): EligibilityItem[] {
-  return allItems(layout).filter((it) => !it.hidden && (it.condition?.field === key || followUpOf(it) === key));
+  return allItems(layout).filter((it) => !it.hidden && (it.condition && conditionRules(it.condition).rules.some(rule => rule.field === key) || followUpOf(it) === key));
 }
 
 /** Whether `item` is shown only through a chain of conditions reaching `key`. */
 function dependsOn(layout: EligibilityLayout, item: EligibilityItem, key: string): boolean {
-  let current: EligibilityItem | undefined = item;
-  for (let depth = 0; current?.condition && depth < 20; depth += 1) {
-    if (current.condition.field === key) return true;
-    current = findItem(layout, current.condition.field);
-  }
-  return false;
+  const visit = (current: EligibilityItem, seen: Set<string>): boolean => {
+    if (!current.condition || seen.has(current.key)) return false;
+    const nextSeen = new Set(seen).add(current.key);
+    return conditionRules(current.condition).rules.some(rule => rule.field === key
+      || Boolean(findItem(layout, rule.field) && visit(findItem(layout, rule.field)!, nextSeen)));
+  };
+  return visit(item, new Set());
 }
 
 /** Every shown question with set answers that a condition could hang off, except `exceptKey` and what depends on it. */
-export function conditionSources(layout: EligibilityLayout, exceptKey?: string) {
-  const out: { item: EligibilityItem; section: EligibilitySection; answers: readonly string[] }[] = [];
+export function conditionSources(layout: EligibilityLayout, exceptKey?: string, newQuestionSection?: string) {
+  const out: { item: EligibilityItem; section: EligibilitySection; answers: readonly string[]; kind: 'choice' | 'number' | 'date' }[] = [];
+  const position = exceptKey ? allItems(layout).findIndex(item => item.key === exceptKey)
+    : newQuestionSection ? layout.sections.slice(0, layout.sections.findIndex(section => section.slug === newQuestionSection) + 1)
+      .reduce((count, section) => count + section.items.length, 0) : -1;
+  let index = 0;
   for (const section of layout.sections) {
-    if (section.hidden) continue;
     for (const item of section.items) {
+      const earlier = position < 0 || index < position;
+      index += 1;
+      if (section.hidden || !earlier) continue;
       if (item.hidden || item.key === exceptKey || (exceptKey && dependsOn(layout, item, exceptKey))) continue;
       const answers = answersOf(item);
-      if (answers && answers.length) out.push({ item, section, answers });
+      const def = item.builtin ? BUILTIN_ITEMS[item.key] : undefined;
+      const builtinKind = isBuiltinQuestion(def) ? def.kind : undefined;
+      const kind = answers?.length ? 'choice' : item.type === 'date' || builtinKind === 'date' ? 'date'
+        : item.type === 'number' ? 'number' : undefined;
+      if (kind) out.push({ item, section, answers: answers ?? [], kind });
     }
   }
   return out;
@@ -216,6 +231,12 @@ export function problems(layout: EligibilityLayout): string[] {
         }
       }
       if (!item.builtin && !item.label?.trim()) out.add('Every question needs a label.');
+      if (!item.builtin && item.type === 'yesno' && item.optionLabels) {
+        const yes = item.optionLabels.Yes?.trim();
+        const no = item.optionLabels.No?.trim();
+        if (!yes || !no) out.add(`“${label}” needs a label for both Yes and No.`);
+        else if (yes.toLowerCase() === no.toLowerCase()) out.add(`“${label}” needs different Yes and No labels.`);
+      }
       const list = item.builtin ? item.options : item.type === 'dropdown' ? item.options ?? [] : undefined;
       if (list) {
         const answers = list.map((o) => o.trim()).filter(Boolean);
@@ -223,13 +244,22 @@ export function problems(layout: EligibilityLayout): string[] {
         else if (new Set(answers).size !== answers.length) out.add(`“${label}” lists the same answer twice.`);
       }
       if (item.condition) {
-        const trigger = items.get(item.condition.field);
-        const answers = trigger ? answersOf(trigger) : null;
-        if (!answers) {
-          out.add(`“${label}” depends on a question that no longer has set answers.`);
-        } else {
-          const missing = item.condition.values.filter((v) => !answers.includes(v));
-          if (missing.length) out.add(`“${label}” is shown for answers the form no longer offers: ${missing.join(', ')}.`);
+        const { rules } = conditionRules(item.condition);
+        const sources = conditionSources(layout, item.key);
+        if (!rules.length) out.add(`“${label}” needs at least one display rule.`);
+        for (const rule of rules) {
+          const source = sources.find(entry => entry.item.key === rule.field);
+          if (!source) out.add(`“${label}” must depend on an earlier visible choice, number or date question.`);
+          else if (source.kind === 'choice' && (!['is', 'is_not'].includes(rule.operator) || !source.answers.includes(rule.value))) {
+            out.add('values' in item.condition
+              ? `“${label}” is shown for answers the form no longer offers: ${rule.value}.`
+              : `“${label}” needs an offered answer and a choice comparison.`);
+          } else if (source.kind === 'number' && (!['greater_than', 'less_than'].includes(rule.operator) || !Number.isFinite(Number(rule.value)) || !rule.value.trim())) {
+            out.add(`“${label}” needs a valid number comparison.`);
+          } else if (source.kind === 'date' && (!['greater_than', 'less_than'].includes(rule.operator) || !validConditionDate(rule.value))) {
+            out.add(`“${label}” needs a valid date comparison.`);
+          }
+          if (!items.has(rule.field)) out.add(`“${label}” depends on a question that is no longer in the form.`);
         }
       }
     }

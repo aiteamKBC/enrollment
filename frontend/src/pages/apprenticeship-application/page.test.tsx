@@ -1144,6 +1144,19 @@ function publishedLayout(): EligibilityLayout {
   return layout;
 }
 
+it('shows edited Yes and No labels but submits a boolean answer', async () => {
+  const layout = publishedLayout();
+  const question = layout.sections[0].items.find(item => item.key === 'cf_line_manager')!;
+  question.optionLabels = { Yes: 'Yes, I will complete it', No: 'No, I cannot' };
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 3 });
+  await open();
+  const group = screen.getByRole('radiogroup', { name: /Do you have a line manager/ });
+  fireEvent.click(within(group).getByLabelText('Yes, I will complete it'));
+  expect(within(group).getByLabelText('Yes, I will complete it')).toBeChecked();
+  expect(within(group).getByLabelText('No, I cannot')).not.toBeChecked();
+  expect(screen.getByLabelText(/Your manager's name/)).toBeInTheDocument();
+});
+
 it('asks the questions of the published form', async () => {
   vi.mocked(submitApprenticeshipApplication).mockResolvedValue(ELIGIBLE);
   vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout: publishedLayout(), version: 3 });

@@ -375,6 +375,24 @@ class PublishedLayoutTests(SimpleTestCase):
         self.assertIsNone(row["custom_visa"])
         self.assertIsNone(row["custom_which"])
 
+    def test_multiple_display_rules_use_validated_answers_and_clear_hidden_values(self):
+        layout = layout_with(extra=[
+            question("cf_choice", "yesno"),
+            question("cf_date", "date"),
+            question("cf_details", "text", required=True, condition={"mode": "all", "rules": [
+                {"field": "cf_choice", "operator": "is", "value": "Yes"},
+                {"field": "cf_date", "operator": "greater_than", "value": "2026-01-01"},
+            ]}),
+        ])
+        answers = {"cf_choice": True, "cf_date": "2026-02-02", "cf_details": "Current"}
+        row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
+        self.assertEqual(errors, {})
+        self.assertEqual(row["custom_details"], "Current")
+        answers["cf_choice"] = False
+        row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
+        self.assertEqual(errors, {})
+        self.assertIsNone(row["custom_details"])
+
     def test_a_removed_custom_question_is_not_asked(self):
         layout = layout_with(extra=[question("cf_years", "number", required=True, hidden=True)])
         row, errors = ef.clean_application(application(custom={"cf_years": "4"}), today=TODAY, layout=layout)

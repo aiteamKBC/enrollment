@@ -74,7 +74,7 @@ describe('layout edits', () => {
   });
 
   it('hides a built-in or published question but drops one never published', () => {
-    const draft = { label: 'Draft', type: 'text' as const, options: [], helpText: '', required: false, condition: null };
+    const draft = { label: 'Draft', type: 'text' as const, options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: false, condition: null };
     const added = saveCustomQuestion(defaultLayout(), 'residency', null, draft);
     expect(item(added.layout, added.key)).toMatchObject({ builtin: false, label: 'Draft' });
     let layout = removeItem(added.layout, added.key);
@@ -100,7 +100,7 @@ describe('layout edits', () => {
     const layout = defaultLayout();
     expect(dependents(layout, 'attendedFundedTraining').map((i) => i.key)).toEqual(['fundedTrainingCompletedOn']);
     const withFollowUp = saveCustomQuestion(layout, 'residency', null, {
-      label: 'Which visa?', type: 'text', options: [], helpText: '', required: true, condition: { field: 'residencyStatus', values: ['Other'] },
+      label: 'Which visa?', type: 'text', options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: true, condition: { field: 'residencyStatus', values: ['Other'] },
     });
     expect(dependents(withFollowUp.layout, 'residencyStatus').map((i) => i.label)).toEqual(['Which visa?']);
     // A question cannot depend on itself or on what depends on it.
@@ -108,6 +108,12 @@ describe('layout edits', () => {
     expect(sources).not.toContain('residencyStatus');
     expect(sources).toEqual(expect.arrayContaining(['employmentStatus', 'livesInUk', 'programme']));
     expect(sources).not.toContain('firstName');
+  });
+
+  it('offers only earlier questions when adding a question to a section', () => {
+    const sources = conditionSources(defaultLayout(), undefined, 'employment').map(source => source.item.key);
+    expect(sources).toContain('employmentStatus');
+    expect(sources).not.toContain('residencyStatus');
   });
 
   it('finds what would stop a publish', () => {
@@ -442,8 +448,9 @@ describe('builder page', () => {
     await user.type(within(editor).getByRole('textbox', { name: 'Question' }), 'Which visa do you hold?');
     await user.click(within(editor).getByRole('checkbox', { name: /Mandatory/ }));
     await user.click(within(editor).getByRole('checkbox', { name: /Only ask this question/ }));
-    await user.selectOptions(within(editor).getByRole('combobox', { name: /When this question/ }), 'residencyStatus');
-    await user.click(within(editor).getByRole('checkbox', { name: 'Other' }));
+    await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
+    await user.click(within(editor).getByRole('button', { name: 'Please provide your residency status?' }));
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'Other');
     await user.click(within(editor).getByRole('button', { name: /Add question/ }));
 
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
@@ -455,7 +462,7 @@ describe('builder page', () => {
     const added = sectionItems(publishedLayout(), 'residency').at(-1)!;
     expect(added).toMatchObject({
       builtin: false, label: 'Which visa do you hold?', type: 'text', required: true,
-      condition: { field: 'residencyStatus', values: ['Other'] },
+      condition: { mode: 'all', rules: [{ field: 'residencyStatus', operator: 'is', value: 'Other' }] },
     });
   });
 
@@ -491,6 +498,29 @@ describe('builder page', () => {
     await waitFor(() => expect(success).toHaveBeenCalled());
     expect(sectionItems(publishedLayout(), 'residency').at(-1)).toMatchObject({
       label: 'Can you attend?', type: 'yesno', required: true,
+      screeningRule: { eligibleAnswers: ['Yes'] },
+    });
+  });
+
+  it('edits Yes and No wording while keeping the screening answer values', async () => {
+    const user = userEvent.setup();
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    await user.click(screen.getByRole('button', { name: 'Residency' }));
+    await user.click(screen.getByRole('button', { name: /Add question/ }));
+    const editor = screen.getByRole('group', { name: 'New question' });
+    await user.type(within(editor).getByRole('textbox', { name: 'Question' }), 'Will you complete it?');
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Field type' }), 'yesno');
+    await user.clear(within(editor).getByRole('textbox', { name: 'Yes label' }));
+    await user.type(within(editor).getByRole('textbox', { name: 'Yes label' }), 'Yes, I will complete it');
+    await user.click(within(editor).getByRole('checkbox', { name: 'Use this question to determine eligibility' }));
+    await user.click(within(editor).getByRole('checkbox', { name: 'Yes, I will complete it passes' }));
+    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    expect(sectionItems(publishedLayout(), 'residency').at(-1)).toMatchObject({
+      optionLabels: { Yes: 'Yes, I will complete it', No: 'No' },
       screeningRule: { eligibleAnswers: ['Yes'] },
     });
   });
