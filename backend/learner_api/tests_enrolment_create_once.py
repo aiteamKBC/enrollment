@@ -18,11 +18,12 @@ database. What is being asserted is the view's ordering and error handling, not
 what creation does.
 """
 import json
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from django.test import RequestFactory, SimpleTestCase
 
-from . import views
+from . import coach_assignment, views
 from .mappers import ValidationError
 
 
@@ -90,7 +91,8 @@ class CreateWritesOnceTests(SimpleTestCase):
     def test_the_booked_slot_reaches_the_write(self):
         """The surviving call is the one that carries the session, so booking
         still happens on the create that succeeds."""
-        with patch.object(views, "validate_slot", return_value=None):
+        with patch.object(views, "validate_slot", return_value=None), \
+             patch.object(views, "resolve_case_owner_assignment", return_value="Omar Badr"):
             response, writes = self.post({
                 "username": "A", "email": "a@kbc.test", "caseOwner": "Omar Badr",
                 "firstSessionDate": "2026-09-24", "firstSessionTime": "10:00",
@@ -98,3 +100,31 @@ class CreateWritesOnceTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(writes), 1)
+
+    def test_case_owner_with_enrolment_access_is_saved_independently_of_coach(self):
+        staff_query = MagicMock()
+        staff_query.only.return_value.__getitem__.return_value = [
+            SimpleNamespace(username="Enrolment Owner", access="enrolment", access_extra="")
+        ]
+        with patch.object(coach_assignment.StaffUser.objects, "filter", return_value=staff_query):
+            response, writes = self.post({
+                "username": "A", "email": "a@example.test", "caseOwner": "enrolment owner",
+                "coachName": "Training Coach", "coachEmail": "coach@example.test",
+            })
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(writes[0]["case_owner"], "Enrolment Owner")
+        self.assertEqual(writes[0]["coach_name"], "Training Coach")
+        self.assertEqual(writes[0]["coach_email"], "coach@example.test")
+
+    def test_case_owner_without_enrolment_access_is_refused_before_creation(self):
+        staff_query = MagicMock()
+        staff_query.only.return_value.__getitem__.return_value = [
+            SimpleNamespace(username="Coach Only", access="coach", access_extra="")
+        ]
+        with patch.object(coach_assignment.StaffUser.objects, "filter", return_value=staff_query):
+            response, writes = self.post({
+                "username": "A", "email": "a@example.test", "caseOwner": "Coach Only",
+            })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("does not have Enrolment access", body(response)["error"])
+        self.assertEqual(writes, [])

@@ -97,6 +97,28 @@ def resolve_coach_assignment(name, email, source=None):
     return {"coach_name": resolved_name, "coach_email": resolved_email}
 
 
+def resolve_case_owner_assignment(name, source=None):
+    """Validate a new Enrolment case owner without changing the Skills Coach.
+
+    Unchanged legacy owners remain editable through unrelated profile saves.
+    A new selection must identify one staff member with Enrolment access.
+    """
+    from login.identity import accesses_for_staff
+    from .mappers import ValidationError
+
+    clean_name = _text(name)
+    if not clean_name or (source is not None
+                          and clean_name == _text(getattr(source, "case_owner", ""))):
+        return clean_name
+    staff = list(StaffUser.objects.filter(username__iexact=clean_name)
+                 .only("username", "access", "access_extra")[:2])
+    if len(staff) != 1:
+        raise ValidationError("Choose one valid Enrolment staff account for the Case owner.")
+    if not accesses_for_staff(staff[0]).intersection({"enrolment", "super-admin"}):
+        raise ValidationError("The selected Case owner does not have Enrolment access.")
+    return _text(staff[0].username)
+
+
 def current_coach(source, profile=None, historical=None):
     contact = source_coach(source)
     if contact is not None:

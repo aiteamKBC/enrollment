@@ -43,7 +43,7 @@ from .active_users import (
 from .identity import learner_profile_for_source
 from .account_deletion import delete_learner_account
 from .learner_dates import save_enrolment_fields
-from .coach_assignment import case_owner_coach, current_coach, resolve_coach_assignment
+from .coach_assignment import case_owner_coach, current_coach, resolve_case_owner_assignment, resolve_coach_assignment
 from .directory import learner_directory_queryset
 from .learner_progression import ACTIVE_STATUS, advance_learner
 from login.services import sync_account
@@ -779,6 +779,8 @@ def enrolment_users(request):
             fields = write_fields(payload, require_create=True)
             _check_learner_reference(fields)
             _check_employer_id(fields)
+            if "case_owner" in fields:
+                fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"])
         except ValidationError as exc:
             return _error(str(exc), 400)
 
@@ -1002,6 +1004,8 @@ def enrolment_user_detail(request, pk):
             if assign_modules and str(fields.get('onboarding_status', '')).strip().lower() not in {'submitted', 'completed'}:
                 return _error('Home-cohort modules can only be assigned when finishing enrolment.', 400)
             _check_learner_reference(fields, user)
+            if "case_owner" in fields:
+                fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"], user)
             if "coach_name" in fields or "coach_email" in fields:
                 fields.update(resolve_coach_assignment(
                     fields.get("coach_name", ""),

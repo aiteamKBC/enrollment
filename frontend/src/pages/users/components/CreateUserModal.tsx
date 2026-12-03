@@ -180,8 +180,10 @@ const SECTIONS: SectionDef[] = [
       { name: 'employer', label: 'Manager', type: 'select', lookup: 'employer', hint: 'Optional. Only people linked to the selected organisation appear.' },
       // Required: the first session below is booked with this person, and a
       // learner cannot be enrolled without someone to hold it.
-      { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true },
-      { name: 'mentor', label: 'Mentor', type: 'text' },
+      { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true,
+        hint: 'Enrolment team member responsible for this learner\'s case, administration and follow-up.' },
+      { name: 'coachEmail', label: 'Skilled coach', type: 'select', lookup: 'skillsCoach', required: true,
+        hint: 'Assigned coach responsible for training, progress and learning support.' },
     ],
   },
 ];
@@ -214,6 +216,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const { success, error, warning } = useToast();
   const phase: 'create' | 'edit' = editing ? 'edit' : 'create';
   const [formData, setFormData] = useState<Record<string, string>>(INITIAL);
+  const [savedCoach, setSavedCoach] = useState({ name: '', email: '' });
   // Apprenticeship is the default kind on create. When editing, the record's own
   // kind replaces it once the fields load.
   const [kind, setKind] = useState<LearnerKind>('apprenticeship');
@@ -230,10 +233,12 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [groups, setGroups] = useState<string[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupLookupError, setGroupLookupError] = useState<string | null>(null);
-  // Case owners come from Staff_users (positions Caseowner / Admin) — independent
-  // of the programme cascade, so loaded once alongside programmes.
+  // Enrolment case owners and skilled coaches are independent staff assignments.
+  // Load their options once alongside programmes.
   const [caseOwners, setCaseOwners] = useState<string[]>([]);
   const [coaches, setCoaches] = useState<CoachOption[]>([]);
+  const [coachesLoading, setCoachesLoading] = useState(true);
+  const [coachError, setCoachError] = useState<string | null>(null);
   // Manager records are filtered by the selected organisation.
   const [employers, setEmployers] = useState<EmployerRow[]>([]);
   const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
@@ -291,6 +296,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           next[key] = typeof value === 'boolean' ? String(value) : String(value);
         }
         setFormData(next);
+        setSavedCoach({ name: next.coachName ?? '', email: next.coachEmail ?? '' });
         setKind(fields.learnerType === 'apprenticeship' ? 'apprenticeship' : 'commercial');
       })
       .catch((e: Error) => { if (!cancelled) setHydrateError(e.message); })
@@ -310,7 +316,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .catch((e: Error) => { if (!cancelled) setStaffError(e.message); });
     fetchCoachOptions()
       .then((rows) => { if (!cancelled) setCoaches(rows); })
-      .catch((e: Error) => { if (!cancelled) setStaffError(e.message); });
+      .catch((e: Error) => { if (!cancelled) setCoachError(e.message); })
+      .finally(() => { if (!cancelled) setCoachesLoading(false); });
     // A failure here doesn't block the form — but it must not be silent either.
     // Reported separately so "the lookup broke" can't be mistaken for "no
     // employers exist yet", which is what the empty-state hint means.
@@ -361,7 +368,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       waitingFor: '',
       // Case owners are staff accounts, so an empty list means none exist yet
       // rather than a bad selection upstream.
-      empty: 'No case owners — create an admin first',
+      empty: 'No Enrolment case owners available',
     };
   };
 
@@ -436,10 +443,14 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       county: formData.county,
       country: formData.country,
       caseOwner: formData.caseOwner,
-      coachName: formData.coachName ?? '',
-      coachEmail: formData.coachEmail ?? '',
+      // Only an explicit coach change revalidates/transfers the assignment.
+      // Preserve legacy assignments when editing other profile fields.
+      ...(!editing || (formData.coachName ?? '') !== savedCoach.name
+        || (formData.coachEmail ?? '') !== savedCoach.email ? {
+        coachName: formData.coachName ?? '',
+        coachEmail: formData.coachEmail ?? '',
+      } : {}),
       employerAddress: formData.employerAddress,
-      mentor: formData.mentor,
       // Optional: "Select…" is sent as null, which clears it on edit and leaves
       // it unset on create.
       attendanceType: formData.attendanceType || null,
@@ -598,7 +609,9 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           ) : field.lookup === 'skillsCoach' ? (
             <select
               id={`cu-${field.name}`}
-              value={value}
+              value={value || (formData.coachName ? '__saved_coach__' : '')}
+              aria-required={field.required}
+              disabled={coachesLoading || Boolean(coachError)}
               onChange={(e) => {
                 const selected = coaches.find((coach) => coach.email === e.target.value);
                 setField('coachEmail', selected?.email ?? '');
@@ -606,7 +619,12 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               }}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">Not assigned</option>
+              <option value="">{coachesLoading ? 'Loading coaches…' : 'Select a skilled coach…'}</option>
+              {(value || formData.coachName) && !coaches.some((coach) => coach.email === value) && (
+                <option value={value || '__saved_coach__'} disabled>
+                  {formData.coachName || value} (current assignment)
+                </option>
+              )}
               {coaches.map((coach) => <option key={coach.email} value={coach.email}>{coach.name}</option>)}
             </select>
           ) : field.lookup ? (
@@ -623,6 +641,9 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                   <option value="">
                     {disabled ? `Select a ${waitingFor} first…` : values.length === 0 ? empty : 'Select…'}
                   </option>
+                  {field.lookup === 'caseOwner' && value && !values.includes(value) && (
+                    <option value={value} disabled>{value} (current assignment)</option>
+                  )}
                   {values.map((v) => <option key={v} value={v}>{v}</option>)}
                 </select>
               );
@@ -752,6 +773,11 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               {section.title === 'Delivery & employer' && staffError && (
                 <p className="px-4 py-2 text-[11px] text-red-600 border-t border-foreground-100">
                   <AppIcon className="ri-error-warning-line mr-1" />Could not load case owners: {staffError}
+                </p>
+              )}
+              {section.title === 'Delivery & employer' && coachError && (
+                <p className="px-4 py-2 text-[11px] text-red-600 border-t border-foreground-100">
+                  Could not load skilled coaches: {coachError}. The existing assignment will be preserved.
                 </p>
               )}
               {section.title === 'Delivery & employer' && employerError && (
