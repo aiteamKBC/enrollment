@@ -183,6 +183,10 @@ def bind_issue(key, document, learner, payload):
         selected['contentHash'] = digest(selected['content'])
         selected['legacyEquivalent'] = False
     selected['originalPdfVersion'] = 2 if selected.get('presentationTheme') else 1
+    if key == 'review-rpl' and 'plrRecords' in payload:
+        selected['wizardPlrSnapshot'] = {k: copy.deepcopy(payload[k]) for k in ('uln', 'plrRecords', 'plrSource') if k in payload}
+    if key == 'review-rpl' and 'skillsRadar' in payload:
+        selected['wizardSkillsRadarSnapshot'] = {k: copy.deepcopy(payload[k]) for k in ('skillsRadar', 'skillsRadarSource') if k in payload}
     from .learner_sources import date_warnings
     selected['bindingWarnings'] = ([*payload['activitiesOverview'].get('blockers', []),
         *payload['activitiesOverview'].get('warnings', [])] if key == 'training-plan' and payload.get('activitiesOverview') else date_warnings(learner))
@@ -198,13 +202,27 @@ def bind_issue(key, document, learner, payload):
 
 
 def bind_review_issue(review, learner):
-    # Only the issued header fields are frozen now. Review answers/context are
-    # captured by the existing signature writer when the first party signs.
-    # Issuing must not read or write unrelated Skills Radar/PLR answer stores.
-    from learner_api.review_form import _learner_information
+    # Header fields, wizard PLR and Skills Radar are captured at RPL issue. Other review
+    # answers/context keep the existing first-signature snapshot behaviour.
+    # Never write to the wizard or read PLR for unrelated review types.
+    from learner_api.review_form import _learner_information, _read_wizard_plr, _read_wizard_skills_radar
     from .registry import REVIEW_KEYS
-    return bind_issue(REVIEW_KEYS[review.review_type], review, learner,
-                      {'learnerInformation': _learner_information(learner, verified=True)})
+    payload = {'learnerInformation': _learner_information(learner, verified=True)}
+    if review.review_type == 'workspace':
+        existing = binding_for(REVIEW_KEYS['workspace'], review)
+        # The database makes template_snapshot immutable, even before signatures.
+        # A fresh capture requires cancelling the draft and preparing a new row.
+        if existing:
+            return existing
+        plr = _read_wizard_plr(review)
+        if plr.get('plrLoadError'):
+            raise TemplateError('Personal Learning Record could not be loaded. Retry before issuing this RPL review.')
+        radar = _read_wizard_skills_radar(review, learner)
+        if radar.get('skillsRadarLoadError'):
+            raise TemplateError('Skills Radar could not be loaded. Retry before issuing this RPL review.')
+        payload.update(plr)
+        payload.update(radar)
+    return bind_issue(REVIEW_KEYS[review.review_type], review, learner, payload)
 
 
 def mirror_booked_review(model, event_key, defaults):
@@ -226,7 +244,7 @@ def binding_for(key, document):
     return IssuedTemplate.objects.filter(document_key=key, source_id=str(document.pk), learner_id=document.learner_id).first()
 
 
-REVIEW_SNAPSHOT_KEYS = ('answers', 'learnerInformation', 'skillsRadar', 'uln', 'plrRecords', 'sections', 'reviewLabel', 'reviewedBy', 'scheduledDate', 'scheduledTime')
+REVIEW_SNAPSHOT_KEYS = ('answers', 'learnerInformation', 'skillsRadar', 'skillsRadarSource', 'uln', 'plrRecords', 'plrSource', 'sections', 'reviewLabel', 'reviewedBy', 'scheduledDate', 'scheduledTime')
 
 
 def with_template(key, document, payload):

@@ -12,6 +12,11 @@ def issued_response(key, source, learner, body):
     from .revisions import serialize_source, required_roles
     from .registry import digest
     binding = service.binding_for(key, source)
+    if (key == 'review-rpl' and binding and binding.template_snapshot.get('wizardPlrSnapshot') is not None
+            and source.status in ('issued', 'completed')):
+        # Preparation may have its own immutable preview artifact. A retry of
+        # final Issue must return the issued PLR, not that earlier draft copy.
+        return JsonResponse({**body, 'issuedDocumentSnapshot': serialize_source(key, source, learner)}, status=201)
     if binding and binding.template_snapshot.get('originalPdfVersion') in (1, 2):
         row = RenderHistory.objects.filter(issue=binding, payload__kind='original-issued-snapshot-v1').first()
         snapshot = row.payload['data'] if row else serialize_source(key, source, learner)
@@ -35,14 +40,28 @@ def initial_issue(key):
                 actual_key = key
                 if key == 'review':
                     if kwargs.get('kind') != 'apprenticeship': return view(request, *args, **kwargs)
-                    try: actual_key = REVIEW_KEYS.get(json.loads(request.body or b'{}').get('type'))
+                    try:
+                        review_payload = json.loads(request.body or b'{}')
+                        actual_key = REVIEW_KEYS.get(review_payload.get('type'))
                     except (ValueError, AttributeError): actual_key = None
                     if not actual_key: return view(request, *args, **kwargs)
+                    # Cancel is a draft action, not an idempotent issue retry.
+                    if review_payload.get('action') not in (None, 'prepare', 'finalize'):
+                        return view(request, *args, **kwargs)
                 with transaction.atomic(using=service.database()):
                     learner = EnrolmentUser.all_learners.select_for_update().filter(pk=kwargs['pk']).first()
                     if learner is None: return view(request, *args, **kwargs)
                     existing = source_record(actual_key, learner.pk)
                     if existing is not None:
+                        if (key == 'review' and review_payload.get('eventKey')
+                                and review_payload['eventKey'] != existing.event_key):
+                            return JsonResponse({'error': 'This review has changed. Reopen the current draft before issuing it.'}, status=409)
+                        # RPL's real Issue follows preparation. Let that action
+                        # issue the saved draft using its reviewed wizard snapshot;
+                        # an existing draft is not an already-issued document.
+                        if (actual_key == 'review-rpl' and json.loads(request.body or b'{}').get('action') == 'finalize'
+                                and existing.status not in ('issued', 'completed')):
+                            return view(request, *args, **kwargs)
                         if actual_key.startswith('review-'):
                             from learner_api.review_form import _slots_payload
                             return issued_response(actual_key, existing, learner, _slots_payload(learner, kwargs['kind'], learner.pk))

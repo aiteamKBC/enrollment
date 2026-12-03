@@ -12,6 +12,7 @@ import { CURRENT_BRAND_ID, BRANDED_PURPLE, isBrandedPresentation } from './brand
 import { PDF_HEADER } from './documentHeader';
 import { brandedPage, brandedPurplePainter } from './brandedPurplePdf';
 import { drawTrainingPlanActivities } from './trainingPlanActivities';
+import { competenceMeta } from '@/mocks/enrolment-console';
 
 const latin = (value: unknown) => String(value ?? '').replace(/[\u2022\u25cf]/g, '-').replace(/[—–]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...').replace(/£/g, 'GBP ').replace(/€/g, 'EUR ').replace(/[Ā-\u{10FFFF}]/gu, '?');
 
@@ -102,6 +103,35 @@ export function renderManagedDocument(template: IssuedTemplate | undefined, data
   };
   const reviewSection = (source: string, labels: Record<string, string> = {}) => {
     const section = source.slice(7); const index = (data.sections || []).indexOf(section);
+    if (section === 'skillsRadar' && data.skillsRadarSource === 'wizard') {
+      const radar = data.skillsRadar;
+      if (!radar?.items.length) para('This learner has not completed the Skills Radar self-assessment yet.');
+      else {
+        para(`${radar.answered} of ${radar.total} answered.`);
+        table(['KSB', 'Self-assessment', 'Notes'], radar.items.map((item: {codes: string[]; title: string; ksbId: string; level: string; score: number | null; note: string}) =>
+          [`${item.codes.join(', ')} - ${item.title || item.ksbId}`,
+            item.level ? `${competenceMeta(item.level)?.label ?? item.level}${item.score != null ? ` (${item.score}/${radar.maxScore ?? 9})` : ''}` : 'Not answered',
+            item.note || '']), false);
+      }
+      if (data.answers?.skillsRadar?.notes) table(["Reviewer's notes"], [[data.answers.skillsRadar.notes]], false);
+      return;
+    }
+    if (section === 'plr' && data.plrSource === 'wizard') {
+      // New RPL issues carry their own wizard snapshot. Read it directly so
+      // server PDFs and template previews do not depend on reviewRows/options.
+      table(['Field', 'Value'], [['Unique Learner Number (ULN)', data.uln ?? '']], false);
+      const fields = { placeOfStudy: 'Place of Study', qualificationType: 'Qualification Type', subject: 'Subject',
+        level: 'Level', awardDate: 'Award Date', credits: 'Credits', grade: 'Grade', recordType: 'Record Type' };
+      table(Object.values(fields), (data.plrRecords || []).map((record: Record<string, unknown>) =>
+        Object.keys(fields).map(key => record[key] == null ? '' : String(record[key]))), false);
+      if (!data.plrRecords?.length) para('There are no personal learning records.');
+      const answer = data.answers?.plr || {};
+      const attainment: string[][] = [];
+      if (answer.reportedAttainment) attainment.push(['Highest level reported in the ILR', answer.reportedAttainment]);
+      for (const [subject, level] of Object.entries(answer.subjectLevels || {})) attainment.push([subject, String(level)]);
+      if (attainment.length) table(['Prior attainment', 'Value'], attainment, false);
+      return;
+    }
     if (['ulnPrivacyNotice', 'learnerAcknowledgement'].includes(section)) {
       const answer = data.answers?.[section] || {};
       table(['Question', 'Answer'], Object.entries(labels).map(([key, label]) => [substitute(label, template), (template.bindingVersion??1)>=2 && typeof answer[key]==='boolean' ? answer[key]?'Yes':'No' : answer[key] ?? 'Not completed.']), false);
@@ -205,6 +235,11 @@ export function renderManagedDocument(template: IssuedTemplate | undefined, data
         height += paint.signatureHeight(signature.label || '', state, data.signatureProvenance?.[signature.role!]).height + 4; count++;
       }
       if (count && height <= BOTTOM - TOP) room(height);
+    }
+    if (block.type === 'native' && block.source === 'review:skillsRadar' && data.skillsRadarSource === 'wizard') {
+      reviewSection(block.source, block.labels);
+      if (block.fields) renderFields(block.fields);
+      continue;
     }
     if (block.fields && (block.type !== 'native' || Object.keys(block.labels || {}).length > 0)) { renderFields(block.fields); continue; }
     if (block.type === 'page-break') { page(); continue; }
