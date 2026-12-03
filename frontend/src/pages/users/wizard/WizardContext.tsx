@@ -474,8 +474,10 @@ export function WizardProvider({
       window.removeEventListener(SCREENING_RULE_CHANGED, reload);
     };
   }, [impactEnabled]);
-  // Ordinary saves must not restart the wizard's readiness checks.
-  const impactKey = `${kind}:${userId}:${programmeName}:${impactRetry}`;
+  // Readiness belongs to the learner/programme, not a refresh attempt. Keep
+  // the last loaded result while this step refreshes; an initial read or a
+  // different learner/programme must still settle before the wizard is ready.
+  const impactKey = `${kind}:${userId}:${programmeName}`;
   const [impactResult, setImpactResult] = useState<{ key: string; data: ModuleImpact | null; error: string }>({ key: '', data: null, error: '' });
   useEffect(() => {
     if (!impactEnabled) return;
@@ -484,7 +486,7 @@ export function WizardProvider({
       .then((data) => { if (!cancelled) setImpactResult({ key: impactKey, data, error: '' }); })
       .catch((error: Error) => { if (!cancelled) setImpactResult({ key: impactKey, data: null, error: error.message }); });
     return () => { cancelled = true; };
-  }, [impactEnabled, kind, userId, impactKey]);
+  }, [impactEnabled, kind, userId, impactKey, impactRetry]);
   const impactSettled = !impactEnabled || impactResult.key === impactKey;
   const radarImpact = impactEnabled && impactSettled ? impactResult.data : null;
   const radarImpactError = impactEnabled && impactSettled ? impactResult.error : '';

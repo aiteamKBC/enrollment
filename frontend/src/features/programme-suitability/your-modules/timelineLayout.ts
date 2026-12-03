@@ -15,7 +15,14 @@ export function cohortRows(data: YourModulesData, modules: AcademicModule[], res
   // One verified indication opens eligible alternatives for every applicable
   // module. The table's individual Skills Radar results remain unchanged.
   const allowAlternatives = modules.some(module => results.get(module.id) === 'potential');
-  for (const module of modules) for (const offering of permittedOfferings(data, module.id, allowAlternatives)) {
+  const visibleModules = new Map(modules.map(module => [module.id, module]));
+  // Other cohorts may use distinct catalogue module instances. Show their real
+  // identities/names without a revision or title-equality requirement. Keep PCP
+  // electives restricted to the existing verified saved module selection.
+  if (allowAlternatives && !data.requiresModuleSelection) for (const module of data.alternativeModules ?? []) {
+    if (!visibleModules.has(module.id)) visibleModules.set(module.id, module);
+  }
+  for (const module of visibleModules.values()) for (const offering of permittedOfferings(data, module.id, allowAlternatives)) {
     const home = offering.cohortId === data.homeCohort?.id;
     const row = rows.get(offering.cohortId) ?? { id: offering.cohortId, name: offering.cohortName,
       start: home ? data.homeCohort?.start : offering.cohortStart, home, offerings: [] };

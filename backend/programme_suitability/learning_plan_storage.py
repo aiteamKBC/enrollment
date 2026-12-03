@@ -2,7 +2,8 @@
 from learner_api.mappers import get_training_plan, training_plan_field
 from learner_api.models import EnrolmentUser
 
-ACADEMIC_SOURCES = {'programme_suitability_fixed', 'programme_suitability_pcp'}
+FINISH_SOURCE = 'programme_structure_finish'
+ACADEMIC_SOURCES = {'programme_suitability_fixed', 'programme_suitability_pcp', FINISH_SOURCE}
 
 
 def protected_plan(source, profiles):

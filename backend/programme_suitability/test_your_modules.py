@@ -1,4 +1,4 @@
-"""Synthetic local-only publication and read tests. The runner blocks networking."""
+"""Synthetic local-only catalogue read tests. The runner blocks networking."""
 import copy
 from datetime import date, datetime, timezone as utc
 from decimal import Decimal
@@ -58,7 +58,7 @@ class YourModulesTests(TestCase):
     def data(self, today=date(2026, 11, 27)):
         return learner_data('apprenticeship', 41, today)
 
-    def test_confirmed_programme_published_modules_and_actual_cohort_dates(self):
+    def test_confirmed_programme_current_modules_and_actual_cohort_dates(self):
         result = self.data()
         self.assertEqual(result['programmeId'], str(self.programme.pk))
         self.assertEqual(result['selectedProgramme'], 'ME_L4')
@@ -66,7 +66,7 @@ class YourModulesTests(TestCase):
         self.assertEqual(result['homeCohort']['start'], '2027-01-05')
         self.assertEqual(result['homeCohort']['end'], '2028-01-20')
         self.assertEqual(result['version'], 7)
-        self.assertEqual(result['source'], 'published-programme-structure')
+        self.assertEqual(result['source'], 'programme-structure')
 
     def test_inclusive_first_last_days_earlier_later_cohorts_and_unclipped_end(self):
         result = self.data()
@@ -99,15 +99,50 @@ class YourModulesTests(TestCase):
         self.assertFalse(LearnerProfile.objects.filter(enrolment_id=41).exists())
         self.assertEqual(Assessment.objects.filter(pk=self.assessment.pk).values().get(), before)
 
-    def test_live_edits_never_change_an_existing_publication(self):
+    def test_current_catalogue_edits_are_visible_without_changing_the_saved_wizard(self):
         original = copy.deepcopy(self.layout)
         CatalogModule.objects.filter(pk=self.module.pk).update(name='Unpublished edit', weeks=99)
         CatalogDelivery.objects.filter(pk=self.home_delivery.pk).update(start_date='2027-03-03')
         result = self.data()
-        self.assertEqual(result['modules'][0]['name'], 'Synthetic academic module')
-        self.assertEqual(result['modules'][0]['weeks'], 4)
-        self.assertEqual(next(o for o in result['offerings'] if o['home'])['start'], '2027-02-01')
+        self.assertEqual(result['modules'][0]['name'], 'Unpublished edit')
+        self.assertEqual(result['modules'][0]['weeks'], 99)
+        self.assertEqual(next(o for o in result['offerings'] if o['home'])['start'], '2027-03-03')
         self.assertEqual(self.layout, original)
+
+    def test_new_other_cohort_module_instances_are_shown_without_revision_or_title_matching(self):
+        original = copy.deepcopy(self.layout)
+        module = CatalogModule.objects.create(programme=self.programme, name='A different current module title',
+            weeks=3, source_system='lms', external_id='synthetic-alternative',
+            source_cohort_external_id=str(self.later.pk))
+        revision = CatalogModuleRevision.objects.create(module=module, number=9, name=module.name,
+            weeks=3, ksbs=[], weekly_topics=[])
+        group = CatalogGroup.objects.create(cohort=self.later, name='New genuine group', weekday=2,
+            start_time='09:00', end_time='11:00')
+        delivery = CatalogDelivery.objects.create(group=group, module=module, module_revision=revision,
+            start_date=date(2027, 9, 1))
+        result = self.data()
+        self.assertEqual([m['id'] for m in result['modules']], [str(self.module.pk)])
+        self.assertEqual(result['alternativeModules'], [dict(id=str(module.pk), name=module.name, weeks=3)])
+        self.assertIn(str(delivery.pk), [o['id'] for o in result['offerings'] if not o['home']])
+        self.assertEqual(self.layout, original)
+
+    def test_updated_home_cohort_window_controls_live_alternatives(self):
+        CatalogCohort.objects.filter(pk=self.home.pk).update(start_date='2027-02-01')
+        result = self.data()
+        self.assertEqual(result['homeCohort']['start'], '2027-02-01')
+        self.assertNotIn(str(self.early_delivery.pk), [o['id'] for o in result['offerings']])
+
+    def test_foreign_programme_delivery_and_mismatched_revision_are_excluded_from_read(self):
+        other = CatalogProgramme.objects.create(name='Other', code='OTHER', level=4,
+            total_cost=100, epa_cost=0, status='active')
+        module = CatalogModule.objects.create(programme=other, name=self.module.name, weeks=4)
+        revision = CatalogModuleRevision.objects.create(module=module, number=1, name=module.name,
+            weeks=4, ksbs=[], weekly_topics=[])
+        CatalogDelivery.objects.filter(pk=self.early_delivery.pk).update(module=module, module_revision=revision)
+        CatalogDelivery.objects.filter(pk=self.late_delivery.pk).update(module_revision=revision)
+        result = self.data()
+        self.assertEqual([o['id'] for o in result['offerings']], [str(self.home_delivery.pk)])
+        self.assertEqual(result['alternativeModules'], [])
 
     def test_archived_records_not_published_and_missing_schedules_are_empty(self):
         CatalogDelivery.objects.update(archived_at=timezone.now())
@@ -125,9 +160,10 @@ class YourModulesTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'inconsistent module delivery'):
             capture_catalogue()
 
-    def test_missing_old_pin_snapshot_does_not_upgrade_or_fallback(self):
+    def test_existing_enabled_step_reads_current_structure_without_requiring_an_old_snapshot(self):
         self.layout.pop(KEY)
-        self.assertEqual(self.data()['status'], 'unavailable')
+        self.assertEqual(self.data()['status'], 'ready')
+        self.layout['steps'][0]['hidden'] = True
         self.assertIn('saved wizard version', self.data()['message'])
 
     def test_withdrawn_delivery_is_not_offered_even_in_an_older_immutable_publication(self):

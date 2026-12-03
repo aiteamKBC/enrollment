@@ -9,7 +9,7 @@ export interface ImpactKsb {
 }
 export interface ImpactModule {
   id: string; name: string; status: 'ready' | 'unavailable'; reason?: string;
-  revisionId?: string; revisionNumber?: number; ksbs: ImpactKsb[];
+  catalogueModuleId?: string; revisionId?: string; revisionNumber?: number; ksbs: ImpactKsb[];
 }
 export interface ModuleImpact {
   status: 'ready' | 'unavailable'; reason?: string; programmeId?: string;

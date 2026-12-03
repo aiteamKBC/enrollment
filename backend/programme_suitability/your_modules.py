@@ -1,13 +1,15 @@
-"""Read-only learner schedules from an explicitly published local catalogue.
+"""Read-only learner schedules from current local Programme Structure.
 
 No LMS adapters, placement, allocation or learning-plan services are used here.
-The catalogue is frozen only by the existing explicit Wizard publish action.
+The saved wizard controls step availability, not the catalogue's live dates.
 """
 import logging
 from datetime import date
 from zoneinfo import ZoneInfo
+from uuid import UUID
 
 from django.db import DatabaseError, connections
+from django.db.models import Q
 from django.db.models.fields.json import KeyTransform
 from django.http import JsonResponse
 from django.utils import timezone
@@ -78,21 +80,30 @@ def learner_data(kind, learner_id, today=None):
     if not row or not row.selection_confirmed_at or not row.selected_programme:
         return unavailable('Confirm your programme in Programme Suitability before viewing Your Modules.')
     version, layout = published_layout(kind, learner_id)
-    if not enabled(layout) or not isinstance((layout or {}).get(KEY), dict):
+    if not enabled(layout):
         return unavailable('Your Modules is not available in this saved wizard version. Admissions must publish and assign a compatible version.', version)
-    snapshot = layout[KEY]
-    if snapshot.get('format') != 1:
-        return unavailable('The published Programme Structure snapshot is unavailable. Please contact admissions.', version)
-    # Assessment recommendation and mutable live catalogue names never determine identity.
+    # Resolve only the confirmed programme's persisted identifier/code. A change
+    # in recommendation or a similar catalogue name cannot change programme.
     definition = next((p for p in (row.programme_definitions or []) if p['id'] == row.selected_programme), {})
     explicit = str(definition.get('catalogueId') or row.selected_programme)
     code = PROGRAMME_CODES.get(row.selected_programme)
-    matches = [p for p in snapshot['programmes'] if explicit in (p['id'], p['code'])]
+    identity = Q(code=explicit) | Q(external_id=explicit)
+    try:
+        identity |= Q(pk=UUID(explicit))
+    except ValueError:
+        pass
+    available_programmes = CatalogProgramme.objects.filter(
+        archived_at__isnull=True, status__in=('draft', 'active'))
+    matches = list(available_programmes.filter(identity).only('id', 'name', 'external_id')[:2])
     if not matches:
-        matches = [p for p in snapshot['programmes'] if p['code'] == code]
+        matches = list(available_programmes.filter(code=code).only('id', 'name', 'external_id')[:2]) if code else []
     if len(matches) != 1:
-        return unavailable('Your confirmed programme is unavailable in the published Programme Structure. Please contact admissions.', version)
-    programme = matches[0]
+        return unavailable('Your confirmed programme is unavailable in Programme Structure. Please contact admissions.', version)
+    selected = matches[0]
+    programme = dict(id=str(selected.pk), name=selected.name, externalId=selected.external_id,
+        cohorts=[dict(id=str(c.pk), name=c.name, externalId=c.external_id,
+                      start=c.start_date.isoformat(), end=c.effective_training_end_date.isoformat())
+                 for c in CatalogCohort.objects.filter(programme=selected, archived_at__isnull=True)])
     learner = EnrolmentUser.all_learners.filter(pk=learner_id).values('programme', 'cohort').first()
     if not learner or not str(learner['cohort'] or '').strip():
         return unavailable('Your permanent home cohort has not been saved. Please contact admissions.', version)
@@ -112,52 +123,66 @@ def learner_data(kind, learner_id, today=None):
         if profile.cohort_id:
             candidates = by_id
     if len(candidates) != 1:
-        return unavailable('Your saved home cohort cannot be verified in the published Programme Structure. Please contact admissions.', version)
+        return unavailable('Your saved home cohort cannot be verified in Programme Structure. Please contact admissions.', version)
     home = candidates[0]
     try:
         start, end = date.fromisoformat(home['start']), date.fromisoformat(home['end'])
         if end < start:
             raise ValueError()
     except (ValueError, KeyError, TypeError):
-        return unavailable('Your published home cohort has incomplete training dates. Please contact admissions.', version)
+        return unavailable('Your home cohort has incomplete training dates. Please contact admissions.', version)
     today = today or timezone.localdate(timezone.now(), ZoneInfo('Europe/London'))
     cohort_by_id = {c['id']: c for c in programme['cohorts']}
-    module_ids = {m['id'] for m in programme['modules']}
-    # A publication freezes academic content and dates, not permission to offer
-    # a delivery that has since been withdrawn. This only removes unavailable
-    # identities; it never imports unpublished dates, names or new schedules.
-    available = {str(pk): (str(module), str(group), str(cohort), str(pid))
-        for pk, module, group, cohort, pid in CatalogDelivery.objects.filter(
-            id__in=[o['id'] for o in programme['offerings']], archived_at__isnull=True,
-            module__programme_id=programme['id'], group__cohort__programme_id=programme['id'],
-            module__archived_at__isnull=True, module__programme__archived_at__isnull=True,
-            module__programme__status__in=('draft', 'active'), group__archived_at__isnull=True,
-            group__cohort__archived_at__isnull=True,
-        ).values_list('id', 'module_id', 'group_id', 'group__cohort_id', 'module__programme_id')}
+    current_modules = list(CatalogModule.objects.filter(programme=selected, archived_at__isnull=True).only(
+        'id', 'name', 'weeks', 'source_system', 'source_cohort_external_id', 'source_group_external_id'))
+    module_by_id = {str(m.pk): m for m in current_modules}
+    # Local catalogue only. Reading the learner page never calls or syncs LMS.
+    deliveries = CatalogDelivery.objects.filter(
+        archived_at__isnull=True, module_id__in=module_by_id,
+        group__cohort__programme=selected, group__cohort__archived_at__isnull=True,
+        group__archived_at__isnull=True,
+    ).select_related('group', 'module_revision').only(
+        'id', 'module_id', 'group_id', 'start_date', 'end_date_override',
+        'group__cohort_id', 'group__name', 'module_revision__module_id', 'module_revision__weeks',
+    ).order_by('start_date', 'id')
     offerings = []
-    for offering in programme['offerings']:
-        if offering['programmeId'] != programme['id'] or offering['moduleId'] not in module_ids:
+    home_module_ids = set()
+    for delivery in deliveries:
+        if delivery.module_revision.module_id != delivery.module_id:
             continue
-        if available.get(offering['id']) != (offering['moduleId'], offering['groupId'], offering['cohortId'], programme['id']):
-            continue
-        cohort = cohort_by_id.get(offering['cohortId'])
+        cohort = cohort_by_id.get(str(delivery.group.cohort_id))
         if not cohort:
             continue
-        begins, finishes = date.fromisoformat(offering['start']), date.fromisoformat(offering['end'])
+        begins, finishes = delivery.start_date, delivery.end_date
         if finishes < begins:
             continue
         is_home = cohort['id'] == home['id']
+        if is_home:
+            home_module_ids.add(str(delivery.module_id))
         # Date-only schedules have no exact teaching start time: today is the
         # earliest eligible date. Never infer a time from a group weekday.
         if not is_home and not (start <= begins <= end and begins >= today):
             continue
-        offerings.append({**offering, 'cohortName': cohort['name'], 'cohortStart': cohort['start'], 'home': is_home,
-                          'extendsWindow': finishes > end})
-    return dict(status='ready', version=version, source='published-programme-structure',
+        offerings.append(dict(id=str(delivery.pk), programmeId=programme['id'], moduleId=str(delivery.module_id),
+            cohortId=cohort['id'], cohortName=cohort['name'], cohortStart=cohort['start'],
+            groupId=str(delivery.group_id), groupName=delivery.group.name,
+            start=begins.isoformat(), end=finishes.isoformat(), home=is_home, extendsWindow=finishes > end))
+    def academic(module):
+        return dict(id=str(module.pk), name=module.name, weeks=module.weeks)
+    # Keep the academic table scoped to the home cohort (including unscheduled
+    # home modules). Other-cohort LMS instances keep their own IDs and names;
+    # they are display alternatives, never aliases inferred from similar titles.
+    modules = [academic(m) for m in current_modules if str(m.pk) in home_module_ids
+        or m.source_cohort_external_id in {home['id'], home.get('externalId') or home['id']}
+        or (m.source_system == 'manual' and not m.source_cohort_external_id and not m.source_group_external_id)]
+    primary_ids = {m['id'] for m in modules}
+    alternative_ids = {o['moduleId'] for o in offerings if not o['home']} - primary_ids
+    return dict(status='ready', version=version, source='programme-structure',
         selectedProgramme=row.selected_programme, programmeId=programme['id'], programmeName=programme['name'],
-        homeCohort=home, evaluatedOn=today.isoformat(), modules=programme['modules'], offerings=offerings,
+        homeCohort=home, evaluatedOn=today.isoformat(), modules=modules, offerings=offerings,
+        alternativeModules=[academic(module_by_id[mid]) for mid in sorted(alternative_ids)],
         # A saved PCP selection must be scoped using the existing academic IDs
-        # and verified revision bridge on the client. Missing data is not all electives.
+        # and verified module identity on the client. Missing data is not all electives.
         requiresModuleSelection=row.selected_programme == 'PCP_L6')
 
 

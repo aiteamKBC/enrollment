@@ -81,7 +81,7 @@ class ModuleImpactTests(TestCase):
         self.assertEqual(result['modules'][2]['reason'], 'module_mapping_unavailable')
 
     def test_registered_http_route_returns_module_impact(self):
-        self.delivery('Social Media', '1060.00')
+        module, _ = self.delivery('Social Media', '1060.00')
         path = '/enrolment_api/skills-radar/apprenticeship/917/module-impact/'
         with override_settings(ROOT_URLCONF='enrollment_service.urls'):
             match = resolve(path)
@@ -94,6 +94,7 @@ class ModuleImpactTests(TestCase):
             response = match.func(request, **match.kwargs)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'"social-media"', response.content)
+        self.assertEqual(json.loads(response.content)['modules'][0]['catalogueModuleId'], str(module.id))
         self.assertEqual({key: json.loads(response.content)[key] for key in
                           ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')},
                          {'minimumQualifyingRating': 5, 'maximumQualifyingRating': 9,

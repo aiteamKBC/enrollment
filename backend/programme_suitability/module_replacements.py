@@ -105,6 +105,11 @@ def resolve_entries(plan, programme, modules, pathway=None):
 
 def resolve_saved_learning_plan(source, plan, row=None):
     """Shared current-read resolver; never updates the stored plan or allocation."""
+    from .learning_plan_storage import FINISH_SOURCE
+    # Finish snapshots use current local catalogue IDs, not the older academic
+    # confirmation bridge. Do not substitute an LMS namesake on a later read.
+    if plan and all(e.get('assignmentSource') == FINISH_SOURCE for e in plan):
+        return plan
     if not plan or not any(e.get('assignmentSource') in ACADEMIC_SOURCES for e in plan):
         return plan
     using = source._state.db or 'default'

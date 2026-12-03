@@ -36,7 +36,7 @@ beforeEach(() => {
   impact = { status: 'ready', programmeId: 'ME_L4', minimumQualifyingRating: 5, maximumQualifyingRating: 9,
     minimumHighRatedHardKsbs: 2, savedLevels: { 'question-1': 'mastery', 'question-2': 'consistently' },
     modules: data.modules.map(module => ({ id: `academic-${module.id}`, name: module.name,
-      status: 'ready', revisionId: `revision-${module.id}`, ksbs: [1, 2].map(index => ({
+      status: 'ready', catalogueModuleId: module.id, revisionId: `revision-${module.id}`, ksbs: [1, 2].map(index => ({
         id: `ksb-${index}`, code: `K${index}`, description: `Synthetic ${index}`, kind: 'Knowledge', standard: 'ST0596', standardVersion: '1.0',
         weight: { total_weight: '10', hard_weight: module.id === 'social' ? '10' : '0', hard_count: module.id === 'social' ? 1 : 0, mapping_count: 1 },
       })) })) };
@@ -107,14 +107,60 @@ it('excludes already-started alternatives but preserves started home teaching', 
   expect(permittedOfferings(data, 'social', true).map(row => row.id)).toEqual(['social-home', 'social-last']);
 });
 
-it('requires stable programme and revision identities rather than similar module names', () => {
+it('requires stable programme and module identities rather than similar module names', () => {
   impact.programmeId = 'MM_L6';
   expect(moduleResults(data, impact, bound).results.get('social')).toBe('unavailable');
   impact.programmeId = 'ME_L4';
-  data.modules[1].revisionIds = ['unrelated-revision'];
+  bound[1].impact!.catalogueModuleId = 'unrelated-module';
   expect(moduleResults(data, impact, bound).results.get('social')).toBe('unavailable');
   data.offerings!.push({ ...offering('foreign', 'social', 'alternative', '2027-03-01'), programmeId: 'another-programme' });
   expect(permittedOfferings(data, 'social', true).some(row => row.id === 'foreign')).toBe(false);
+});
+
+it('preserves the same Potential as Skills Radar after a revision change or an old wizard snapshot', async () => {
+  data.modules[1].revisionIds = ['older-published-revision'];
+  bound[1].impact!.revisionId = 'new-home-revision';
+  render(<YourModules />);
+  const table = await screen.findByRole('table', { name: '' });
+  expect(within(table).getByText('Social Media').closest('tr')).toHaveTextContent('Potential Prior Learning');
+  expect(screen.queryByText(/Some saved Skills Radar module results/)).not.toBeInTheDocument();
+  expect(screen.getByTestId('offering-planning-alternative')).toBeVisible();
+});
+
+it('shows current other-cohort module instances for any Potential without changing the home table', async () => {
+  data.alternativeModules = [{ id: 'new-instance', name: 'Current other-cohort module', weeks: 8 }];
+  data.offerings!.push(offering('new-delivery', 'new-instance', 'early', '2027-05-01'));
+  const view = render(<YourModules />);
+  const table = await screen.findByRole('table', { name: '' });
+  expect(within(table).queryByText('Current other-cohort module')).not.toBeInTheDocument();
+  expect(screen.getByTestId('offering-new-delivery')).toHaveTextContent('Current other-cohort module');
+  expect(screen.getByTestId('offering-new-delivery')).toHaveTextContent('Alternative option');
+  expect(within(table).getByText('Social Media').closest('tr')).toHaveTextContent('Potential Prior Learning');
+  mock.wizard.radarImpact = { ...impact, savedLevels: { 'question-1': 'never', 'question-2': 'never' } };
+  view.rerender(<YourModules />);
+  expect(screen.queryByTestId('offering-new-delivery')).not.toBeInTheDocument();
+  expect(screen.getByTestId('offering-social-home')).toBeVisible();
+});
+
+it('keeps current other-cohort instances inside the same programme and date window', async () => {
+  data.alternativeModules = [{ id: 'new-instance', name: 'Current other-cohort module', weeks: 8 }];
+  data.offerings!.push(
+    offering('outside', 'new-instance', 'early', '2027-01-04'),
+    offering('past', 'new-instance', 'early', '2027-02-01'),
+    { ...offering('foreign', 'new-instance', 'early', '2027-05-01'), programmeId: 'other-programme' });
+  data.evaluatedOn = '2027-04-01';
+  render(<YourModules />);
+  await screen.findByRole('table', { name: '' });
+  for (const id of ['outside', 'past', 'foreign']) expect(screen.queryByTestId(`offering-${id}`)).not.toBeInTheDocument();
+});
+
+it('does not expand saved PCP elective choices to unverified other-cohort instances', async () => {
+  data.requiresModuleSelection = true;
+  data.alternativeModules = [{ id: 'unselected', name: 'Unselected elective', weeks: 8 }];
+  data.offerings!.push(offering('unselected', 'unselected', 'early', '2027-05-01'));
+  render(<YourModules />);
+  await screen.findByRole('table', { name: '' });
+  expect(screen.queryByTestId('offering-unselected')).not.toBeInTheDocument();
 });
 
 it('does not convert unavailable Skills Radar metadata into a negative indication', () => {

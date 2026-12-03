@@ -138,6 +138,7 @@ def learner_module_impact(kind, learner_id):
             result.append({**item, 'status': 'unavailable', 'reason': 'revision_ksb_ambiguous', 'ksbs': []})
             continue
         result.append({**item, 'status': 'ready', 'revisionId': str(delivery.module_revision_id),
+                       'catalogueModuleId': str(delivery.module_id),
                        'revisionNumber': delivery.module_revision.number,
                        'ksbs': [{'id': e['id'], 'code': definitions[e['id']].code,
                                  'description': e.get('description') or definitions[e['id']].description,

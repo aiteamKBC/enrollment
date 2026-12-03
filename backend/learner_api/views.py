@@ -84,6 +84,7 @@ from .profile_email import (
 from .constants import ACCESS_TUTOR
 from .progress_rules import progress_record_counts_as_achieved
 from .teams_attendance import fetch_verified_teams_attendance_rows
+from programme_suitability.wizard_finish import FinishModulesError
 
 logger = logging.getLogger(__name__)
 
@@ -973,6 +974,9 @@ def enrolment_user_detail(request, pk):
         handover = None
         try:
             payload = _parse_body(request)
+            assign_modules = payload.pop('assignHomeCohortModules', False)
+            if not isinstance(assign_modules, bool):
+                return _error('assignHomeCohortModules must be a boolean.', 400)
             # A learner submitting their own wizard may only touch their own
             # details — not programmeStatus, programme, cohort or employer,
             # which WRITABLE_FIELDS otherwise accepts. Stripped rather than
@@ -986,6 +990,8 @@ def enrolment_user_detail(request, pk):
                         pk, ", ".join(rejected),
                     )
             fields = write_fields(payload)
+            if assign_modules and str(fields.get('onboarding_status', '')).strip().lower() not in {'submitted', 'completed'}:
+                return _error('Home-cohort modules can only be assigned when finishing enrolment.', 400)
             _check_learner_reference(fields, user)
             if "coach_name" in fields or "coach_email" in fields:
                 fields.update(resolve_coach_assignment(
@@ -1008,6 +1014,9 @@ def enrolment_user_detail(request, pk):
             return _error(str(exc), 400)
         try:
             with transaction.atomic(using="enrolment"):
+                if assign_modules:
+                    from programme_suitability.wizard_finish import assign_home_modules
+                    user = assign_home_modules(pk)
                 if "email" in fields:
                     assert_available_for_email_change(user.email, fields["email"])
                 if getattr(request, "learner_self_write", False) and any(
@@ -1051,6 +1060,8 @@ def enrolment_user_detail(request, pk):
                         # hook cannot notice Active -> Active, leaving the profile
                         # in Delivery and hiding coach/review/calendar records.
                         sync_active_user(user)
+        except FinishModulesError as exc:
+            return _error(str(exc), 409)
         except ProfileEmailInUse as exc:
             return _error(str(exc), 409)
         except DatabaseError:

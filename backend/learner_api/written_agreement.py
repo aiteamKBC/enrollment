@@ -11,8 +11,7 @@ Content is assembled from what we already hold:
   * particulars  -> the learner's record, their employer, and their group's dates
   * delivery     -> the components on the learner's learning plan, listed as the
     off-the-job activities the provider will deliver, plus the reviews
-  * costs        -> no source in the system, so the line items print with blank
-    values for an officer to complete
+  * costs        -> saved Programme Structure pricing for the learner's programme
 
 Those values are SNAPSHOT at issue: once three parties have signed, editing the
 learning plan must not rewrite what they agreed.
@@ -23,8 +22,10 @@ learning plan must not rewrite what they agreed.
 """
 import json
 import logging
+from uuid import UUID
 
 from django.db import DatabaseError, transaction
+from django.db.models import Q
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -49,8 +50,8 @@ SIGNING_PARTIES = ("learner", "employer", "provider")
 MAX_SIGNATURE_CHARS = 400_000
 
 
-# The costs table, in the order the form prints it. Values have no source in the
-# system, so each line is issued blank for an officer to complete.
+# The costs table, in the order the form prints it. Only categories supplied by
+# Programme Structure receive an amount; other categories remain blank.
 COST_ITEMS = (
     "Training that the provider will deliver to the Apprentice Off the Job",
     "Distance, online or blended learning relating to the off-the-job training",
@@ -76,6 +77,41 @@ def _error(message, status):
 
 def _iso(value):
     return value.isoformat() if value else ""
+
+
+def _programme_costs(learner):
+    """Read saved programme pricing once for a new document, never an old issue.
+
+    IDs resolve before legacy names. No recommendation, group allocation, LMS
+    sync, adjusted comparison quote or write is needed for programme pricing.
+    """
+    from programme_suitability.catalog_models import CatalogProgramme
+    from programme_suitability.catalog_pricing import price_programme, written_agreement_costs
+    from programme_suitability.programme_identity import CURRICULUM_PROGRAMME_IDS
+    from .placement_links import placement_ids
+
+    identifier = placement_ids(learner)['programme_id']
+    programmes = CatalogProgramme.objects.filter(archived_at__isnull=True, status__in=('draft', 'active'))
+    if identifier:
+        aliases = {identifier, CURRICULUM_PROGRAMME_IDS.get(identifier, identifier)}
+        identity = Q(code__in=aliases) | Q(external_id__in=aliases)
+        try:
+            identity |= Q(pk=UUID(identifier))
+        except ValueError:
+            pass
+        programmes = programmes.filter(identity)
+    else:
+        # Older enrolments may have only the official saved programme name.
+        # Accept one exact match, never a fuzzy title or an assessment result.
+        name = _s(learner.programme)
+        programmes = programmes.filter(name__iexact=name) if name else programmes.none()
+    matches = list(programmes[:2])
+    if len(matches) == 1:
+        return written_agreement_costs(price_programme(matches[0]))
+    return {
+        'items': [{'item': label, 'price': None} for label in COST_ITEMS],
+        'total': None, 'fundingBandMaximum': None, 'balanceDue': None,
+    }
 
 
 def derive_content(learner):
@@ -147,12 +183,7 @@ def derive_content(learner):
         "externalQualityAssurance": "",
     }
 
-    costs = {
-        "items": [{"item": label, "price": None} for label in COST_ITEMS],
-        "total": None,
-        "fundingBandMaximum": None,
-        "balanceDue": None,
-    }
+    costs = _programme_costs(learner)
 
     contacts = {
         "provider": {

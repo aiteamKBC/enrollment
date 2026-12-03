@@ -1,7 +1,7 @@
 import type { KsbAssessment } from '@/pages/users/types';
 import { screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 
-export interface AcademicModule { id: string; name: string; weeks: number; revisionIds: string[] }
+export interface AcademicModule { id: string; name: string; weeks: number; revisionIds?: string[] }
 export interface Offering {
   id: string; programmeId: string; moduleId: string; cohortId: string; cohortName: string;
   cohortStart?: string;
@@ -12,12 +12,13 @@ export interface YourModulesData {
   selectedProgramme?: string; programmeId?: string; programmeName?: string;
   homeCohort?: { id: string; name: string; start: string; end: string };
   evaluatedOn?: string; requiresModuleSelection?: boolean; modules: AcademicModule[]; offerings?: Offering[];
+  alternativeModules?: AcademicModule[];
 }
 export type Result = 'potential' | 'none' | 'unavailable';
 
-/** The same bound revisions, persisted answers and calculator as Skills Radar.
- * A revision UUID is a stable bridge to its Programme Structure module; names
- * never match a module or open another programme's offerings.
+/** Reuse Skills Radar's verified home-module binding, saved answers and calculator.
+ * Module identity survives revision changes. Never infer it from a title or
+ * require equality with an older wizard publication's revision list.
  */
 export function moduleResults(data: YourModulesData, impact: ModuleImpact | null | undefined, bound: BoundModule[]) {
   const matches = new Map<string, BoundModule[]>();
@@ -32,7 +33,7 @@ export function moduleResults(data: YourModulesData, impact: ModuleImpact | null
   }
   for (const code of ambiguous) byCode.delete(code);
   for (const module of data.modules) matches.set(module.id, impact?.status === 'ready' && impact.programmeId === data.selectedProgramme
-    ? bound.filter(item => item.impact?.revisionId && module.revisionIds.includes(item.impact.revisionId)) : []);
+    ? bound.filter(item => item.impact?.catalogueModuleId === module.id) : []);
   const results = new Map<string, Result>();
   for (const module of data.modules) {
     const records = matches.get(module.id) ?? [];
@@ -44,8 +45,7 @@ export function moduleResults(data: YourModulesData, impact: ModuleImpact | null
   const selectionKnown = !data.requiresModuleSelection || Boolean(impact?.status === 'ready' &&
     impact.programmeId === data.selectedProgramme && bound.length && bound.length === impact.modules.length &&
     impact.modules.every(module => bound.some(item => item.id === module.id)) &&
-    bound.every(item => data.modules.filter(module => item.impact?.revisionId &&
-      module.revisionIds.includes(item.impact.revisionId)).length === 1));
+    bound.every(item => data.modules.filter(module => item.impact?.catalogueModuleId === module.id).length === 1));
   return { results, selectionKnown, modules: data.requiresModuleSelection
     ? data.modules.filter(module => (matches.get(module.id)?.length ?? 0) > 0) : data.modules };
 }
