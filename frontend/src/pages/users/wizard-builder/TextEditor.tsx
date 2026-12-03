@@ -20,8 +20,8 @@ const TOOLS: { label: string; icon: string; apply: Wrap | 'heading' | 'list' }[]
  * writes the wizard's formatting marks (see richFormat.ts) and a live preview
  * drawn exactly as learners will see it.
  *
- * Every box has its own undo/redo — Undo and Redo buttons, and Ctrl+Z /
- * Ctrl+Y (Ctrl+Shift+Z; ⌘ on a Mac) — covering typing, toolbar formatting and
+ * Every box has its own undo/redo via Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z; ⌘ on a Mac).
+ * Builders can also show Undo and Redo buttons. History covers typing, toolbar formatting and
  * resetting to the standard wording (see textHistory.ts).
  */
 export function TextEditor({
@@ -29,6 +29,7 @@ export function TextEditor({
   texts,
   onChange,
   collapsiblePreview = false,
+  showHistoryButtons = true,
 }: {
   slot: TextSlot;
   texts: Record<string, string> | undefined;
@@ -36,6 +37,8 @@ export function TextEditor({
   onChange: (value: string | undefined) => void;
   /** Builder-only presentation; other callers retain their existing preview. */
   collapsiblePreview?: boolean;
+  /** Keep keyboard undo/redo available when the buttons are hidden. */
+  showHistoryButtons?: boolean;
 }) {
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -116,26 +119,30 @@ export function TextEditor({
           {edited && <span className="rounded-full bg-primary-100 px-2 py-0.5 text-[10.5px] font-medium text-primary-700">Edited</span>}
         </span>
         <span className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={historyButton}
-            disabled={history.past.length === 0}
-            aria-label={`Undo change to ${slot.label}`}
-            title="Undo (Ctrl+Z)"
-            onClick={() => step('undo')}
-          >
-            <AppIcon className="ri-arrow-go-back-line" />Undo
-          </button>
-          <button
-            type="button"
-            className={historyButton}
-            disabled={history.future.length === 0}
-            aria-label={`Redo change to ${slot.label}`}
-            title="Redo (Ctrl+Y)"
-            onClick={() => step('redo')}
-          >
-            <AppIcon className="ri-arrow-go-forward-line" />Redo
-          </button>
+          {showHistoryButtons && (
+            <>
+              <button
+                type="button"
+                className={historyButton}
+                disabled={history.past.length === 0}
+                aria-label={`Undo change to ${slot.label}`}
+                title="Undo (Ctrl+Z)"
+                onClick={() => step('undo')}
+              >
+                <AppIcon className="ri-arrow-go-back-line" />Undo
+              </button>
+              <button
+                type="button"
+                className={historyButton}
+                disabled={history.future.length === 0}
+                aria-label={`Redo change to ${slot.label}`}
+                title="Redo (Ctrl+Y)"
+                onClick={() => step('redo')}
+              >
+                <AppIcon className="ri-arrow-go-forward-line" />Redo
+              </button>
+            </>
+          )}
           {edited && (
             <button type="button" className="cursor-pointer text-[11.5px] font-medium text-primary-600 hover:underline" onClick={() => set(slot.default, 'action')}>
               Reset to standard wording

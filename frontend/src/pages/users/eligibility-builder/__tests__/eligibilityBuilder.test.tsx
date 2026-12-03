@@ -39,7 +39,7 @@ import {
   setText,
   updateItem,
 } from '../builderOps';
-import { defaultLayout } from '@/pages/apprenticeship-application/layout/resolve';
+import { defaultLayout, resolveLayout } from '@/pages/apprenticeship-application/layout/resolve';
 import { isRemovalProtected } from '@/pages/apprenticeship-application/layout/resolve';
 import { FORM_PROTECTED_FIELDS } from '@/pages/apprenticeship-application/layout/registry';
 import type { EligibilityItem, EligibilityLayout } from '@/pages/apprenticeship-application/layout/types';
@@ -71,6 +71,12 @@ describe('layout edits', () => {
     let layout = removeItem(defaultLayout(), 'surname');
     layout = moveItem(layout, 'personal-details', 'firstName', 1);
     expect(sectionItems(layout, 'personal-details').map((i) => i.key).slice(0, 3)).toEqual(['workEmail', 'surname', 'firstName']);
+  });
+
+  it('keeps the England-hours question where the admin moved it after reloading the layout', () => {
+    const layout = moveItem(defaultLayout(), 'employment', 'majorityHoursInEngland', -1);
+    const keys = sectionItems(resolveLayout(layout), 'employment').map(item => item.key);
+    expect(keys.indexOf('majorityHoursInEngland')).toBe(keys.indexOf('representativeEmail') - 1);
   });
 
   it('hides a built-in or published question but drops one never published', () => {
@@ -158,6 +164,71 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('lets an admin attach an employment answer rule to a description and publish it', async () => {
+    const layout = defaultLayout();
+    layout.sections.find(section => section.slug === 'employment')!.items.push({
+      key: 'cf_employment_guidance', builtin: false, hidden: false,
+      type: 'description', label: 'Employment guidance',
+    });
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Employment' }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit Employment guidance/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only show this description when display rules match' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    await publish();
+    const saved = publishedLayout().sections.flatMap(section => section.items)
+      .find(entry => entry.key === 'cf_employment_guidance');
+    expect(saved?.condition).toMatchObject({ mode: 'all', rules: [
+      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+    ] });
+  });
+
+  it('lets an admin attach an employment answer rule to a heading and publish it', async () => {
+    const layout = defaultLayout();
+    layout.sections.find(section => section.slug === 'employment')!.items.push({
+      key: 'cf_employment_heading', builtin: false, hidden: false,
+      type: 'heading', label: 'Self-employment details',
+    });
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Employment' }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit Self-employment details/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only show this heading when display rules match' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    await publish();
+    const saved = publishedLayout().sections.flatMap(section => section.items)
+      .find(entry => entry.key === 'cf_employment_heading');
+    expect(saved?.condition).toMatchObject({ mode: 'all', rules: [
+      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+    ] });
+  });
+
+  it('summarises long descriptions and offers Markdown formatting while editing', async () => {
+    const layout = defaultLayout();
+    const body = '### **Representative information**\n\nPlease provide accurate details for the authorised representative.';
+    layout.sections[0].items.unshift({ key: 'cf_guidance', builtin: false, hidden: false,
+      type: 'description', label: body });
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    const summary = screen.getByText('Representative information Please provide accurate details for the authorised representative.');
+    expect(summary).toHaveClass('line-clamp-2');
+    fireEvent.click(screen.getByRole('button', { name: /Edit ### \*\*Representative information\*\*/ }));
+    const editor = screen.getByRole('textbox', { name: 'Description / instructions' }) as HTMLTextAreaElement;
+    expect(editor).toHaveValue(body);
+    const start = editor.value.indexOf('accurate');
+    editor.setSelectionRange(start, start + 'accurate'.length);
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(editor.value).toContain('**accurate**');
+  });
+
   it('opens an earlier version without saving, discards it, then saves and archives an explicit draft', async () => {
     const live = defaultLayout();
     const earlier = defaultLayout();
@@ -456,7 +527,7 @@ describe('builder page', () => {
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Asked when “Please provide your residency status?” is Other' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
-    expect(within(await screen.findByRole('dialog')).getByText(/New question answers will be saved/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Publish the eligibility form?' })).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
     await waitFor(() => expect(success).toHaveBeenCalled());
     const added = sectionItems(publishedLayout(), 'residency').at(-1)!;
