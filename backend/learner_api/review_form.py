@@ -16,6 +16,7 @@ Learner Information is *derived*, never stored here — it mirrors the learner
 record, so a stale copy would be a compliance problem.
 """
 import json
+import copy
 import logging
 from contextlib import nullcontext
 
@@ -133,7 +134,7 @@ def _learner_information(learner, *, verified=False):
     return info
 
 
-def _skills_radar_context(review, learner):
+def _legacy_skills_radar_context(review, learner):
     """The learner's Skills Radar self-assessment, for the RPL review's panel.
 
     Read live from the wizard's own tables so the review shows the assessment the
@@ -148,13 +149,14 @@ def _skills_radar_context(review, learner):
         return {}
 
     from enrolment_api.models import WizardKsbAssessment, WizardSkillsRadar
+    from enrolment_api.wizard_steps import LEVEL_SCORES
 
     try:
-        radar = WizardSkillsRadar.objects.filter(learner_id=review.learner_id).first()
-        rows = list(WizardKsbAssessment.objects.filter(learner_id=review.learner_id))
+        scope = {'learner_kind': review.learner_kind, 'learner_id': review.learner_id}
+        radar = WizardSkillsRadar.objects.filter(**scope).first()
+        rows = list(WizardKsbAssessment.objects.filter(**scope))
     except DatabaseError:
-        logger.exception("_skills_radar_context: lookup failed")
-        return {"skillsRadar": {"standardId": "", "assessments": [], "ksbs": []}}
+        raise
 
     # Resolve the KSB list each answer was given against, so it is shown with
     # its title and theme instead of a bare id. That is the source recorded on
@@ -174,12 +176,12 @@ def _skills_radar_context(review, learner):
     except DatabaseError:
         # The panel still lists the answers without titles, so this is not
         # worth failing the whole form over.
-        logger.exception("_skills_radar_context: KSB profile lookup failed")
+        raise
 
     answers = {
         _s(row.ksb_id): {
             "level": _s(row.level),
-            "score": row.score,
+            "score": LEVEL_SCORES.get(_s(row.level)),
             "note": _s(row.note),
         }
         for row in rows
@@ -214,50 +216,97 @@ def _skills_radar_context(review, learner):
             "items": items,
             "answered": sum(1 for i in items if i["level"]),
             "total": len(items),
-        }
+            "maxScore": 9,
+        },
+        "skillsRadarSource": "wizard",
     }
+
+
+def _read_wizard_skills_radar(review, learner):
+    """Same saved answers and immutable question catalogue as the wizard.
+
+    No assessment writes, live module remapping or prior-learning calculation.
+    """
+    from enrolment_api.models import ExtendedIlr
+    from enrolment_api.skills_radar import service as radar_service
+    from enrolment_api.skills_radar.catalogue import CatalogueError
+    from enrolment_api.wizard_steps import LEVEL_SCORES
+    if review.learner_id != learner.pk:
+        raise ValueError('Review learner does not match the selected learner.')
+    try:
+        with transaction.atomic(using='enrolment'):
+            stored = ExtendedIlr.objects.filter(learner_kind=review.learner_kind,
+                learner_id=review.learner_id).values_list('wizard_draft', flat=True).first() or {}
+            radar = stored.get('skillsRadar') if 'skillsRadar' in stored else radar_service.read_legacy_radar(review.learner_kind, review.learner_id)
+            radar = radar or {}
+            if not isinstance(radar, dict) or not isinstance(radar.get('assessments', {}), dict):
+                raise CatalogueError('Invalid saved Skills Radar.')
+            answers = radar.get('assessments') or {}
+            if not any(isinstance(a, dict) and (a.get('level') or a.get('note')) for a in answers.values()):
+                summary = {'standardId': radar.get('standardId') or '', 'standardLabel': '',
+                           'items': [], 'answered': 0, 'total': 0, 'maxScore': 9}
+            else:
+                _, layout = radar_service.published()
+                payload = radar_service.learner_payload(review.learner_kind, learner, radar, layout)
+                catalogue = payload.get('catalogue')
+                if catalogue is None:
+                    # Retain the existing source-profile path for programmes
+                    # that do not use the managed wizard catalogue.
+                    return _legacy_skills_radar_context(review, learner)
+                items = []
+                for record in catalogue['records']:
+                    answer = answers.get(record['id']) or {}
+                    if not isinstance(answer, dict):
+                        raise CatalogueError('Invalid saved Skills Radar answer.')
+                    level = _s(answer.get('level'))
+                    if level and level not in LEVEL_SCORES:
+                        raise CatalogueError('Unknown saved Skills Radar rating.')
+                    items.append({'ksbId': record['id'], 'codes': [record['code']],
+                        'theme': record['kind'], 'kind': record['kind'], 'title': record['description'],
+                        'level': level, 'score': LEVEL_SCORES.get(level), 'note': _s(answer.get('note'))})
+                summary = {'standardId': radar.get('standardId') or '', 'standardLabel': _s(learner.programme),
+                    'catalogueVersion': catalogue['version'], 'items': items,
+                    'answered': sum(bool(i['level']) for i in items), 'total': len(items), 'maxScore': 9}
+            return {'skillsRadar': summary, 'skillsRadarSource': 'wizard'}
+    except (DatabaseError, CatalogueError) as error:
+        logger.error('Review Skills Radar read failed: error_type=%s', type(error).__name__)
+        return {'skillsRadar': None, 'skillsRadarLoadError': 'Skills Radar could not be loaded. Please retry.'}
+
+
+def _skills_radar_context(review, learner):
+    if 'skillsRadar' not in sections_for(review.review_type):
+        return {}
+    if review.learner_id != learner.pk:
+        raise ValueError('Review learner does not match the selected learner.')
+    binding = template_service.binding_for(REVIEW_KEYS['workspace'], review) if review.pk else None
+    if binding:
+        for snapshot in (binding.review_snapshot, binding.template_snapshot.get('wizardSkillsRadarSnapshot')):
+            if isinstance(snapshot, dict) and 'skillsRadar' in snapshot:
+                return {k: copy.deepcopy(snapshot[k]) for k in ('skillsRadar', 'skillsRadarSource') if k in snapshot}
+    return _read_wizard_skills_radar(review, learner)
+
+
+def _read_wizard_plr(review):
+    """Use the wizard's effective records, including edits/deletion protection."""
+    from enrolment_api.wizard_steps import read_plr
+    data = read_plr(review.learner_kind, review.learner_id)
+    if data.get('loadError'):
+        return {'plrLoadError': data['loadError'], 'uln': None, 'plrRecords': None}
+    return {'uln': data['uln'], 'plrRecords': copy.deepcopy(data['records']), 'plrSource': 'wizard'}
 
 
 def _plr_context(review, learner):
-    """ULN + existing PLR records for the RPL review's PLR panel.
-
-    Only the RPL review shows this panel, so nothing is queried for the others.
-    Read from the wizard's own PLR tables rather than copied into the review, so
-    the panel cannot show a stale Personal Learner Record.
-    """
+    """Issued RPL keeps its own learner's captured PLR; legacy drafts read live."""
     if "plr" not in sections_for(review.review_type):
         return {}
-
-    from enrolment_api.models import WizardPlrRecord
-    from enrolment_api.plr_uln_storage import read_uln
-
-    try:
-        with transaction.atomic(using='enrolment'):
-            uln = read_uln(None, review.learner_id)
-            records = list(
-                WizardPlrRecord.objects.filter(learner_id=review.learner_id).order_by("id")
-            )
-    except DatabaseError as exc:
-        from enrolment_api.wizard_steps import log_plr_error
-        log_plr_error(exc, 'review ULN read')
-        return {"uln": "", "plrRecords": []}
-
-    return {
-        "uln": uln,
-        "plrRecords": [
-            {
-                "placeOfStudy": _s(row.place_of_study),
-                "qualificationType": _s(row.qualification_type),
-                "subject": _s(row.subject),
-                "level": _s(row.level),
-                "awardDate": _iso(row.award_date),
-                "credits": row.credits,
-                "grade": _s(row.grade),
-                "recordType": _s(row.record_type),
-            }
-            for row in records
-        ],
-    }
+    if review.learner_id != learner.pk:
+        raise ValueError('Review learner does not match the selected learner.')
+    binding = template_service.binding_for(REVIEW_KEYS['workspace'], review) if review.pk else None
+    if binding:
+        for snapshot in (binding.review_snapshot, binding.template_snapshot.get('wizardPlrSnapshot')):
+            if isinstance(snapshot, dict) and 'plrRecords' in snapshot and 'uln' in snapshot:
+                return {k: copy.deepcopy(snapshot[k]) for k in ('uln', 'plrRecords', 'plrSource') if k in snapshot}
+    return _read_wizard_plr(review)
 
 
 # Review types an employer is asked to sign, when the row itself doesn't say.
@@ -366,7 +415,8 @@ def _lookup(kind, pk, event_key):
 
     # Scoped to this learner so one learner's event key cannot open another's form.
     review = EnrolmentReview.objects.filter(event_key=event_key, learner_id=pk).first()
-    if review is None:
+    if review is None or (review.review_type == 'workspace' and review.status == EnrolmentReview.STATUS_CANCELLED
+                          and review.cancelled_at is not None):
         return None, None, None, _error("Review not found.", 404)
 
     event = CoachCalendarEvent.objects.filter(event_key=event_key, learner_id=pk).first()
@@ -432,6 +482,12 @@ def enrolment_review_form(request, kind, pk, event_key):
     # Merge per section rather than replacing the whole document: each panel saves
     # on its own, and an unrelated open tab must not blank sections it never had.
     allowed = set(sections_for(review.review_type))
+    if 'plr' in allowed and (payload.get('finish') or posted_answers is not None and 'plr' in posted_answers):
+        if _plr_context(review, learner).get('plrLoadError'):
+            return _error('Personal Learning Record is unavailable. Retry loading it before saving this section or finishing the review.', 503)
+    if 'skillsRadar' in allowed and (payload.get('finish') or posted_answers is not None and 'skillsRadar' in posted_answers):
+        if _skills_radar_context(review, learner).get('skillsRadarLoadError'):
+            return _error('Skills Radar is unavailable. Retry loading it before saving this section or finishing the review.', 503)
     # `is not None`, not truthiness: a section whose only input is optional posts
     # {} when left blank, and that still counts as saving the panel.
     if posted_answers is not None:
@@ -834,35 +890,87 @@ def issue_onboarding_review(request, kind, pk):
 
     learner = None
     action = payload.get("action", "prepare") if isinstance(payload, dict) else "prepare"
+    if action not in ('prepare', 'finalize', 'cancel-draft'):
+        return _error('Unknown review action.', 400)
     try:
         learner, failure = _learner_for(kind, pk)
         if failure is not None:
             return failure
         existing = _current_reviews(pk).get(review_type)
+        if action == 'cancel-draft':
+            if review_type != 'workspace':
+                return _error('Draft cancellation is only available for RPL And Experience.', 400)
+            if not payload.get('eventKey'):
+                return _error('Select the RPL draft to cancel.', 400)
+            with transaction.atomic(using='enrolment'):
+                # Match prepare's learner lock, then the signature/save source-row lock.
+                type(learner).all_learners.select_for_update().get(pk=pk)
+                draft = EnrolmentReview.objects.select_for_update().filter(
+                    learner_id=pk, learner_kind=kind, review_type='workspace', event_key=payload['eventKey']).first()
+                if draft is None:
+                    return _error('This RPL draft is no longer available. Reopen the learner Documents tab.', 409)
+                if draft.status == EnrolmentReview.STATUS_CANCELLED:
+                    return JsonResponse(_slots_payload(learner, kind, pk))
+                current = _current_reviews(pk).get('workspace')
+                binding = template_service.binding_for(REVIEW_KEYS['workspace'], draft)
+                if (current is None or current.pk != draft.pk or draft.status != EnrolmentReview.STATUS_BOOKED
+                        or draft.learner_signature or draft.admin_signature or draft.employer_signature
+                        or (binding and binding.review_snapshot)):
+                    return _error('Only an unsigned RPL draft that has not been issued can be cancelled.', 409)
+                # Keep all answers, bindings and PDFs intact; only retire this draft.
+                draft.status = EnrolmentReview.STATUS_CANCELLED
+                draft.cancelled_at = timezone.now()
+                draft.save(update_fields=['status', 'cancelled_at', 'updated_at'])
+                return JsonResponse(_slots_payload(learner, kind, pk))
         if action == "finalize":
             if existing is None:
                 return JsonResponse({"error": "Prepare the review before issuing it."}, status=409)
+            if payload.get('eventKey') and payload['eventKey'] != existing.event_key:
+                return _error('This review has changed. Reopen the current draft before issuing it.', 409)
             if not existing.form_completed:
                 return JsonResponse({"error": "Complete and save the review before issuing it."}, status=409)
             if existing.status in (EnrolmentReview.STATUS_ISSUED, EnrolmentReview.STATUS_COMPLETED):
                 return JsonResponse({"error": "This review has already been issued.", **_slots_payload(learner, kind, pk)}, status=409)
             with transaction.atomic(using='enrolment') if template_service.ready() else nullcontext():
+                if review_type == 'workspace' and template_service.ready():
+                    # Same source-row lock/order as the signature writer: final
+                    # Issue cannot replace PLR while a signature is freezing it.
+                    existing = EnrolmentReview.objects.select_for_update().get(pk=existing.pk, learner_id=pk)
+                    if existing.status != EnrolmentReview.STATUS_BOOKED:
+                        return _error('This review is no longer an active draft.', 409)
+                    # Issue the exact copy the admin reviewed; bindings are immutable.
+                    template_service.bind_review_issue(existing, learner)
                 existing.status = EnrolmentReview.STATUS_ISSUED
                 existing.booked_at = existing.booked_at or timezone.now()
                 existing.save(update_fields=["status", "booked_at", "updated_at"])
-                if template_service.ready():
+                if template_service.ready() and review_type != 'workspace':
                     template_service.bind_review_issue(existing, learner)
+                if review_type == 'workspace' and template_service.ready():
+                    from enrolment_api.document_templates.pdf_artifacts import store_source
+                    binding = template_service.binding_for(REVIEW_KEYS['workspace'], existing)
+                    if binding.template_snapshot.get('presentationTheme'):
+                        store_source(binding, existing, learner)
             return JsonResponse(_slots_payload(learner, kind, pk), status=200)
         if existing is not None:
             return JsonResponse({"error": "This review draft already exists.", **_slots_payload(learner, kind, pk)}, status=200)
         owner_email, owner_name, owner_id = _case_owner_record(learner)
         account = getattr(request, "login_account", None)
         issued_by = (getattr(account, "display_name", None) or getattr(account, "email", None) or "") if account else ""
-        with transaction.atomic(using='enrolment') if template_service.ready() else nullcontext():
+        with transaction.atomic(using='enrolment') if review_type == 'workspace' or template_service.ready() else nullcontext():
+            event_key = f"review:{kind}:{pk}:{review_type}"
+            if review_type == 'workspace':
+                # Serialize double clicks and cancellation/reprepare without new schema.
+                type(learner).all_learners.select_for_update().get(pk=pk)
+                if _current_reviews(pk).get(review_type) is not None:
+                    return JsonResponse(_slots_payload(learner, kind, pk))
+                cancelled = EnrolmentReview.objects.filter(learner_id=pk, learner_kind=kind,
+                    review_type=review_type, status=EnrolmentReview.STATUS_CANCELLED).order_by('-id').first()
+                if cancelled:
+                    event_key = f'{event_key}:after:{cancelled.pk}'
             review = EnrolmentReview.objects.create(
                 # One key per learner and review type, so a double click (or two
                 # officers at once) hits the unique Event_key rather than issuing twice.
-                event_key=f"review:{kind}:{pk}:{review_type}",
+                event_key=event_key,
                 review_type=review_type,
                 review_label=ONBOARDING_REVIEW_LABELS[review_type],
                 learner_kind=kind,
@@ -878,10 +986,14 @@ def issue_onboarding_review(request, kind, pk):
             )
             if template_service.ready():
                 template_service.bind_review_issue(review, learner)
+    except template_service.TemplateError as exc:
+        return _error(str(exc), 409)
     except IntegrityError:
         return JsonResponse({"error": "This review has already been issued.", **_slots_payload(learner, kind, pk)}, status=409)
     except DatabaseError as exc:
         logger.exception("issue_onboarding_review: save failed")
+        if action == 'cancel-draft':
+            return _error('Could not cancel this RPL draft. Its saved data has been preserved. Please retry.', 502)
         return _error(f"Database error: {exc}", 502)
 
     return JsonResponse(_slots_payload(learner, kind, pk), status=201)

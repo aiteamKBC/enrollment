@@ -70,6 +70,7 @@ function Panel({
    * had to write something just to mark the panel complete.
    */
   alwaysSavable = false,
+  disabled = false,
 }: {
   title: string;
   complete: boolean;
@@ -78,9 +79,10 @@ function Panel({
   saving: boolean;
   dirty: boolean;
   alwaysSavable?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(true);
-  const canSave = !saving && (dirty || alwaysSavable);
+  const canSave = !disabled && !saving && (dirty || alwaysSavable);
   return (
     <section className="rounded-xl border border-foreground-200/70 bg-background-50 overflow-hidden">
       <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-background-100 border-b border-foreground-200/70">
@@ -250,7 +252,7 @@ function PriorLearningModal({
  * the learner saw. Read-only on purpose: staff editing a self-assessment would
  * falsify the record they are reviewing.
  */
-function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary }) {
+function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary | null }) {
   const [expanded, setExpanded] = useState(false);
 
   if (!radar || radar.items.length === 0) {
@@ -284,7 +286,7 @@ function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary }) {
           {radar.standardLabel && <span className="font-semibold text-foreground-800">{radar.standardLabel}</span>}
           {radar.standardLabel && ' — '}
           {radar.answered} of {radar.total} answered
-          {average !== null && <span className="text-foreground-400"> · average {average.toFixed(1)}/8</span>}
+          {average !== null && <span className="text-foreground-400"> · average {average.toFixed(1)}/{radar.maxScore ?? 8}</span>}
         </p>
         {themes.length > 1 && (
           <button type="button" onClick={() => setExpanded((v) => !v)}
@@ -398,6 +400,8 @@ export default function ReviewFormPage() {
   // Prior Learning modal: the index being edited, or -1 when adding.
   const [priorEditing, setPriorEditing] = useState<number | null>(null);
   const [signing, setSigning] = useState(false);
+  const [retryingPlr, setRetryingPlr] = useState(false);
+  const [retryingRadar, setRetryingRadar] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -413,6 +417,31 @@ export default function ReviewFormPage() {
   }, [kind, id, eventKey]);
 
   useEffect(load, [load]);
+
+  const retryPlr = async () => {
+    if (retryingPlr) return;
+    setRetryingPlr(true);
+    try {
+      const result = await fetchReviewForm(kind, id, eventKey);
+      // Retry only this context; do not reset edited answers in other panels.
+      setData(previous => previous ? { ...previous, uln: result.uln,
+        plrRecords: result.plrRecords, plrLoadError: result.plrLoadError, plrSource: result.plrSource } : previous);
+    } catch {
+      setData(previous => previous ? { ...previous, plrLoadError: 'Personal Learning Record could not be loaded. Please retry.' } : previous);
+    } finally { setRetryingPlr(false); }
+  };
+
+  const retryRadar = async () => {
+    if (retryingRadar) return;
+    setRetryingRadar(true);
+    try {
+      const result = await fetchReviewForm(kind, id, eventKey);
+      setData(previous => previous ? { ...previous, skillsRadar: result.skillsRadar,
+        skillsRadarSource: result.skillsRadarSource, skillsRadarLoadError: result.skillsRadarLoadError } : previous);
+    } catch {
+      setData(previous => previous ? { ...previous, skillsRadarLoadError: 'Skills Radar could not be loaded. Please retry.' } : previous);
+    } finally { setRetryingRadar(false); }
+  };
 
   const setSection = <K extends keyof ReviewFormAnswers>(section: K, value: ReviewFormAnswers[K]) => {
     setAnswers((prev) => ({ ...prev, [section]: value }));
@@ -473,7 +502,7 @@ export default function ReviewFormPage() {
         (Object.keys(dirty) as ReviewSection[]).filter((s) => dirty[s]).map((s) => [s, answers[s]]),
       ) as Partial<ReviewFormAnswers>;
       await saveReviewForm(kind, id, eventKey, { answers: pending, finish: true });
-      await issueOnboardingReview(kind, id, data.reviewType as 'eligibility-review' | 'workspace' | 'training-plan' | 'uln-privacy');
+      await issueOnboardingReview(kind, id, data.reviewType as 'eligibility-review' | 'workspace' | 'training-plan' | 'uln-privacy', eventKey);
       navigate(returnPath);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not issue this review.');
@@ -492,7 +521,7 @@ export default function ReviewFormPage() {
   // Calculated attainment comes from the learner's PLR records; with none on
   // file there is nothing to calculate, which the design shows as a message
   // rather than a level.
-  const plrCalculated = (data?.plrRecords?.length ?? 0) > 0 ? '' : 'No qualifications';
+  const plrCalculated = data?.plrLoadError ? 'Unavailable' : (data?.plrRecords?.length ?? 0) > 0 ? '' : 'No qualifications';
 
   return (
     <WorkspaceShell
@@ -740,12 +769,20 @@ export default function ReviewFormPage() {
             {/* Personal Learner Record (PLR) */}
             {has('plr') && (
             <Panel title="Personal Learner Record (PLR)" complete={!!status?.plr}
-              onSave={() => save('plr')} saving={savingSection === 'plr'} dirty={!!dirty.plr}>
+              onSave={() => save('plr')} saving={savingSection === 'plr'} dirty={!!dirty.plr}
+              disabled={!!data.plrLoadError}>
+              {data.plrLoadError ? <div role="alert" className="mb-3 text-red-600">
+                <p>{data.plrLoadError}</p>
+                <button type="button" className={btnSecondary} disabled={retryingPlr} onClick={retryPlr}>
+                  {retryingPlr ? 'Retrying...' : 'Retry PLR'}
+                </button>
+              </div> : <>
               <label className="block mb-3 max-w-md">
                 <span className="text-[12px] text-foreground-700 block mb-1">
                   Unique Learner Number (ULN) <span className="text-red-500">*</span>
                 </span>
-                <input value={answers.plr?.uln ?? data.uln ?? ''} placeholder="9999999999"
+                <input value={data.plrSource === 'wizard' ? data.uln ?? '' : answers.plr?.uln ?? data.uln ?? ''}
+                  readOnly={data.plrSource === 'wizard'} placeholder="9999999999"
                   onChange={(e) => setSection('plr', { ...answers.plr, uln: e.target.value })}
                   className={inputClass} />
               </label>
@@ -758,6 +795,7 @@ export default function ReviewFormPage() {
                   r.awardDate ?? '', r.credits ?? '', r.grade, r.recordType,
                 ])}
               />
+              </>}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
                 <div className="rounded-lg bg-background-100 p-3">
@@ -808,8 +846,14 @@ export default function ReviewFormPage() {
                 the reviewer adds a note rather than editing the answers. */}
             {has('skillsRadar') && (
             <Panel title="Skills Radar" complete={!!status?.skillsRadar} alwaysSavable
-              onSave={() => save('skillsRadar')} saving={savingSection === 'skillsRadar'} dirty={!!dirty.skillsRadar}>
-              <SkillsRadarReview radar={data.skillsRadar} />
+              onSave={() => save('skillsRadar')} saving={savingSection === 'skillsRadar'} dirty={!!dirty.skillsRadar}
+              disabled={!!data.skillsRadarLoadError}>
+              {data.skillsRadarLoadError ? <div role="alert" className="mb-3 text-red-600">
+                <p>{data.skillsRadarLoadError}</p>
+                <button type="button" className={btnSecondary} disabled={retryingRadar} onClick={retryRadar}>
+                  {retryingRadar ? 'Retrying...' : 'Retry Skills Radar'}
+                </button>
+              </div> : <SkillsRadarReview radar={data.skillsRadar} />}
               <label className="block mt-4">
                 <span className="text-[12px] text-foreground-700 block mb-1.5">Notes on the learner’s skills self-assessment</span>
                 <textarea rows={3} value={answers.skillsRadar?.notes ?? ''}

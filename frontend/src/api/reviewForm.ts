@@ -140,6 +140,8 @@ export interface SkillsRadarSummary {
   items: SkillsRadarItem[];
   answered: number;
   total: number;
+  maxScore?: number;
+  catalogueVersion?: string;
 }
 
 /** A qualification already on the learner's Personal Learner Record. */
@@ -171,10 +173,14 @@ export interface ReviewFormResponse {
   priorAttainmentOptions?: string[];
   priorAttainmentSubjectLevels?: string[];
   /** PLR panel only (RPL review). */
-  uln?: string;
-  plrRecords?: PlrRecord[];
+  uln?: string | null;
+  plrRecords?: PlrRecord[] | null;
+  plrLoadError?: string;
+  plrSource?: 'wizard';
   /** Skills Radar panel only (RPL review): the learner's own self-assessment. */
-  skillsRadar?: SkillsRadarSummary;
+  skillsRadar?: SkillsRadarSummary | null;
+  skillsRadarSource?: 'wizard';
+  skillsRadarLoadError?: string;
   signatures: ReviewSignatures;
   completed: boolean;
   completedAt: string | null;
@@ -327,13 +333,21 @@ export function prepareOnboardingReview(kind: LearnerKind, id: string, type: Onb
   });
 }
 
-export function issueOnboardingReview(kind: LearnerKind, id: string, type: OnboardingReviewType): Promise<OnboardingReviewSlotsResponse> {
+export function issueOnboardingReview(kind: LearnerKind, id: string, type: OnboardingReviewType, eventKey?: string): Promise<OnboardingReviewSlotsResponse> {
   return call<OnboardingReviewSlotsResponse>(`${BASE}/${kind}/${id}/issue/`, {
-    method: 'POST', body: JSON.stringify({ type, action: 'finalize' }),
+    method: 'POST', body: JSON.stringify({ type, action: 'finalize', ...(eventKey ? { eventKey } : {}) }),
     headers: { 'Content-Type': 'application/json', 'X-Document-Issue-Mode': 'initial' },
   }).then(async result => {
     if (result.issuedDocumentSnapshot) await persistOriginalPdf(id, result.issuedDocumentSnapshot);
     return result;
+  });
+}
+
+/** Retire an unissued RPL draft while preserving its answers and history. */
+export function cancelRplReviewDraft(kind: LearnerKind, id: string, eventKey: string): Promise<OnboardingReviewSlotsResponse> {
+  return call<OnboardingReviewSlotsResponse>(`${BASE}/${kind}/${id}/issue/`, {
+    method: 'POST', body: JSON.stringify({ type: 'workspace', action: 'cancel-draft', eventKey }),
+    headers: { 'Content-Type': 'application/json' },
   });
 }
 
