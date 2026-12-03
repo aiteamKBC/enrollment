@@ -315,6 +315,33 @@ def extended_ilr(request, kind, learner_id):
 
         account = getattr(request, 'login_account', None)
         learner_write = bool(account and account.role == 'learner' and kind == 'apprenticeship')
+        if draft is not None and 'yourModulesProposal' in draft:
+            if not learner_write:
+                # Staff review this learner-owned proposal without replacing it.
+                draft = {key: value for key, value in draft.items() if key != 'yourModulesProposal'}
+            elif draft['yourModulesProposal'] is not None:
+                from programme_suitability.your_modules import learner_data
+                from programme_suitability.your_modules_proposal import context, validate, ProposalError
+                try:
+                    module_data = learner_data(kind, int(learner_id))
+                    if module_data['status'] != 'ready':
+                        draft = {**draft, 'yourModulesProposal': None}
+                    else:
+                        module_context = context(kind, int(learner_id), module_data,
+                                                 radar_draft=draft.get('skillsRadar'))
+                        if not module_context['excludedModuleIds']:
+                            draft = {**draft, 'yourModulesProposal': None, 'yourModulesSelectionRequired': False}
+                        elif (isinstance(draft['yourModulesProposal'], dict) and
+                                draft['yourModulesProposal'].get('contextKey') != module_context['contextKey']):
+                            # Cohort rollover, edited Radar answers or new
+                            # catalogue content clears the earlier proposal.
+                            draft = {**draft, 'yourModulesProposal': None}
+                        else:
+                            validate(module_data, module_context, draft['yourModulesProposal'])
+                except ProposalError as exc:
+                    return _error(str(exc), 409)
+                except DatabaseError:
+                    return _error('Could not verify Your Modules. Please retry.', 503)
         if learner_write and draft is not None and isinstance(draft.get(ILR_DETAILS_KEY), dict):
             # Never accept staff-owned funding identifiers back from a learner's
             # browser, including a stale copy returned by an earlier GET.
@@ -482,6 +509,8 @@ def extended_ilr(request, kind, learner_id):
                         defaults["wizard_draft"] = without_ilr_details(draft)
                     if 'plr' not in draft and 'plr' in previous:
                         defaults['wizard_draft'] = {**defaults['wizard_draft'], 'plr': previous['plr']}
+                    if not learner_write and 'yourModulesProposal' in previous:
+                        defaults['wizard_draft']['yourModulesProposal'] = previous['yourModulesProposal']
                     for key in SERVER_PLR_KEYS:
                         if key in previous:
                             defaults['wizard_draft'] = {**defaults['wizard_draft'], key: previous[key]}

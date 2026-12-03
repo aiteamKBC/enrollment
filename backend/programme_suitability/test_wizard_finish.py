@@ -45,6 +45,10 @@ class WizardFinishTests(TestCase):
                     'allocationStatus': {'status': 'provisional'}})
         layout = patch('enrolment_api.wizard_layout.current_layout', return_value={'programmeSuitability': defaults()})
         layout.start(); self.addCleanup(layout.stop)
+        # These historical Finish fixtures have no published Your Modules step.
+        # The PostgreSQL wizard-layout query is unavailable in SQLite.
+        modules_layout = patch('programme_suitability.your_modules.published_layout', return_value=(None, None))
+        modules_layout.start(); self.addCleanup(modules_layout.stop)
         self.deliveries = []
         for index, name in enumerate(('Planning', 'Social Media', 'MarTech')):
             module = CatalogModule.objects.create(programme=self.programme, name=name, weeks=4,

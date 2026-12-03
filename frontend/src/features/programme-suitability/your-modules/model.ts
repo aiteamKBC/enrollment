@@ -4,6 +4,11 @@ import { screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImp
 export interface AcademicModule { id: string; name: string; weeks: number; revisionIds?: string[] }
 export interface Offering {
   id: string; programmeId: string; moduleId: string; cohortId: string; cohortName: string;
+  academicModuleId?: string | null;
+  requiredModuleId?: string | null;
+  equivalence?: 'verified' | 'unverified';
+  relevanceBasis?: string;
+  revisionId?: string;
   cohortStart?: string;
   groupId?: string; groupName?: string; start: string; end: string; home: boolean; extendsWindow: boolean;
 }
@@ -14,8 +19,74 @@ export interface YourModulesData {
   evaluatedOn?: string; requiresModuleSelection?: boolean; modules: AcademicModule[]; offerings?: Offering[];
   curriculumContext?: 'assigned' | 'existing_membership' | 'common' | 'reference';
   alternativeModules?: AcademicModule[];
+  proposalContext?: ProposalContext;
+  submittedProposal?: YourModulesProposal;
+  proposalStatus?: 'under_review';
 }
 export type Result = 'potential' | 'none' | 'unavailable';
+
+export interface ProposalContext {
+  contextKey: string;
+  screening: Record<string, Result>;
+  excludedModuleIds: string[];
+  fixedModuleIds: string[];
+  selectableModuleIds: string[];
+  scheduleReady: boolean;
+  selectionKnown: boolean;
+}
+export interface ProposedModuleChoice { moduleId: string; deliveryId: string }
+export interface YourModulesProposal {
+  contextKey: string;
+  selections: ProposedModuleChoice[];
+  complete: boolean;
+}
+
+export const requiredModule = (item: Offering) => item.requiredModuleId !== undefined
+  ? item.requiredModuleId : item.academicModuleId !== undefined ? item.academicModuleId : item.moduleId;
+
+/** Both schedules include their end date. A calendar-month anniversary is exclusive. */
+export function deliveryOverlap(first: Offering, second: Offering) {
+  const start = first.start > second.start ? first.start : second.start;
+  const end = first.end < second.end ? first.end : second.end;
+  if (end < start) return null;
+  const from = new Date(`${start}T00:00:00Z`);
+  const target = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(from.getUTCDate(), lastDay));
+  const days = (Date.parse(`${end}T00:00:00Z`) - from.getTime()) / 86400000 + 1;
+  return { start, end, days, allowed: Date.parse(`${end}T00:00:00Z`) < target.getTime() };
+}
+
+export function nextDeliveryOptions(data: YourModulesData, context: ProposalContext,
+  selections: ProposedModuleChoice[]): Offering[] {
+  const used = new Set(selections.map(item => item.moduleId));
+  const byId = new Map((data.offerings ?? []).map(item => [item.id, item]));
+  const fixed = (data.offerings ?? []).filter(item => item.home && context.fixedModuleIds.includes(item.moduleId));
+  const prior = [...fixed, ...selections.flatMap(item => byId.get(item.deliveryId) ? [byId.get(item.deliveryId)!] : [])];
+  const after = prior.reduce((latest, item) => item.start > latest ? item.start : latest, '');
+  const home = data.homeCohort;
+  return (data.offerings ?? []).filter(item => {
+    const academicId = requiredModule(item);
+    return Boolean(academicId && context.selectableModuleIds.includes(academicId) &&
+      !used.has(academicId) && item.programmeId === data.programmeId &&
+      item.start >= after && item.start >= (data.evaluatedOn ?? londonToday()) &&
+      prior.every(previous => deliveryOverlap(item, previous)?.allowed !== false) &&
+      (item.home || Boolean(home && item.start >= home.start && item.start <= home.end)));
+  }).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
+}
+
+/** An earlier choice can invalidate later ones; retain only the valid prefix. */
+export function reconcileProposal(data: YourModulesData, context: ProposalContext,
+  previous?: YourModulesProposal): YourModulesProposal {
+  const selections: ProposedModuleChoice[] = [];
+  if (previous?.contextKey === context.contextKey) for (const choice of previous.selections) {
+    if (!nextDeliveryOptions(data, context, selections).some(option =>
+      option.id === choice.deliveryId && requiredModule(option) === choice.moduleId)) break;
+    selections.push(choice);
+  }
+  return { contextKey: context.contextKey, selections,
+    complete: context.scheduleReady && context.selectionKnown && selections.length === context.selectableModuleIds.length };
+}
 
 /** Reuse Skills Radar's verified home-module binding, saved answers and calculator.
  * Module identity survives revision changes. Never infer it from a title or

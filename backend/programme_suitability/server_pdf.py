@@ -418,6 +418,40 @@ def render_report(report) -> bytes:
             reduction_rows.append((row.module_title, _hours(original), _hours(reduced), _hours(original - reduced), _text(row.ksb_codes, '—'), row.evidence))
         story += [data_table(('MODULE', 'ORIGINAL', 'REDUCTION', 'ADJUSTED', 'MAPPED KSBS', 'VERIFIED EVIDENCE'), reduction_rows, [43 * mm, 23 * mm, 23 * mm, 23 * mm, 25 * mm, 37 * mm])]
 
+    review = _safe_dict(_safe_dict(getattr(report, 'source_versions', {})).get('rplAssessment'))
+    if review:
+        story += narrative('Assessment scope', 'Report-only assessment. ' + ('The learner proposal remains Under Review. ' if snapshot.get('proposedPlan') else '') + 'Official assignments, Training Plan, ILR and contract prices have not been changed.')
+        story += [data_table(('STANDARD MODULE', 'ORIGINAL HOURS', 'DURATION'), [
+            (m['title'], _hours(m.get('plannedHours')), f"{m['durationWeeks']} weeks" if m.get('durationWeeks') is not None else 'Not available')
+            for m in training.get('modules', [])], [100 * mm, 40 * mm, 34 * mm])]
+        proposal = _safe_dict(snapshot.get('proposedPlan'))
+        if proposal:
+            exclusions = _safe_dict(proposal.get('state')).get('excludedModuleIds', [])
+            proposal_modules = _safe_dict(proposal.get('data')).get('modules', [])
+            story += narrative('Learner-proposed exclusions - advisory only', ', '.join(m['name'] for m in proposal_modules if m['id'] in exclusions), 'None')
+        story += [data_table(('HOURS MEASURE', 'RECORDED VALUE'), [
+            ('RPL reduction percentage', format(Decimal(review['reductionPercentage']), '.2f') + '%' if review.get('reductionPercentage') is not None else 'Not available'),
+            ('Delivery curriculum difference (not RPL)', _hours(review.get('deliveryHoursDifference'))),
+            ('Projected delivery-plan hours', _hours(review.get('projectedDeliveryHours'))),
+        ], [87 * mm, 87 * mm])]
+        def currency(value):
+            return 'Not confirmed' if value is None else '£' + format(Decimal(str(value)), ',.2f')
+        story += [Spacer(1, 3 * mm), data_table(('PROGRAMME COST ADJUSTMENT', 'AMOUNT'), [
+            ('Original programme price', currency(review.get('originalPrice'))),
+            ('EPA cost - unchanged', currency(review.get('epaCost'))),
+            ('Training cost excluding EPA', currency(review.get('trainingCost'))),
+            ('Suggested reduction - not an approval', currency(review.get('suggestedDiscount'))),
+            ('Assessor-confirmed reduction', currency(review.get('confirmedDiscount'))),
+            ('Adjusted price - report only', currency(review.get('adjustedPrice'))),
+        ], [110 * mm, 64 * mm])]
+        story += narrative('Financial adjustment reason', review.get('financialReason'), 'No manual override reason recorded')
+        story += narrative('Financial review', f"{review.get('financialReviewedBy') or 'Not yet saved/confirmed'} · {review.get('financialReviewedAt') or ''}")
+        if review.get('selectedDeliveries'):
+            story += [data_table(('ASSESSED DELIVERY', 'COHORT / DATES', 'EQUIVALENCE'), [
+                (next((m['title'] for m in training.get('modules', []) if m['moduleId'] == (o.get('requiredModuleId') or o.get('academicModuleId') or o['moduleId'])), o['moduleId']),
+                 f"{o['cohortName']} / {o['start']} - {o['end']}", o.get('equivalence', 'unverified'))
+                for o in review['selectedDeliveries']], [65 * mm, 79 * mm, 30 * mm])]
+        story += narrative('Financial policy', 'Internal suggested calculation only; apprenticeship funding compliance and operational financial application require a separate review.')
     story += [CondPageBreak(34 * mm), section(7, SECTION_TITLES[6], 'Final assessment')]
     outcome_labels = {'not_assessed': 'Not assessed', 'suitable': 'Suitable', 'further_assessment': 'Further assessment required'}
     outcome = _text(getattr(report, 'suitability_outcome', 'not_assessed'), 'not_assessed')

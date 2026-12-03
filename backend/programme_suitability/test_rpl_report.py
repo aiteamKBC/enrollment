@@ -981,7 +981,7 @@ class SuitabilityRplEvidenceMappingTests(SimpleTestCase):
         }])
         self.assertEqual(result['qualifications']['status'], 'provided')
 
-    @patch('programme_suitability.rpl_report._training_plan')
+    @patch('programme_suitability.rpl_review.catalogue_baseline')
     @patch('programme_suitability.rpl_report._cv_evidence')
     @patch('programme_suitability.rpl_report._skills_radar')
     @patch('programme_suitability.rpl_report._programme_metadata')
@@ -1043,7 +1043,7 @@ class SuitabilityRplEvidenceMappingTests(SimpleTestCase):
         })
         self.assertEqual(versions['skillsRadarEffectiveCatalogueVersion'], 'v1')
 
-    @patch('programme_suitability.rpl_report._training_plan', return_value={'available': False, 'modules': []})
+    @patch('programme_suitability.rpl_review.catalogue_baseline', return_value={'available': False, 'modules': []})
     @patch('programme_suitability.rpl_report._cv_evidence', return_value={
         'cv': {'status': 'not_provided', 'experience': '', 'documents': []},
         'qualifications': {'status': 'not_provided', 'items': [], 'documents': []},

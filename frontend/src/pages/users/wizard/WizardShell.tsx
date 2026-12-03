@@ -230,6 +230,16 @@ export function WizardShell({
         try { await saveIlr({ finalizeIlr: leavingUnsignedIlr }); onNavigateStep(target); }
         catch (reason) { error('Could not save your answers', reason instanceof Error ? reason.message : 'Unexpected error'); }
         finally { navigatingSignature.current = false; }
+      } else if (mode === 'learner' && steps[currentIndex]?.slug === 'skills-radar' &&
+                 steps[target]?.slug === 'your-modules') {
+        // The next page screens the saved answers. Wait for that write before
+        // requesting its catalogue context, or it could show yesterday's result.
+        try { await saveIlr(); onNavigateStep(target); }
+        catch (reason) { error('Could not save Skills Radar', reason instanceof Error ? reason.message : 'Unexpected error'); }
+      } else if (mode === 'learner' && steps[currentIndex]?.slug === 'your-modules') {
+        // Selection validation happens server-side; do not advance on a failed save.
+        try { await saveIlr(); onNavigateStep(target); }
+        catch (reason) { error('Could not save Your Modules', reason instanceof Error ? reason.message : 'Unexpected error'); }
       } else {
         saveInBackground();
         onNavigateStep(target);
@@ -293,6 +303,8 @@ export function WizardShell({
   );
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === steps.length - 1;
+  const moduleNextDisabled = mode === 'learner' && currentStep?.slug === 'your-modules' &&
+    draft.yourModulesSelectionRequired && draft.yourModulesProposal?.complete !== true;
 
   // How far through the form the learner is. Counted from finished steps rather
   // than the step they happen to be looking at, so flicking backwards to re-read
@@ -528,7 +540,7 @@ export function WizardShell({
               </div>
               {/* Same gate as the footer Next — this arrow is a second way
                   forward, so it cannot be allowed to skip the check. */}
-              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || navigatingSignature.current} aria-label="Next step" className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
+              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
                 <AppIcon className="ri-arrow-right-line" />
               </button>
             </div>
@@ -585,7 +597,7 @@ export function WizardShell({
                   {submitting ? <><AppIcon className="ri-loader-4-line animate-spin" />Submitting…</> : <><AppIcon className="ri-check-double-line" />{finishLabel}</>}
                 </button>
               ) : (
-                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving} className={btnPrimary}>
+                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || moduleNextDisabled} className={btnPrimary}>
                   Next<AppIcon className="ri-arrow-right-line" />
                 </button>
               )}

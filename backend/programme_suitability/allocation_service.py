@@ -489,6 +489,11 @@ def submit_onboarding(learner_id, *, today=None):
     if marker.get('status') == 'pending':
         return {**marker, 'status': 'cohort_review_required'}
     _cohort_academic_signature(cohort)
+    from .your_modules_proposal import ProposalError, for_finish
+    try:
+        module_proposal = for_finish(learner_id)
+    except ProposalError as exc:
+        _fail('your_modules_review_required', str(exc))
     allocation = _assign(row, source, cohort, actor='learner-onboarding', reason='Onboarding submitted')
     if allocation.status == 'review_required':
         return {'status': 'review_required', 'reason': 'allocation_requires_review'}
@@ -500,6 +505,11 @@ def submit_onboarding(learner_id, *, today=None):
     row.refresh_from_db(using='default')
     row.review = {**(row.review or {}), 'learnerFinishCompleted': {
         'cohortId': str(cohort.pk), 'at': timezone.now().isoformat()}}
+    if module_proposal:
+        # Record the validated proposal independently of the official group plan.
+        # Formal RPL decisions continue through their existing approval workflow.
+        row.review['yourModulesProposal'] = {**module_proposal,
+            'status': 'provisional', 'submittedAt': timezone.now().isoformat()}
     row.save(using='default', update_fields=['review'])
     return allocation
 

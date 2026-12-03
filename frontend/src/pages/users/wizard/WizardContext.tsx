@@ -673,7 +673,9 @@ export function WizardProvider({
         if (key === 'plr' && draft.plr.loadError) return;
         if ((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnlyLearnerSteps && (key === 'personalDetails' || key === 'ilrDetails')) return;
         if (key === 'programmeModules') { moduleEditRef.current += 1; setModuleEditVersion(moduleEditRef.current); }
-        setDraft((prev) => ({ ...prev, [key]: val }));
+        setDraft((prev) => ({ ...prev, [key]: val,
+          ...((key === 'skillsRadar' || key === 'programmeModules') && prev.yourModulesProposal
+            ? { yourModulesProposal: null } : {}) }));
       },
       setCustom: (fieldKey, val) => setDraft((prev) => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val } })),
       layout,
@@ -753,6 +755,13 @@ export function WizardProvider({
               ...(options.plrRecordChange ? { plrRecordChange: options.plrRecordChange } : {}),
             });
             lastSavedDraft.current = saving;
+            if (res.draft && 'yourModulesProposal' in res.draft &&
+                JSON.stringify(res.draft.yourModulesProposal) !== JSON.stringify(saving.yourModulesProposal)) {
+              const verified = res.draft.yourModulesProposal ?? null;
+              lastSavedDraft.current = { ...saving, yourModulesProposal: verified };
+              setDraft((current) => current.yourModulesProposal === saving.yourModulesProposal
+                ? { ...current, yourModulesProposal: verified } : current);
+            }
             if (res.draft?.plr && !res.draft.plr.loadError) {
               const savedPlr = res.draft.plr;
               const sentIds = new Set(saving.plr.records.map((record) => record.id));

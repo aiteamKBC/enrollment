@@ -48,6 +48,11 @@ class CatalogueAllocationTests(TestCase):
                     'allocationStatus': {'status': 'provisional'}},
         )
         self.pool = self.verify_empty(self.cohort)
+        # This SQLite fixture has no PostgreSQL wizard-layout publication.
+        # The existing no-Your-Modules Finish path must remain compatible.
+        layout_pin = patch('programme_suitability.your_modules.published_layout', return_value=(None, None))
+        layout_pin.start()
+        self.addCleanup(layout_pin.stop)
 
     def make_cohort(self, name, start):
         return CatalogCohort.objects.create(
@@ -117,6 +122,54 @@ class CatalogueAllocationTests(TestCase):
         self.assertEqual(submit_onboarding(self.source.pk, today=date(2027, 1, 15)).pk, first.pk)
         self.assertEqual(CohortGroupAllocation.objects.count(), 1)
         self.assertEqual(CohortGroupAllocationEvent.objects.count(), 1)
+
+    def test_finish_saves_proposal_without_changing_official_group_plan(self):
+        original = CatalogModule.objects.get(programme=self.programme, name='Shared cohort curriculum')
+        later = CatalogModule.objects.create(programme=self.programme, name='Later academic module', weeks=4)
+        revision = CatalogModuleRevision.objects.create(
+            module=later, number=1, name=later.name, weeks=4, ksbs=[], weekly_topics=[])
+        deliveries = [CatalogDelivery.objects.create(
+            group=group, module=later, module_revision=revision, start_date='2027-04-01')
+            for group in self.groups]
+        deliveries = [CatalogDelivery.objects.get(pk=delivery.pk) for delivery in deliveries]
+        home = CatalogDelivery.objects.get(group=self.groups[0], module=original)
+        proposal = {'data': {'evaluatedOn': '2027-01-15', 'offerings': [
+            {'id': str(home.pk), 'home': True, 'moduleId': str(original.pk),
+             'cohortId': str(self.cohort.pk), 'start': home.start_date.isoformat(),
+             'end': home.end_date.isoformat(), 'revisionId': str(home.module_revision_id)},
+            {'id': str(deliveries[1].pk), 'home': True, 'moduleId': str(later.pk),
+             'cohortId': str(self.cohort.pk), 'start': deliveries[1].start_date.isoformat(),
+             'end': deliveries[1].end_date.isoformat(), 'revisionId': str(revision.pk)}]},
+            'state': {'excludedModuleIds': [str(original.pk)], 'fixedModuleIds': [],
+                      'selectableModuleIds': [str(later.pk)]},
+            'saved': {'selections': [{'moduleId': str(later.pk), 'deliveryId': str(deliveries[1].pk)}]}}
+        with patch('programme_suitability.your_modules_proposal.for_finish', return_value=proposal):
+            assigned = submit_onboarding(self.source.pk, today=date(2027, 1, 15))
+        self.source.refresh_from_db()
+        self.assertEqual((assigned.status, self.source.onboarding_status), ('assigned', 'Submitted'))
+        self.assertEqual(len(self.source.learning_plan), 2)
+        official = {item['catalogueDeliveryId'] for item in self.source.learning_plan}
+        self.assertEqual(official, {str(home.pk), str(deliveries[0].pk)})
+        self.assertTrue(all(item['groupName'] == 'G1' for item in self.source.learning_plan))
+        self.assertTrue(all('provisionalPriorLearning' not in item for item in self.source.learning_plan))
+        self.row.refresh_from_db()
+        accepted = self.row.review['yourModulesProposal']
+        self.assertEqual(accepted['saved'], proposal['saved'])
+        self.assertEqual(accepted['status'], 'provisional')
+        submit_onboarding(self.source.pk, today=date(2027, 1, 15))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.review['yourModulesProposal'], accepted)
+
+    def test_normal_finish_requires_no_proposal_and_retains_automatic_assignment(self):
+        with patch('programme_suitability.your_modules.learner_data', return_value={'status': 'ready'}), \
+             patch('programme_suitability.your_modules_proposal.context', return_value={'excludedModuleIds': []}):
+            assigned = submit_onboarding(self.source.pk, today=date(2027, 1, 15))
+        self.source.refresh_from_db()
+        self.row.refresh_from_db()
+        self.assertEqual(assigned.status, 'assigned')
+        self.assertEqual(self.source.onboarding_status, 'Submitted')
+        self.assertEqual(len(self.source.learning_plan), 1)
+        self.assertNotIn('yourModulesProposal', self.row.review)
 
     def test_existing_plan_blocks_new_automatic_finish_without_consuming_a_seat(self):
         self.source.learning_plan = [{'moduleId': 'existing-manual-module'}]

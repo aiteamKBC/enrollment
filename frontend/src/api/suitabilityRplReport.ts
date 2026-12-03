@@ -1,5 +1,18 @@
 import type { LearnerKind } from '@/api/learnerDetail';
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import type { YourModulesData, YourModulesProposal, ProposalContext, Offering } from '@/features/programme-suitability/your-modules/model';
+
+export interface RplCalculation {
+  contextKey: string;
+  originalHours: string | null; reductionHours: string; remainingHours: string | null;
+  reductionPercentage: string | null; deliveryHoursDifference: string; projectedDeliveryHours: string | null;
+  originalPrice: string | null; epaCost: string | null; trainingCost: string | null;
+  suggestedDiscount: string | null; suggestedAdjustedPrice: string | null;
+  confirmedDiscount: string | null; adjustedPrice: string | null; financialReason: string;
+  deliverySelections: Array<{ moduleId: string; deliveryId: string }>;
+  financialReviewedBy?: string | null; financialReviewedAt?: string | null;
+}
+export interface RplDelivery extends Offering { plannedHours: string | null; durationWeeks: number }
 
 export interface SuitabilityRplSkill {
   id: string;
@@ -21,8 +34,12 @@ export interface SuitabilityRplSkillSummary {
 export interface SuitabilityRplTrainingModule {
   moduleId: string;
   title: string;
-  plannedHours: number | null;
+  plannedHours: number | string | null;
   ksbCodes: string[];
+  durationWeeks?: number | null;
+  revisionId?: string;
+  deliveryId?: string;
+  start?: string; end?: string;
 }
 
 export interface SuitabilityRplEvidence {
@@ -68,11 +85,15 @@ export interface SuitabilityRplEvidence {
   };
   trainingPlan: {
     available: boolean;
-    source: 'authoritative_training_plan';
-    plannedHours: number | null;
+    source: 'authoritative_training_plan' | 'programme_structure';
+    plannedHours: number | string | null;
     modules: SuitabilityRplTrainingModule[];
     message: string;
+    deliveries?: RplDelivery[];
+    homeCohort?: { id: string; name: string };
+    pricing?: { originalPrice: string | null; epaCost: string | null; currency: string };
   };
+  proposedPlan?: { data: YourModulesData; state: ProposalContext; saved: YourModulesProposal; status?: string; submittedAt?: string } | null;
   limitations: string[];
   capturedAt: string;
 }
@@ -127,6 +148,8 @@ export interface SuitabilityRplReport {
   sourceVersions: Record<string, unknown>;
   sourceSnapshotHash: string;
   trainingHours: { originalHours: number | null; reductionHours: number; remainingHours: number | null };
+  assessmentReview?: RplCalculation | null;
+  evidenceRefreshHistory?: Array<{ at: string; actor: string; reason: string; previousHash: string }>;
   reductions: SuitabilityRplReduction[];
   createdAt: string;
   updatedAt: string;
@@ -134,6 +157,7 @@ export interface SuitabilityRplReport {
 }
 
 export interface SuitabilityRplState {
+  proposalPreview?: { source: 'submitted' | 'development_draft'; proposal?: SuitabilityRplEvidence['proposedPlan']; message?: string } | null;
   report: SuitabilityRplReport | null;
   evidence: SuitabilityRplEvidence;
   sourceVersions: Record<string, unknown>;
@@ -161,6 +185,27 @@ export interface SuitabilityRplSavePayload {
   cvExtractionAcknowledgementReason?: string;
   reductions: SuitabilityRplReduction[];
   finalise: boolean;
+  deliverySelections?: Array<{ moduleId: string; deliveryId: string }>;
+  financialReduction?: string;
+  financialReason?: string;
+  financialContext?: string;
+  baselineHash?: string;
+}
+
+export async function calculateRplReview(kind: LearnerKind, learnerId: string, payload: SuitabilityRplSavePayload) {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  return readJson<{ calculation: RplCalculation | null }>(await fetch(`${base(kind, learnerId)}calculations/`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify(payload),
+  }));
+}
+
+export async function refreshRplEvidence(kind: LearnerKind, learnerId: string, revision: number, reason: string) {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  return readJson<{ report: SuitabilityRplReport } & Pick<SuitabilityRplState, 'history' | 'aiEnabled'>>(await fetch(`${base(kind, learnerId)}refresh-evidence/`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify({ revision, reason, resetDecisions: true }),
+  }));
 }
 
 export type RplAnalysisOutcome =

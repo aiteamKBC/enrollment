@@ -10,10 +10,12 @@ from django.test import RequestFactory, TestCase
 from django.utils import timezone
 
 from learner_api.models import EnrolmentUser, LearnerProfile
+from enrolment_api.models import ExtendedIlr
 from .catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup, CatalogModule, CatalogModuleRevision, CatalogDelivery
 from .configuration import defaults
 from .models import Assessment
 from .your_modules import KEY, capture_catalogue, learner_data, published_layout, your_modules
+from .your_modules_proposal import ProposalError, context, for_finish
 
 
 class YourModulesTests(TestCase):
@@ -67,6 +69,97 @@ class YourModulesTests(TestCase):
         self.assertEqual(result['homeCohort']['end'], '2028-01-20')
         self.assertEqual(result['version'], 7)
         self.assertEqual(result['source'], 'programme-structure')
+        self.assertEqual(result['offerings'][0]['revisionId'], str(self.revision.pk))
+
+    def test_rpl_baseline_uses_pinned_catalogue_not_legacy_or_latest_revision(self):
+        from .rpl_review import catalogue_baseline
+        self.revision.source_curriculum = {'planned_otj_hours': '42.50'}
+        self.revision.save(update_fields=['source_curriculum'])
+        CatalogModuleRevision.objects.create(module=self.module, number=2, name='Unrelated newer revision',
+            weeks=99, ksbs=[], weekly_topics=[], source_curriculum={'planned_otj_hours': '999'})
+        EnrolmentUser.all_learners.filter(pk=41).update(learning_plan=[{'moduleId': 'legacy', 'hours': 9000}])
+        result = catalogue_baseline('apprenticeship', 41)
+        self.assertEqual(result['plannedHours'], '42.50')
+        self.assertEqual(result['modules'][0]['revisionId'], str(self.revision.pk))
+        self.assertEqual(result['modules'][0]['durationWeeks'], 4)
+        self.assertEqual(result['pricing']['originalPrice'], '6000.00')
+        self.revision.source_curriculum = {'planned_otj_hours': None}
+        self.revision.save(update_fields=['source_curriculum'])
+        self.assertIsNone(catalogue_baseline('apprenticeship', 41)['plannedHours'])
+        self.revision.source_curriculum = {'planned_otj_hours': '0'}
+        self.revision.save(update_fields=['source_curriculum'])
+        self.assertEqual(catalogue_baseline('apprenticeship', 41)['plannedHours'], '0')
+
+    def test_submitted_proposal_is_frozen_read_only_even_if_live_catalogue_changes(self):
+        saved_data = self.data()
+        saved = {'complete': True, 'selections': [], 'contextKey': 'old'}
+        self.assessment.review = {'learnerFinishCompleted': {'at': 'test'}, 'yourModulesProposal': {
+            'data': saved_data, 'state': {'excludedModuleIds': [str(self.module.pk)]}, 'saved': saved}}
+        self.assessment.save(update_fields=['review'])
+        request = RequestFactory().get('/your-modules/')
+        request.login_account = SimpleNamespace(role='learner', subject_id=41, is_active=True)
+        with patch('programme_suitability.views.learner_record', return_value=self.learner), patch('programme_suitability.your_modules.learner_data', side_effect=AssertionError('Must not read live curriculum')):
+            response = your_modules(request, kind='apprenticeship', learner_id=41)
+        import json
+        self.assertEqual(response.status_code, 200)
+        result = json.loads(response.content)
+        self.assertEqual(result['submittedProposal'], saved)
+        self.assertEqual(result['proposalStatus'], 'under_review')
+        self.assertEqual(result['offerings'], saved_data['offerings'])
+
+    def test_identical_dates_across_groups_are_one_learner_date_option(self):
+        second_group = CatalogGroup.objects.create(cohort=self.early, name='Other delivery group',
+            weekday=2, start_time='09:00', end_time='11:00')
+        CatalogDelivery.objects.create(group=second_group, module=self.module,
+            module_revision=self.revision, start_date=self.early_delivery.start_date)
+        result = self.data()
+        same_date = [item for item in result['offerings'] if item['cohortId'] == str(self.early.pk)
+                     and item['moduleId'] == str(self.module.pk)]
+        self.assertEqual(len(same_date), 1)
+
+    def test_alternative_with_different_pinned_curriculum_is_not_equated_to_home(self):
+        changed = CatalogModuleRevision.objects.create(module=self.module, number=2, name=self.module.name,
+            weeks=4, ksbs=[{'id': 'different-ksb'}], weekly_topics=[])
+        self.early_delivery.module_revision = changed
+        self.early_delivery.save(update_fields=['module_revision'])
+        result = self.data()
+        alternative = next(item for item in result['offerings'] if item['id'] == str(self.early_delivery.pk))
+        self.assertIsNone(alternative['academicModuleId'])
+
+    def test_saved_proposal_restores_and_revalidates_against_live_screening(self):
+        later = CatalogModule.objects.create(programme=self.programme, name='Later module', weeks=4)
+        revision = CatalogModuleRevision.objects.create(module=later, number=1, name=later.name,
+            weeks=4, ksbs=[], weekly_topics=[])
+        alternative = CatalogDelivery.objects.create(group=self.home_delivery.group, module=later,
+            module_revision=revision, start_date='2027-07-01')
+        radar = {'status': 'ready', 'programmeId': 'ME_L4',
+                 'savedLevels': {'st0596-v1-0-K1': 'mastery', 'st0596-v1-0-K2': 'consistently'},
+                 'modules': []}
+        for catalogue, potential in ((self.module, True), (later, False)):
+            radar['modules'].append({'catalogueModuleId': str(catalogue.pk), 'status': 'ready',
+                'revisionId': str(self.revision.pk),
+                'ksbs': [{'id': str(catalogue.pk) + str(index), 'code': f'K{index}',
+                          'standard': 'ST0596', 'standardVersion': '1.0',
+                          'weight': {'hard_count': int(potential), 'mapping_count': 1,
+                                     'hard_weight': str(int(potential)), 'total_weight': '1'}}
+                         for index in (1, 2)]})
+        rule = {'minimumQualifyingRating': 5, 'maximumQualifyingRating': 9,
+                'minimumHighRatedHardKsbs': 2}
+        with patch('programme_suitability.your_modules_proposal.learner_module_impact', return_value=radar), \
+             patch('programme_suitability.your_modules_proposal.read_setting', return_value=rule):
+            data = self.data()
+            state = context('apprenticeship', self.learner.pk, data)
+            self.assertEqual(state['excludedModuleIds'], [str(self.module.pk)])
+            saved = {'contextKey': state['contextKey'],
+                     'selections': [{'moduleId': str(later.pk), 'deliveryId': str(alternative.pk)}],
+                     'complete': True}
+            ExtendedIlr.objects.create(learner_kind='apprenticeship', learner_id=self.learner.pk,
+                                       wizard_draft={'yourModulesProposal': saved})
+            resolved = for_finish(self.learner.pk, as_of=date(2026, 11, 27))
+            self.assertEqual(resolved['saved'], saved)
+            radar['savedLevels']['st0596-v1-0-K1'] = 'expert'
+            with self.assertRaises(ProposalError):
+                for_finish(self.learner.pk, as_of=date(2026, 11, 27))
 
     def test_provisional_curriculum_stays_in_selected_cohort(self):
         result = self.data()
@@ -278,3 +371,30 @@ class YourModulesTests(TestCase):
         self.assertIn('programmes', query)
         self.assertNotIn('"responses"', query)
         self.assertNotIn('"result"', query)
+
+    def test_acronym_candidate_is_provisional_despite_different_curriculum_and_ids(self):
+        self.module.name='Synthetic Technology (SynTech)'
+        self.module.save(update_fields=['name'])
+        other=CatalogModule.objects.create(programme=self.programme,name='SynTech',weeks=9,
+            external_id='different-source',source_system='lms')
+        revision=CatalogModuleRevision.objects.create(module=other,number=1,name=other.name,weeks=9,
+            ksbs=[{'code':'K99'}],weekly_topics=[],source_curriculum={'planned_otj_hours':'200'})
+        delivery=CatalogDelivery.objects.create(group=self.early_delivery.group,module=other,
+            module_revision=revision,start_date='2027-06-10',end_date_override='2027-09-15')
+        result=self.data()
+        candidate=next(item for item in result['offerings'] if item['id']==str(delivery.pk))
+        self.assertEqual(candidate['requiredModuleId'],str(self.module.pk))
+        self.assertIsNone(candidate['academicModuleId'])
+        self.assertEqual(candidate['equivalence'],'unverified')
+        self.assertEqual(candidate['relevanceBasis'],'title_candidate')
+        self.assertEqual(candidate['moduleId'],str(other.pk))
+        self.assertEqual(candidate['revisionId'],str(revision.pk))
+        other.refresh_from_db()
+        self.assertEqual(other.external_id,'different-source')
+        duplicate=CatalogModule.objects.create(programme=self.programme,name='SynTech',weeks=4)
+        duplicate_revision=CatalogModuleRevision.objects.create(module=duplicate,number=1,name=duplicate.name,
+            weeks=4,ksbs=[],weekly_topics=[])
+        CatalogDelivery.objects.create(group=self.home_delivery.group,module=duplicate,
+            module_revision=duplicate_revision,start_date='2027-05-01')
+        ambiguous=next(item for item in self.data()['offerings'] if item['id']==str(delivery.pk))
+        self.assertIsNone(ambiguous['requiredModuleId'])

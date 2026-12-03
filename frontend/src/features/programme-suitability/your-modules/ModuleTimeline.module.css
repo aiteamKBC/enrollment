@@ -22,7 +22,28 @@
 .alternative .dateBar { background: #d8b4fe; box-shadow: inset 0 0 0 1px #9333ea; }
 .alternative .card { background: #f3e8ff; border-color: #c084fc; color: #581c87; }
 .alternativeBadge { font-weight: 600; }
+.selected .card { background: #6b21a8; border: 2px solid #581c87; color: #fff; box-shadow: 0 0 0 3px #ddd6fe; }
+.selected .dateBar { background: #6b21a8; }
+.selectable { cursor: pointer; }
+.selectable:focus-visible .card { outline: 3px solid #6b21a8; outline-offset: 2px; }
+.selectable:hover .card { background: #e9d5ff; }
 @media (forced-colors: active) {
   .card, .dateBar { border: 1px solid CanvasText; }
   .home .card { border-width: 2px; }
 }
+
+.controls { position: absolute; right: 8px; top: 8px; display: flex; gap: 5px; align-items: center; }
+.radio { display: inline-block; width: 18px; height: 18px; border: 2px solid #a78bba; border-radius: 50%; background: white; }
+.checked { border: 5px solid #7e22ce; box-shadow: 0 0 0 1px white; }
+.alternative .moduleName { padding-right: 38px; }
+.selected .card { background: #f3dfff; color: #581c87; border: 2px solid #7e22ce; }
+.disabled .card { opacity: .55; background: #ede8f1; border-color: #a8a0b3; }
+.disabled .dateBar { opacity: .45; }
+.overlap { position: absolute; top: 0; bottom: 0; background: #f59e0b26; border-left: 1px dashed #d97706; border-right: 1px dashed #d97706; pointer-events: none; z-index: 1; }
+.overlapLabel { color: #92400e; background: #fffbeb; border-radius: 3px; padding: 2px 3px; }
+.controls, .notes, .moduleName, .dates { position: relative; z-index: 2; }
+.controls { position: absolute; }
+.home .card, .home.selected .card, .home.disabled .card, .home.selectable:hover .card { background: #6b21a8; color: #fff; opacity: 1; }
+.home .moduleName { padding-right: 38px; }
+.alternative .card, .alternative.selected .card { background: #f3e8ffdd; color: #581c87; }
+.selected .card { outline: 2px solid #9333ea; outline-offset: 2px; }

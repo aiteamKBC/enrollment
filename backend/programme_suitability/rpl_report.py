@@ -676,7 +676,8 @@ def build_source_snapshot(learner, kind, assessment, context):
     suitability = _suitability_evidence(assessment)
     skills = _skills_radar(layout, draft, programme['id'], kind, learner.pk)
     evidence = _cv_evidence(kind, learner.pk, draft, details)
-    training = _training_plan(learner, skills)
+    from .rpl_review import catalogue_baseline
+    training = catalogue_baseline(kind, learner.pk)
     understanding = answers.get('understanding') if isinstance(answers.get('understanding'), dict) else {}
     additional = answers.get('additionalInformation') if isinstance(answers.get('additionalInformation'), dict) else {}
     employer = answers.get('employer') if isinstance(answers.get('employer'), dict) else {}
@@ -708,10 +709,13 @@ def build_source_snapshot(learner, kind, assessment, context):
         'skillsRadar': skills,
         'evidence': evidence,
         'trainingPlan': training,
+        'proposedPlan': ((assessment.review or {}).get('yourModulesProposal')
+                         if assessment and isinstance(assessment.review, dict) else None),
         'limitations': ['PLR integration is not implemented. Missing PLR data is not evidence that prior learning is absent.'],
         'capturedAt': timezone.now().isoformat(),
     }
     versions = {
+        'catalogueBaselineHash': _json_hash(training),
         'wizardLayoutVersion': layout_version,
         'skillsRadarCatalogueVersions': (draft.get('skillsRadar') or {}).get('catalogueVersions', {}) if isinstance(draft.get('skillsRadar'), dict) else {},
         'skillsRadarEffectiveCatalogueVersion': skills.get('catalogueVersion'),
@@ -765,6 +769,9 @@ def _report_json(report):
         'sourceSnapshot': report.source_snapshot, 'sourceVersions': report.source_versions,
         'sourceSnapshotHash': report.source_snapshot_hash,
         'trainingHours': {key: float(value) if value is not None else None for key, value in hours.items()},
+        'assessmentReview': (getattr(report, 'source_versions', {}) or {}).get('rplAssessment'),
+        'evidenceRefreshHistory': [{key: item.get(key) for key in ('at', 'actor', 'reason', 'previousHash')}
+                                   for item in (getattr(report, 'source_versions', {}) or {}).get('evidenceRefreshHistory', [])],
         'reductions': [
             {'id': str(row.pk), 'moduleId': row.module_id, 'moduleTitle': row.module_title,
              'plannedHours': float(row.planned_hours), 'reducedHours': float(row.reduced_hours),
@@ -929,6 +936,9 @@ def _save_report(request, learner, kind, context, assessment, data):
         elif data.get('revision') != report.revision:
             raise ReportInputError('This report changed in another session. Reload before saving.')
 
+        if data.get('baselineHash') and data['baselineHash'] != _json_hash(report.source_snapshot.get('trainingPlan')):
+            raise ReportInputError('The Programme Structure baseline changed. Reload and review it before saving.')
+
         relevant = _nullable_bool(data, 'relevantPriorLearning')
         justified = _nullable_bool(data, 'reductionJustified')
         if relevant is False:
@@ -941,6 +951,21 @@ def _save_report(request, learner, kind, context, assessment, data):
         evidence_review = _text(data, 'assessorEvidenceReview')
         no_reduction = _text(data, 'noReductionReason')
         reductions = _validated_reductions(data, report.source_snapshot, relevant, justified)
+        previous_reductions = [{'moduleId': r.module_id, 'reducedHours': str(r.reduced_hours),
+                                'ksbCodes': r.ksb_codes, 'evidence': r.evidence,
+                                'assessorComments': r.assessor_comments}
+                               for r in report.reductions.all()] if report.pk else []
+        current_reductions = [{key: (str(item[key]) if key == 'reducedHours' else item[key])
+                               for key in ('moduleId', 'reducedHours', 'ksbCodes', 'evidence', 'assessorComments')}
+                              for item in reductions]
+        old_review = (getattr(report, 'source_versions', {}) or {}).get('rplAssessment') or {}
+        review = _assessment_review(report.source_snapshot, reductions, data, relevant, justified)
+        if review is not None:
+            financial_changed = (review.get('confirmedDiscount'), review.get('contextKey'), review.get('financialReason')) != (
+                old_review.get('confirmedDiscount'), old_review.get('contextKey'), old_review.get('financialReason'))
+            review['financialReviewedAt'] = (timezone.now().isoformat() if financial_changed else old_review.get('financialReviewedAt')) if review['confirmedDiscount'] is not None else None
+            review['financialReviewedBy'] = (_actor_name(request) if financial_changed else old_review.get('financialReviewedBy')) if review['confirmedDiscount'] is not None else None
+            report.source_versions = {**report.source_versions, 'rplAssessment': review}
 
         # Changing the human RPL outcome invalidates any previously approved
         # justification.  Keep the narrative for assessor editing, but require
@@ -948,6 +973,8 @@ def _save_report(request, learner, kind, context, assessment, data):
         decision_changed = (
             report.relevant_prior_learning != relevant
             or report.reduction_justified != justified
+            or previous_reductions != current_reductions
+            or (review is not None and old_review.get('deliverySelections', []) != review['deliverySelections'])
         )
 
         suitability = _text(data, 'suitabilityJustification')
@@ -1000,6 +1027,11 @@ def _save_report(request, learner, kind, context, assessment, data):
         if data.get('finalise') is not None and not isinstance(data.get('finalise'), bool):
             raise ReportInputError('finalise must be true or false.')
         if data.get('finalise'):
+            if review is not None:
+                if not report.source_snapshot['trainingPlan'].get('available'):
+                    raise ReportInputError('Refresh or correct missing Programme Structure hours before finalising.')
+                if relevant and justified and review['suggestedDiscount'] is not None and review['confirmedDiscount'] is None:
+                    raise ReportInputError('Explicitly confirm the financial reduction before finalising.')
             _validate_finalisation(report, reductions)
             report.status = SuitabilityRplReport.STATUS_FINALISED
             report.finalised_by = _actor_id(request)
@@ -1013,6 +1045,101 @@ def _save_report(request, learner, kind, context, assessment, data):
             for item in reductions
         ])
         return SuitabilityRplReport.objects.prefetch_related('reductions').get(pk=report.pk)
+
+
+def _assessment_review(snapshot, reductions, data, relevant, justified):
+    if (snapshot.get('trainingPlan') or {}).get('source') != 'programme_structure':
+        return None  # Historical snapshots require an explicit refresh.
+    from .rpl_review import calculate
+    selections = data.get('deliverySelections', []) if relevant and justified else []
+    if not relevant and data.get('deliverySelections'):
+        raise ReportInputError('The standard outcome cannot include alternative delivery decisions.')
+    try:
+        return calculate(snapshot, reductions, selections,
+                         confirmed=data.get('financialReduction') if relevant and justified else None,
+                         reason=data.get('financialReason', ''), context=data.get('financialContext'))
+    except (ValueError, TypeError) as exc:
+        raise ReportInputError(str(exc)) from exc
+
+
+@require_role('admin')
+@csrf_protect
+def rpl_calculations(request, kind, learner_id):
+    """Non-persistent calculator, always using the server's frozen evidence."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    learner = _learner(kind, learner_id)
+    if learner is None:
+        return JsonResponse({'error': 'Not found.'}, status=404)
+    try:
+        assessment = _programme_assessment(learner_id)
+        context = _context(learner, kind, assessment)
+        report = _current_report(kind, learner_id, context)
+        data = _read_body(request)
+        if report and data.get('revision') != report.revision:
+            raise ReportInputError('This report changed in another session. Reload before calculating.')
+        snapshot = report.source_snapshot if report else build_source_snapshot(learner, kind, assessment, context)[0]
+        if data.get('baselineHash') and data['baselineHash'] != _json_hash(snapshot.get('trainingPlan')):
+            raise ReportInputError('The Programme Structure baseline changed. Reload and review it before calculating.')
+        relevant = _nullable_bool(data, 'relevantPriorLearning')
+        justified = relevant is True and _nullable_bool(data, 'reductionJustified') is True
+        reductions = _validated_reductions(data, snapshot, relevant, justified) if data.get('reductions') else []
+        result = _assessment_review(snapshot, reductions, data, relevant, justified)
+        return JsonResponse({'calculation': result})
+    except (ReportInputError, ReportContextConflict) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except DatabaseError:
+        return JsonResponse({'error': 'Report evidence is unavailable.'}, status=503)
+
+
+@require_role('admin')
+@csrf_protect
+def refresh_rpl_evidence(request, kind, learner_id):
+    """Explicit draft refresh: retain prior evidence/decisions, reset approvals."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    learner = _learner(kind, learner_id)
+    if learner is None:
+        return JsonResponse({'error': 'Not found.'}, status=404)
+    try:
+        data = _read_body(request)
+        reason = _text(data, 'reason', required=True)
+        if data.get('resetDecisions') is not True:
+            raise ReportInputError('Explicitly confirm resetting decisions and approvals; the previous evidence will be retained.')
+        with transaction.atomic():
+            assessment = _programme_assessment(learner_id)
+            context = _context(learner, kind, assessment)
+            report = _reports_for_context(kind, learner_id, context).select_for_update().filter(status='draft').first()
+            if report is None or report.revision != data.get('revision'):
+                raise ReportInputError('Only the current draft revision can be refreshed.')
+            previous = _report_json(report)
+            snapshot, versions = build_source_snapshot(learner, kind, assessment, context)
+            if not snapshot['trainingPlan'].get('available'):
+                raise ReportInputError('The new Programme Structure baseline is incomplete; existing evidence was retained.')
+            history = list((getattr(report, 'source_versions', {}) or {}).get('evidenceRefreshHistory', []))
+            previous['sourceVersions'] = {k: v for k, v in previous['sourceVersions'].items() if k != 'evidenceRefreshHistory'}
+            history.append({'at': timezone.now().isoformat(), 'actor': _actor_name(request), 'reason': reason,
+                            'previousHash': report.source_snapshot_hash, 'report': previous})
+            report.source_snapshot, report.source_snapshot_hash = snapshot, _json_hash(snapshot)
+            report.source_versions = {**versions, 'evidenceRefreshHistory': history}
+            report.relevant_prior_learning = report.reduction_justified = None
+            for prefix in ('suitability', 'rpl'):
+                setattr(report, f'{prefix}_reviewed_at', None)
+                setattr(report, f'{prefix}_reviewed_by', None)
+                setattr(report, f'{prefix}_reviewed_by_name', '')
+                setattr(report, f'{prefix}_ai_metadata', {})
+            report.cv_extraction_acknowledged = False
+            report.cv_source_blob_hash = ''
+            report.revision += 1
+            report.updated_by = _actor_id(request)
+            report.save()
+            report.reductions.all().delete()
+        return JsonResponse({'report': _report_json(report), 'history': _report_history(kind, learner_id),
+                             'aiEnabled': bool(getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False))})
+    except (ReportInputError, ReportContextConflict) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except DatabaseError:
+        return JsonResponse({'error': 'Could not refresh evidence; the existing draft was retained.'}, status=503)
 
 
 def _current_report(kind, learner_id, context):
@@ -1035,6 +1162,36 @@ def _report_history(kind, learner_id):
         finalised_at = item.pop('finalised_at')
         item['finalisedAt'] = finalised_at.isoformat() if finalised_at is not None else None
     return history
+
+
+def _proposal_preview(kind, learner_id, assessment, report=None):
+    """Display-only sidecar: never copied into report evidence, AI or PDF inputs."""
+    if report is not None and report.status == SuitabilityRplReport.STATUS_FINALISED:
+        return None
+    submitted = (assessment.review or {}).get('yourModulesProposal') if assessment else None
+    if submitted:
+        return {'source': 'submitted', 'proposal': submitted}
+    if not (settings.DEBUG and getattr(settings, 'RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED', False)):
+        return None
+    from .your_modules import learner_data
+    from .your_modules_proposal import context, validate, ProposalError
+
+    saved = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).values_list(
+        'wizard_draft__yourModulesProposal', flat=True).first()
+    if not saved:
+        return None
+    data = learner_data(kind, learner_id, require_layout=False)
+    if data.get('status') != 'ready':
+        return {'source': 'development_draft', 'message': 'Draft proposal unavailable: curriculum could not be resolved.'}
+    state = context(kind, learner_id, data)
+    if not state['excludedModuleIds']:
+        return None
+    try:
+        validate(data, state, saved)
+    except ProposalError as exc:
+        return {'source': 'development_draft', 'message': str(exc)}
+    return {'source': 'development_draft', 'proposal': {'data': data, 'state': state, 'saved': saved},
+            'message': 'Development preview only. Not report evidence and not available for formal issuance.'}
 
 
 @require_role('admin')
@@ -1065,6 +1222,7 @@ def suitability_rpl_report(request, kind, learner_id):
         if report is not None:
             public_context['key'] = report.context_key
         return JsonResponse({'report': _report_json(report), 'evidence': snapshot, 'sourceVersions': versions,
+                             'proposalPreview': _proposal_preview(kind, learner_id, assessment, report),
                              'context': public_context, 'contextError': context_error, 'history': _report_history(kind, learner_id),
                              'aiEnabled': bool(getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False))})
     except ReportContextConflict as exc:
@@ -1139,6 +1297,11 @@ def _render_draft_preview(request, learner, kind, assessment, context, saved):
         ksb_codes=item['ksbCodes'], evidence=item['evidence'],
         assessor_comments=item['assessorComments'],
     ) for item in reductions]
+    preview_review = _assessment_review(snapshot, reductions, data, relevant, justified)
+    saved_review = (getattr(saved, 'source_versions', {}) or {}).get('rplAssessment') or {}
+    if preview_review and all(preview_review.get(key) == saved_review.get(key)
+                              for key in ('contextKey', 'confirmedDiscount', 'financialReason')):
+        preview_review.update({key: saved_review.get(key) for key in ('financialReviewedBy', 'financialReviewedAt')})
     preview = SimpleNamespace(
         status=getattr(saved, 'status', SuitabilityRplReport.STATUS_DRAFT),
         report_reference=getattr(saved, 'report_reference', 'DRAFT'),
@@ -1146,6 +1309,7 @@ def _render_draft_preview(request, learner, kind, assessment, context, saved):
         revision=getattr(saved, 'revision', 0),
         practical_start_date=context['practicalStartDate'],
         source_snapshot=snapshot,
+        source_versions={'rplAssessment': preview_review},
         relevant_prior_learning=relevant,
         reduction_justified=justified,
         assessor_evidence_review=_text(data, 'assessorEvidenceReview'),
@@ -1440,6 +1604,8 @@ def _ai_input(report, draft_type):
             'plannedHours': training.get('plannedHours'),
             'modules': training.get('modules', []),
         },
+        'proposedLearningPlan': snapshot.get('proposedPlan'),
+        'assessmentReview': (getattr(report, 'source_versions', {}) or {}).get('rplAssessment'),
         'relevantPriorLearning': report.relevant_prior_learning,
         'reductionJustified': report.reduction_justified,
         'assessorEvidenceReview': report.assessor_evidence_review,
@@ -1482,41 +1648,41 @@ def _rpl_analysis_payload(report):
             ],
         })
 
-    # The frozen snapshot carries the authoritative module ids/hours. Enrich it
-    # with live curriculum content and mappings for analysis only; no learner or
-    # report data is changed by this read.
-    try:
-        from curriculum_api.models import ModuleAuthoringKsbMapping, ModuleAuthoringModule
+    # Catalogue reports already contain pinned content and KSBs. Only retained
+    # legacy snapshots use the older live enrichment path.
+    if training.get('source') != 'programme_structure':
+        try:
+            from curriculum_api.models import ModuleAuthoringKsbMapping, ModuleAuthoringModule
 
-        module_ids = [item['moduleId'] for item in modules if item['moduleId']]
-        live_modules = {
-            row.module_catalogue_id: row
-            for row in ModuleAuthoringModule.objects.filter(module_catalogue_id__in=module_ids)
-        }
-        mappings = {}
-        mapping_codes = {}
-        for row in ModuleAuthoringKsbMapping.objects.filter(
-            module_catalogue_id__in=module_ids, deleted_at__isnull=True,
-        ).order_by('module_catalogue_id', 'ksb_code', 'id'):
-            code = _s(row.ksb_code)
-            if not code or code in mapping_codes.setdefault(row.module_catalogue_id, set()):
-                continue
-            mapping_codes[row.module_catalogue_id].add(code)
-            mappings.setdefault(row.module_catalogue_id, []).append({
-                'code': code,
-                'description': _s(row.ksb_description),
-                'source': _s(row.source_type),
-            })
-        for item in modules:
-            row = live_modules.get(item['moduleId'])
-            if row is not None:
-                item['moduleName'] = _s(row.title) or item['moduleName']
-                item['content'] = _s(row.description) or item['content']
-            item['authoritativeKsbMappings'] = mappings.get(item['moduleId'], [])
-    except Exception:
-        # A curriculum projection may be unavailable in an older environment.
-        # The recommendation must then expose the limitation, never fabricate it.
-        pass
+            module_ids = [item['moduleId'] for item in modules if item['moduleId']]
+            live_modules = {
+                row.module_catalogue_id: row
+                for row in ModuleAuthoringModule.objects.filter(module_catalogue_id__in=module_ids)
+            }
+            mappings = {}
+            mapping_codes = {}
+            for row in ModuleAuthoringKsbMapping.objects.filter(
+                module_catalogue_id__in=module_ids, deleted_at__isnull=True,
+            ).order_by('module_catalogue_id', 'ksb_code', 'id'):
+                code = _s(row.ksb_code)
+                if not code or code in mapping_codes.setdefault(row.module_catalogue_id, set()):
+                    continue
+                mapping_codes[row.module_catalogue_id].add(code)
+                mappings.setdefault(row.module_catalogue_id, []).append({
+                    'code': code,
+                    'description': _s(row.ksb_description),
+                    'source': _s(row.source_type),
+                })
+            for item in modules:
+                row = live_modules.get(item['moduleId'])
+                if row is not None:
+                    item['moduleName'] = _s(row.title) or item['moduleName']
+                    item['content'] = _s(row.description) or item['content']
+                item['authoritativeKsbMappings'] = mappings.get(item['moduleId'], [])
+        except Exception:
+            # A curriculum projection may be unavailable in an older environment.
+            # The recommendation must then expose the limitation, never fabricate it.
+            pass
 
     private_cv = ''
     extraction_warning = ''
@@ -1593,6 +1759,7 @@ def _rpl_analysis_payload(report):
                 for item in modules
             ],
         },
+        'proposedLearningPlan': snapshot.get('proposedPlan'),
         'privateCvText': private_cv,
         'extractionWarning': extraction_warning,
         'evidenceReferences': evidence_references,

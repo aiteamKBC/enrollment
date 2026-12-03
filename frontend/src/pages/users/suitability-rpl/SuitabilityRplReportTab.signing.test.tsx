@@ -224,7 +224,7 @@ describe('Suitability & RPL assessor signing consent', () => {
     render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
     const summary = await screen.findByRole('region', { name: 'Module reductions' });
     for (const hours of ['200.35', '0.3', '200.05']) {
-      expect(within(summary).getByText(hours)).toBeVisible();
+      expect(within(summary).getByText(`${hours} hours`)).toBeVisible();
     }
   });
 });

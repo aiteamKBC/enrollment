@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import uuid
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -104,11 +105,12 @@ def main():
                 errors.append(repr(exc))
             finally:
                 connections.close_all()
-        threads = [threading.Thread(target=submit, args=(pk,)) for pk in (99101, 99102)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=15)
+        with patch('programme_suitability.your_modules.published_layout', return_value=(None, None)):
+            threads = [threading.Thread(target=submit, args=(pk,)) for pk in (99101, 99102)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=15)
         assert not any(thread.is_alive() for thread in threads)
         assert not errors, errors
         placements = list(CohortGroupAllocation.objects.filter(status='assigned').values_list('group_id', 'seat'))
