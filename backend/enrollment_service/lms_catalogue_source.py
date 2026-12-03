@@ -88,7 +88,7 @@ LIMIT {MAX_GROUP_ROWS + 1}
 _MODULES_SQL = f"""
 SELECT m.module_catalogue_id, m.programme_id, m.cohort_id, m.group_id,
        m.title, m.sessions_number, m.start_date, m.end_date, m.status,
-       m.source_type, m.source_id, m.updated_at
+       m.source_type, m.source_id, m.updated_at, to_jsonb(m)->>'description' AS description
 FROM curriculum.modules m
 WHERE m.programme_id = %s
 ORDER BY m.cohort_id NULLS FIRST, m.group_id NULLS FIRST,
@@ -234,6 +234,51 @@ def catalogue_query_sql():
         _PROGRAMME_SQL, _COHORTS_SQL, _GROUPS_SQL, _MODULES_SQL,
         _WEEKS_SQL, _COMPONENTS_SQL, _STANDARD_OPTIONS_SQL, _KSBS_SQL,
     )
+
+
+def read_module_descriptions(placements):
+    """Compatibility read for catalogue revisions synced before descriptions.
+
+    Only descriptions are enriched; weeks, hours and KSB coverage stay pinned
+    locally. One bounded read, exact four-part placement, no catalogue writes.
+    """
+    if not placements:
+        return {}
+    if len(placements) > 500 or any(not all(_valid_identifier(p.get(k)) for k in
+            ('module_id', 'programme_id', 'cohort_id', 'group_id')) for p in placements):
+        raise ValueError('Provide bounded, verified module placements.')
+    if not _source_identity_is_exact():
+        raise LmsReadUnavailable('catalogue_source_identity_mismatch')
+    connection, failure = _connect_safely()
+    if failure:
+        raise LmsReadUnavailable(failure)
+    try:
+        connection.read_only = True
+        with connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(_GUARD_SQL)
+            guard = cursor.fetchone()
+            if guard['reader_role'] != READER_ROLE or guard['read_only'] != 'on':
+                raise LmsReadUnavailable('read_only_not_confirmed')
+            cursor.execute("""SELECT m.module_catalogue_id, to_jsonb(m)->>'description' AS description
+                FROM curriculum.modules m
+                JOIN jsonb_to_recordset(%s::jsonb) AS p(module_id text, programme_id text, cohort_id text, group_id text)
+                ON m.module_catalogue_id=p.module_id AND m.programme_id=p.programme_id
+                AND m.cohort_id=p.cohort_id AND m.group_id=p.group_id
+                WHERE lower(coalesce(m.status,'')) NOT IN ('archived','deleted') LIMIT 501""",
+                (json.dumps(placements),))
+            rows = cursor.fetchall()
+            if len(rows) > len(placements) or len({r['module_catalogue_id'] for r in rows}) != len(rows):
+                raise LmsReadUnavailable('catalogue_description_identity_ambiguous')
+            return {r['module_catalogue_id']: r['description'] for r in rows}
+    except LmsReadUnavailable:
+        raise
+    except Exception:
+        raise LmsReadUnavailable('catalogue_description_unavailable') from None
+    finally:
+        try:
+            connection.rollback()
+        finally:
+            connection.close()
 
 
 def read_catalogue_snapshot(programme_id, cohort_start_date=None, standard_ref=None, standard_version=None):

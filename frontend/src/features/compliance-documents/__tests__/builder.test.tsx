@@ -32,6 +32,30 @@ async function editIlr() {
   await screen.findByRole('textbox', { name: 'Document page 1' });
   return user;
 }
+
+it('keeps Documents limited to Compliance and Reviews without the contract editor', async () => {
+  render(<Page />);
+  await screen.findAllByText('4 documents');
+  const buttons = within(screen.getByRole('navigation', { name: 'Document categories' })).getAllByRole('button');
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0]).toHaveTextContent('Compliance Documents');
+  expect(buttons[1]).toHaveTextContent('Reviews Documents');
+  expect(screen.queryByText(/Contract of Services/i)).not.toBeInTheDocument();
+  await userEvent.click(buttons[0]);
+  expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(4);
+  await userEvent.click(buttons[1]);
+  expect(screen.getAllByRole('button', { name: /^Edit / })).toHaveLength(4);
+  expect(api.saveTemplate).not.toHaveBeenCalled();
+  expect(api.publishTemplate).not.toHaveBeenCalled();
+});
+
+it('shows a failed document load without presenting it as an empty category', async () => {
+  api.listTemplates.mockRejectedValue(new Error('Synthetic list failure'));
+  render(<Page />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic list failure');
+  expect(screen.queryByText('Loading documents...')).not.toBeInTheDocument();
+  expect(screen.queryByText('0 documents')).not.toBeInTheDocument();
+});
 function editHeading(text: string) { const surface = screen.getByRole('textbox', { name: 'Document page 1' }); surface.querySelector('h1,h2,h3')!.textContent = text; fireEvent.input(surface); }
 
 describe('admin document builder', () => {

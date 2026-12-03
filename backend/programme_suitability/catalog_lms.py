@@ -182,6 +182,7 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_re
         module_rows = [{
             'module_catalogue_id': row['module_catalogue_id'], 'cohort_id': row['cohort_id'],
             'group_id': row['group_id'], 'title': row['module_title'],
+            'description': row.get('module_description') or '',
             'sessions_number': row['sessions_number'], 'start_date': row['module_start_date'],
             'end_date': row['module_end_date'], 'status': row['module_status'],
             'source_type': row.get('source_type'), 'source_id': row.get('source_id'),
@@ -221,6 +222,7 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_re
         modules[module_id] = {
             'id': module_id, 'cohort_id': cohort_id, 'group_id': group_id,
             'name': row.get('title', row.get('module_title')), 'sessions': row['sessions_number'],
+            'description': row.get('description', row.get('module_description')) or '',
             'start_date': start_date, 'end_date': end_date,
             'source_status': row.get('status', row.get('module_status')),
             'relationship': relationship, 'lms_source_type': row.get('source_type') or '',
@@ -293,6 +295,7 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_re
             total = sum(Decimal(item['planned_otj_hours']) for item in weeks)
             hours_state = 'available'
         module['source_curriculum'] = {
+            'description': module['description'],
             'hours_state': hours_state,
             'planned_otj_hours': _decimal_text(total) if total is not None else None,
             'week_count': len(weeks),

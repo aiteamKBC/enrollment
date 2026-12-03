@@ -57,6 +57,7 @@ function WizardInner({ stepSlug }: { stepSlug: string }) {
       } else {
         await updateEnrolmentUser(userId, {
           onboardingStatus: 'Completed',
+          assignHomeCohortModules: true,
           onboardingCompleted: new Date().toLocaleString('en-GB'),
         });
       }

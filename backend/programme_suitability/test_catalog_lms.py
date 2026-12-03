@@ -117,6 +117,7 @@ class LmsCatalogueQueryTests(SimpleTestCase):
                           result['modules'][0]['ksb_weights']['130']['soft_count']), (26, 1))
         self.assertNotIn('possible_classification_count', result['modules'][0]['ksb_weights']['130'])
         curriculum = result['modules'][0]['source_curriculum']
+        self.assertEqual(curriculum['description'], 'Module description')
         self.assertEqual(curriculum['planned_otj_hours'], '2.50')
         self.assertEqual(curriculum['weeks'][0]['planned_otj_hours'], '0.00')
         self.assertEqual(curriculum['weeks'][1]['planned_otj_hours'], '2.50')

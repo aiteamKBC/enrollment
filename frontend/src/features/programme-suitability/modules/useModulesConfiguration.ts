@@ -3,7 +3,7 @@ import type { LearnerKind } from '@/api/extendedIlr';
 import { getModules } from './api';
 import type { ModulesState, ModuleSelectionCommit } from './configuration';
 
-export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed: boolean, publicationVersion?: number | null) {
+export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed: boolean, publicationVersion?: number | null, refreshOnReturn = true) {
   const [snapshot, setSnapshot] = useState<{ key: string; data: ModulesState } | null>(null);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
@@ -22,10 +22,12 @@ export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed
         .catch((e: Error) => { if (active && request === requestNumber) setError(e.message); });
     };
     refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    if (refreshOnReturn) {
+      window.addEventListener('focus', refresh);
+      document.addEventListener('visibilitychange', refresh);
+    }
     return () => { active = false; window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [kind, id, key, confirmed, attempt]);
+  }, [kind, id, key, confirmed, attempt, refreshOnReturn]);
   return { data: snapshot?.key === key ? snapshot.data : null, error, retry: () => retry((n) => n + 1),
     acceptSaved: (result: ModuleSelectionCommit) => setSnapshot((previous) => previous?.key === key && (previous.data.selectionRevision ?? 0) <= result.selectionRevision ? { key,
       data: { ...previous.data, savedSelection: result.selection, selectionRevision: result.selectionRevision, selectionComplete: result.selectionComplete } } : previous) };

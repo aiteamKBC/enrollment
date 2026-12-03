@@ -47,6 +47,11 @@ def summarise(module):
                    'assignmentComponentIds': assignments, 'dueDates': sorted(dates),
                    'startDate': week.get('startDate'), 'endDate': week.get('endDate'),
                    'titleSource': 'curriculum.weeks.title', 'hoursSource': 'curriculum.components.expected_otjh'}
+        if week.get('hoursSource') == 'Programme Structure pinned curriculum':
+            # Use the exact Week total displayed in Programme Structure. Its
+            # components explain classification, never replace or repeat it.
+            summary.update(hours=week['plannedOtjHours'], knownHours=week['plannedOtjHours'],
+                           hoursSource=week['hoursSource'], titleSource='Programme Structure pinned curriculum')
         summaries.append(summary)
         if missing or week.get('componentsAvailable') is False:
             diagnostics.append({'code': 'week_hours_unavailable', 'weekId': wid, 'componentIds': missing,

@@ -1,6 +1,10 @@
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { ToastProvider } from '@/hooks/useToast';
+import { WizardShell } from '@/pages/users/wizard/WizardShell';
+import { defaultLayout } from '@/pages/users/wizard/layout/resolve';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { SCREENING_RULE_CHANGED } from '../skills-radar/catalogue/screeningRefresh';
 import { useWizard } from '@/pages/users/wizard/WizardContext.helpers';
@@ -14,13 +18,13 @@ import { confirmedMm } from './mmRadarFixtures';
 import { confirmedApm } from './apmRadarFixtures';
 import { confirmedPcp, pcpModules } from './pcpRadarFixtures';
 
-const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), profile: vi.fn(), layout: vi.fn(), assessment: vi.fn(), radar: vi.fn(), impact: vi.fn(), modules: vi.fn() }));
+const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), profile: vi.fn(), layout: vi.fn(), assessment: vi.fn(), radar: vi.fn(), impact: vi.fn(), modules: vi.fn(), request: vi.fn() }));
 vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: api.read, peekExtendedIlr: () => undefined, saveExtendedIlr: api.write }));
 vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: api.profile, peekKsbProfile: () => undefined }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ peekWizardLayout: () => undefined, fetchWizardLayout: api.layout }));
-vi.mock('../api', () => ({ getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }) }));
+vi.mock('../api', () => ({ request: api.request, getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }) }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: vi.fn() }));
 vi.mock('../skills-radar/catalogue/api', () => ({ getLearnerCatalogue: api.radar, getModuleImpact: api.impact }));
 const board = { user: { id: '41', name: 'Synthetic learner' }, contact: { email: '', phone: '', dob: '' },
@@ -44,9 +48,134 @@ beforeEach(() => {
   api.read.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
   api.write.mockResolvedValue({ meta: { updatedAt: 'saved' } });
   api.impact.mockResolvedValue({ status: 'unavailable', modules: [], reason: 'cohort_assignment_unavailable' });
+  api.request.mockResolvedValue({ status: 'unavailable', modules: [], message: 'Synthetic schedule pending' });
   setup('ME_L4');
 });
 afterAll(() => vi.unstubAllGlobals());
+
+function Journey() {
+  const [index, setIndex] = useState(0);
+  return <><WizardShell currentIndex={index} mode="staff" onNavigateStep={setIndex} onFinish={async () => {}} /><Observe /></>;
+}
+
+it('refreshes learning data only when entering Skills Radar or Your Modules, without rereading answers', async () => {
+  const index = catalogueIndex();
+  api.layout.mockResolvedValue({ version: 11, layout: { ...defaultLayout(), programmeModules: index.modules,
+    skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
+  render(<ToastProvider><WizardProvider userId="41" board={board}><Journey /></WizardProvider></ToastProvider>);
+  await waitFor(() => expect(latest.ready).toBe(true));
+  const initial = { impact: api.impact.mock.calls.length, modules: api.modules.mock.calls.length, radar: api.radar.mock.calls.length, answers: api.read.mock.calls.length };
+  act(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); });
+  expect(latest.ready).toBe(true);
+  expect(api.impact).toHaveBeenCalledTimes(initial.impact);
+  expect(api.modules).toHaveBeenCalledTimes(initial.modules);
+  await userEvent.click(screen.getByRole('tab', { name: 'Skills Radar' }));
+  await waitFor(() => expect(latest.ready).toBe(true));
+  expect(api.impact).toHaveBeenCalledTimes(initial.impact + 1);
+  expect(api.modules).toHaveBeenCalledTimes(initial.modules + 1);
+  expect(api.radar).toHaveBeenCalledTimes(initial.radar + 1);
+  await userEvent.click(screen.getByRole('tab', { name: 'Welcome' }));
+  expect(api.impact).toHaveBeenCalledTimes(initial.impact + 1);
+  await userEvent.click(screen.getByRole('tab', { name: 'Your Modules' }));
+  await screen.findByText('Synthetic schedule pending');
+  await waitFor(() => expect(latest.ready).toBe(true));
+  expect(api.impact).toHaveBeenCalledTimes(initial.impact + 2);
+  expect(api.request).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole('tab', { name: 'Welcome' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'Your Modules' }));
+  await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
+  expect(api.read).toHaveBeenCalledTimes(initial.answers);
+});
+
+it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visible during delayed step-only refreshes', async (mode) => {
+  const index = catalogueIndex();
+  api.layout.mockResolvedValue({ version: 11, layout: { ...defaultLayout(), programmeModules: index.modules,
+    skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
+  function StepRefreshJourney() {
+    const [step, setStep] = useState(0);
+    return <>
+      <button onClick={() => setStep(0)}>Open unrelated step</button>
+      <button onClick={() => setStep(8)}>Open Skills Radar step</button>
+      <button onClick={() => setStep(9)}>Open Your Modules step</button>
+      <WizardShell currentIndex={step} mode={mode} onNavigateStep={setStep} onFinish={async () => {}} />
+      <Observe />
+    </>;
+  }
+  render(<ToastProvider><WizardProvider userId="41" board={board}><StepRefreshJourney /></WizardProvider></ToastProvider>);
+  await waitFor(() => expect(latest.ready).toBe(true));
+  const progress = screen.getByText(/of \d+ steps complete/).textContent;
+  const tabStatuses = screen.getAllByRole('tab', { name: /Welcome|Before You Begin|Personal Details|ILR|Policies/ })
+    .map(tab => tab.textContent?.endsWith('Complete'));
+  const answers = structuredClone(latest.draft.skillsRadar.assessments);
+  const initialReads = api.read.mock.calls.length;
+  const initialImpactReads = api.impact.mock.calls.length;
+  const lastImpact = latest.radarImpact;
+  for (const label of ['Open Skills Radar step', 'Open Your Modules step', 'Open Skills Radar step', 'Open Your Modules step']) {
+    await userEvent.click(screen.getByRole('button', { name: 'Open unrelated step' }));
+    let finishImpact!: (value: unknown) => void;
+    let finishModules!: (value: unknown) => void;
+    let finishCatalogue!: (value: unknown) => void;
+    api.impact.mockImplementationOnce(() => new Promise(resolve => { finishImpact = resolve; }));
+    api.modules.mockImplementationOnce(() => new Promise(resolve => { finishModules = resolve; }));
+    api.radar.mockImplementationOnce(() => new Promise(resolve => { finishCatalogue = resolve; }));
+    const previousReads = api.impact.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(api.impact).toHaveBeenCalledTimes(previousReads + 1));
+    // Requests are still pending: checking only after resolution misses the
+    // progress reset reported by the learner.
+    expect(latest.ready).toBe(true);
+    expect(latest.radarImpact).toBe(lastImpact);
+    expect(screen.queryByText(/Loading your answers/)).not.toBeInTheDocument();
+    expect(screen.getByText(progress!)).toBeVisible();
+    expect(screen.getAllByRole('tab', { name: /Welcome|Before You Begin|Personal Details|ILR|Policies/ })
+      .map(tab => tab.textContent?.endsWith('Complete'))).toEqual(tabStatuses);
+    expect(latest.draft.skillsRadar.assessments).toEqual(answers);
+    expect(api.read).toHaveBeenCalledTimes(initialReads);
+    await act(async () => {
+      finishImpact(lastImpact);
+      finishModules({ ...pcpModules(), selectedProgramme: 'ME_L4' });
+      finishCatalogue({ programmeId: 'ME_L4', catalogue: addedCatalogue(), token: 'signed:ME_L4', pinned: false });
+    });
+    expect(latest.ready).toBe(true);
+  }
+  expect(api.impact).toHaveBeenCalledTimes(initialImpactReads + 4);
+});
+
+it('does not invalidate learning data or readiness after saving an unrelated wizard field', async () => {
+  render(page());
+  await waitFor(() => expect(latest.ready).toBe(true));
+  const count = api.impact.mock.calls.length;
+  act(() => latest.setSection('cvJob', { ...latest.draft.cvJob, experienceText: 'Unsaved synthetic CV' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save answers' }));
+  await waitFor(() => expect(latest.ilrSavedAt).toBe('saved'));
+  expect(api.impact).toHaveBeenCalledTimes(count);
+  expect(latest.ready).toBe(true);
+  expect(latest.draft.cvJob.experienceText).toBe('Unsaved synthetic CV');
+});
+
+it('refreshes learning data on entry without waiting for unrelated queued saves or adding a second refresh after save', async () => {
+  const index = catalogueIndex();
+  api.layout.mockResolvedValue({ version: 11, layout: { ...defaultLayout(), programmeModules: index.modules,
+    skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
+  render(<ToastProvider><WizardProvider userId="41" board={board}><Journey /></WizardProvider></ToastProvider>);
+  await waitFor(() => expect(latest.ready).toBe(true));
+  let finishSave!: (value: unknown) => void;
+  api.write.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+  act(() => latest.setSection('cvJob', { ...latest.draft.cvJob, experienceText: 'Preserve this queued answer' }));
+  let saving!: Promise<void>;
+  act(() => { saving = latest.saveIlr(); });
+  await waitFor(() => expect(api.write).toHaveBeenCalledTimes(1));
+  const previousImpactReads = api.impact.mock.calls.length;
+  await userEvent.click(screen.getByRole('tab', { name: 'Your Modules' }));
+  await screen.findByText('Synthetic schedule pending');
+  expect(api.request).toHaveBeenCalledTimes(1);
+  expect(api.impact).toHaveBeenCalledTimes(previousImpactReads + 1);
+  await act(async () => { finishSave({ meta: { updatedAt: 'queued-save-complete' } }); await saving; });
+  await screen.findByText('Synthetic schedule pending');
+  expect(api.request).toHaveBeenCalledTimes(1);
+  expect(api.impact).toHaveBeenCalledTimes(previousImpactReads + 1);
+  expect(latest.draft.cvJob.experienceText).toBe('Preserve this queued answer');
+});
 
 it('refreshes only the module impact after a screening rule save in the same tab', async () => {
   render(page());

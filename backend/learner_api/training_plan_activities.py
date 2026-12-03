@@ -1,5 +1,6 @@
 """Frozen Activities Overview for NEW official Training Plans; source reads only."""
 import copy
+import logging
 import re
 from django.db import DatabaseError
 from .constants import MAIN_PROVIDER
@@ -12,6 +13,7 @@ from enrollment_service.lms_reviews_readonly import read_document_review_definit
 from enrollment_service.lms_activity_readonly import get_document_week_dates
 
 VERSION = 'activities-overview-v6'
+logger = logging.getLogger(__name__)
 
 
 def clean_document_presentation(data):
@@ -72,11 +74,26 @@ def build(learner):
     into module totals. Missing identity/content blocks later official issuance.
     """
     from enrolment_api.document_templates.learner_sources import lms_cohort_end
-    end, end_issue = lms_cohort_end(learner)
-    start = day(learner.start_date)
+    from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
+    local = catalogue_enabled()
+    activities = None
+    if local:
+        from .catalogue_training_plan import read
+        try:
+            activities = read(learner)
+        except DatabaseError as error:
+            logger.error('Training Plan catalogue read failed (%s).', type(error).__name__)
+            activities = {'modules': [], 'blockers': [{'code': 'catalogue_source_unavailable',
+                'message': 'The assigned Programme Structure curriculum could not be read. Please retry.'}]}
+        end, end_issue = day(activities.get('endDate')), ''
+    else:
+        end, end_issue = lms_cohort_end(learner)
+    start_value = learner.learner_start_date if local else learner.start_date
+    start = day(start_value)
     result = {'version': VERSION, 'programme': text(learner.programme), 'learnerId': learner.pk,
-        'startDate': text(learner.start_date)[:10], 'endDate': end.isoformat() if end else '',
-        'endDateSource': 'LMS curriculum.cohorts.end_date',
+        'startDate': text(start_value)[:10], 'endDate': end.isoformat() if end else '',
+        'source': 'programme_structure' if local else 'lms',
+        'endDateSource': 'Programme Structure home cohort' if local else 'LMS curriculum.cohorts.end_date',
         'deliveryResponsibility': MAIN_PROVIDER,
         'deliverySchedule': 'Activities follow the recorded LMS order within each module. Dates are shown only for verified assignment deadlines and planned Monthly Coaching Meetings. Projected dates are not appointment bookings.',
         'modules': [], 'reviews': [], 'unassignedMeetings': [], 'unclassifiedMeetings': [], 'blockers': [], 'warnings': []}
@@ -91,10 +108,12 @@ def build(learner):
     if not plan:
         result['blockers'].append({'code': 'persisted_learning_plan_required', 'message': 'Save the confirmed learner Learning Plan before creating this document.'})
     try:
-        activities = learner_module_activities(learner.pk)
+        if not local:
+            activities = learner_module_activities(learner.pk)
         meeting_result = confirmed_programme_meetings(learner)
     except DatabaseError:
-        activities = {'modules': [], 'blockers': [{'code': 'source_unavailable', 'message': 'Confirmed learner activities could not be read.'}]}
+        if activities is None:
+            activities = {'modules': [], 'blockers': [{'code': 'source_unavailable', 'message': 'Confirmed learner activities could not be read.'}]}
         meeting_result = None
     result['sourceDiagnostics'] = copy.deepcopy(activities.get('blockers', []))
     optional_messages = {
@@ -125,12 +144,13 @@ def build(learner):
         windows = []
         week_records = []
         calendar = get_document_week_dates(module['lmsModuleId'], module['programmeId'], module['cohortId'],
-            module['groupId'], module.get('weeks') or []) if module.get('weeks') else {'weeks': {}, 'blockers': []}
+            module['groupId'], module.get('weeks') or []) if module.get('weeks') and all(module.get(k) for k in
+                ('lmsModuleId', 'programmeId', 'cohortId', 'groupId')) and (not local or module.get('sourceSystem') == 'lms') else {'weeks': {}, 'blockers': []}
         result['sourceDiagnostics'].extend(calendar['blockers'])
         result['warnings'].extend(calendar['blockers'])
         for week in module.get('weeks') or []:
             week_records.append({k: copy.deepcopy(week.get(k)) for k in
-                ('sourceId', 'weekNumber', 'order', 'title', 'summary', 'learningOutcomes')})
+                ('sourceId', 'weekNumber', 'order', 'title', 'summary', 'learningOutcomes', 'plannedOtjHours', 'hoursSource')})
             schedule = activity_schedule('', section_title=week.get('title', ''))
             window = calendar['weeks'].get(week['sourceId'])
             week_records[-1]['componentsAvailable'] = week.get('components') is not None
@@ -162,6 +182,7 @@ def build(learner):
                         'parentComponentId': component['sourceId']})
         week_windows[module['academicModuleId']] = windows
         result['modules'].append({'academicModuleId': module['academicModuleId'],
+            **({k: module[k] for k in ('catalogueDeliveryId', 'catalogueRevisionId')} if local else {}),
             'lmsOfferingId': module['lmsModuleId'], 'title': module.get('lmsTitle') or module['title'],
             'description': module.get('description'), 'coveredKsbs': copy.deepcopy(module.get('coveredKsbs') or []),
             'hours': module.get('moduleTotalOtjHours'), 'hoursPending': module.get('moduleHoursPending', False),

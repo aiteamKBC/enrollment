@@ -71,13 +71,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('the Inclusion step', () => {
-  it('sits between the Skills Radar and the Policies, and keeps the Policies locked until it is done', async () => {
+  it('sits after Your Modules and keeps the Policies locked until it is done', async () => {
     renderWizard();
     const policies = await screen.findByRole('tab', { name: 'Policies' });
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
     const radar = tabs.findIndex((t) => t.includes('Skills Radar'));
-    expect(tabs[radar + 1]).toContain('Inclusion');
-    expect(tabs[radar + 2]).toContain('Policies');
+    expect(tabs[radar + 1]).toContain('Your Modules');
+    expect(tabs[radar + 2]).toContain('Inclusion');
+    expect(tabs[radar + 3]).toContain('Policies');
     await waitFor(() => expect(policies).toHaveAttribute('aria-disabled', 'true'));
     expect(fetchInclusionStatus).toHaveBeenCalledWith('apprenticeship', '20');
   });
@@ -107,12 +108,16 @@ describe('the Inclusion step', () => {
     await waitFor(() => expect(within(inclusionTab).getByText('Complete')).toBeInTheDocument());
   });
 
-  it('checks again when the learner comes back to the tab', async () => {
+  it('keeps the status on return to the tab and checks only on explicit request', async () => {
     renderWizard();
     await screen.findByText('You have not completed the inclusion assessment yet.');
     expect(fetchInclusionStatus).toHaveBeenCalledTimes(1);
     fetchInclusionStatus.mockResolvedValue(DONE);
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(fetchInclusionStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('You have not completed the inclusion assessment yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /check again/ }));
     expect(await screen.findByText('Thank you, we have received your inclusion assessment.')).toBeInTheDocument();
     expect(fetchInclusionStatus).toHaveBeenCalledTimes(2);
   });
@@ -162,11 +167,11 @@ describe('the Inclusion step', () => {
 });
 
 describe('the Inclusion step in a layout', () => {
-  it('goes after the Skills Radar in a layout published before it existed', () => {
+  it('goes after Your Modules in a layout published before it existed', () => {
     const published = defaultLayout();
     published.steps = published.steps.filter((s) => s.slug !== 'inclusion');
     const slugs = visibleSteps(resolveLayout(published)).map((s) => s.slug);
-    expect(slugs.slice(slugs.indexOf('skills-radar'), slugs.indexOf('skills-radar') + 3)).toEqual(['skills-radar', 'inclusion', 'policies']);
+    expect(slugs.slice(slugs.indexOf('skills-radar'), slugs.indexOf('skills-radar') + 4)).toEqual(['skills-radar', 'your-modules', 'inclusion', 'policies']);
   });
 
   it('is hidden for commercial learners wherever its block sits', () => {

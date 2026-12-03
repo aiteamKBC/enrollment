@@ -96,6 +96,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
         // identity/eligibility evidence has been verified and countersigned.
         await updateEnrolmentUser(userId, {
           onboardingStatus: 'Submitted',
+          assignHomeCohortModules: true,
         });
         // Record the submitted layout only after the learner record confirms
         // submission, so a failed status update cannot leave a false snapshot.

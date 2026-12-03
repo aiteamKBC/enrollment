@@ -32,7 +32,6 @@ export function useModuleSchedules(context: ScheduleContext | undefined, pathway
     if (!url) return;
     let active = true;
     let sequence = 0;
-    let lastFocus = 0;
     const load = async (force = false) => {
       const current = ++sequence;
       try {
@@ -58,12 +57,6 @@ export function useModuleSchedules(context: ScheduleContext | undefined, pathway
     };
     // Coalesce fast optional-module toggles, while academic rows update instantly.
     const timer = window.setTimeout(() => void load(attempt > 0), 120);
-    const refresh = () => {
-      if (document.visibilityState === 'hidden' || Date.now() - lastFocus < 1000) return;
-      lastFocus = Date.now();
-      void load(true); // A return to focus always checks current LMS data.
-    };
-    window.addEventListener('focus', refresh);
     const confirmed = (event: Event) => {
       const detail = (event as CustomEvent<ScheduleContext>).detail;
       if (detail?.id === context?.id && detail?.kind === context?.kind) {
@@ -73,8 +66,7 @@ export function useModuleSchedules(context: ScheduleContext | undefined, pathway
       }
     };
     window.addEventListener('pcp-cohort-modules-confirmed', confirmed);
-    document.addEventListener('visibilitychange', refresh);
-    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', refresh); window.removeEventListener('pcp-cohort-modules-confirmed', confirmed); document.removeEventListener('visibilitychange', refresh); };
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('pcp-cohort-modules-confirmed', confirmed); };
   }, [url, attempt, context?.id, context?.kind]);
   return { data: snapshot?.url === url ? snapshot.data : undefined, error: snapshot?.url === url ? snapshot.error : '',
     loading: Boolean(url && snapshot?.url !== url), reviewRequested: review,

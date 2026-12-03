@@ -178,17 +178,25 @@ def _kind_column_exists(cursor):
     return cursor.fetchone()[0]
 
 
-def read_current(cursor, kind="apprenticeship"):
+def _layout_projection(keys):
+    if keys is None:
+        return '"Layout"', []
+    return ('jsonb_build_object(' + ', '.join('%s::text, "Layout" -> %s::text' for _ in keys) + ')',
+            [value for key in keys for value in (key, key)])
+
+
+def read_current(cursor, kind="apprenticeship", *, layout_keys=None):
     """(version, layout, updated_at, updated_by) of the layout in force, or None."""
     if not _table_exists(cursor):
         return None
     where_kind = 'AND ("Learner_kind" = %s OR "Learner_kind" IS NULL) ' if _kind_column_exists(cursor) else ''
     priority = 'ORDER BY ("Learner_kind" = %s) DESC NULLS LAST, id DESC LIMIT 1' if where_kind else 'ORDER BY id DESC LIMIT 1'
+    layout_sql, layout_params = _layout_projection(layout_keys)
     cursor.execute(
-        f'SELECT id, "Layout", "Created_at", "Created_by" FROM enrolment."{LAYOUT_TABLE}" '
+        f'SELECT id, {layout_sql}, "Created_at", "Created_by" FROM enrolment."{LAYOUT_TABLE}" '
         'WHERE COALESCE("Scope", \'default\') = \'default\' AND NOT COALESCE("Archived", false) '
         f'{where_kind}{priority}',
-        [kind, kind] if where_kind else [],
+        layout_params + ([kind, kind] if where_kind else []),
     )
     row = cursor.fetchone()
     if row is None:
@@ -223,13 +231,14 @@ def _payload(current):
 ASSIGNMENT_TABLE = "Wizard_Layout_Assignments"
 
 
-def read_version(cursor, version):
+def read_version(cursor, version, *, layout_keys=None):
     kind_column = '"Learner_kind"' if _kind_column_exists(cursor) else 'NULL::text'
+    layout_sql, layout_params = _layout_projection(layout_keys)
     cursor.execute(
-        f'SELECT id, "Layout", "Created_at", "Created_by", "Scope", "Variant_name", "Parent_version", '
+        f'SELECT id, {layout_sql}, "Created_at", "Created_by", "Scope", "Variant_name", "Parent_version", '
         f'{kind_column}, COALESCE("Archived", false) '
         f'FROM enrolment."{LAYOUT_TABLE}" WHERE id = %s',
-        [version],
+        layout_params + [version],
     )
     row = cursor.fetchone()
     if row is None:
@@ -238,7 +247,7 @@ def read_version(cursor, version):
     return row[0], layout, row[2], row[3], row[4], row[5], row[6], row[7], row[8]
 
 
-def effective_layout(cursor, kind, learner_id):
+def effective_layout(cursor, kind, learner_id, *, layout_keys=None):
     """Resolve explicit admin assignment, submission snapshot, checkpoint pin, then default."""
     cursor.execute(
         f'SELECT "Override_version", "Submitted_version", "Pinned_version" '
@@ -246,11 +255,12 @@ def effective_layout(cursor, kind, learner_id):
         [kind, learner_id],
     )
     assignment = cursor.fetchone()
+    read_options = {} if layout_keys is None else {'layout_keys': layout_keys}
     version = next((value for value in assignment if value is not None), None) if assignment else None
     if version is not None:
-        return read_version(cursor, version)
+        return read_version(cursor, version, **read_options)
     if kind == 'apprenticeship' and learner_id is not None:
-        current = read_current(cursor, kind)
+        current = read_current(cursor, kind, **read_options)
         rollout = (current[1].get('contractRollout') or {}) if current else {}
         floor = rollout.get('minLearnerId')
         legacy_version = rollout.get('legacyVersion')
@@ -258,9 +268,9 @@ def effective_layout(cursor, kind, learner_id):
         # A shared development layout must not expose an unusable contract step
         # in a production process whose contract runtime remains default-off.
         if rollout and isinstance(legacy_version, int) and not enabled():
-            return read_version(cursor, legacy_version)
+            return read_version(cursor, legacy_version, **read_options)
         if isinstance(floor, int) and int(learner_id) < floor and isinstance(legacy_version, int):
-            return read_version(cursor, legacy_version)
+            return read_version(cursor, legacy_version, **read_options)
         # Older isolated Phase 9 installations use an explicit floor. Keep their
         # existing historical resolution until they publish a standard rollout.
         floor = rollout_floor()
@@ -269,8 +279,11 @@ def effective_layout(cursor, kind, learner_id):
             if legacy == 'none':
                 return None
             if legacy.isdecimal():
-                return read_version(cursor, int(legacy))
-    return read_current(cursor, kind)
+                return read_version(cursor, int(legacy), **read_options)
+        # The current layout was already read to inspect the contract rollout.
+        # Reuse it rather than transferring the same JSON document a second time.
+        return current
+    return read_current(cursor, kind, **read_options)
 
 
 def record_layout_progress(cursor, kind, learner_id, version, *, checkpoint=False, submitted=False, actor=None):

@@ -40,8 +40,7 @@ export function CohortModuleConfirmation({ context, selection, saving, readOnly,
       }
     };
     void load();
-    window.addEventListener('focus', load);
-    return () => { active = false; window.removeEventListener('focus', load); };
+    return () => { active = false; };
   }, [url, fingerprint, saving, onConfirmed]);
 
   const confirm = async () => {

@@ -47,6 +47,8 @@ export interface WizardContextValue {
   radarBoundModules?: import('@/features/programme-suitability/skills-radar/moduleImpact').BoundModule[];
   radarImpactError?: string;
   retryRadarImpact?: () => void;
+  /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
+  refreshLearningStep?: () => void;
   moduleSaveQueue?: import('@/features/programme-suitability/modules/moduleSaveQueue').ModuleSaveQueue;
   modules?: import('@/features/programme-suitability/modules/useModulesConfiguration').ModulesController;
   suitability?: import('@/features/programme-suitability/useSuitability').SuitabilityController;
