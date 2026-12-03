@@ -86,8 +86,8 @@ describe('layout edits', () => {
     let layout = removeItem(added.layout, added.key);
     expect(sectionItems(layout, 'residency').some((i) => i.key === added.key)).toBe(false);
 
-    layout = removeItem(layout, 'phoneNumber');
-    expect(item(layout, 'phoneNumber').hidden).toBe(true);
+    layout = removeItem(layout, 'residenceNotForEducation');
+    expect(item(layout, 'residenceNotForEducation').hidden).toBe(true);
     const published = { ...defaultLayout() };
     published.sections[2].items.push({ key: 'cf_x', builtin: false, hidden: false, label: 'X', type: 'text', column: 'custom_x' });
     expect(item(removeItem(published, 'cf_x'), 'cf_x').hidden).toBe(true);
@@ -383,12 +383,12 @@ describe('builder page', () => {
     for (const label of ['Are you a UK/EEA National?', 'Please state your nationality',
       'Please provide your residency status?',
       'Residential Street Address', 'Residential Address Line 2', 'Residential Town/City',
-      'Residential County', 'When was it completed?']) {
+      'Residential County', 'When was it completed?', 'Please provide expected leaving date']) {
       expect(screen.queryByRole('button', { name: `Remove ${label}` })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { name: /Remove Have you attended any other government-funded/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove Residential Address Line' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove Are you in full-time education or training prior to enrolment? (PEI1)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove Are you in full-time education or training prior to enrolment? (PEI1)' })).not.toBeInTheDocument();
   });
 
   it('opens an old published layout without restoring Programme Suitability', async () => {
@@ -540,11 +540,12 @@ describe('builder page', () => {
   it('removes a question and restores it', async () => {
     renderBuilder();
     await screen.findByRole('textbox', { name: 'Section name' });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Phone Number' }));
-    expect(screen.queryByRole('button', { name: 'Remove Phone Number' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Residency' }));
+    fireEvent.click(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ }));
+    expect(screen.queryByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Removed from this section \(1\)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
-    expect(screen.getByRole('button', { name: 'Remove Phone Number' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Publish layout/ })).toBeDisabled();
   });
 
@@ -601,15 +602,15 @@ describe('builder page', () => {
     const layout = defaultLayout();
     layout.sections.find(section => section.slug === 'residency')!.items.push({
       key: 'new_followup', builtin: false, hidden: false, label: 'What course are you taking?',
-      type: 'text', condition: { field: 'fullTimeEducationPrior', values: ['Yes'] },
+      type: 'text', condition: { field: 'residenceNotForEducation', values: ['Yes'] },
     });
     fetchEligibilityLayout.mockResolvedValue({ layout, version: 9 });
     renderBuilder();
     await screen.findByRole('textbox', { name: 'Section name' });
     fireEvent.click(screen.getByRole('button', { name: 'Residency' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove Are you in full-time education or training prior to enrolment/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK for the last 3 years/ }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 question only asked for an answer to this question will stop being asked'));
-    expect(screen.getByRole('button', { name: /Remove Are you in full-time education or training prior to enrolment/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK for the last 3 years/ })).toBeInTheDocument();
   });
 
   it('will not publish a form with a problem', async () => {
@@ -627,7 +628,7 @@ describe('builder page', () => {
     publishEligibilityLayout.mockRejectedValueOnce(new Error('Someone else has published the eligibility form since you opened it.'));
     renderBuilder();
     await screen.findByRole('textbox', { name: 'Section name' });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Phone Number' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Section name' }), { target: { value: 'Personal information' } });
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
     await waitFor(() => expect(error).toHaveBeenCalledWith('Could not publish the eligibility form', expect.stringContaining('Someone else')));

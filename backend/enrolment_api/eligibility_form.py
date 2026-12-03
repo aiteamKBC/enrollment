@@ -430,6 +430,9 @@ SCREENING_PREVIEW_FIELDS = frozenset({"workplaceArrangement", "mainWorkplacePost
 # Keep these built-in questions on the form even when their answers are
 # optional or conditional. This does not change required-answer rules.
 FORM_PROTECTED_FIELDS = frozenset({
+    "phoneNumber", "programme", "jobTitle",
+    "representativeName", "representativeEmail",
+    "residentPrev3Years", "fullTimeEducationPrior", "expectedLeavingDate",
     "employerName", "employerAddressLine1", "employerAddressLine2",
     "employerTownCity", "employerCounty", "startDateWithEmployer",
     "livesInUk", "nationality", "residencyStatus",
