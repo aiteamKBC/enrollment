@@ -198,19 +198,17 @@ export async function fetchStaffUsers(positions?: string[]): Promise<StaffUserRo
 }
 
 /**
- * Positions eligible to own a case. Only these staff appear in the create-user
- * form's Case owner dropdown.
+ * Legacy case-owner position labels. Assignment eligibility follows access
+ * grants rather than these job titles.
  */
 export const CASE_OWNER_POSITIONS = ['Caseowner', 'Admin'];
 
-/**
- * Names for the Case owner dropdown, sourced from Staff_users. Returns the staff
- * whose position is Caseowner or Admin — a case owner has to be a real account,
- * so the list is whatever has actually been created.
- */
+/** Enrolment administrators eligible to follow up a learner's case. */
 export async function fetchCaseOwners(): Promise<string[]> {
-  const rows = await fetchStaffUsers(CASE_OWNER_POSITIONS);
-  return rows.map((r) => r.name).filter(Boolean);
+  const rows = await fetchStaffUsers();
+  return rows.filter((row) => row.name && (row.accesses ?? [row.access])
+    .some((access) => access === 'enrolment' || access === 'super-admin'))
+    .map((row) => row.name);
 }
 
 /** A staff member who can be assigned as a learner's coach. */
@@ -220,12 +218,8 @@ export interface CoachOption {
 }
 
 /**
- * Case owners as {name, email} pairs, for the learner header's coach picker.
- *
- * Same source and positions as `fetchCaseOwners` — a coach has to be a real
- * Caseowner/Admin account — but keeps the email, because assigning a coach
- * writes both coach_name and coach_email to "Learner"."learners" and the email
- * is what the calendar and absence-report code actually sends to.
+ * Staff with Coach access as {name, email} pairs. Coach assignments are
+ * independent of the Enrolment case owner and the staff member's job title.
  *
  * Rows with no email are dropped: they cannot fill both columns, and a
  * name-only pick would leave the two fields disagreeing about who the coach is.

@@ -22,6 +22,25 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('successful creation awaiting a manual invitation', () => {
+  it('requires a Skilled coach before creating a learner', async () => {
+    const onCreated = vi.fn(); const onClose = vi.fn();
+    render(<CreateUserModal onCreated={onCreated} onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: 'New' } });
+    fireEvent.change(screen.getByLabelText(/^Surname/), { target: { value: 'Person' } });
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'new@example.test' } });
+    await screen.findByRole('option', { name: 'Test Owner' });
+    fireEvent.change(screen.getByLabelText(/^Case owner/), { target: { value: 'Test Owner' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
+    fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));
+    expect(screen.getByLabelText(/^Skilled coach/)).toBeRequired();
+    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    expect(mocks.error).toHaveBeenCalledWith('Missing details', 'Please complete: Skilled coach');
+    expect(mocks.createLearner).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it.each(['learner', 'employer'])('reports the saved %s and updates the directory instead of showing an error', async kind => {
     const row = { id: '125', name: 'New Person', invitation: { awaitingInvitation: true, invited: false, emailSent: false } };
     mocks.createLearner.mockResolvedValue(row); mocks.createEmployer.mockResolvedValue(row);
@@ -38,7 +57,7 @@ describe('successful creation awaiting a manual invitation', () => {
       // themselves after signing in. A case owner is still required, because
       // that is who they will book with.
       fireEvent.change(await screen.findByLabelText(/^Case owner/), { target: { value: 'Test Owner' } });
-      fireEvent.change(await screen.findByLabelText(/^Skills coach/), { target: { value: 'coach@example.test' } });
+      fireEvent.change(await screen.findByLabelText(/^Skilled coach/), { target: { value: 'coach@example.test' } });
       fireEvent.click(await screen.findByRole('combobox', { name: 'Organisation' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
       fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));
@@ -49,6 +68,8 @@ describe('successful creation awaiting a manual invitation', () => {
       expect(mocks.createLearner).toHaveBeenCalledWith(expect.objectContaining({
         caseOwner: 'Test Owner', coachName: 'Learning Coach', coachEmail: 'coach@example.test',
       }));
+      expect(screen.queryByLabelText(/^Mentor/)).not.toBeInTheDocument();
+      expect(mocks.createLearner.mock.calls[0][0]).not.toHaveProperty('mentor');
     }
     expect(onClose).toHaveBeenCalledOnce();
     expect(mocks.error).not.toHaveBeenCalled();

@@ -25,6 +25,7 @@ from .models import (
     EVENT_RESET_COMPLETED,
     EVENT_RESET_REQUESTED,
     Invitation,
+    LoginAccount,
     LoginAudit,
     PasswordReset,
 )
@@ -216,15 +217,24 @@ class TokenError(ValueError):
 
 
 def _load_token(model, token, *, lock=False):
-    query = model.objects.select_related("account")
     if lock:
-        query = query.select_for_update()
+        # Invitation.account is nullable for pre-account eligibility invites.
+        # PostgreSQL cannot lock that outer join; lock each row separately.
+        query = model.objects.select_for_update()
+    else:
+        query = model.objects.select_related("account")
     row = query.filter(token_hash=hash_token(token)).first()
     # One message for all three failure modes: distinguishing "expired" from
     # "never existed" tells an attacker holding a guessed token whether it was
     # ever real.
     if row is None or row.used_at is not None or row.expires_at <= timezone.now():
         raise TokenError("This link is invalid or has expired. Please request a new one.")
+    if lock and row.account_id is not None:
+        row.account = (
+            LoginAccount.objects.using(row._state.db)
+            .select_for_update()
+            .get(pk=row.account_id)
+        )
     return row
 
 

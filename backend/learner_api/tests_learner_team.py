@@ -260,7 +260,103 @@ class CoachAssignmentValidationTests(SimpleTestCase):
         self.assertEqual(profile_query.filter.call_args.kwargs["enrolment_id"], 27)
 
 
+class CaseOwnerAssignmentValidationTests(SimpleTestCase):
+    def _staff_query(self, staff):
+        queryset = MagicMock()
+        queryset.only.return_value = queryset
+        queryset.__getitem__.return_value = staff
+        return queryset
+
+    def test_enrolment_access_or_super_admin_can_own_a_case(self):
+        for access, extra in [("enrolment", ""), ("coach", "enrolment"), ("super-admin", "")]:
+            with self.subTest(access=access, extra=extra):
+                staff = SimpleNamespace(username="Case Owner", access=access, access_extra=extra)
+                with patch.object(coach_assignment.StaffUser.objects, "filter",
+                                  return_value=self._staff_query([staff])):
+                    self.assertEqual(coach_assignment.resolve_case_owner_assignment(" case owner "), "Case Owner")
+
+    def test_coach_access_or_job_title_alone_does_not_allow_case_ownership(self):
+        for access in ["coach", "tutor", None]:
+            with self.subTest(access=access):
+                staff = SimpleNamespace(username="Admin", access=access, access_extra="")
+                with patch.object(coach_assignment.StaffUser.objects, "filter",
+                                  return_value=self._staff_query([staff])):
+                    with self.assertRaisesRegex(ValidationError, "does not have Enrolment access"):
+                        coach_assignment.resolve_case_owner_assignment("Admin")
+
+    def test_unknown_or_ambiguous_case_owner_is_rejected(self):
+        staff = SimpleNamespace(username="Case Owner", access="enrolment", access_extra="")
+        for matches in [[], [staff, staff]]:
+            with self.subTest(matches=len(matches)):
+                with patch.object(coach_assignment.StaffUser.objects, "filter",
+                                  return_value=self._staff_query(matches)):
+                    with self.assertRaisesRegex(ValidationError, "Choose one valid Enrolment staff account"):
+                        coach_assignment.resolve_case_owner_assignment("Case Owner")
+
+    def test_unchanged_legacy_case_owner_does_not_block_other_edits(self):
+        source = SimpleNamespace(case_owner="Legacy Owner")
+        with patch.object(coach_assignment.StaffUser.objects, "filter") as lookup:
+            self.assertEqual(coach_assignment.resolve_case_owner_assignment("Legacy Owner", source), "Legacy Owner")
+        lookup.assert_not_called()
+
+    def test_explicitly_clearing_case_owner_does_not_query_or_assign_a_coach(self):
+        source = SimpleNamespace(case_owner="Owner", coach_name="Coach", coach_email="coach@example.test")
+        with patch.object(coach_assignment.StaffUser.objects, "filter") as lookup:
+            self.assertEqual(coach_assignment.resolve_case_owner_assignment("", source), "")
+        lookup.assert_not_called()
+        self.assertEqual(source.coach_email, "coach@example.test")
+
+
 class IndependentWriteTests(SimpleTestCase):
+    def test_profile_edit_preserves_legacy_assignments_without_revalidating_coach(self):
+        for kind in ["apprenticeship", "commercial"]:
+            with self.subTest(kind=kind):
+                source = SimpleNamespace(pk=3, learner_type=kind, case_owner="Legacy Owner",
+                                         coach_name="Legacy Coach", coach_email="legacy@example.test")
+                manager = MagicMock()
+                manager.filter.return_value.first.return_value = source
+                request = RequestFactory().patch(
+                    "/learner_api/enrolment-users/3/",
+                    json.dumps({"caseOwner": "Legacy Owner", "mentor": "New Mentor"}),
+                    content_type="application/json",
+                )
+                with patch.object(views, "EnrolmentUser", SimpleNamespace(all_learners=manager)), \
+                     patch.object(views, "_check_learner_reference"), \
+                     patch.object(views, "validate_learner_dates"), \
+                     patch.object(views, "_check_employer_id"), \
+                     patch.object(views.transaction, "atomic", return_value=nullcontext()), \
+                     patch.object(views, "save_enrolment_fields") as save, \
+                     patch.object(views, "advance_learner"), \
+                     patch.object(views, "to_board", return_value={"id": "3"}), \
+                     patch.object(views, "resolve_coach_assignment") as coach:
+                    response = unwrap(views.enrolment_user_detail)(request, 3)
+                self.assertEqual(response.status_code, 200)
+                coach.assert_not_called()
+                save.assert_called_once_with(source, {"case_owner": "Legacy Owner", "mentor": "New Mentor"})
+                self.assertEqual(source.coach_email, "legacy@example.test")
+
+    def test_profile_edit_rejects_new_owner_without_enrolment_access_before_writing(self):
+        source = SimpleNamespace(pk=3, case_owner="Old Owner")
+        manager = MagicMock()
+        manager.filter.return_value.first.return_value = source
+        staff_query = MagicMock()
+        staff_query.only.return_value.__getitem__.return_value = [
+            SimpleNamespace(username="Coach Only", access="coach", access_extra="")
+        ]
+        request = RequestFactory().patch(
+            "/learner_api/enrolment-users/3/", json.dumps({"caseOwner": "Coach Only"}),
+            content_type="application/json",
+        )
+        with patch.object(views, "EnrolmentUser", SimpleNamespace(all_learners=manager)), \
+             patch.object(views, "_check_learner_reference"), \
+             patch.object(coach_assignment.StaffUser.objects, "filter", return_value=staff_query), \
+             patch.object(views, "save_enrolment_fields") as save:
+            response = unwrap(views.enrolment_user_detail)(request, 3)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("does not have Enrolment access", json.loads(response.content)["error"])
+        save.assert_not_called()
+        self.assertEqual(source.case_owner, "Old Owner")
+
     def test_updating_case_owner_does_not_change_coach_or_trigger_handover(self):
         user = SimpleNamespace(
             case_owner="New Owner", coach_name="Existing Coach", coach_email="coach@example.test", save=Mock()
