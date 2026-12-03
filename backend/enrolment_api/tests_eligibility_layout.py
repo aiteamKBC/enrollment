@@ -130,7 +130,7 @@ class ResidencyConfirmationTests(SimpleTestCase):
         self.assertEqual(row["expected_leaving_date"].isoformat(), "2027-06-30")
         self.assertEqual(raw, before)
 
-    def test_public_layout_restores_confirmation_after_parent_without_rewriting_published_layout(self):
+    def test_removed_residency_confirmation_stays_removed_without_rewriting_published_layout(self):
         from copy import deepcopy
         from enrolment_api.tests_eligibility_form import application
 
@@ -144,11 +144,14 @@ class ResidencyConfirmationTests(SimpleTestCase):
                 before = deepcopy(raw)
                 visible = el.public_layout(raw)
                 keys = [entry["key"] for entry in items_of(visible, "residency")]
-                self.assertEqual(keys[keys.index("residentPrev3Years") + 1], "residenceNotForEducation")
-                self.assertFalse(item(visible, "residenceNotForEducation")["hidden"])
+                self.assertIn("residentPrev3Years", keys)
+                if mode == "missing":
+                    self.assertNotIn("residenceNotForEducation", keys)
+                else:
+                    self.assertTrue(item(visible, "residenceNotForEducation")["hidden"])
                 self.assertEqual(raw, before)
                 _row, errors = ef.clean_application(application(residenceNotForEducation=None), layout=visible)
-                self.assertEqual(errors, {"residenceNotForEducation": ef.REQUIRED})
+                self.assertNotIn("residenceNotForEducation", errors)
                 row, errors = ef.clean_application(application(residentPrev3Years=False, yearsInUk="2", residenceNotForEducation="stale"), layout=visible)
                 self.assertEqual(errors, {})
                 self.assertIsNone(row["residence_not_for_education"])

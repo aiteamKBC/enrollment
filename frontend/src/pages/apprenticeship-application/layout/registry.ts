@@ -74,6 +74,9 @@ export const SCREENING_PROTECTED_FIELDS = new Set([
 ]);
 /** Existing form questions that admins may edit but cannot remove. */
 export const FORM_PROTECTED_FIELDS = new Set([
+  'phoneNumber', 'programme', 'jobTitle',
+  'representativeName', 'representativeEmail',
+  'residentPrev3Years', 'fullTimeEducationPrior', 'expectedLeavingDate',
   'employerName', 'employerAddressLine1', 'employerAddressLine2',
   'employerTownCity', 'employerCounty', 'startDateWithEmployer',
   'livesInUk', 'nationality', 'residencyStatus',

@@ -366,10 +366,8 @@ def public_layout(layout, *, include_screening_rules=False):
             home.setdefault("items", []).append(found)
         home["hidden"] = False
         found["hidden"] = False
-    # Keep the conditional confirmation attached to its visible parent, even
-    # in older layouts. Work on the public copy; never rewrite stored layouts.
-    for parent_key, child_key in (("residentPrev3Years", "residenceNotForEducation"),
-                                  ("fullTimeEducationPrior", "expectedLeavingDate")):
+    # Keep the protected expected leaving date beside its parent on the public copy.
+    for parent_key, child_key in (("fullTimeEducationPrior", "expectedLeavingDate"),):
         parent_section = next((section for section in sections if not section.get("hidden") and any(
             item.get("builtin") and item.get("key") == parent_key and not item.get("hidden")
             for item in section.get("items") or [])), None)
