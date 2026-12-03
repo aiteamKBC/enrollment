@@ -25,6 +25,18 @@ def database():
     return router.db_for_write(TemplateVersion) or 'default'
 
 
+def final_learner_document_ready(learner):
+    """Forward-only Finish gate; historical and staff-completed records retain access."""
+    if str(getattr(learner, 'learner_type', '') or '').casefold() != 'apprenticeship':
+        return True
+    from programme_suitability.models import Assessment
+    row = Assessment.objects.using('default').filter(learner_id=learner.pk).only('review').first()
+    review = row.review if row and isinstance(row.review, dict) else {}
+    if not review.get('allocationStatus') and not review.get('cohortReview'):
+        return True
+    return bool(review.get('learnerFinishCompleted'))
+
+
 def ready(force=False):
     """Old installations continue using their original renderer until deployment.
 

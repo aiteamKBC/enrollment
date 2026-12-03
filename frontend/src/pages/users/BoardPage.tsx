@@ -76,6 +76,7 @@ import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigati
 import type { LearnerKind } from '@/api/extendedIlr';
 import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportTab';
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
+import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import { fetchEvidence, uploadEvidence, getEvidenceDownloadUrl, deleteEvidence, type EvidenceRecord } from '@/api/evidence';
 import { formatSystemTimestamp } from '@/lib/format';
@@ -148,6 +149,8 @@ function LearnerHeader({
   skillsCoach,
   programme,
   cohort,
+  group,
+  allocationStatus,
   onboardingStatus,
   programmeStatus,
   enrolledAt,
@@ -161,6 +164,8 @@ function LearnerHeader({
   skillsCoach: string;
   programme: string;
   cohort?: string;
+  group?: string;
+  allocationStatus?: EnrolmentBoard['programme']['allocationStatus'];
   onboardingStatus: string;
   programmeStatus: string;
   enrolledAt: string;
@@ -179,7 +184,7 @@ function LearnerHeader({
         </div>
         <div className="ep-hero-facts">
           <div><GraduationCap aria-hidden="true" /><div><span>Programme</span><strong>{programme || '\u2014'}</strong></div></div>
-          <div><Layers aria-hidden="true" /><div><span>Cohort</span><strong>{cohort || '\u2014'}</strong></div></div>
+          <div><Layers aria-hidden="true" /><div><span>{allocationStatus === 'provisional' ? 'Provisional cohort' : 'Cohort'}</span><strong>{cohort || '\u2014'}</strong><span>Group: {group || 'Not assigned'}</span></div></div>
           <div><CalendarDays aria-hidden="true" /><div><span>Enrolment</span><strong>{enrolledAt || '\u2014'}</strong></div></div>
         </div>
       </div>
@@ -1923,6 +1928,8 @@ function BoardView({
             skillsCoach={board.learnerTeam.skillsCoach?.name || ''}
             programme={board.programme.name}
             cohort={board.programme.cohort}
+            group={board.contact.groupMembership}
+            allocationStatus={board.programme.allocationStatus}
             onboardingStatus={board.programme.onboardingStatus}
             programmeStatus={board.programme.status}
             enrolledAt={board.programme.enrolledAt}
@@ -2012,12 +2019,15 @@ function BoardView({
                     { label: 'Programme', value: board.programme.name, wide: true },
                     { label: 'Type', value: board.programme.type },
                     { label: 'Cohort', value: board.programme.cohort },
+                    { label: 'Group', value: board.contact.groupMembership },
                     { label: 'Cohort start', value: board.programme.startDate },
                     { label: 'Cohort end', value: board.programme.endDate },
                     { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' ') },
                     { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
                     { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
                   ]} />
+                  {isAdmin && <LearnerAllocationControls learnerId={userId}
+                    programmeName={board.programme.name} cohortName={board.programme.cohort} onChanged={onReload} />}
                 </Card>
               </div>
 

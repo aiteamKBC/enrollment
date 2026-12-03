@@ -24,6 +24,9 @@ def pdf_payload(report_id=7, revision=3, version=1, pdf=b'%PDF-1.7\nsynthetic\n%
 
 class ReportIssuanceTests(SimpleTestCase):
     def setUp(self):
+        historical_access = patch.object(rpl_report.document_service, 'final_learner_document_ready', return_value=True)
+        historical_access.start()
+        self.addCleanup(historical_access.stop)
         self.factory = RequestFactory()
         self.admin = SimpleNamespace(role='admin', is_active=True, display_name='Synthetic assessor', email='admin@test.invalid')
         self.learner = SimpleNamespace(pk=1601, learner_type='apprenticeship')

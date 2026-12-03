@@ -923,6 +923,8 @@ def issue_onboarding_review(request, kind, pk):
                 draft.save(update_fields=['status', 'cancelled_at', 'updated_at'])
                 return JsonResponse(_slots_payload(learner, kind, pk))
         if action == "finalize":
+            if not template_service.final_learner_document_ready(learner):
+                return _error("Final learner documents become available after successful Wizard Finish.", 409)
             if existing is None:
                 return JsonResponse({"error": "Prepare the review before issuing it."}, status=409)
             if payload.get('eventKey') and payload['eventKey'] != existing.event_key:

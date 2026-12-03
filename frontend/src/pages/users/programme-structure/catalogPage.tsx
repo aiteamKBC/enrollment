@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth.helpers';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, FlaskConical, Plus, Search } from 'lucide-react';
 import { AdminPage, DataPanel } from '@/pages/admin/_shared/AdminPage';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
@@ -10,6 +11,7 @@ import { hasValidParents, isEditableParent, type ParentSelection } from './Catal
 import { PricingWorkspace } from './CatalogPricing';
 import { KsbLibraryCsv } from './KsbLibraryCsv';
 import { CatalogLmsPanel } from './CatalogLmsPanel';
+import { GroupCapacityTable, ReferenceCurriculumControls } from './AllocationControls';
 import { CatalogModuleCountsEditor } from './CatalogModuleCountsEditor';
 import { SkillsRadarThreshold } from './SkillsRadarThreshold';
 import {
@@ -161,6 +163,7 @@ function RecordList({ labels, rows, empty, onClearSearch, clearLabel = 'Clear se
 }
 
 export default function ProgrammeCatalogPage({ preview = false }: { preview?: boolean } = {}) {
+  const { isAdmin } = useAuth();
   const [memory, setMemory] = useState<PreviewCatalogue>([]);
   const [previewStaff, setPreviewStaff] = useState<StaffOptions>({ coaches: [], tutors: [] });
   const [staffRevision, setStaffRevision] = useState(0);
@@ -556,14 +559,14 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                   ? [['Training days', cohort.duration_days] as [string, ReactNode]] : []),
                 ['Apprenticeship end', showDate(cohort.apprenticeship_end_date)], ['Total apprenticeship duration', totalApprenticeshipDuration(cohort)],
               ]} />
-              <Heading title="Groups" description="Groups belong to this cohort and have their own delivery schedule."
+              {!preview && <ReferenceCurriculumControls programmeId={programme.id} cohort={cohort}
+                groups={detail.groups.filter(item => item.cohort_id === cohort.id)} canEdit={isAdmin && !cohort.archived_at} onSaved={refresh} />}
+              <Heading title="Groups" description="Manage capacity and choose which groups can receive new learners."
                 actions={!cohortLocked && <AddButton label="Add group" onClick={() => editRecord({ resource: 'groups', parentId: cohort.id })} />} />
-              <RecordList labels={['Skills Coach', 'Delivery day', 'Start time', 'End time']} rows={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id).map(row => ({
-                id: row.id, name: row.name,
-                caption: [row.source_status, row.archived_at ? 'Archived' : ''].filter(Boolean).join(' · ') || undefined,
-                cells: [staffName(row.coach_id, staff?.coaches), row.weekday ? weekdays[row.weekday - 1] : 'Not set', showTime(row.start_time), showTime(row.end_time)],
-                open: () => navigateGroup(row.id),
-              }))} empty="No groups in this cohort. Add a group to schedule modules." />
+              <GroupCapacityTable programmeId={programme.id} cohortId={cohort.id}
+                groups={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id)}
+                canEdit={isAdmin && !cohort.archived_at} preview={preview} onSaved={refresh}
+                onOpenGroup={navigateGroup} />
             </>}
             {group && cohort && !delivery && <>
               <Heading title={group.name} description={`Group · ${cohort.name}${group.archived_at ? ' · Archived' : ''}`}

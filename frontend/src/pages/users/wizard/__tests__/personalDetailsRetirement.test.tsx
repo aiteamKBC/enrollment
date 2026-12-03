@@ -149,6 +149,22 @@ it('does not copy an old ILR-only certification into the remaining signature', a
   expect(latest.draft.personalDetails.signature).toBe('');
 });
 
+it('saves cohort review and submitted wizard progress without resending signed ILR sections', async () => {
+  api.save.mockResolvedValue({ meta: { updatedAt: 'new-save', ilrFinalisedAt: '2026-12-03T12:00:00Z' } });
+  api.fetch.mockResolvedValue({ answers: null, draft: { personalDetails: personal,
+    ilrDetails: { legalSex: 'Female' }, skillsRadar: {} },
+    meta: { updatedAt: 'saved', ilrFinalisedAt: '2026-12-03T12:00:00Z' } });
+  open();
+  await waitFor(() => expect(latest.hydrated).toBe(true));
+  await act(async () => { await latest.saveIlr({ skillsRadarCheckpoint: true }); });
+  expect(api.save).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(),
+    expect.not.objectContaining({ personalDetails: expect.anything(), ilrDetails: expect.anything() }),
+    expect.objectContaining({ skillsRadarCheckpoint: true }));
+  await act(async () => { await latest.saveIlr({ submitted: true }); });
+  expect(api.save.mock.calls.at(-1)?.[3]).not.toHaveProperty('personalDetails');
+  expect(api.save.mock.calls.at(-1)?.[3]).not.toHaveProperty('ilrDetails');
+});
+
 it('confirms a historical mark explicitly, retaining its date and the separate historical certification on save/reopen', async () => {
   const certification = { signature: 'data:image/png;base64,ILR-HISTORICAL', signatureDate: '2019-01-02' };
   let saved: Partial<WizardDraft> = { personalDetails: personal, ilrDetails: certification as WizardDraft['ilrDetails'] };

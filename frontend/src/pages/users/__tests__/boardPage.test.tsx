@@ -180,6 +180,34 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
+  it.each([
+    ['provisional', 'Feb 2027', 'Not assigned yet', 'Provisional cohort'],
+    ['assigned', 'Feb 2027', 'G1', 'Cohort'],
+    ['assigned', 'June 2027', 'G2', 'Cohort'],
+    ['awaiting_group', 'June 2027', 'Awaiting Group Assignment', 'Cohort'],
+    ['withdrawn', 'June 2027', 'No group (withdrawn)', 'Cohort'],
+  ] as const)('shows %s allocation placement on the learner profile', async (allocationStatus, cohort, group, cohortLabel) => {
+    const original = makeBoard();
+    api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({
+      programme: { ...original.programme, cohort, allocationStatus },
+      contact: { ...original.contact, groupMembership: group },
+    }));
+    renderBoard();
+    const header = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(header).getAllByText(cohortLabel).length).toBeGreaterThan(0);
+    expect(within(header).getAllByText(cohort).length).toBeGreaterThan(0);
+    expect(within(header).getByText(`Group: ${group}`)).toBeVisible();
+    const programme = screen.getByRole('region', { name: 'Programme' });
+    expect(within(programme).getByText(group)).toBeVisible();
+  });
+
+  it('keeps a historical learner group without an allocation status', async () => {
+    renderBoard();
+    const header = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(header).getByText('Group: Group A')).toBeVisible();
+    expect(within(header).queryByText('Provisional cohort')).not.toBeInTheDocument();
+  });
+
   it('shows the active badge only for an active learner and uses the saved enrolment date in the hero', async () => {
     const board = makeBoard();
     api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({ programme: { ...board.programme, status: 'Active', enrolledAt: '18/07/2026' } }));
@@ -419,6 +447,7 @@ describe('the enrolment board', () => {
   it('keeps status changes local until Save changes and restores them with Cancel', async () => {
     renderBoard();
     const fs = await screen.findByRole('region', { name: 'Functional Skills' });
+    await waitFor(() => expect(within(fs).queryByText('Loading evidence…')).not.toBeInTheDocument());
     const statuses = within(fs).getAllByRole('combobox', { name: 'Exemption status' });
     fireEvent.change(statuses[0], { target: { value: 'EXEMPT' } });
     expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();

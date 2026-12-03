@@ -21,10 +21,13 @@ export type Cohort = CatalogRecord & {
   training_duration_months: number | null; apprenticeship_duration_months: number | null;
   automatic_training_end_date: string; training_end_override: string | null; apprenticeship_end_override: string | null;
   source_status?: string;
+  reference_group?: string | null;
 };
 export type Group = CatalogRecord & {
   cohort_id: string; name: string; coach_id: string | null; weekday: number | null; start_time: string | null; end_time: string | null;
   source_status?: string;
+  maximum_capacity?: number; allocation_priority?: number; accept_new_learners?: boolean;
+  allocation_enabled?: boolean;
 };
 export type Topic = { id?: string; week: number; content: string };
 export type CurriculumComponent = {

@@ -4,6 +4,7 @@ No LMS adapters, placement, allocation or learning-plan services are used here.
 The saved wizard controls step availability, not the catalogue's live dates.
 """
 import logging
+import json
 from datetime import date
 from zoneinfo import ZoneInfo
 from uuid import UUID
@@ -12,6 +13,7 @@ from django.db import DatabaseError, connections
 from django.db.models import Q
 from django.db.models.fields.json import KeyTransform
 from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_protect
 from django.utils import timezone
 
 from enrolment_api.auth import enrolment_login_required
@@ -125,6 +127,18 @@ def learner_data(kind, learner_id, today=None):
     if len(candidates) != 1:
         return unavailable('Your saved home cohort cannot be verified in Programme Structure. Please contact admissions.', version)
     home = candidates[0]
+    from .allocation_service import AllocationError, _cohort_academic_signature, resolve_curriculum_group
+    catalogue_cohort = CatalogCohort.objects.filter(pk=home['id'], archived_at__isnull=True).first()
+    if catalogue_cohort is None:
+        return unavailable('Your saved cohort is unavailable in the current Programme Structure. Please contact admissions.', version)
+    if (row.review or {}).get('allocationStatus'):
+        try:
+            _cohort_academic_signature(catalogue_cohort)
+        except AllocationError:
+            return unavailable('This cohort has inconsistent academic curricula across groups. Admissions must correct Programme Structure.', version)
+    curriculum_group, curriculum_context = resolve_curriculum_group(catalogue_cohort, learner_id)
+    if curriculum_group is None:
+        return unavailable('This cohort has different group curricula. Admissions must select a reference curriculum before Your Modules can be shown.', version)
     try:
         start, end = date.fromisoformat(home['start']), date.fromisoformat(home['end'])
         if end < start:
@@ -159,6 +173,8 @@ def learner_data(kind, learner_id, today=None):
         is_home = cohort['id'] == home['id']
         if is_home:
             home_module_ids.add(str(delivery.module_id))
+            if delivery.group_id != curriculum_group.pk:
+                continue
         # Date-only schedules have no exact teaching start time: today is the
         # earliest eligible date. Never infer a time from a group weekday.
         if not is_home and not (start <= begins <= end and begins >= today):
@@ -181,6 +197,7 @@ def learner_data(kind, learner_id, today=None):
         selectedProgramme=row.selected_programme, programmeId=programme['id'], programmeName=programme['name'],
         homeCohort=home, evaluatedOn=today.isoformat(), modules=modules, offerings=offerings,
         alternativeModules=[academic(module_by_id[mid]) for mid in sorted(alternative_ids)],
+        curriculumContext=curriculum_context,
         # A saved PCP selection must be scoped using the existing academic IDs
         # and verified module identity on the client. Missing data is not all electives.
         requiresModuleSelection=row.selected_programme == 'PCP_L6')
@@ -203,3 +220,27 @@ def your_modules(request, kind, learner_id):
     response = JsonResponse(data)
     response['Cache-Control'] = 'private, no-store'
     return response
+
+
+@enrolment_login_required
+@csrf_protect
+def cohort_curriculum_review(request, kind, learner_id):
+    if request.method not in {'GET', 'PUT'} or kind != 'apprenticeship':
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    account = getattr(request, 'login_account', None)
+    if not account or account.role != 'learner' or account.subject_type != 'learner' or account.subject_id != learner_id:
+        return JsonResponse({'error': 'Learner access required.'}, status=403)
+    if request.method == 'GET':
+        row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).only('review').first()
+        marker = (row.review or {}).get('cohortReview') if row else None
+        return JsonResponse(marker if isinstance(marker, dict) else {'status': 'none'})
+    try:
+        body = json.loads(request.body or b'{}')
+        if not isinstance(body, dict) or set(body) != {'step', 'cohortId'}:
+            raise ValueError()
+        from .allocation_service import acknowledge_cohort_review, AllocationError
+        return JsonResponse(acknowledge_cohort_review(learner_id, body['step'], body['cohortId']))
+    except (ValueError, TypeError, KeyError):
+        return JsonResponse({'error': 'Provide the review step and current cohort.'}, status=400)
+    except AllocationError as exc:
+        return JsonResponse({'error': str(exc), 'code': exc.code}, status=409)

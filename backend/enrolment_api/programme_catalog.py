@@ -16,7 +16,8 @@ from rest_framework.fields import UUIDField
 
 from enrolment_api.auth import enrolment_login_required
 from login.identity import accesses_for_staff
-from programme_suitability.catalog_models import CatalogDelivery, CatalogGroup, CatalogModuleRevision, CatalogProgramme, CatalogSourceLink
+from programme_suitability.catalog_models import CatalogCohort, CatalogDelivery, CatalogGroup, CatalogModuleRevision, CatalogProgramme, CatalogSourceLink
+from programme_suitability import allocation_service
 from programme_suitability.catalog_lms import (
     CatalogLmsError, _actor, apply_updates, approve_import, check_updates, preview_import, repin_future_deliveries,
 )
@@ -72,6 +73,8 @@ def catalog_access(view=None, *, requires_schema=True):
             return JsonResponse({'error': str(exc), **exc.details}, status=exc.status)
         except CatalogLmsError as exc:
             return JsonResponse({'error': str(exc), 'code': exc.code, **exc.details}, status=exc.status)
+        except allocation_service.AllocationError as exc:
+            return JsonResponse({'error': str(exc), 'code': exc.code}, status=409)
         except LmsReadUnavailable as exc:
             return JsonResponse({
                 'error': 'The LMS source is temporarily unavailable. No catalogue data was changed.',
@@ -105,6 +108,102 @@ def body(request):
     if not isinstance(data, dict):
         raise CatalogError('Request body must be a JSON object.', 400)
     return data
+
+
+def require_allocation_admin(request):
+    account = getattr(request, 'login_account', None)
+    user = getattr(request, 'user', None)
+    if not (account and account.is_active and account.role == 'admin'
+            or account is None and user and user.is_authenticated and user.is_superuser):
+        raise CatalogError('Administrator access is required for learner allocation.', 403)
+
+
+@catalog_access
+@require_http_methods(['GET', 'PATCH'])
+def cohort_intake(request, programme_id, cohort_id):
+    cohort = find(CatalogCohort.objects.select_related('programme').filter(programme_id=programme_id), cohort_id)
+    if request.method == 'GET':
+        return JsonResponse({'referenceGroupId': cohort.reference_group_id,
+                             **allocation_service.curriculum_reference_options(cohort)})
+    require_allocation_admin(request)
+    data = body(request)
+    if set(data) != {'reference_group_id'}:
+        raise ValidationError({'reference_group_id': 'Provide the reference curriculum group.'})
+    if data['reference_group_id']:
+        data['reference_group_id'] = str(UUIDField().run_validation(data['reference_group_id']))
+    with transaction.atomic():
+        cohort = CatalogCohort.objects.select_for_update().get(pk=cohort_id, programme_id=programme_id)
+        options = allocation_service.curriculum_reference_options(cohort)
+        reference = None
+        if data['reference_group_id']:
+            if not options['referenceRequired'] or data['reference_group_id'] not in options['eligibleGroupIds']:
+                raise ValidationError({'reference_group_id': 'Choose a group with a pinned curriculum in this cohort.'})
+            reference = CatalogGroup.objects.get(pk=data['reference_group_id'])
+        cohort.reference_group = reference
+        cohort.save(update_fields=['reference_group', 'updated_at'])
+    return JsonResponse({'referenceGroupId': str(reference.pk) if reference else None, **options})
+
+
+@catalog_access
+@require_http_methods(['GET', 'PATCH'])
+def group_allocation_settings(request, programme_id, group_id):
+    group = find(CatalogGroup.objects.select_related('cohort__programme').filter(
+        cohort__programme_id=programme_id), group_id)
+    if request.method == 'PATCH':
+        require_allocation_admin(request)
+        data = body(request)
+        if set(data) != {'maximum_capacity', 'accept_new_learners'}:
+            raise ValidationError({'allocation': 'Provide maximum capacity and acceptance.'})
+        return JsonResponse(allocation_service.configure_group(group_id, **data))
+    return JsonResponse(allocation_service.group_availability(group))
+
+
+@catalog_access
+@require_http_methods(['GET', 'POST'])
+def cohort_membership_verification(request, programme_id, cohort_id):
+    require_allocation_admin(request)
+    cohort = find(CatalogCohort.objects.select_related('programme').filter(programme_id=programme_id), cohort_id)
+    if request.method == 'GET':
+        return JsonResponse(allocation_service.membership_report(cohort))
+    data = body(request)
+    if set(data) != {'members_by_group', 'evidence'}:
+        raise ValidationError({'roster': 'Provide the selected group roster and evidence.'})
+    return JsonResponse(allocation_service.verify_memberships(
+        cohort.pk, data['members_by_group'], actor=_actor(request), evidence=data['evidence'],
+    ))
+
+
+@catalog_access
+@require_http_methods(['GET', 'POST'])
+def learner_allocation(request, learner_id):
+    if request.method == 'GET':
+        return JsonResponse(allocation_service.allocation_payload(learner_id))
+    require_allocation_admin(request)
+    data = body(request)
+    if set(data) != {'cohort_id', 'group_id', 'reason'}:
+        raise ValidationError({'allocation': 'Provide cohort, group and reason.'})
+    data['cohort_id'] = str(UUIDField().run_validation(data['cohort_id']))
+    if data['group_id']:
+        data['group_id'] = str(UUIDField().run_validation(data['group_id']))
+    if not isinstance(data['reason'], str):
+        raise ValidationError({'reason': 'Enter a reason.'})
+    allocation_service.manual_change(
+        learner_id, data['cohort_id'], data['group_id'], actor=_actor(request), reason=data['reason'],
+    )
+    return JsonResponse(allocation_service.allocation_payload(learner_id))
+
+
+@catalog_access
+@require_http_methods(['POST'])
+def learner_allocation_withdraw(request, learner_id):
+    require_allocation_admin(request)
+    data = body(request)
+    if set(data) != {'reason'}:
+        raise ValidationError({'reason': 'Provide a withdrawal reason.'})
+    if not isinstance(data['reason'], str):
+        raise ValidationError({'reason': 'Enter a reason.'})
+    allocation_service.withdraw(learner_id, actor=_actor(request), reason=data['reason'])
+    return JsonResponse(allocation_service.allocation_payload(learner_id))
 
 
 def lms_body(request):
@@ -178,6 +277,14 @@ def import_ksbs(data, programme):
 
 
 def archive(record, **changes):
+    if isinstance(record, CatalogGroup) and allocation_service.has_active_assignments(record):
+        raise CatalogError('Resolve active learner assignments before archiving this group.', 409,
+                           code='group_has_assignments')
+    if isinstance(record, CatalogCohort) and any(
+            allocation_service.has_active_assignments(group)
+            for group in record.groups.select_related('cohort__programme').all()):
+        raise CatalogError('Resolve active learner assignments before archiving this cohort.', 409,
+                           code='cohort_has_assignments')
     if not record.archived_at:
         record.archived_at = timezone.now()
         record.revision += 1

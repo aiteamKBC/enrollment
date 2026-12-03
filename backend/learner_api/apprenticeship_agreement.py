@@ -363,6 +363,8 @@ def issue_agreement(request, pk):
         learner = _load_learner(pk)
         if learner is None:
             return _error("Learner not found.", 404)
+        if not template_service.final_learner_document_ready(learner):
+            return _error("Final learner documents become available after successful Wizard Finish.", 409)
 
         kind = _learner_kind(learner)
         derived = derive_particulars(learner)

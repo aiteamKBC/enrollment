@@ -51,6 +51,8 @@ def initial_issue(key):
                 with transaction.atomic(using=service.database()):
                     learner = EnrolmentUser.all_learners.select_for_update().filter(pk=kwargs['pk']).first()
                     if learner is None: return view(request, *args, **kwargs)
+                    if not service.final_learner_document_ready(learner):
+                        return JsonResponse({'error': 'Final learner documents become available after successful Wizard Finish.'}, status=409)
                     existing = source_record(actual_key, learner.pk)
                     if existing is not None:
                         if (key == 'review' and review_payload.get('eventKey')

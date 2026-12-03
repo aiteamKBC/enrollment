@@ -18,6 +18,7 @@ import { isApmRadar, isApmStaffReview, apmRadarProfileProgramme, resolveApmRadar
 import styles from './SkillsRadar.module.css';
 import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type ImpactModule } from '@/features/programme-suitability/skills-radar/moduleImpact';
+import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 
 /**
  * Skills Radar: a sequential self-assessment questionnaire.
@@ -92,7 +93,16 @@ function codeNumber(ksb: Ksb, category: KsbCategory): number | null {
 
 export default function SkillsRadar() {
   const learnerPresentation = useLearnerStepPresentation();
-  const { draft, setSection, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact } = useWizard();
+  const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact } = useWizard();
+  const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  useEffect(() => {
+    if (readOnly) return;
+    let active = true;
+    void getCohortReview(userId).then(value => { if (active) setCohortReview(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [readOnly, userId]);
   const managed = Boolean(radarCatalogue?.enabled && !(radarCatalogue.data && !radarCatalogue.data.catalogue));
   const pcp = isPcpRadar(suitability?.state);
   const mm = isMmRadar(suitability?.state);
@@ -363,6 +373,21 @@ export default function SkillsRadar() {
         <span className={styles.completionValue}>{answeredCount} of {ksbs.length}</span>
         <span>KSBs answered</span>
       </div>}
+      {!readOnly && cohortReview?.status === 'pending' && !cohortReview.skillsRadarReviewed && (
+        <div className="my-4 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
+          <p>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review your answers and module results for the new cohort.</p>
+          <button type="button" className={`${btnPrimary} mt-3`} disabled={reviewBusy || !ksbs.length || answeredCount < ksbs.length || impact?.status !== 'ready' || impact.cohortId !== cohortReview.current?.cohortId}
+            onClick={async () => {
+              if (!cohortReview.current) return;
+              setReviewBusy(true); setReviewError('');
+              try { await saveIlr({ skillsRadarCheckpoint: true });
+                setCohortReview(await acknowledgeCohortReview(userId, 'skillsRadar', cohortReview.current.cohortId)); }
+              catch (reason) { setReviewError(reason instanceof Error ? reason.message : 'Could not save the review.'); }
+              finally { setReviewBusy(false); }
+            }}>Confirm Skills Radar review</button>
+          {reviewError && <p role="alert" className="mt-2 text-sm text-red-700">{reviewError}</p>}
+        </div>
+      )}
 
       {moduleCoverage.length > 0 && <section aria-labelledby="module-results-heading" className={styles.moduleCoverage}>
         <h3 id="module-results-heading" className={styles.moduleTitle}>Your prior knowledge by module</h3>

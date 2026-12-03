@@ -731,7 +731,7 @@ export function WizardProvider({
             delete rest.programmeModulesCompletion;
             delete rest.contractOfServices;
             delete rest.programmeModules;
-            if (ilrLegacyReadOnly && !isCommercial) {
+            if ((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial) {
               delete rest.personalDetails;
               delete rest.ilrDetails;
             }
