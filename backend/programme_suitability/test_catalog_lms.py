@@ -14,7 +14,7 @@ from .catalog_lms import (
     CatalogLmsError, _existing_enrolment_values, apply_updates, approve_import, check_updates, normalize_snapshot,
 )
 from .catalog_models import (
-    CatalogDelivery, CatalogModule, CatalogModuleRevision, CatalogProgramme, CatalogSourceLink,
+    CatalogDelivery, CatalogGroup, CatalogModule, CatalogModuleRevision, CatalogProgramme, CatalogSourceLink,
 )
 
 
@@ -335,6 +335,11 @@ class LmsCataloguePersistenceTests(TestCase):
             PRICING, '41', module_counts=MODULE_COUNTS,
         )
         programme = CatalogProgramme.objects.get(pk=imported['programme_id'])
+        local_group = CatalogGroup.objects.get()
+        local_group.maximum_capacity = 37
+        local_group.allocation_priority = 5
+        local_group.accept_new_learners = False
+        local_group.save(update_fields=['maximum_capacity', 'allocation_priority', 'accept_new_learners'])
         changed = deepcopy(snapshot())
         changed['modules'][0]['start_date'] = '2027-07-05'
         changed['modules'][0]['end_date'] = '2027-07-18'
@@ -361,6 +366,9 @@ class LmsCataloguePersistenceTests(TestCase):
                          (date(2027, 7, 5), date(2027, 7, 18)))
         self.assertEqual(module.revisions.count(), 1)
         self.assertEqual(check_updates(programme)['changes'], [])
+        local_group.refresh_from_db()
+        self.assertEqual((local_group.maximum_capacity, local_group.allocation_priority,
+                          local_group.accept_new_learners), (37, 5, False))
 
     @patch('programme_suitability.catalog_lms.preview_import')
     def test_three_class_weight_breakdown_is_pinned_without_duplicating_records(self, mocked_preview):

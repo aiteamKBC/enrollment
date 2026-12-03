@@ -41,8 +41,14 @@ class CatalogueEnrolmentTests(TestCase):
             weeks=14, lectures=20, books=1, reviews=2)
 
     def add_cohort(self, programme, name):
-        return CatalogCohort.objects.create(programme=programme, name=name, start_date='2027-01-01',
-            training_end_date='2028-01-31', epa_period=3, epa_unit='months')
+        training_dates = {
+            'Feb 2027': ('2027-02-01', '2028-01-31'),
+            'June 2027': ('2027-06-01', '2028-05-31'),
+            'Oct 2027': ('2027-10-01', '2028-09-30'),
+        }
+        start, end = training_dates.get(name, training_dates['Feb 2027'])
+        return CatalogCohort.objects.create(programme=programme, name=name, start_date=start,
+            training_end_date=end, epa_period=3, epa_unit='months')
 
     def confirm(self, with_profile=True):
         if not with_profile:
@@ -82,6 +88,7 @@ class CatalogueEnrolmentTests(TestCase):
         self.assertEqual(self.source.learning_plan, existing_plan)
         self.assertEqual(self.profile.learning_plan, existing_plan)
         self.assertEqual(result['programmeAssignment']['source'], 'programme_catalogue')
+        self.assertIsNone(Assessment.objects.get().modules_configuration)
         self.assertFalse(CohortGroupAllocation.objects.exists())
         self.assertNotIn('fixedLearningPlan', Assessment.objects.get().review)
         retry = self.request({'revision': result['revision'], 'action': 'select', 'selectedProgramme': 'ME_L4'})
@@ -104,7 +111,8 @@ class CatalogueEnrolmentTests(TestCase):
             self.source.refresh_from_db()
             board = to_board(self.source)
         self.assertEqual(board['programme']['cohort'], self.cohort.name)
-        self.assertEqual(board['contact']['groupMembership'], '')
+        self.assertEqual(board['programme']['allocationStatus'], 'provisional')
+        self.assertEqual(board['contact']['groupMembership'], 'Not assigned yet')
 
     def test_profile_failure_rolls_back_confirmation_programme_and_cohort(self):
         self.submit()
@@ -148,7 +156,8 @@ class CatalogueEnrolmentTests(TestCase):
         self.source.refresh_from_db(); self.assertEqual(self.source.cohort, october.name)
 
     def test_missing_or_ambiguous_intake_does_not_substitute_another_cohort(self):
-        self.cohort.name = 'Feb 2026'; self.cohort.save(update_fields=['name'])
+        self.cohort.archived_at = datetime(2026, 1, 1, tzinfo=utc.utc)
+        self.cohort.save(update_fields=['archived_at'])
         result = self.confirm()
         self.source.refresh_from_db(); self.profile.refresh_from_db()
         self.assertEqual(self.source.programme, self.programme.name)
@@ -159,7 +168,7 @@ class CatalogueEnrolmentTests(TestCase):
         modules = self.request(method='GET', endpoint=modules_views.learner_modules)
         self.assertEqual(modules.status_code, 200, modules.content)
         self.assertIsNone(json.loads(modules.content)['assignedCohortName'])
-        self.add_cohort(self.programme, 'Feb 2027')
+        first = self.add_cohort(self.programme, 'Feb 2027')
         self.add_cohort(self.programme, 'February 2027')
         resolved, _ = catalogue.cohort_for(self.programme, date(2026, 11, 27))
         self.assertIsNone(resolved)
@@ -205,7 +214,7 @@ class CatalogueEnrolmentTests(TestCase):
         self.assertEqual(result['savedSelection'], {'preserved': 'old choice'})
         self.assertEqual(Assessment.objects.values().get(), before)
 
-    def test_new_catalogue_module_reads_work_for_admin_and_student_without_pinning_or_writes(self):
+    def test_new_catalogue_module_reads_work_without_pinning_or_writes(self):
         self.confirm()
         before = copy.deepcopy(Assessment.objects.values().get())
         for role in ('staff', 'learner'):

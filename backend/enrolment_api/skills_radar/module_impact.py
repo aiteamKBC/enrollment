@@ -11,6 +11,7 @@ from programme_suitability.catalog_models import (
     CatalogCohort, CatalogDelivery, CatalogGroup, CatalogKsb, CatalogProgramme, CatalogSourceLink,
 )
 from programme_suitability.models import Assessment
+from programme_suitability.allocation_service import AllocationError, _cohort_academic_signature, resolve_curriculum_group
 from programme_suitability.programme_identity import CURRICULUM_PROGRAMME_IDS
 from enrollment_service.lms_catalogue_source import SOURCE_BRANCH_ID, SOURCE_PROJECT_ID
 
@@ -68,23 +69,35 @@ def learner_module_impact(kind, learner_id):
         return _unavailable(selected, 'programme_mapping_unavailable', programmeId=assessment.selected_programme)
     profiles = list(LearnerProfile.objects.filter(enrolment_id=learner_id).values(
         'programme_id', 'cohort_id', 'group_id')[:2])
-    if len(profiles) != 1 or profiles[0]['programme_id'] != external_programme or not profiles[0]['cohort_id']:
+    if len(profiles) > 1:
         return _unavailable(selected, 'cohort_assignment_unavailable', programmeId=assessment.selected_programme)
-    profile = profiles[0]
+    profile = profiles[0] if profiles else None
     programme = CatalogProgramme.objects.filter(source_system='lms', external_id=external_programme,
                                                   archived_at__isnull=True).only('id').first()
     if not programme:
         return _unavailable(selected, 'catalogue_programme_unavailable', programmeId=assessment.selected_programme)
-    cohort = CatalogCohort.objects.filter(programme=programme, source_system='lms',
-                                           external_id=profile['cohort_id'], archived_at__isnull=True).only('id').first()
-    if not cohort:
+    if profile and profile['programme_id'] not in (None, '', external_programme, str(programme.pk)):
+        return _unavailable(selected, 'cohort_assignment_unavailable', programmeId=assessment.selected_programme)
+    assignment = (assessment.review or {}).get('programmeAssignment') or {}
+    identifiers = [str(value) for value in (
+        profile['cohort_id'] if profile else None, assignment.get('cohortId'),
+    ) if value]
+    cohorts = list(CatalogCohort.objects.filter(
+        programme=programme, archived_at__isnull=True,
+    ).only('id', 'external_id', 'reference_group_id'))
+    matches = [c for c in cohorts if any(identifier in (str(c.pk), c.external_id) for identifier in identifiers)]
+    if len(matches) != 1:
         return _unavailable(selected, 'catalogue_cohort_unavailable', programmeId=assessment.selected_programme)
-    if not profile['group_id']:
-        return _unavailable(selected, 'group_assignment_unavailable', programmeId=assessment.selected_programme)
-    group = CatalogGroup.objects.filter(cohort=cohort, source_system='lms',
-                                         external_id=profile['group_id'], archived_at__isnull=True).only('id').first()
+    cohort = matches[0]
+    if (assessment.review or {}).get('allocationStatus'):
+        try:
+            _cohort_academic_signature(cohort)
+        except AllocationError:
+            return _unavailable(selected, 'catalogue_curriculum_inconsistent', programmeId=assessment.selected_programme)
+    group, curriculum_context = resolve_curriculum_group(
+        cohort, learner_id, profile_group_id=profile['group_id'] if profile else None)
     if not group:
-        return _unavailable(selected, 'catalogue_group_unavailable', programmeId=assessment.selected_programme)
+        return _unavailable(selected, 'curriculum_reference_required', programmeId=assessment.selected_programme)
     deliveries = list(CatalogDelivery.objects.filter(group=group, archived_at__isnull=True)
                       .select_related('module', 'module_revision').only(
                           'module__name', 'module__programme_id', 'module__source_system', 'module__external_id',
@@ -157,5 +170,6 @@ def learner_module_impact(kind, learner_id):
     saved_levels = {key: value.get('level') for key, value in answers.items()
                     if isinstance(key, str) and isinstance(value, dict) and isinstance(value.get('level'), str)}
     return {'status': 'ready', 'programmeId': assessment.selected_programme,
-            'cohortId': str(cohort.id), 'groupId': str(group.id), 'modules': result,
+            'cohortId': str(cohort.id), 'groupId': str(group.id),
+            'curriculumContext': curriculum_context, 'modules': result,
             'savedLevels': saved_levels}

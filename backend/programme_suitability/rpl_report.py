@@ -1175,6 +1175,8 @@ def issue_suitability_rpl_report(request, kind, learner_id):
     learner = _learner(kind, learner_id)
     if learner is None:
         return JsonResponse({'error': 'Learner not found.'}, status=404)
+    if not document_service.final_learner_document_ready(learner):
+        return JsonResponse({'error': 'Final learner documents become available after successful Wizard Finish.'}, status=409)
     try:
         data = _read_issue_request(request)
         report_id = data.get('reportId')

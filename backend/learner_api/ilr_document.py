@@ -329,6 +329,8 @@ def issue_ilr(request, pk):
         learner = EnrolmentUser.all_learners.filter(pk=pk).first()
         if learner is None:
             return _error("Learner not found.", 404)
+        if not template_service.final_learner_document_ready(learner):
+            return _error("Final learner documents become available after successful Wizard Finish.", 409)
 
         kind = _learner_kind(learner)
         details = derive_learner_details(learner)

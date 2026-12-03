@@ -202,7 +202,12 @@ def sync(row, actor='system', reconcile=False, dry_run=False):
                 setattr(profile, field, value); changes.append(field)
         if changes:
             profile.save(using=using, update_fields=[*changes, 'updated_at'])
-    row.review = {**(row.review or {}), 'programmeAssignment': outcome}
+    review = {**(row.review or {}), 'programmeAssignment': outcome}
+    if (cohort and not finalized and not str(source.group or '').strip()
+            and not str(getattr(profile, 'group_name', '') or '').strip()
+            and not str(getattr(profile, 'group_id', '') or '').strip()):
+        review['allocationStatus'] = {'status': 'provisional', 'at': timezone.now().isoformat()}
+    row.review = review
     row.history = [*row.history, {'action': 'PROGRAMME_ASSIGNMENT_APPLIED', **outcome}]
     row.save(using=using, update_fields=['review', 'history'])
     return outcome

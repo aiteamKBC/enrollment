@@ -84,9 +84,10 @@ class CohortSerializer(CatalogSerializer):
             'training_duration_months', 'duration_days', 'apprenticeship_end_date',
             'apprenticeship_duration_months',
             'automatic_training_end_date', 'training_end_override', 'apprenticeship_end_override',
-            'source_status',
+            'source_status', 'reference_group',
         )
-        read_only_fields = METADATA + ('training_end_date', 'epa_unit', 'source_status')
+        read_only_fields = METADATA + ('training_end_date', 'epa_unit', 'source_status',
+                                       'reference_group')
 
     def validate(self, attrs):
         saved = self.instance
@@ -130,8 +131,11 @@ class GroupSerializer(CatalogSerializer):
 
     class Meta(CatalogSerializer.Meta):
         model = CatalogGroup
-        fields = METADATA + ('cohort_id', 'name', 'coach_id', 'weekday', 'start_time', 'end_time', 'source_status')
-        read_only_fields = METADATA + ('source_status',)
+        fields = METADATA + ('cohort_id', 'name', 'coach_id', 'weekday', 'start_time', 'end_time',
+                             'source_status', 'maximum_capacity', 'allocation_priority', 'accept_new_learners',
+                             'allocation_enabled')
+        read_only_fields = METADATA + ('source_status', 'maximum_capacity', 'allocation_priority',
+                                       'accept_new_learners', 'allocation_enabled')
 
     def validate(self, attrs):
         services.group_cohort(self.context['programme'], self.value(attrs, 'cohort_id'), group=self.instance, manual=True)

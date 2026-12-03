@@ -2,6 +2,7 @@ import uuid
 
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Now
 
 from .catalog_models import (
     CatalogCohort, CatalogDelivery, CatalogGroup, CatalogKsb, CatalogModule, CatalogModuleRevision,
@@ -26,9 +27,13 @@ class CohortGroupAllocation(models.Model):
     learner_id = models.BigIntegerField(unique=True)
     learner_kind = models.CharField(max_length=20)
     pool = models.ForeignKey(CohortGroupPool, on_delete=models.PROTECT)
-    group_id = models.CharField(max_length=100)
-    group_name = models.CharField(max_length=200)
-    seat = models.PositiveSmallIntegerField()
+    group_id = models.CharField(max_length=100, blank=True)
+    group_name = models.CharField(max_length=200, blank=True)
+    seat = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=32, default='assigned', db_default='assigned')
+    # Pre-rollout rows remain historical and are never adopted by the new workflow.
+    managed_by_auto_allocation = models.BooleanField(default=False, db_default=False)
+    updated_at = models.DateTimeField(auto_now=True, db_default=Now())
     pathway = models.CharField(max_length=100, blank=True)
     academic_ids = models.JSONField()
     offerings = models.JSONField()
@@ -40,8 +45,26 @@ class CohortGroupAllocation(models.Model):
         db_table = 'cohort_group_allocations'
         constraints = [
             models.UniqueConstraint(fields=('pool', 'group_id', 'seat'), name='unique_group_capacity_seat'),
-            models.CheckConstraint(condition=Q(seat__gte=1, seat__lte=20), name='group_capacity_seat_1_to_20'),
+            models.CheckConstraint(
+                condition=(Q(status='assigned', seat__gte=1) & ~Q(group_id='')
+                           | Q(status__in=('awaiting_group', 'review_required', 'withdrawn'),
+                               seat__isnull=True, group_id='', group_name='')),
+                name='group_allocation_state_valid',
+            ),
         ]
+
+
+class CohortGroupAllocationEvent(models.Model):
+    allocation = models.ForeignKey(CohortGroupAllocation, on_delete=models.PROTECT, related_name='events')
+    event_type = models.CharField(max_length=40)
+    actor = models.CharField(max_length=200)
+    reason = models.TextField(blank=True)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'cohort_group_allocation_events'
 
 
 class Assessment(models.Model):

@@ -334,6 +334,8 @@ export interface EnrolmentBoard {
   };
   programme: {
     homeCohort?: HomeCohort | null;
+    /** Forward-only catalogue allocation state; absent for historical learners. */
+    allocationStatus?: 'provisional' | 'assigned' | 'awaiting_group' | 'review_required' | 'withdrawn' | null;
     type: string;
     name: string;
     cohort: string;

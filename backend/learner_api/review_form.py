@@ -840,6 +840,8 @@ def issue_onboarding_review(request, kind, pk):
             return failure
         existing = _current_reviews(pk).get(review_type)
         if action == "finalize":
+            if not template_service.final_learner_document_ready(learner):
+                return _error("Final learner documents become available after successful Wizard Finish.", 409)
             if existing is None:
                 return JsonResponse({"error": "Prepare the review before issuing it."}, status=409)
             if not existing.form_completed:

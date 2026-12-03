@@ -535,8 +535,10 @@ def _create_group(cohort, source):
     end = time.fromisoformat(source['end_time']) if source['end_time'] else None
     if start is not None and end is not None:
         validate_group_times(start, end)
+    numbered = re.fullmatch(r'\s*(?:G|Group\s*)([1-9][0-9]*)\s*', source['name'], re.I)
     return CatalogGroup.objects.create(
         cohort=cohort, name=source['name'], weekday=source['weekday'],
+        allocation_priority=int(numbered.group(1)) if numbered else 1000,
         start_time=start, end_time=end, source_status=source.get('source_status', ''), source_system=SOURCE_SYSTEM,
         external_id=source['id'], source_revision=source['source_revision'], last_synced_at=timezone.now(),
     )
@@ -1049,6 +1051,16 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
             local_entity_type=local_type,
         )
         local = ENTITY_MODELS[local_type].objects.select_for_update().get(pk=link.local_record_id)
+        if local_type == 'group':
+            from .allocation_service import has_active_assignments
+            if has_active_assignments(local):
+                raise CatalogLmsError('Resolve active learner assignments before archiving this group.',
+                                      'group_has_assignments', 409)
+        if local_type == 'cohort':
+            from .allocation_service import has_active_assignments
+            if any(has_active_assignments(group) for group in local.groups.select_related('cohort__programme').all()):
+                raise CatalogLmsError('Resolve active learner assignments before archiving this cohort.',
+                                      'cohort_has_assignments', 409)
         if not hasattr(local, 'archived_at'):
             raise CatalogLmsError('This missing source record cannot be archived automatically.', 'lms_archive_invalid', 409)
         if local.archived_at is None:

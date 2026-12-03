@@ -190,7 +190,9 @@ async function request<T>(url: string, init?: Parameters<typeof fetch>[1]): Prom
   }
   if (!res.ok) {
     const error = data && typeof data === 'object' && 'error' in data ? String(data.error) : '';
-    throw new Error(error || `Request failed (${res.status})`);
+    throw Object.assign(new Error(error || `Request failed (${res.status})`), {
+      code: data && typeof data === 'object' && 'code' in data ? String(data.code) : '',
+    });
   }
   return data as T;
 }
