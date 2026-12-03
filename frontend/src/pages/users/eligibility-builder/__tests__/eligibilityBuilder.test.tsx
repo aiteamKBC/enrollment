@@ -88,6 +88,7 @@ describe('layout edits', () => {
 
     layout = removeItem(layout, 'residenceNotForEducation');
     expect(item(layout, 'residenceNotForEducation').hidden).toBe(true);
+    expect(item(resolveLayout(layout), 'residenceNotForEducation').hidden).toBe(true);
     const published = { ...defaultLayout() };
     published.sections[2].items.push({ key: 'cf_x', builtin: false, hidden: false, label: 'X', type: 'text', column: 'custom_x' });
     expect(item(removeItem(published, 'cf_x'), 'cf_x').hidden).toBe(true);
