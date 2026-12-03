@@ -169,10 +169,9 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
       if (item && !residency.items.some(existing => existing.key === key)) residency.items.push(item);
     }
   }
-  // The Yes-only confirmation belongs directly after its residency question,
-  // including older published layouts that omitted, hid or moved it.
+  // Keep the protected expected leaving date beside its parent, including older layouts.
   for (const [parentKey, childKey] of [
-    ['residentPrev3Years', 'residenceNotForEducation'], ['fullTimeEducationPrior', 'expectedLeavingDate'],
+    ['fullTimeEducationPrior', 'expectedLeavingDate'],
   ]) {
     const parentSection = sections.find(section => !section.hidden && section.items.some(item =>
       item.builtin && item.key === parentKey && !item.hidden));
