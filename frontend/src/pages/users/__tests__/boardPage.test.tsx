@@ -59,7 +59,7 @@ vi.mock('@/api/apprenticeshipAgreement', () => ({ fetchAgreement: vi.fn(async ()
 vi.mock('@/api/ilrDocument', () => ({ fetchIlrDocument: vi.fn(async () => null), issueIlrDocument: vi.fn(), signIlrDocument: vi.fn() }));
 vi.mock('@/api/trainingPlanDocument', () => ({ fetchTrainingPlanDocument: vi.fn(async () => null), issueTrainingPlanDocument: vi.fn(), signTrainingPlanDocument: vi.fn() }));
 vi.mock('@/api/writtenAgreement', () => ({ fetchWrittenAgreement: vi.fn(async () => null), issueWrittenAgreement: vi.fn(), signWrittenAgreement: vi.fn() }));
-const reviews = vi.hoisted(() => ({ fetchOnboardingReviewSlots: vi.fn(), prepareOnboardingReview: vi.fn(), issueOnboardingReview: vi.fn(), fetchReviewForm: vi.fn() }));
+const reviews = vi.hoisted(() => ({ fetchOnboardingReviewSlots: vi.fn(), prepareOnboardingReview: vi.fn(), issueOnboardingReview: vi.fn(), cancelRplReviewDraft: vi.fn(), fetchReviewForm: vi.fn() }));
 vi.mock('@/api/reviewForm', async (original) => ({ ...(await original<typeof import('@/api/reviewForm')>()), ...reviews }));
 vi.mock('@/api/coach', () => ({ fetchLearnerCoach: vi.fn(async () => { throw new Error('not active'); }), updateLearnerCoach: vi.fn() }));
 vi.mock('@/api/staffUsers', () => ({ fetchCaseOwners: vi.fn(async () => ['Case Owner']), fetchCoachOptions: vi.fn(async () => []) }));
@@ -180,6 +180,34 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
+  it.each([
+    ['provisional', 'Feb 2027', 'Not assigned yet', 'Provisional cohort'],
+    ['assigned', 'Feb 2027', 'G1', 'Cohort'],
+    ['assigned', 'June 2027', 'G2', 'Cohort'],
+    ['awaiting_group', 'June 2027', 'Awaiting Group Assignment', 'Cohort'],
+    ['withdrawn', 'June 2027', 'No group (withdrawn)', 'Cohort'],
+  ] as const)('shows %s allocation placement on the learner profile', async (allocationStatus, cohort, group, cohortLabel) => {
+    const original = makeBoard();
+    api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({
+      programme: { ...original.programme, cohort, allocationStatus },
+      contact: { ...original.contact, groupMembership: group },
+    }));
+    renderBoard();
+    const header = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(header).getAllByText(cohortLabel).length).toBeGreaterThan(0);
+    expect(within(header).getAllByText(cohort).length).toBeGreaterThan(0);
+    expect(within(header).getByText(`Group: ${group}`)).toBeVisible();
+    const programme = screen.getByRole('region', { name: 'Programme' });
+    expect(within(programme).getByText(group)).toBeVisible();
+  });
+
+  it('keeps a historical learner group without an allocation status', async () => {
+    renderBoard();
+    const header = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(header).getByText('Group: Group A')).toBeVisible();
+    expect(within(header).queryByText('Provisional cohort')).not.toBeInTheDocument();
+  });
+
   it('shows the active badge only for an active learner and uses the saved enrolment date in the hero', async () => {
     const board = makeBoard();
     api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({ programme: { ...board.programme, status: 'Active', enrolledAt: '18/07/2026' } }));
@@ -419,6 +447,7 @@ describe('the enrolment board', () => {
   it('keeps status changes local until Save changes and restores them with Cancel', async () => {
     renderBoard();
     const fs = await screen.findByRole('region', { name: 'Functional Skills' });
+    await waitFor(() => expect(within(fs).queryByText('Loading evidence…')).not.toBeInTheDocument());
     const statuses = within(fs).getAllByRole('combobox', { name: 'Exemption status' });
     fireEvent.change(statuses[0], { target: { value: 'EXEMPT' } });
     expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();
@@ -535,6 +564,8 @@ describe('the enrolment board', () => {
       const actions = within(panel).getAllByRole('button', { name: 'Continue' });
       expect(actions).toHaveLength(1);
       expect(within(panel).queryByRole('button', { name: /Issue review/i })).not.toBeInTheDocument();
+      expect(within(panel).queryAllByRole('button', { name: 'Cancel' })).toHaveLength(type === 'workspace' ? 1 : 0);
+      expect(within(panel).queryByRole('button', { name: 'Refresh from Wizard' })).not.toBeInTheDocument();
       fireEvent.click(actions[0]);
       expect(location).toBe(`/users/20/reviews/${encodeURIComponent(eventKey)}?admin=1`);
       expect(reviews.prepareOnboardingReview).not.toHaveBeenCalled();
@@ -552,6 +583,98 @@ describe('the enrolment board', () => {
     await within(panel).findByText('Selected Review ready to issue');
     expect(within(panel).getAllByRole('button', { name: 'Continue' })).toHaveLength(1);
     expect(within(panel).getByRole('button', { name: 'Issue Review' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Refresh from Wizard' })).not.toBeInTheDocument();
+  });
+
+  it('cancels only the selected RPL draft then offers a fresh Issue without reloading the board', async () => {
+    const slots = { programme: '', allIssued: false, allCompleted: false,
+      reviews: [{ type: 'workspace', label: 'RPL And Experience', issued: false, draft: true,
+        completed: false, eventKey: 'review:apprenticeship:20:workspace' }] };
+    reviews.fetchOnboardingReviewSlots.mockResolvedValue(slots);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let finish!: (value: unknown) => void;
+    reviews.cancelRplReviewDraft.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    renderBoard('/users/20?tab=documents');
+    const panel = await screen.findByRole('region', { name: 'Review documents' });
+    const button = await within(panel).findByRole('button', { name: 'Cancel' });
+    fireEvent.click(button);
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(within(panel).getByRole('button', { name: 'Cancelling…' })).toBeDisabled();
+    fireEvent.click(button);
+    expect(reviews.cancelRplReviewDraft).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', slots.reviews[0].eventKey);
+    await act(async () => { finish({ ...slots, reviews: [notIssued('workspace', 'RPL And Experience')] }); });
+    expect(within(panel).getByRole('status')).toHaveTextContent('RPL draft cancelled.');
+    expect(within(panel).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(location).toBe('/users/20?tab=documents');
+    expect(reviews.fetchOnboardingReviewSlots).toHaveBeenCalledTimes(1);
+    expect(api.fetchEnrolmentBoard).toHaveBeenCalledTimes(1);
+    expect(reviews.prepareOnboardingReview).not.toHaveBeenCalled();
+    expect(reviews.issueOnboardingReview).not.toHaveBeenCalled();
+    reviews.prepareOnboardingReview.mockResolvedValue({ ...slots, reviews: [{ ...slots.reviews[0], eventKey: 'fresh-rpl-draft' }] });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Issue review' }));
+    await waitFor(() => expect(location).toBe('/users/20/reviews/fresh-rpl-draft?admin=1'));
+    expect(reviews.prepareOnboardingReview).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', 'workspace');
+    expect(reviews.issueOnboardingReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and Continue available after cancellation fails', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    reviews.fetchOnboardingReviewSlots.mockResolvedValue({ programme: '', allIssued: false, allCompleted: false,
+      reviews: [{ type: 'workspace', label: 'RPL And Experience', issued: false, draft: true,
+        completed: false, eventKey: 'rpl-draft' }] });
+    reviews.cancelRplReviewDraft.mockRejectedValue(new Error('Could not cancel this RPL draft. Please retry.'));
+    renderBoard('/users/20?tab=documents');
+    const panel = await screen.findByRole('region', { name: 'Review documents' });
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Cancel' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Could not cancel this RPL draft. Please retry.');
+    expect(within(panel).getByText('RPL And Experience in preparation')).toBeVisible();
+    expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(within(panel).getByRole('button', { name: 'Continue' })).toBeVisible();
+    expect(reviews.fetchOnboardingReviewSlots).toHaveBeenCalledTimes(1);
+    expect(location).toBe('/users/20?tab=documents');
+  });
+
+  it('keeps the draft when cancellation confirmation is dismissed and Continue does not modify it', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    reviews.fetchOnboardingReviewSlots.mockResolvedValue({ programme: '', allIssued: false, allCompleted: false,
+      reviews: [{ type: 'workspace', label: 'RPL And Experience', issued: false, draft: true,
+        completed: false, eventKey: 'rpl-draft' }] });
+    renderBoard('/users/20?tab=documents');
+    const panel = await screen.findByRole('region', { name: 'Review documents' });
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Cancel' }));
+    expect(reviews.cancelRplReviewDraft).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+    expect(location).toBe('/users/20/reviews/rpl-draft?admin=1');
+    expect(reviews.prepareOnboardingReview).not.toHaveBeenCalled();
+    expect(reviews.cancelRplReviewDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { issued: false, draft: false, completed: false },
+    { issued: true, draft: false, completed: false },
+    { issued: true, draft: false, completed: true },
+  ])('does not offer Cancel for RPL outside an unissued draft: %j', async state => {
+    reviews.fetchOnboardingReviewSlots.mockResolvedValue({ programme: '', allIssued: false, allCompleted: false,
+      reviews: [{ type: 'workspace', label: 'RPL And Experience', eventKey: 'rpl-review', ...state }] });
+    renderBoard('/users/20?tab=documents');
+    const panel = await screen.findByRole('region', { name: 'Review documents' });
+    await within(panel).findByText(/RPL And Experience/);
+    expect(within(panel).queryByRole('button', { name: 'Refresh from Wizard' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer Cancel to a non-admin viewer', async () => {
+    authState.isAdmin = false;
+    reviews.fetchOnboardingReviewSlots.mockResolvedValue({ programme: '', allIssued: false, allCompleted: false,
+      reviews: [{ type: 'workspace', label: 'RPL And Experience', issued: false, draft: true,
+        completed: false, eventKey: 'rpl-draft' }] });
+    renderBoard('/users/20?tab=documents');
+    const panel = await screen.findByRole('region', { name: 'Review documents' });
+    await within(panel).findByText('RPL And Experience in preparation');
+    expect(within(panel).queryByRole('button', { name: 'Refresh from Wizard' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
   it('shows the same live LMS assignment on the learner profile', async () => {

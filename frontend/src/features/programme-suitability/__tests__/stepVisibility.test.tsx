@@ -16,7 +16,7 @@ vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: vi.fn(async () => ({ resul
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: api.layout, peekWizardLayout: () => undefined }));
-vi.mock('../api', () => ({ getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(),
+vi.mock('../api', () => ({ getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(),
   prefetchAssessmentSecurity: vi.fn(async () => ({ csrfToken: 'synthetic' })), saveAssessment: vi.fn(), saveReview: vi.fn() }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: api.saveModules }));
 

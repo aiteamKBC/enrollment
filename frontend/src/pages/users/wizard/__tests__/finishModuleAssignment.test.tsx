@@ -68,6 +68,6 @@ it('does not acknowledge completion when assignment fails on the server', async 
   fireEvent.click(await screen.findByRole('button', { name: 'Finish test wizard' }));
   await waitFor(() => expect(mock.error).toHaveBeenCalledWith('Could not submit your enrolment', 'Home-cohort modules unavailable'));
   expect(mock.mark).not.toHaveBeenCalled(); expect(mock.success).not.toHaveBeenCalled();
-  expect(mock.save).not.toHaveBeenCalledWith({ submitted: true });
+  expect(mock.save).not.toHaveBeenCalledWith(expect.objectContaining({ submitted: true }));
   expect(screen.queryByText('Left wizard')).not.toBeInTheDocument();
 });

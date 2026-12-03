@@ -12,6 +12,7 @@ from django.db import DatabaseError, transaction
 from learner_api.models import EnrolmentUser, LearnerProfile
 from enrollment_service import lms_readonly
 from .models import Assessment, CohortGroupAllocation, CohortGroupPool
+from .catalog_models import CatalogGroup
 from .programme_identity import CURRICULUM_PROGRAMME_IDS
 from .lms_placement import group_key, label_key, curriculum_programme_id
 from .module_items import is_group
@@ -147,7 +148,8 @@ def result_for(allocation):
 
 
 def choose(context, using='default', lock=False):
-    existing = CohortGroupAllocation.objects.using(using).filter(learner_id=context.learner_id).select_related('pool').first()
+    existing = CohortGroupAllocation.objects.using(using).filter(
+        learner_id=context.learner_id, status='assigned').select_related('pool').first()
     if existing:
         if (existing.learner_kind != context.learner_kind or existing.pool.programme_id != context.programme_id
                 or existing.pool.cohort_id != context.cohort_id or existing.pathway != context.pathway
@@ -163,37 +165,44 @@ def choose(context, using='default', lock=False):
     if any(g['programme_id'] != context.programme_id or g['cohort_id'] != context.cohort_id for g in groups):
         unavailable('group_identity_unresolved', 'LMS groups do not match the saved home cohort.')
     roster = verified_roster(pool, groups)
-    allocations = list(CohortGroupAllocation.objects.using(using).filter(pool_id=pool.pk).values('learner_id', 'group_id', 'seat'))
+    allocations = list(CohortGroupAllocation.objects.using(using).filter(
+        pool_id=pool.pk, status='assigned').values('learner_id', 'group_id', 'seat'))
     owners = [gid for gid, members in roster.items() if context.learner_id in members]
     if context.group_id and owners != [context.group_id]:
         unavailable('memberships_unverified', 'The existing saved group must be reconciled with the verified membership baseline.')
     from .module_schedules import read_all
     candidates = read_all(context.programme_id, context.cohort_id)
-    for number in (1, 2):
-        matches = [g for g in groups if group_key(g['group_name']) == f'g{number}']
-        if len(matches) > 1:
-            unavailable('group_identity_unresolved', 'Duplicate numbered groups require admissions review.')
-        if not matches:
-            # No Group 1 means the normal first-group sequence is unavailable.
-            if number == 1 and not owners:
-                unavailable('group_unavailable', 'A real home-cohort Group 1 is required.')
-            continue
-        group = matches[0]
+    settings_query = CatalogGroup.objects.using(using).filter(
+        cohort__external_id=context.cohort_id, cohort__programme__external_id=context.programme_id,
+        archived_at__isnull=True,
+    ).order_by('pk')
+    if lock:
+        settings_query = settings_query.select_for_update()
+    settings_by_id = {g.external_id: g for g in settings_query if g.external_id}
+    ordered = sorted(groups, key=lambda g: (
+        settings_by_id[g['group_id']].allocation_priority if g['group_id'] in settings_by_id else 1000,
+        group_key(g['group_name']), g['group_id'],
+    ))
+    for group in ordered:
         gid = group['group_id']
+        local = settings_by_id.get(gid)
+        if local and not local.accept_new_learners:
+            continue
+        maximum = local.maximum_capacity if local else 20
         if owners and owners != [gid]:
             continue
         baseline = roster[gid]
         current = [a for a in allocations if a['group_id'] == gid]
         members = set(baseline) | {a['learner_id'] for a in current}
-        if context.learner_id not in members and len(members) >= 20:
+        if context.learner_id not in members and len(members) >= maximum:
             continue
         schedule = complete_bundle(context, group, candidates)
         occupied = set(range(1, len(baseline) + 1)) | {a['seat'] for a in current}
-        seat = baseline.index(context.learner_id) + 1 if context.learner_id in baseline else next((i for i in range(1, 21) if i not in occupied), None)
-        if seat is None or seat > 20:
+        seat = baseline.index(context.learner_id) + 1 if context.learner_id in baseline else next((i for i in range(1, maximum + 1) if i not in occupied), None)
+        if seat is None:
             unavailable('capacity_unavailable', 'The home-cohort group is full and requires admissions review.')
         return None, (pool, group, seat, schedule)
-    unavailable('capacity_unavailable', 'No home-cohort group has a verified place. Group 2 must exist with a complete schedule before further allocations.')
+    unavailable('capacity_unavailable', 'No home-cohort group has a verified place and complete schedule.')
 
 
 def allocate(kind, learner_id, expected_revision, *, using='default', pcp_only=False):

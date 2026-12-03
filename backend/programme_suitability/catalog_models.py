@@ -120,6 +120,10 @@ class CatalogCohort(CatalogRecord):
     epa_period = bounded_integer(0, 3650, null=True, blank=True)
     epa_unit = models.CharField(max_length=10, choices=EpaUnit)
     source_apprenticeship_end_date = models.DateField(null=True, blank=True)
+    reference_group = models.ForeignKey(
+        'CatalogGroup', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='reference_for_cohorts',
+    )
 
     @property
     def effective_training_end_date(self):
@@ -160,12 +164,21 @@ class CatalogGroup(CatalogRecord):
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
     source_status = models.CharField(max_length=40, blank=True)
+    # These settings belong to Enrolment and are never part of an LMS source state.
+    maximum_capacity = models.PositiveIntegerField(default=20, db_default=20)
+    allocation_priority = models.PositiveIntegerField(default=1000, db_default=1000)
+    accept_new_learners = models.BooleanField(default=False, db_default=False)
+    allocation_enabled = models.BooleanField(default=False, db_default=False)
+    occupancy_verified_at = models.DateTimeField(null=True, blank=True)
+    occupancy_verification_evidence = models.TextField(blank=True, db_default='')
+    occupancy_verified_members = models.JSONField(null=True, blank=True)
 
     class Meta(CatalogRecord.Meta):
         ordering = ('name', 'id')
         constraints = CatalogRecord.Meta.constraints + [
             models.CheckConstraint(condition=Q(end_time__gt=F('start_time')), name='catalog_group_time_order'),
             models.CheckConstraint(condition=Q(weekday__gte=1, weekday__lte=7), name='catalog_group_weekday'),
+            models.CheckConstraint(condition=Q(maximum_capacity__gte=1), name='catalog_group_positive_capacity'),
         ]
 
 

@@ -1,5 +1,7 @@
 """Assign home-cohort modules only on explicit wizard Finish; never allocate groups."""
 import math
+import hashlib
+import json
 
 from django.db import connections
 from django.db.models.fields.json import KeyTransform
@@ -11,7 +13,7 @@ from .catalog_models import CatalogDelivery, CatalogGroup
 from .enrolment_catalogue import enabled, programme_for, _saved_cohort
 from .learning_plan_storage import write_plan, FINISH_SOURCE
 from .lms_placement import group_key
-from .models import Assessment
+from .models import Assessment, CohortGroupAllocation
 from .programme_assignment import ProgrammeAssignmentError
 
 
@@ -19,7 +21,7 @@ class FinishModulesError(Exception):
     pass
 
 
-def assign_home_modules(learner_id, using='enrolment'):
+def assign_home_modules(learner_id, using='enrolment', *, require_group=False, allow_reassignment=False):
     """The caller's transaction includes both assignment and submitted status.
 
     Existing plans, including explicitly cleared plans, are preserved. A retry
@@ -55,14 +57,37 @@ def assign_home_modules(learner_id, using='enrolment'):
         raise FinishModulesError(str(error)) from error
     if cohort is None or (profile and profile.cohort_id and profile.cohort_id not in {str(cohort.pk), cohort.external_id}):
         raise FinishModulesError('Your saved home cohort cannot be verified in Programme Structure. Please contact admissions.')
+    current_group_id = None
+    if require_group:
+        allocation = CohortGroupAllocation.objects.using(using).select_for_update().filter(
+            learner_id=learner_id, status='assigned').first()
+        groups = CatalogGroup.objects.using(using).filter(cohort=cohort, archived_at__isnull=True)
+        matches = [group for group in groups if allocation and allocation.group_id in
+                   {str(group.pk), group.external_id}]
+        if len(matches) != 1 or group_key(source.group) != group_key(matches[0].name):
+            raise FinishModulesError('Assign a verified group before creating its module plan.')
+        current_group_id = str(matches[0].pk)
     previous = (row.review or {}).get('wizardModulesAssignment')
+    replacement = False
     if previous:
-        if previous.get('programmeId') != str(programme.pk) or previous.get('cohortId') != str(cohort.pk):
-            raise FinishModulesError('An earlier module assignment belongs to a different placement. Admissions must review it.')
-        return source
+        same = (previous.get('programmeId') == str(programme.pk)
+                and previous.get('cohortId') == str(cohort.pk)
+                and (not require_group or previous.get('groupId') == current_group_id))
+        if same:
+            return source
+        saved = stored_training_plan(source)
+        digest = hashlib.sha256(json.dumps(saved, sort_keys=True, default=str).encode()).hexdigest()
+        replacement = bool(allow_reassignment and previous.get('status') == 'CREATED'
+            and previous.get('planHash') and previous['planHash'] == digest
+            and (not profile or profile.learning_plan == saved))
+        if not replacement:
+            raise FinishModulesError('The saved module plan belongs to another placement or was edited. Admissions must review it.')
     # Preserve every pre-existing assignment, including a deliberate empty list.
     existing = stored_training_plan(source)
-    if existing is not None or get_training_plan(source) or (profile and profile.learning_plan):
+    if require_group and not previous and (existing is not None or get_training_plan(source)
+                                           or (profile and profile.learning_plan)):
+        raise FinishModulesError('An existing module plan needs admissions review before automatic group assignment.')
+    if not replacement and (existing is not None or get_training_plan(source) or (profile and profile.learning_plan)):
         outcome = {'status': 'EXISTING_PLAN_PRESERVED'}
     else:
         groups = list(CatalogGroup.objects.using(using).filter(cohort=cohort, archived_at__isnull=True))
@@ -74,6 +99,8 @@ def assign_home_modules(learner_id, using='enrolment'):
                     bool(names) and group_key(g.name) == group_key(names[0]))]
         if (gid or names) and (len(assigned) != 1 or names and group_key(assigned[0].name) != group_key(names[0])):
             raise FinishModulesError('Your saved group cannot be verified in your home cohort. No group was changed.')
+        if require_group and len(assigned) != 1:
+            raise FinishModulesError('Assign a verified group before creating its module plan.')
         deliveries = CatalogDelivery.objects.using(using).filter(
             group__in=assigned or groups, archived_at__isnull=True,
             module__programme=programme, module__archived_at__isnull=True,
@@ -94,6 +121,8 @@ def assign_home_modules(learner_id, using='enrolment'):
         plan = []
         for module_id, offers in by_module.items():
             delivery = offers[0]
+            if require_group and len({offer.module_revision_id for offer in offers}) != 1:
+                raise FinishModulesError('One group has conflicting pinned revisions for a module. Correct Programme Structure.')
             scheduled = len(offers) == 1
             try:
                 hours = float(delivery.module_revision.source_curriculum.get('planned_otj_hours'))
@@ -120,9 +149,11 @@ def assign_home_modules(learner_id, using='enrolment'):
         # Only the existing linked profile's plan mirror; no placement/status hooks.
         if profile:
             LearnerProfile.objects.using(using).filter(pk=profile.pk).update(learning_plan=plan)
-        outcome = {'status': 'CREATED', 'moduleCount': len(plan)}
+        outcome = {'status': 'CREATED', 'moduleCount': len(plan),
+                   'planHash': hashlib.sha256(json.dumps(plan, sort_keys=True, default=str).encode()).hexdigest()}
     row.review = {**(row.review or {}), 'wizardModulesAssignment': {**outcome,
         'programmeId': str(programme.pk), 'cohortId': str(cohort.pk),
+        'groupId': current_group_id,
         'source': FINISH_SOURCE, 'at': timezone.now().isoformat()}}
     row.save(using=using, update_fields=['review'])
     return source

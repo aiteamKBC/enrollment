@@ -1,14 +1,30 @@
 """Executable test fixture only: disposable SQLite, two connections, no network."""
 import json
+import os
 from pathlib import Path
 import socket
+import shutil
 import sys
-import tempfile
 import threading
 import time
+import uuid
+from contextlib import contextmanager
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+@contextmanager
+def fixture_directory(root):
+    # Windows sandboxed runs cannot open SQLite files in tempfile's 0700 dirs.
+    path = root / f'group-capacity-fixture-{uuid.uuid4().hex}'
+    assert path.resolve().is_relative_to(root.resolve())
+    os.mkdir(path)
+    try:
+        yield str(path)
+    finally:
+        assert path.resolve().is_relative_to(root.resolve())
+        shutil.rmtree(path)
 
 
 def main():
@@ -21,7 +37,7 @@ def main():
     socket.create_connection = socket.socket.connect = socket.socket.connect_ex = refused
     fixture_root = Path(__file__).resolve().parents[2] / '.cache'
     fixture_root.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='group-capacity-fixture-', dir=fixture_root) as directory:
+    with fixture_directory(fixture_root) as directory:
         assert Path(directory).resolve().is_relative_to(fixture_root.resolve())
         settings.DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(Path(directory) / 'capacity.sqlite3'), 'OPTIONS': {'timeout': 2}}}
         import django
@@ -29,9 +45,11 @@ def main():
         from django.db import connection, connections, OperationalError
         from django.utils import timezone
         from programme_suitability.models import Assessment, CohortGroupPool, CohortGroupAllocation
+        from programme_suitability.catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup
         from programme_suitability import group_capacity as capacity
         with connection.schema_editor() as editor:
-            for model in (Assessment, CohortGroupPool, CohortGroupAllocation):
+            for model in (Assessment, CohortGroupPool, CohortGroupAllocation,
+                          CatalogProgramme, CatalogCohort, CatalogGroup):
                 editor.create_model(model)
         pool = CohortGroupPool.objects.create(programme_id=programme_id, cohort_id='home',
             verified_at=timezone.now(), verification_evidence='Disposable fixture', verified_members={'g1': list(range(1, 20)), 'g2': []})

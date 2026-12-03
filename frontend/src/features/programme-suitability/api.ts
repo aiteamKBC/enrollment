@@ -6,6 +6,19 @@ import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 
 const BASE = '/enrolment_api/programme-suitability';
 
+export interface CohortReview {
+  status: 'none' | 'pending' | 'reviewed';
+  current?: { cohortId: string; cohortName: string };
+  previous?: { cohortId: string; cohortName: string };
+  skillsRadarReviewed?: boolean;
+  yourModulesReviewed?: boolean;
+}
+
+export const getCohortReview = (learnerId: string) =>
+  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`);
+export const acknowledgeCohortReview = (learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) =>
+  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+
 const csrf = createCachedResource<{ csrfToken: string }>('suitability-csrf', async () => {
   const response = await fetch('/learner_api/enrollment-csrf/', { credentials: 'include' });
   if (!response.ok) throw new Error('Could not initialise the secure assessment request. Please retry.');

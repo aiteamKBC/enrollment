@@ -429,10 +429,23 @@ def to_board(u):
     # learner_api.models, so a top-level import would be circular.
     from .board_wizard import fmt_date, merge_wizard_sections, record_address, saved_signature
     from programme_suitability.home_cohort import home_cohort_for_board
+    from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
     from enrolment_api.eligibility_link import may_enter_onboarding
 
     home_cohort = home_cohort_for_board(u)
     resolved_home = home_cohort if home_cohort and home_cohort['status'] == 'resolved' else {}
+    placement = None
+    if catalogue_enabled() and str(getattr(u, 'learner_type', '') or 'apprenticeship').casefold() == 'apprenticeship':
+        from programme_suitability.allocation_service import profile_placement
+        placement = profile_placement(u)
+    placement_status = placement['status'] if placement else None
+    placement_group = ({'awaiting_group': 'Awaiting Group Assignment',
+                        'withdrawn': 'No group (withdrawn)',
+                        'review_required': 'Assignment needs review',
+                        'provisional': 'Not assigned yet'}.get(placement_status)
+                       if placement else None)
+    if placement and placement_status == 'assigned':
+        placement_group = placement['group']
 
     enrolled_at, enrolled_by = _split_enrolled(u.enrolled_time_and_user)
     saved_signature_value, saved_signature_date = saved_signature(u.id)
@@ -473,7 +486,8 @@ def to_board(u):
             "email": _s(u.email),
             "phone": _s(u.phone_number),
             "dob": fmt_date(u.date_of_birth),
-            "groupMembership": (resolved_home.get('groupName') or 'Group pending') if resolved_home.get('source') == 'lms' else _s(u.group),
+            "groupMembership": placement_group if placement else (
+                (resolved_home.get('groupName') or 'Group pending') if resolved_home.get('source') == 'lms' else _s(u.group)),
             "signatureUrl": None,
             "hasMandate": False,
             # What the learner already gave on their record (first sign-in, or
@@ -497,7 +511,8 @@ def to_board(u):
         "programme": {
             "type": "Delivery",
             "name": _s(u.programme),
-            "cohort": resolved_home.get('name') or _s(u.cohort),
+            "cohort": placement['cohort'] if placement else resolved_home.get('name') or _s(u.cohort),
+            "allocationStatus": placement_status,
             "homeCohort": home_cohort,
             "status": programme_status(u) or DEFAULT_PROGRAMME_STATUS,
             "onboardingAuthorized": (may_enter_onboarding(u.pk)

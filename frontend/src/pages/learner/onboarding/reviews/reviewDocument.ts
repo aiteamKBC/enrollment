@@ -106,7 +106,7 @@ export function buildRows(data: ReviewFormResponse, questionLabels: Record<strin
     // Older issued snapshots keep their original rendering verbatim.
     if (verifiedBindings && section === 'plr') {
       const plr = (value || {}) as {uln?:string;reportedAttainment?:string;subjectLevels?:Record<string,string>};
-      const uln = data.uln || plr.uln;
+      const uln = data.plrSource === 'wizard' ? data.uln : data.uln || plr.uln;
       if(uln)rows.push({kind:'text',label:'Unique Learner Number (ULN)',value:uln});
       if(plr.reportedAttainment)rows.push({kind:'text',label:'Highest level reported in the ILR',value:plr.reportedAttainment});
       for(const [subject,level] of Object.entries(plr.subjectLevels||{}))rows.push({kind:'text',label:`Calculated level - ${subject}`,value:level});
@@ -142,7 +142,7 @@ export function buildRows(data: ReviewFormResponse, questionLabels: Record<strin
           rows.push({
             kind: 'text',
             label: `${codes}${item.title || item.ksbId}`,
-            value: item.level ? `${item.level}${item.score != null ? verifiedBindings ? ` (${item.score})` : ` (${item.score}/8)` : ''}` : 'Not answered',
+            value: item.level ? `${item.level}${item.score != null ? data.skillsRadarSource === 'wizard' ? ` (${item.score}/${radar.maxScore ?? 9})` : verifiedBindings ? ` (${item.score})` : ` (${item.score}/8)` : ''}` : 'Not answered',
           });
           if (item.note) rows.push({ kind: 'note', text: item.note });
         }

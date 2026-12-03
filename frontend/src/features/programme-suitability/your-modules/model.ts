@@ -12,6 +12,7 @@ export interface YourModulesData {
   selectedProgramme?: string; programmeId?: string; programmeName?: string;
   homeCohort?: { id: string; name: string; start: string; end: string };
   evaluatedOn?: string; requiresModuleSelection?: boolean; modules: AcademicModule[]; offerings?: Offering[];
+  curriculumContext?: 'assigned' | 'existing_membership' | 'common' | 'reference';
   alternativeModules?: AcademicModule[];
 }
 export type Result = 'potential' | 'none' | 'unavailable';

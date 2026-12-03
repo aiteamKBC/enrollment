@@ -107,6 +107,12 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       success('Enrolment submitted', 'Thank you — your enrolment has been sent to the team for review.');
       onDone();
     } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err &&
+          (err.code === 'cohort_changed' || err.code === 'cohort_review_required')) {
+        error('Your cohort has changed', err instanceof Error ? err.message : 'Review Skills Radar and Your Modules for your new cohort.');
+        window.location.assign('/learner/onboarding/skills-radar');
+        return;
+      }
       error('Could not submit your enrolment', err instanceof Error ? err.message : 'Unexpected error');
     }
   };

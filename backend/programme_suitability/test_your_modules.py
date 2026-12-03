@@ -68,15 +68,12 @@ class YourModulesTests(TestCase):
         self.assertEqual(result['version'], 7)
         self.assertEqual(result['source'], 'programme-structure')
 
-    def test_inclusive_first_last_days_earlier_later_cohorts_and_unclipped_end(self):
+    def test_provisional_curriculum_stays_in_selected_cohort(self):
         result = self.data()
         alternatives = [o for o in result['offerings'] if not o['home']]
         self.assertEqual({o['start'] for o in alternatives}, {'2027-01-05', '2028-01-20'})
-        self.assertEqual({o['cohortName'] for o in alternatives}, {self.early.name, self.later.name})
-        self.assertEqual({o['cohortStart'] for o in alternatives}, {'2026-10-01', '2027-06-01'})
-        last = next(o for o in alternatives if o['start'] == '2028-01-20')
-        self.assertEqual(last['end'], '2028-02-16')
-        self.assertTrue(last['extendsWindow'])
+        self.assertEqual(result['curriculumContext'], 'common')
+        self.assertEqual({o['cohortId'] for o in result['offerings'] if o['home']}, {str(self.home.pk)})
 
     def test_before_after_window_and_already_started_excluded(self):
         self.delivery(self.early, '2027-01-04')
@@ -213,8 +210,36 @@ class YourModulesTests(TestCase):
         second = self.delivery(self.home, '2027-04-01')
         self.layout[KEY] = capture_catalogue()
         home = [o for o in self.data()['offerings'] if o['home']]
-        self.assertEqual({o['id'] for o in home}, {str(self.home_delivery.pk), str(second.pk)})
-        self.assertEqual(len({o['groupId'] for o in home}), 2)
+        self.assertEqual(len(home), 1)
+        self.assertIn(home[0]['id'], {str(self.home_delivery.pk), str(second.pk)})
+        self.assertEqual(self.data()['curriculumContext'], 'common')
+
+    def test_separate_equivalent_revisions_share_curriculum_before_group_assignment(self):
+        second = self.delivery(self.home, '2027-04-01')
+        equivalent = CatalogModuleRevision.objects.create(
+            module=self.module, number=2, name=self.module.name, weeks=4, ksbs=[], weekly_topics=[])
+        second.module_revision = equivalent
+        second.save(update_fields=['module_revision'])
+        self.layout[KEY] = capture_catalogue()
+        result = self.data()
+        self.assertEqual(result['status'], 'ready')
+        self.assertEqual(result['curriculumContext'], 'common')
+
+    def test_different_group_revisions_block_new_provisional_curriculum_as_data_issue(self):
+        second = self.delivery(self.home, '2027-04-01')
+        other_revision = CatalogModuleRevision.objects.create(
+            module=self.module, number=2, name=self.module.name, weeks=4, ksbs=[],
+            weekly_topics=[{'week': 1, 'content': 'Changed curriculum'}])
+        second.module_revision = other_revision
+        second.save(update_fields=['module_revision'])
+        self.layout[KEY] = capture_catalogue()
+        self.assessment.review = {'allocationStatus': {'status': 'provisional'}}
+        self.assessment.save(update_fields=['review'])
+        self.assertEqual(self.data()['status'], 'unavailable')
+        self.home.reference_group = second.group
+        self.home.save(update_fields=['reference_group'])
+        result = self.data()
+        self.assertEqual(result['status'], 'unavailable')
 
     def test_current_date_is_evaluated_in_london_including_summer_time(self):
         with patch('programme_suitability.your_modules.timezone.now', return_value=datetime(2027, 6, 30, 23, 30, tzinfo=utc.utc)):

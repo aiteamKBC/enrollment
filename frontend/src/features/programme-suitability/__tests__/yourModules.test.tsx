@@ -4,8 +4,8 @@ import { defaultLayout, layoutForLearner, resolveLayout, visibleSteps } from '@/
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 import { moduleResults, permittedOfferings, type Offering, type YourModulesData } from '../your-modules/model';
 
-const mock = vi.hoisted(() => ({ request: vi.fn(), wizard: {} as any }));
-vi.mock('../api', () => ({ request: mock.request }));
+const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any }));
+vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, acknowledgeCohortReview: mock.acknowledgeReview }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.wizard }));
 import YourModules from '@/pages/users/wizard/steps/YourModules';
 
@@ -21,6 +21,7 @@ const offering = (id: string, moduleId: string, cohortId: string, start: string)
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.cohortReview.mockResolvedValue(null);
   data = { status: 'ready', version: 7, selectedProgramme: 'ME_L4', programmeId: 'programme-uuid',
     programmeName: 'Confirmed programme', homeCohort: { id: 'home', name: 'February 2027', start: '2027-01-05', end: '2028-01-20' },
     evaluatedOn: '2026-11-27', modules: [
@@ -46,6 +47,22 @@ beforeEach(() => {
     retryRadarImpact: vi.fn(), suitability: { state: { selectedProgramme: 'ME_L4', recommendedProgramme: 'MM_L6' } },
     setSection: vi.fn(), saveIlr: vi.fn(), saveModules: vi.fn() };
   mock.request.mockResolvedValue(data);
+});
+
+it('requires an explicit review of the new cohort before Finish can continue', async () => {
+  const marker = { status: 'pending', reason: 'intake_window_closed',
+    previous: { cohortId: 'old', cohortName: 'October 2026' },
+    current: { cohortId: 'home', cohortName: 'February 2027' },
+    skillsRadarReviewed: true, yourModulesReviewed: false };
+  mock.cohortReview.mockResolvedValue(marker);
+  mock.acknowledgeReview.mockResolvedValue({ ...marker, status: 'reviewed', yourModulesReviewed: true });
+  render(<YourModules />);
+  const confirmation = await screen.findByRole('button', { name: 'Confirm Your Modules review' });
+  expect(confirmation).toBeEnabled();
+  expect(screen.getByText(/Your cohort changed from October 2026 to February 2027/)).toBeInTheDocument();
+  fireEvent.click(confirmation);
+  await waitFor(() => expect(mock.acknowledgeReview).toHaveBeenCalledWith('41', 'yourModules', 'home'));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm Your Modules review' })).toBeNull());
 });
 
 it('registers fourteen steps with Your Modules immediately after Skills Radar and before Inclusion', () => {

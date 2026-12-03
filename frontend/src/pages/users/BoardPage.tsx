@@ -68,7 +68,7 @@ async function downloadIlr(document: IlrDocument, learnerId: string) {
   const { givenNames, familyName } = document.learnerDetails;
   renderIlrPdf(document).save(ilrFilename([givenNames, familyName].filter(Boolean).join(' ')));
 }
-import { fetchOnboardingReviewSlots, fetchReviewForm, issuedLabel, issueOnboardingReview, prepareOnboardingReview, type OnboardingReviewSlot, type ReviewFormResponse, type ReviewSignatures } from '@/api/reviewForm';
+import { fetchOnboardingReviewSlots, fetchReviewForm, issuedLabel, issueOnboardingReview, prepareOnboardingReview, cancelRplReviewDraft, type OnboardingReviewSlot, type ReviewFormResponse, type ReviewSignatures } from '@/api/reviewForm';
 import SignReviewModal from '@/pages/learner/onboarding/reviews/SignReviewModal';
 import { downloadReviewPdf } from '@/pages/learner/onboarding/reviews/reviewDocument';
 import { REVIEW_QUESTION_LABELS } from '@/pages/learner/onboarding/reviews/questions';
@@ -76,6 +76,7 @@ import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigati
 import type { LearnerKind } from '@/api/extendedIlr';
 import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportTab';
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
+import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import { fetchEvidence, uploadEvidence, getEvidenceDownloadUrl, deleteEvidence, type EvidenceRecord } from '@/api/evidence';
 import { formatSystemTimestamp } from '@/lib/format';
@@ -148,6 +149,8 @@ function LearnerHeader({
   skillsCoach,
   programme,
   cohort,
+  group,
+  allocationStatus,
   onboardingStatus,
   programmeStatus,
   enrolledAt,
@@ -161,6 +164,8 @@ function LearnerHeader({
   skillsCoach: string;
   programme: string;
   cohort?: string;
+  group?: string;
+  allocationStatus?: EnrolmentBoard['programme']['allocationStatus'];
   onboardingStatus: string;
   programmeStatus: string;
   enrolledAt: string;
@@ -179,7 +184,7 @@ function LearnerHeader({
         </div>
         <div className="ep-hero-facts">
           <div><GraduationCap aria-hidden="true" /><div><span>Programme</span><strong>{programme || '\u2014'}</strong></div></div>
-          <div><Layers aria-hidden="true" /><div><span>Cohort</span><strong>{cohort || '\u2014'}</strong></div></div>
+          <div><Layers aria-hidden="true" /><div><span>{allocationStatus === 'provisional' ? 'Provisional cohort' : 'Cohort'}</span><strong>{cohort || '\u2014'}</strong><span>Group: {group || 'Not assigned'}</span></div></div>
           <div><CalendarDays aria-hidden="true" /><div><span>Enrolment</span><strong>{enrolledAt || '\u2014'}</strong></div></div>
         </div>
       </div>
@@ -1405,6 +1410,7 @@ function SignatureParties({ signatures }: { signatures: ReviewSignatures }) {
  * has signed, with sign-off and the PDF once finished.
  */
 function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; learnerId: string; programme: string }) {
+  const { isAdmin } = useAuth();
   const adminPreview = useAdminDocumentPreview(learnerId);
   const navigate = useNavigate();
   const [reviews, setReviews] = useState<OnboardingReviewSlot[] | null>(null);
@@ -1415,7 +1421,11 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
   const [signing, setSigning] = useState<ReviewFormResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [issueRetry, setIssueRetry] = useState<OnboardingReviewSlot | null>(null);
+  const [cancelMessage, setCancelMessage] = useState<string | null>(null);
+  const cancelRequest = useRef<object | null>(null);
   const [rplDocuments, setRplDocuments] = useState<SuitabilityRplIssuedDocument[]>([]);
+
+  useEffect(() => () => { cancelRequest.current = null; }, [kind, learnerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1444,6 +1454,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
     if (busy) return;
     setBusy(review.type);
     setErr(null);
+    setCancelMessage(null);
     setIssueRetry(review);
     try {
       const prepared = await prepareOnboardingReview(kind, learnerId, review.type);
@@ -1459,6 +1470,31 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
     }
   };
 
+  const cancelDraft = async (review: OnboardingReviewSlot) => {
+    if (busy || cancelRequest.current || !review.eventKey) return;
+    if (!window.confirm('Cancel this RPL draft? Its saved answers will be retained in the cancelled copy. Issue review will start a fresh draft with the latest PLR and Skills Radar from this learner’s Wizard.')) return;
+    const request = {};
+    cancelRequest.current = request;
+    setBusy('cancel-draft');
+    setErr(null);
+    setIssueRetry(null);
+    setCancelMessage(null);
+    try {
+      const result = await cancelRplReviewDraft(kind, learnerId, review.eventKey);
+      if (cancelRequest.current !== request) return;
+      setReviews(result.reviews);
+      setCancelMessage('RPL draft cancelled. Select Issue review to start a fresh draft with the latest Wizard data.');
+    } catch (e) {
+      if (cancelRequest.current !== request) return;
+      setErr(e instanceof Error ? e.message : 'Could not cancel this RPL draft. Please retry.');
+    } finally {
+      if (cancelRequest.current === request) {
+        cancelRequest.current = null;
+        setBusy(null);
+      }
+    }
+  };
+
   return (
     <>
       {adminPreview.dialog}
@@ -1468,6 +1504,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
         <span className="flex flex-wrap items-center gap-2"><button type="button" className={btnSecondary} onClick={() => window.open(document.pdfUrl, '_blank', 'noopener,noreferrer')}>Preview</button><a className={btnSecondary} href={document.pdfUrl} download="Suitability-RPL-Report.pdf">Download</a>{document.signingEnabled && !document.signatures.admin.signed && <ActionLink label="Sign" icon="ri-pen-nib-line" onClick={() => navigate(`/users/${learnerId}?tab=suitability-rpl`)} />}</span>
       </div>)}
       {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}{issueRetry && <button type="button" className={`${btnSecondary} ml-2`} disabled={Boolean(busy)} onClick={() => { void issue(issueRetry); }}>Retry issuing document</button>}</p>}
+      {cancelMessage && <p role="status" className="text-[12px] text-emerald-700 mb-2">{cancelMessage}</p>}
       {reviews === null && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading reviews…</p>}
       {reviews !== null && reviews.length === 0 && <EmptyState text="No enrolment reviews for this learner" />}
       {reviews !== null && reviews.length > 0 && (
@@ -1538,6 +1575,12 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
                 <span className="truncate">{r.label} {r.draft ? (r.completed ? 'ready to issue' : 'in preparation') : 'not issued yet'}</span>
               </span>
               <span className="flex flex-wrap items-center gap-2">
+                {isAdmin && r.type === 'workspace' && r.draft && r.eventKey && (
+                  <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap text-[12px] text-red-600 hover:underline disabled:opacity-50 disabled:cursor-wait" disabled={Boolean(busy)} onClick={() => { void cancelDraft(r); }}>
+                    <i className={busy === 'cancel-draft' ? 'ri-loader-4-line animate-spin' : 'ri-close-circle-line'} aria-hidden="true" />
+                    {busy === 'cancel-draft' ? 'Cancelling…' : 'Cancel'}
+                  </button>
+                )}
                 {r.draft && r.completed && r.eventKey && <ActionLink label="Continue" icon="ri-edit-line" onClick={() => navigate(enrolmentReviewPath(learnerId, r.eventKey!))} />}
               <ActionLink
                 label={busy === r.type ? (r.draft ? 'Issuing…' : 'Preparing…') : r.draft && r.completed ? 'Issue Review' : r.draft ? 'Continue' : 'Issue review'}
@@ -1885,6 +1928,8 @@ function BoardView({
             skillsCoach={board.learnerTeam.skillsCoach?.name || ''}
             programme={board.programme.name}
             cohort={board.programme.cohort}
+            group={board.contact.groupMembership}
+            allocationStatus={board.programme.allocationStatus}
             onboardingStatus={board.programme.onboardingStatus}
             programmeStatus={board.programme.status}
             enrolledAt={board.programme.enrolledAt}
@@ -1974,12 +2019,15 @@ function BoardView({
                     { label: 'Programme', value: board.programme.name, wide: true },
                     { label: 'Type', value: board.programme.type },
                     { label: 'Cohort', value: board.programme.cohort },
+                    { label: 'Group', value: board.contact.groupMembership },
                     { label: 'Cohort start', value: board.programme.startDate },
                     { label: 'Cohort end', value: board.programme.endDate },
                     { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' ') },
                     { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
                     { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
                   ]} />
+                  {isAdmin && <LearnerAllocationControls learnerId={userId}
+                    programmeName={board.programme.name} cohortName={board.programme.cohort} onChanged={onReload} />}
                 </Card>
               </div>
 
@@ -2032,7 +2080,7 @@ function BoardView({
                 <ComplianceDocuments kind="apprenticeship" learnerId={userId} programme={board.programme.name} showContract={isAdmin && contractUiEnabled} />
               </Card>
               <Card title="Review documents" icon={ClipboardList}>
-                <ReviewDocuments kind="apprenticeship" learnerId={userId} programme={board.programme.name} />
+                <ReviewDocuments key={userId} kind="apprenticeship" learnerId={userId} programme={board.programme.name} />
               </Card>
               <Card title="Uploaded documents" icon={FolderOpen} count={board.documents.length}>
                 {/* The store is keyed to a doc-type registry, so the type is

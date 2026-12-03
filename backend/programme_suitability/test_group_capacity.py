@@ -154,7 +154,7 @@ class GroupCapacityTests(TestCase):
         self.allocate()
         record = CohortGroupAllocation.objects.get()
         values = {f.attname: getattr(record, f.attname) for f in record._meta.concrete_fields if f.name not in ('id', 'created_at')}
-        for changes in ({}, {'learner_id': 9991}, {'learner_id': 9991, 'seat': 21}):
+        for changes in ({}, {'learner_id': 9991}, {'learner_id': 9991, 'seat': 0}):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 CohortGroupAllocation.objects.create(**{**values, **changes})
 

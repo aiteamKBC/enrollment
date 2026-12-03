@@ -573,6 +573,15 @@ def _profile_enrolment_board(profile):
 
 
 def _update_profile_from_delivery_payload(profile, payload):
+    from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
+    from programme_suitability.models import Assessment
+    if (catalogue_enabled() and profile.enrolment_id and
+            Assessment.objects.filter(learner_id=profile.enrolment_id,
+                                      selection_confirmed_at__isnull=False).exists() and
+            any(key in payload and str(payload[key] or '').strip() != str(getattr(profile, {
+                'programme': 'programme', 'cohort': 'cohort', 'group': 'group_name',
+            }[key]) or '').strip() for key in ('programme', 'cohort', 'group'))):
+        raise ValidationError('Use the controlled learner allocation action to change a catalogue placement.')
     field_map = {
         "username": "full_name",
         "email": "email",
@@ -1016,6 +1025,53 @@ def enrolment_user_detail(request, pk):
             _check_employer_id(fields, user)
         except ValidationError as exc:
             return _error(str(exc), 400)
+        if (getattr(request, 'learner_self_write', False)
+                and str(fields.get('onboarding_status', '')).strip().casefold() == 'submitted'):
+            from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
+            if catalogue_enabled():
+                from programme_suitability.models import Assessment
+                linked = Assessment.objects.filter(
+                    learner_id=pk, selection_confirmed_at__isnull=False,
+                ).exists()
+                if linked:
+                    if set(fields) != {'onboarding_status'}:
+                        return _error('Save other changes before submitting onboarding.', 400)
+                    if not assign_modules:
+                        return _error('Finish the learner wizard to submit onboarding.', 409)
+                    from programme_suitability.allocation_service import AllocationError, submit_onboarding
+                    from programme_suitability.programme_assignment import ProgrammeAssignmentError
+                    try:
+                        outcome = submit_onboarding(user.pk)
+                        if isinstance(outcome, dict):
+                            if outcome['status'] in {'cohort_changed', 'cohort_review_required'}:
+                                return JsonResponse({'error': 'Your cohort has changed. Review Skills Radar and Your Modules for your new cohort before finishing.',
+                                    'code': outcome['status'], 'cohortReview': outcome}, status=409)
+                            return JsonResponse({'error': 'Your placement needs administrator review before submission.',
+                                'code': outcome['status']}, status=409)
+                        user.refresh_from_db(using='default')
+                        return JsonResponse(to_board(user))
+                    except AllocationError as exc:
+                        return _error(str(exc), 409)
+                    except FinishModulesError as exc:
+                        return _error(str(exc), 409)
+                    except ProgrammeAssignmentError as exc:
+                        return _error(str(exc), 409)
+                    except DatabaseError:
+                        return _error('Could not submit onboarding and verify group allocation. Please retry.', 503)
+        if not getattr(request, 'learner_self_write', False):
+            from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
+            if catalogue_enabled():
+                from programme_suitability.models import Assessment, CohortGroupAllocation
+                linked = Assessment.objects.filter(learner_id=pk,
+                                                   selection_confirmed_at__isnull=False).exists()
+                placement_change = any(key in fields and str(fields[key] or '').strip() !=
+                                       str(getattr(user, key) or '').strip()
+                                       for key in ('programme', 'cohort', 'group'))
+                releasing = (str(fields.get('programme_status', '')).casefold() == 'withdrawn'
+                             and CohortGroupAllocation.objects.filter(
+                                 learner_id=pk, status='assigned').exists())
+                if linked and (placement_change or releasing):
+                    return _error('Use the controlled learner allocation action for placement or withdrawal.', 409)
         try:
             with transaction.atomic(using="enrolment"):
                 if assign_modules:
