@@ -1168,6 +1168,11 @@ def module_shift(request, pk):
         logger.exception("module_shift: lookup failed")
         return _error(f"Database error: {exc}", 502)
 
+    from programme_suitability.approved_plan import edit_blocker
+    blocker = edit_blocker(learner)
+    if blocker:
+        return _error(blocker, 409)
+
     try:
         payload = json.loads(request.body or b"{}")
     except ValueError:

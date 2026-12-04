@@ -606,7 +606,7 @@ def completed_hours_from_progress(progress, components=None):
     return fmt_hours(completed_hours_value_from_progress(progress, components))
 
 
-def replace_training_plan(learner, plan):
+def replace_training_plan(learner, plan, *, using=None):
     """Rebuild the learner's plan_modules/weeks/components mirror.
 
     One insert per level, not one per row. Written row by row this cost a
@@ -615,12 +615,12 @@ def replace_training_plan(learner, plan):
     single learner to a module sat there for several seconds against a remote
     database. The rows written are identical; only the number of trips changed.
     """
-    LearnerTrainingPlanModule.objects.filter(learner=learner).delete()
+    LearnerTrainingPlanModule.objects.using(using).filter(learner=learner).delete()
     modules = list(plan or [])
     if not modules:
         return
 
-    module_rows = LearnerTrainingPlanModule.objects.bulk_create([
+    module_rows = LearnerTrainingPlanModule.objects.using(using).bulk_create([
         LearnerTrainingPlanModule(
             learner=learner,
             position=module_position,
@@ -632,7 +632,7 @@ def replace_training_plan(learner, plan):
     # Postgres hands the ids back from a bulk insert; a backend that cannot has
     # to be asked for them, or the children below have no parent to point at.
     if any(row.pk is None for row in module_rows):
-        module_rows = list(LearnerTrainingPlanModule.objects
+        module_rows = list(LearnerTrainingPlanModule.objects.using(using)
                            .filter(learner=learner).order_by("position", "id"))
 
     week_plan = [
@@ -643,7 +643,7 @@ def replace_training_plan(learner, plan):
     if not week_plan:
         return
 
-    week_rows = LearnerTrainingPlanWeek.objects.bulk_create([
+    week_rows = LearnerTrainingPlanWeek.objects.using(using).bulk_create([
         LearnerTrainingPlanWeek(
             plan_module=module_row,
             position=week_position,
@@ -655,12 +655,12 @@ def replace_training_plan(learner, plan):
     if any(row.pk is None for row in week_rows):
         saved = {
             (row.plan_module_id, row.position): row
-            for row in LearnerTrainingPlanWeek.objects
+            for row in LearnerTrainingPlanWeek.objects.using(using)
             .filter(plan_module__in=module_rows).order_by("plan_module_id", "position", "id")
         }
         week_rows = [saved[(module_row.pk, week_position)] for module_row, week_position, _ in week_plan]
 
-    LearnerTrainingPlanComponent.objects.bulk_create([
+    LearnerTrainingPlanComponent.objects.using(using).bulk_create([
         LearnerTrainingPlanComponent(
             plan_week=week_row,
             position=position,
@@ -952,11 +952,16 @@ def refresh_saved_session_dates(plan):
 
 
 def hydrate_source_training_plan(source):
-    """Persist an expanded plan on the enrolment source when it changed.
-
-    This self-heals learners activated before this expansion existed as well as
-    making every new Active learner immediately able to open their activities.
-    """
+    """Expand legacy plans; preserve the exact assessor-approved pinned plan."""
+    from programme_suitability.approved_plan import state
+    if isinstance(source, EnrolmentUser):
+        approval = state(source.pk)
+        if approval.get('status') == 'awaiting_assessment':
+            return []
+        if approval.get('status') == 'approved':
+            # Activation mirrors the approved pinned plan, not a newer live
+            # catalogue or title-based reconstruction.
+            return get_training_plan(source) or []
     plan = get_training_plan(source)
     # Once a selected module has its week tree, the expensive curriculum
     # expansion has already happened. Re-running it on every learner-detail

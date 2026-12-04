@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LearnerKind } from '@/api/learnerDetail';
-import { calculateRplReview, type RplCalculation, type SuitabilityRplEvidence, type SuitabilityRplReport, type SuitabilityRplSavePayload, type SuitabilityRplState } from '@/api/suitabilityRplReport';
+import { calculateRplReview, type RplCalculation, type SuitabilityRplEvidence, type SuitabilityRplReport, type SuitabilityRplSavePayload } from '@/api/suitabilityRplReport';
 
 type Form = Omit<SuitabilityRplSavePayload, 'revision' | 'finalise'>;
 const box = 'rounded-2xl border border-foreground-200 bg-background-50 p-5';
@@ -9,21 +9,18 @@ const button = 'rounded-lg border border-purple-300 bg-white px-3 py-2 text-sm f
 const show = (value: string | number | null | undefined) => value == null ? 'Not available' : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 2 });
 const money = (value: string | null | undefined) => value == null ? 'Not available' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number(value));
 
-export function RplProposalSummary({ proposal, preview, form, standardModules }: {
-  proposal?: SuitabilityRplEvidence['proposedPlan']; preview?: SuitabilityRplState['proposalPreview']; form: Form;
+export function RplProposalSummary({ proposal, form, standardModules }: {
+  proposal?: SuitabilityRplEvidence['proposedPlan']; form: Form;
   standardModules?: SuitabilityRplEvidence['trainingPlan']['modules'];
 }) {
-  const plan = proposal ?? preview?.proposal;
-  const draft = !proposal && preview?.source === 'development_draft';
-  if (!plan && !preview?.message) return null;
+  const plan = proposal;
+  if (!plan) return null;
   const chosen = form.reductions.filter(row => !standardModules || Number(row.reducedHours) === Number(standardModules.find(module => module.moduleId === row.moduleId)?.plannedHours)).map(row => row.moduleId);
   const mismatch = plan && form.relevantPriorLearning !== null && (form.relevantPriorLearning === false ||
     chosen.length !== form.reductions.length || chosen.length !== plan.state.excludedModuleIds.length || plan.state.excludedModuleIds.some(id => !chosen.includes(id)));
   return <section className="mt-5 rounded-xl border border-purple-200 bg-purple-50 p-4" aria-label="Learner's Proposed Learning Plan">
     <h4 className="font-semibold text-purple-950">Learner's Proposed Learning Plan</h4>
-    <p className="mt-1 text-sm font-medium">{draft ? 'Draft proposal — not submitted' : 'Submitted proposal — advisory'}</p>
-    {draft && <p className="mt-1 text-xs text-amber-900">Development preview only. Excluded from report evidence, AI analysis and issued documents.</p>}
-    {!plan && <p role="status" className="mt-2 text-sm">{preview?.message}</p>}
+    <p className="mt-1 text-sm font-medium">Submitted proposal — advisory</p>
     {plan && <ul className="mt-3 space-y-2 text-sm">{plan.data.modules.map(module => {
       const excluded = plan.state.excludedModuleIds.includes(module.id);
       const fixed = plan.state.fixedModuleIds.includes(module.id);
@@ -31,7 +28,7 @@ export function RplProposalSummary({ proposal, preview, form, standardModules }:
       const delivery = selected ? plan.data.offerings?.find(row => row.id === selected.deliveryId)
         : fixed ? plan.data.offerings?.find(row => row.home && row.moduleId === module.id) : undefined;
       return <li key={module.id}><strong>{module.name}</strong> — {excluded ? 'Proposed exclusion (Potential Prior Learning)' : fixed ? 'Fixed home module' : 'Selected remaining delivery'}
-        {!excluded && <span className="block text-xs text-foreground-600">{delivery ? `${delivery.cohortName} · ${delivery.start} – ${delivery.end}` : 'Delivery not selected'}{delivery && !delivery.home && delivery.equivalence !== 'verified' ? ' · Academic equivalence requires review' : ''}</span>}
+        {!excluded && <span className="block text-xs text-foreground-600">{delivery ? `${delivery.cohortName} · ${delivery.start} – ${delivery.end}` : 'Delivery not selected'}{delivery && !delivery.home ? ' · Alternative cohort curriculum' : ''}</span>}
       </li>;
     })}</ul>}
     {mismatch && <p className="mt-3 text-xs text-amber-900">The assessment exclusions differ from this proposal. These delivery preferences are advisory and are not applied to the assessed or official plan.</p>}
@@ -89,6 +86,7 @@ export function RplPlanReview({ kind, learnerId, evidence, report, form, onChang
   return <>
     <section className={box} aria-label="Standard and proposed learning plans">
       <h3 className="font-heading text-lg font-semibold">{reducing ? 'Module reductions' : 'Standard Training Plan'}</h3>
+      {kind === 'apprenticeship' && report?.status === 'finalised' && report.planApplicationStatus === 'not_applied' && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This assessment is finalised, but its Training Plan has not been applied. Existing assignments are preserved pending controlled reconciliation; do not finalise this report again.</p>}
       <p className="mt-1 text-sm text-foreground-500">Programme Structure · {evidence.trainingPlan.homeCohort?.name} · Frozen curriculum and pricing. Assessment only; official assignments remain unchanged.</p>
       {!evidence.trainingPlan.available && <p role="alert" className="mt-3 text-amber-900">{evidence.trainingPlan.message}</p>}
       {reducing && !proposal && <p className="mt-3 text-sm">No submitted proposal in this report evidence. Record the assessor's decision against the standard modules below.</p>}
@@ -113,7 +111,7 @@ export function RplPlanReview({ kind, learnerId, evidence, report, form, onChang
     </section>
     <section className={box} aria-label="Programme cost adjustment">
       <h3 className="font-heading text-lg font-semibold">Programme cost adjustment</h3>
-      <p className="mt-1 text-xs text-foreground-500">Internal suggested calculation. No ILR, contract or official Training Plan changes are applied.</p>
+      <p className="mt-1 text-xs text-foreground-500">Internal suggested calculation. Financial decisions remain in this report; ILR and contract prices are unchanged. Finalise report applies the reviewed modules for learners awaiting their first approved Training Plan.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">{[['Original programme cost', evidence.trainingPlan.pricing?.originalPrice], ['EPA cost (unchanged)', evidence.trainingPlan.pricing?.epaCost], ['Training cost excluding EPA', calculation?.trainingCost]].map(([title, value]) => <div key={title}><p className="text-xs text-foreground-500">{title}</p><strong>{money(value)}</strong></div>)}</div>
       {!reducing ? <p className="mt-4 text-sm">No financial reduction is applied. The original programme price remains unchanged.</p> : <>
         <p className="mt-3 text-sm">RPL reduction: {show(calculation?.reductionPercentage)}{calculation?.reductionPercentage != null ? '%' : ''}. Suggested reduction: {money(calculation?.suggestedDiscount)}.</p>

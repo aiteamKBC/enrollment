@@ -368,6 +368,7 @@ export interface EnrolmentBoard {
   subscription: { startDate: string; endDate: string; status: string };
   auditTrail: AuditEntry[];
   trainingPlan: TrainingPlan;
+  trainingPlanReview?: { status: 'awaiting_assessment' | 'approved'; reportId?: number; modules?: TrainingPlan } | null;
 }
 
 // ---- Wizard ----

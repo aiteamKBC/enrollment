@@ -21,7 +21,8 @@ export interface YourModulesData {
   alternativeModules?: AcademicModule[];
   proposalContext?: ProposalContext;
   submittedProposal?: YourModulesProposal;
-  proposalStatus?: 'under_review';
+  proposalStatus?: 'under_review' | 'approved';
+  trainingPlanStatus?: 'awaiting_assessment' | 'approved';
 }
 export type Result = 'potential' | 'none' | 'unavailable';
 

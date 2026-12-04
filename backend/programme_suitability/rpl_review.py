@@ -28,10 +28,10 @@ def text(value):
     return format(value, 'f') if value is not None else None
 
 
-def catalogue_baseline(kind, learner_id):
+def catalogue_baseline(kind, learner_id, *, using=None):
     from .your_modules import learner_data
     from .catalog_models import CatalogProgramme, CatalogModuleRevision
-    data = learner_data(kind, learner_id, require_layout=False)
+    data = learner_data(kind, learner_id, require_layout=False, **({'placement_using': using} if using else {}))
     if data['status'] != 'ready':
         return {'available': False, 'source': 'programme_structure', 'modules': [],
                 'plannedHours': None, 'message': data.get('message', 'Catalogue unavailable.'),

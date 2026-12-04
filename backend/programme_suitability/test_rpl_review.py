@@ -9,7 +9,7 @@ import json
 from django.test import SimpleTestCase, TestCase, RequestFactory, override_settings
 
 from .rpl_review import calculate, catalogue_baseline
-from .rpl_report import _save_report, _report_json, ReportInputError, refresh_rpl_evidence, rpl_calculations, _render_draft_preview, _proposal_preview
+from .rpl_report import _save_report, _report_json, ReportInputError, refresh_rpl_evidence, rpl_calculations, _render_draft_preview
 from .test_rpl_report import base_payload, source_snapshot
 
 
@@ -32,54 +32,14 @@ def baseline():
     return snapshot
 
 
-class DevelopmentProposalPreviewTests(SimpleTestCase):
-    def test_submitted_snapshot_has_priority_without_reading_draft(self):
-        submitted = {'saved': {'selections': []}, 'status': 'provisional'}
-        with patch('programme_suitability.rpl_report.ExtendedIlr.objects') as drafts:
-            result = _proposal_preview('apprenticeship', 1, SimpleNamespace(review={'yourModulesProposal': submitted}))
-        self.assertEqual(result, {'source': 'submitted', 'proposal': submitted})
-        drafts.filter.assert_not_called()
-
-    def test_both_debug_and_explicit_flag_are_required(self):
-        for debug, enabled in [(False, False), (False, True), (True, False)]:
-            with self.subTest(debug=debug, enabled=enabled), override_settings(DEBUG=debug, RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED=enabled), patch('programme_suitability.rpl_report.ExtendedIlr.objects') as drafts:
-                self.assertIsNone(_proposal_preview('apprenticeship', 1, None))
-                drafts.filter.assert_not_called()
-
-    @override_settings(DEBUG=True, RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED=True)
-    def test_finalised_report_does_not_read_live_proposals(self):
-        with patch('programme_suitability.rpl_report.ExtendedIlr.objects') as drafts:
-            self.assertIsNone(_proposal_preview('apprenticeship', 1, None, SimpleNamespace(status='finalised')))
-        drafts.filter.assert_not_called()
-
-    @override_settings(DEBUG=True, RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED=True)
-    def test_draft_resolution_reuses_screening_and_validation_without_writes(self):
-        data = {'status': 'ready', 'modules': []}
-        state = {'excludedModuleIds': ['b']}
-        saved = {'contextKey': 'current', 'selections': [], 'complete': False}
-        with patch('programme_suitability.rpl_report.ExtendedIlr.objects') as drafts, patch('programme_suitability.your_modules.learner_data', return_value=data) as resolve, patch('programme_suitability.your_modules_proposal.context', return_value=state) as screen, patch('programme_suitability.your_modules_proposal.validate') as validate:
-            drafts.filter.return_value.values_list.return_value.first.return_value = saved
-            result = _proposal_preview('apprenticeship', 1, None)
-        resolve.assert_called_once_with('apprenticeship', 1, require_layout=False)
-        screen.assert_called_once_with('apprenticeship', 1, data)
-        validate.assert_called_once_with(data, state, saved)
-        self.assertEqual(result['source'], 'development_draft')
-        self.assertEqual(result['proposal']['saved'], saved)
-        self.assertNotIn('submittedAt', result['proposal'])
-        drafts.create.assert_not_called()
-        drafts.update.assert_not_called()
-
-    @override_settings(DEBUG=True, RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED=True)
-    def test_stale_draft_is_not_presented_as_valid_evidence(self):
-        from .your_modules_proposal import ProposalError
-        with patch('programme_suitability.rpl_report.ExtendedIlr.objects') as drafts, patch('programme_suitability.your_modules.learner_data', return_value={'status': 'ready'}), patch('programme_suitability.your_modules_proposal.context', return_value={'excludedModuleIds': ['b']}), patch('programme_suitability.your_modules_proposal.validate', side_effect=ProposalError('Review Your Modules again')):
-            drafts.filter.return_value.values_list.return_value.first.return_value = {'contextKey': 'stale'}
-            result = _proposal_preview('apprenticeship', 1, None)
-        self.assertNotIn('proposal', result)
-        self.assertEqual(result['message'], 'Review Your Modules again')
-
-
 class RplCalculationTests(SimpleTestCase):
+    def test_ai_narrative_rejects_internal_catalogue_and_calculation_field_names(self):
+        from .rpl_report import _validate_rpl_narrative
+        report = SimpleNamespace(relevant_prior_learning=True, reduction_justified=True)
+        for field in ('relevantPriorLearning', 'reductionJustified', 'plannedHours', 'reducedHours', 'remainingHours', 'assessorEvidenceReview', 'suggestedDiscount'):
+            with self.subTest(field=field), self.assertRaisesRegex(ReportInputError, 'technical or internal'):
+                _validate_rpl_narrative(f'The saved {field} is recorded in the assessment.', report, {})
+
     def test_approved_example_keeps_suggestion_unconfirmed(self):
         result = calculate(baseline(), [{'moduleId': 'b', 'reducedHours': '109.99'}])
         self.assertEqual(result['originalHours'], '358.00')
@@ -183,6 +143,53 @@ class RplReviewPersistenceTests(TestCase):
         return base_payload(relevantPriorLearning=True, reductionJustified=True,
                             reductions=[dict(moduleId='b', reducedHours='109.99')], **updates)
 
+    @override_settings(SUITABILITY_RPL_AI_ENABLED=True, OPENAI_API_KEY='synthetic-key')
+    @patch('openai.OpenAI')
+    def test_ai_endpoint_supports_catalogue_calculations_both_outcomes_and_resets_approval(self, provider):
+        from .rpl_report import suitability_rpl_ai
+        provider.return_value.chat.completions.create.return_value = SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps({'justification': 'The supplied evidence requires assessor review before any training change.'})), finish_reason='stop')])
+        saved = None
+        for reducing in (False, True):
+            payload = self.reduction_payload(revision=saved.revision if saved else 0) if reducing else base_payload()
+            saved = self.save(payload)
+            before = deepcopy(saved.source_versions['rplAssessment'])
+            request = RequestFactory().post('/ai/rpl/', '{}', content_type='application/json')
+            request.login_account = self.request.login_account
+            request._dont_enforce_csrf_checks = True
+            with patch('programme_suitability.rpl_report._learner', return_value=self.learner), patch('programme_suitability.rpl_report._programme_assessment', return_value=None), patch('programme_suitability.rpl_report._context', return_value=self.context):
+                result = suitability_rpl_ai(request, 'apprenticeship', 41, 'rpl')
+            self.assertEqual(result.status_code, 200, result.content)
+            saved.refresh_from_db()
+            self.assertIsNone(saved.rpl_reviewed_at)
+            self.assertEqual(saved.status, 'draft')
+            self.assertEqual(saved.source_versions['rplAssessment'], before)
+            prompt = provider.return_value.chat.completions.create.call_args.kwargs['messages'][1]['content']
+            self.assertIn('programme_structure', prompt)
+            self.assertIn('358.00', prompt)
+            if reducing:
+                self.assertIn('109.99', prompt)
+                self.assertIn('1566.90', prompt)
+
+    @override_settings(SUITABILITY_RPL_AI_ENABLED=True, OPENAI_API_KEY='synthetic-key', AZURE_STORAGE_ACCOUNT='', AZURE_STORAGE_KEY='', AZURE_APPROVED_CONTAINER='approved')
+    def test_ai_missing_storage_returns_actionable_503_without_updating_report(self):
+        from .rpl_report import suitability_rpl_ai
+        snapshot = baseline()
+        snapshot['evidence']['cv'] = {'status': 'provided', 'sourceDocuments': [
+            {'id': 'approved-cv', 'kind': 'cv', 'container': 'approved', 'blobName': 'cv.pdf'}]}
+        saved = self.save(base_payload(rplReviewed=False), snapshot)
+        revision = saved.revision
+        request = RequestFactory().post('/ai/rpl/', '{}', content_type='application/json')
+        request.login_account = self.request.login_account
+        request._dont_enforce_csrf_checks = True
+        with patch('programme_suitability.rpl_report._learner', return_value=self.learner), patch('programme_suitability.rpl_report._programme_assessment', return_value=None), patch('programme_suitability.rpl_report._context', return_value=self.context), patch('openai.OpenAI') as provider:
+            result = suitability_rpl_ai(request, 'apprenticeship', 41, 'rpl')
+        self.assertEqual(result.status_code, 503)
+        self.assertIn('AZURE_STORAGE_ACCOUNT', json.loads(result.content)['error'])
+        provider.assert_not_called()
+        saved.refresh_from_db()
+        self.assertEqual(saved.revision, revision)
+
     def test_report_roundtrip_approval_invalidation_and_no_operational_application(self):
         report = self.save(self.reduction_payload())
         review = _report_json(report)['assessmentReview']
@@ -196,6 +203,25 @@ class RplReviewPersistenceTests(TestCase):
         self.assertIsNone(report.rpl_reviewed_at)
         self.assertIsNone(_report_json(report)['assessmentReview']['confirmedDiscount'])
         self.assertFalse(_report_json(report)['assessmentReview']['operationallyApplied'])
+
+    def test_numeric_serialisation_does_not_invalidate_human_rpl_approval(self):
+        payload = self.reduction_payload()
+        payload['reductions'][0]['reducedHours'] = '100.00'
+        report = self.save(payload)
+        # Approve the persisted decision after the initial decision change.
+        payload.update(revision=report.revision)
+        report = self.save(payload)
+        approved_at = report.rpl_reviewed_at
+        self.assertIsNotNone(approved_at)
+        payload.update(revision=report.revision)
+        payload['reductions'][0]['reducedHours'] = 100
+        report = self.save(payload)
+        self.assertIsNotNone(report.rpl_reviewed_at)
+        self.assertEqual(report.rpl_reviewed_by, self.request.login_account.id)
+        payload.update(revision=report.revision)
+        payload['reductions'][0]['reducedHours'] = 99
+        report = self.save(payload)
+        self.assertIsNone(report.rpl_reviewed_at)
 
     def test_finalisation_requires_financial_confirmation_and_is_immutable(self):
         report = self.save(self.reduction_payload())
@@ -256,12 +282,10 @@ class RplReviewPersistenceTests(TestCase):
         self.assertEqual(saved.source_snapshot, source)
         self.assertNotIn('rplAssessment', saved.source_versions)
 
-    @override_settings(DEBUG=True, RPL_DEVELOPMENT_PROPOSAL_PREVIEW_ENABLED=True)
     def test_development_display_payload_cannot_become_finalised_evidence(self):
         preview = {'source': 'development_draft', 'proposal': {'draftOnlyMarker': 'NEVER ISSUE THIS'}}
-        with patch('programme_suitability.rpl_report._proposal_preview', side_effect=AssertionError('Display preview must not feed report persistence')):
-            report = self.save(base_payload(proposalPreview=preview, proposedPlan=preview['proposal']))
-            report = self.save(base_payload(revision=report.revision, finalise=True, proposalPreview=preview))
+        report = self.save(base_payload(proposalPreview=preview, proposedPlan=preview['proposal']))
+        report = self.save(base_payload(revision=report.revision, finalise=True, proposalPreview=preview))
         self.assertEqual(report.status, 'finalised')
         self.assertNotIn('draftOnlyMarker', json.dumps(report.source_snapshot))
         self.assertNotIn('draftOnlyMarker', json.dumps(report.source_versions))
@@ -304,6 +328,6 @@ class RplReviewPersistenceTests(TestCase):
         self.assertIn('248.01 hours', text)
         self.assertIn('30.72%', text)
         self.assertIn('Not confirmed', text)
-        self.assertIn('Report-only assessment', text)
+        self.assertIn('historical report-only assessment', text)
         self.assertNotIn('Under Review', text)  # No submitted proposal in this fixture.
         self.assertNotIn('£4,433.10', text)  # Suggested adjusted price is not a confirmed price.

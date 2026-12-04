@@ -111,6 +111,7 @@ export interface SuitabilityRplReduction {
 
 export interface SuitabilityRplReport {
   id: string;
+  planApplicationStatus?: 'applied' | 'not_applied';
   status: 'draft' | 'finalised';
   reportReference: string;
   reportVersion: number;
@@ -157,7 +158,6 @@ export interface SuitabilityRplReport {
 }
 
 export interface SuitabilityRplState {
-  proposalPreview?: { source: 'submitted' | 'development_draft'; proposal?: SuitabilityRplEvidence['proposedPlan']; message?: string } | null;
   report: SuitabilityRplReport | null;
   evidence: SuitabilityRplEvidence;
   sourceVersions: Record<string, unknown>;
@@ -168,6 +168,7 @@ export interface SuitabilityRplState {
 }
 
 export interface SuitabilityRplSavePayload {
+  confirmReviewedPlan?: boolean;
   revision: number;
   newVersion?: boolean;
   amendmentReason?: string;
@@ -308,9 +309,29 @@ async function readPdf(response: Response): Promise<Blob> {
     try { message = (JSON.parse(text) as { error?: string }).error || message; } catch { /* use status message */ }
     throw new SuitabilityRplRequestError(message, response.status);
   }
-  const blob = await response.blob();
-  if (!blob.type.includes('pdf')) throw new Error('The report service returned an invalid PDF.');
-  return blob;
+  let bytes: Uint8Array<ArrayBuffer>;
+  let expectedHash: string | undefined;
+  if (response.headers.get('Content-Type')?.includes('application/json')) {
+    const data = await response.json();
+    if (data?.kind !== 'suitability-rpl-preview-pdf-v1' || typeof data.pdf !== 'string'
+      || data.pdf.length > 24 * 1024 * 1024 || !Number.isInteger(data.byteLength)
+      || typeof data.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(data.sha256))
+      throw new Error('The report service returned an invalid PDF envelope.');
+    try { bytes = Uint8Array.from(atob(data.pdf), char => char.charCodeAt(0)); }
+    catch { throw new Error('The report service returned invalid PDF encoding.'); }
+    if (bytes.length !== data.byteLength) throw new Error('The report PDF was incomplete. Please retry.');
+    expectedHash = data.sha256;
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-'
+    || !new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 2048))).includes('%%EOF'))
+    throw new Error(`The report service returned an invalid PDF (HTTP ${response.status}, ${bytes.length} bytes).`);
+  if (expectedHash) {
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('');
+    if (hash !== expectedHash) throw new Error('The report PDF integrity check failed. Please retry.');
+  }
+  return new Blob([bytes], { type: 'application/pdf' });
 }
 
 export async function fetchSuitabilityRplReport(kind: LearnerKind, learnerId: string, signal?: AbortSignal) {
@@ -332,12 +353,13 @@ export async function previewSuitabilityRplReport(
   kind: LearnerKind,
   learnerId: string,
   payload: SuitabilityRplSavePayload,
+  previewReport?: { id: string; version: number; revision: number; issueId?: string },
 ) {
   const { csrfToken } = await prefetchAssessmentSecurity();
   return readPdf(await fetch(`${base(kind, learnerId)}preview-pdf/`, {
     method: 'POST', credentials: 'include', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify({ ...payload, previewReport }),
   }));
 }
 

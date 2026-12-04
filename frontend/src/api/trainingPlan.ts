@@ -18,6 +18,14 @@ export interface TrainingPlanModule {
   moduleId: string;
   moduleTitle: string;
   weeks: TrainingPlanWeek[];
+  cohortName?: string;
+  groupName?: string;
+  catalogueModuleId?: string;
+  catalogueRevisionId?: string;
+  catalogueDeliveryId?: string;
+  startDate?: string;
+  endDate?: string;
+  hours?: number | null;
 }
 export type TrainingPlan = TrainingPlanModule[];
 

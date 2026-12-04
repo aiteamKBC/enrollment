@@ -705,7 +705,9 @@ def _serialize(learner):
     programme = _s(learner.programme)
     group = _s(learner.group)
 
-    saved = _saved_modules(learner)
+    from programme_suitability.approved_plan import profile_status, SOURCE
+    approval = profile_status(learner) or {}
+    saved = [] if approval.get('status') == 'awaiting_assessment' else _saved_modules(learner)
     persisted = saved is not None
     if persisted and saved:
         from programme_suitability.module_replacements import resolve_saved_learning_plan
@@ -718,10 +720,10 @@ def _serialize(learner):
             saved = projected
             confirmed_preview = True
     def fixed_academic(entry):
-        return entry.get('assignmentSource') in ACADEMIC_SOURCES and bool(entry.get('academicModuleId'))
+        return entry.get('assignmentSource') in (ACADEMIC_SOURCES | {SOURCE}) and bool(entry.get('academicModuleId'))
     # These are saved academic snapshots, including genuinely unscheduled rows.
     # Never resolve their dates through a programme-wide or namesake catalogue.
-    fixed_only = bool(saved) and all(fixed_academic(m) for m in saved)
+    fixed_only = bool(approval) or bool(saved) and all(fixed_academic(m) for m in saved)
     catalogue = [] if fixed_only else learner_programme_modules(learner)
     by_id = {m["moduleId"]: m for m in catalogue}
 
@@ -781,7 +783,7 @@ def _serialize(learner):
         # Unlike the group preset this also applies to an EMPTY plan: for these
         # learners an empty column means "nothing was ever imported here",
         # not "staff decided this learner is taught nothing".
-        if not any(m.get('assignmentMode') == 'explicit' for m in saved):
+        if not approval and not any(m.get('assignmentMode') == 'explicit' for m in saved):
             planned = {_s(m.get("moduleId")) for m in plan}
             plan = plan + [
                 dict(module, fromAptem=True)
@@ -805,7 +807,7 @@ def _serialize(learner):
     learner_programme_id = next(
         (m["programmeId"] for m in catalogue if m["programmeId"]), "",
     )
-    if fixed_only:
+    if fixed_only and saved:
         learner_programme_id = _s(saved[0].get('programmeId'))
         if all(m.get('assignmentSource') == 'programme_suitability_pcp' for m in saved):
             group = _s(saved[0].get('groupName'))
@@ -893,8 +895,6 @@ def _save_confirmed_preview(request, pk):
 @learner_self_or_staff(kwarg="pk")
 def learning_plan(request, pk):
     """GET the learner's plan (with preset + pickable modules), or PATCH to save."""
-    if request.method == 'POST':
-        return _save_confirmed_preview(request, pk)
     try:
         learner = EnrolmentUser.all_learners.get(pk=pk)
     except EnrolmentUser.DoesNotExist:
@@ -903,6 +903,12 @@ def learning_plan(request, pk):
         logger.exception("learning_plan: lookup failed")
         return _error(f"Database error: {exc}", 502)
 
+    from programme_suitability.approved_plan import edit_blocker
+    blocker = edit_blocker(learner)
+    if request.method != 'GET' and blocker:
+        return _error(blocker, 409)
+    if request.method == 'POST':
+        return _save_confirmed_preview(request, pk)
     if request.method == "GET":
         try:
             return JsonResponse(_serialize(learner))
@@ -1117,6 +1123,9 @@ def _effective_plan_ids(learner, preset_cache, *, saved_plan=...):
     same way, so a module inherited from the group reads as assigned here too
     and the picker cannot contradict the modal.
     """
+    from programme_suitability.approved_plan import state
+    if state(learner.pk).get('status') == 'awaiting_assessment':
+        return []
     saved = stored_training_plan(learner) if saved_plan is ... else saved_plan
     if saved is None:
         return list(_preset_ids_for(learner, preset_cache))
@@ -1138,6 +1147,12 @@ def effective_training_plan(learner, preset_cache=None):
     modules. Module Builder remains authoritative for their live titles, weeks
     and components.
     """
+    from programme_suitability.approved_plan import profile_status
+    approval = profile_status(learner) or {}
+    if approval.get('status') == 'awaiting_assessment':
+        return []
+    if approval.get('status') == 'approved':
+        return stored_training_plan(learner) or []
     saved = stored_training_plan(learner)
     plan = list(saved if saved is not None else (get_training_plan(learner) or []))
     effective_ids = _effective_plan_ids(
@@ -1270,6 +1285,12 @@ def module_learners(request, module_id):
 
     preset_cache = {}
     changed = 0
+    from programme_suitability.approved_plan import edit_blocker
+    for learner in learners:
+        if (str(learner.id) in assigned_ids) != (module_id in _effective_plan_ids(learner, preset_cache)):
+            blocker = edit_blocker(learner)
+            if blocker:
+                return _error(blocker, 409)
     for learner in learners:
         should_have = str(learner.id) in assigned_ids
         saved = _plan_entries(learner)

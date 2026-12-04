@@ -701,6 +701,45 @@ describe('the enrolment board', () => {
     expect(screen.getByRole('region', { name: 'Contact details' })).toBeVisible();
   });
 
+  it('shows pending assessor approval without representing cohort curriculum as assigned', async () => {
+    const board = makeBoard();
+    board.trainingPlanReview = { status: 'awaiting_assessment', modules: [] };
+    board.contact.groupMembership = 'G1';
+    board.programme.homeCohort = { status: 'resolved', source: 'lms', programmeId: 'ME_L4',
+      cohortId: 'home', name: 'Home', layoutVersion: null,
+      lmsModules: [{ id: 'baseline', title: 'Unapproved baseline module', sessions: 1,
+        start: '2027-02-01', end: '2027-03-01' }] };
+    api.fetchEnrolmentBoard.mockResolvedValue(board);
+    renderBoard('/users/20?tab=modules');
+    expect(await screen.findByText('Training Plan Under Review')).toBeVisible();
+    expect(screen.getByText('Your modules will be assigned once your assessor has reviewed and approved your training plan.')).toBeVisible();
+    expect(screen.queryByText('Unapproved baseline module')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Official Training Plan' })).toHaveTextContent('G1');
+  });
+
+  it('shows only the approved persisted delivery plan including its actual cohort and hours', async () => {
+    const board = makeBoard();
+    board.programme.cohort = 'Feb 2027';
+    board.contact.groupMembership = 'G1';
+    board.trainingPlanReview = { status: 'approved', reportId: 12, modules: [{ moduleId: 'approved',
+      moduleTitle: 'Approved delivery', weeks: [], cohortName: 'Alternative cohort', groupName: 'G2',
+      startDate: '2027-06-10', endDate: '2027-09-15', hours: 98.26 }, { moduleId: 'fixed',
+      moduleTitle: 'Fixed home module', weeks: [], cohortName: 'Feb 2027', groupName: 'G1',
+      startDate: '2027-02-01', endDate: '2027-06-20', hours: 138 }] };
+    api.fetchEnrolmentBoard.mockResolvedValue(board);
+    renderBoard('/users/20?tab=modules');
+    expect(await screen.findByText('Approved Training Plan')).toBeVisible();
+    const panel = screen.getByRole('region', { name: 'Official Training Plan' });
+    expect(panel).toHaveTextContent('Alternative cohort');
+    expect(panel).toHaveTextContent('98.26 hours');
+    expect(panel).toHaveTextContent('138 hours');
+    expect(panel).toHaveTextContent('Cohort: Feb 2027');
+    expect(panel).toHaveTextContent('Group: G1');
+    expect(panel.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(panel).toHaveTextContent('2027-06-10');
+    expect(screen.queryByText('Training Plan Under Review')).not.toBeInTheDocument();
+  });
+
   it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as const)('opens Modules directly using only the current learner\'s returned %s assignment', async programmeId => {
     const board = makeBoard();
     board.programme.homeCohort = { status: 'resolved', source: 'lms', programmeId,

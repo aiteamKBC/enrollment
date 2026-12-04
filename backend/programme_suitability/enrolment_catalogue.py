@@ -91,18 +91,29 @@ def programme_modules(row):
     if programme is None:
         from .configuration import ConfigurationError
         raise ConfigurationError('The selected programme is unavailable in Programme Structure. Please contact admissions.')
-    from learner_api.models import EnrolmentUser
-    placement = EnrolmentUser.all_learners.filter(pk=row.learner_id).values('programme', 'cohort').first()
-    cohort_name = None
-    if placement and str(placement['programme'] or '').strip().casefold() == programme.name.strip().casefold():
-        # Display the current saved placement, not a calculated intake or an
-        # older confirmation audit that could predate an Admin edit/clear.
-        cohort_name = str(placement['cohort'] or '').strip() or None
+    from .configuration import ConfigurationError
+    from .your_modules import learner_data
+    from .catalog_models import CatalogDelivery
+    # Use the same confirmed programme, saved cohort and curriculum context as
+    # Your Modules. This is a read only lookup, never group/seat allocation.
+    context = learner_data(row.learner_kind, row.learner_id, require_layout=False)
+    if context['status'] != 'ready':
+        raise ConfigurationError(context['message'])
+    if context['programmeId'] != str(programme.pk):
+        raise ConfigurationError('The confirmed programme differs from the saved curriculum. Please contact admissions.')
+    cohort_name = context['homeCohort']['name']
+    delivery_ids = [offer['id'] for offer in context['offerings'] if offer['home']]
+    deliveries = list(CatalogDelivery.objects.filter(
+        pk__in=delivery_ids, archived_at__isnull=True,
+        group__cohort_id=context['homeCohort']['id'], module__programme=programme,
+    ).select_related('module_revision').order_by('start_date', 'id'))
+    if not deliveries:
+        raise ConfigurationError('No module deliveries are configured for your selected cohort. Please contact admissions.')
     modules = [{
-        'id': str(module.pk), 'title': module.name, 'description': '',
-        'sessions': module.lectures, 'weeks': module.weeks, 'order': index,
+        'id': str(delivery.module_id), 'title': delivery.module_revision.name, 'description': '',
+        'sessions': delivery.module_revision.lectures, 'weeks': delivery.module_revision.weeks, 'order': index,
         'active': True, 'selectable': False, 'isMandatory': False,
-    } for index, module in enumerate(programme.curriculum_modules.filter(archived_at__isnull=True).order_by('name', 'id'))]
+    } for index, delivery in enumerate(deliveries)]
     from .modules_service import published_modules, saved_choices
     # Keep the existing academic snapshot for Skills Radar and historical PCP
     # choices. Only the Step 6 display consumes the new catalogueProgramme.

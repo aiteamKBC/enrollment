@@ -427,7 +427,10 @@ def clone_for_signing(revision):
 def finalize(revision, actor):
     if revision.state != 'draft': raise TemplateError('This revision is already finalized and cannot be changed.')
     if revision.issue.document_key == 'training-plan':
-        from learner_api.training_plan_activities import require_ready, clean_document_presentation
+        from learner_api.models import EnrolmentUser
+        from learner_api.training_plan_activities import require_ready, require_applied_plan, clean_document_presentation
+        learner = EnrolmentUser.all_learners.get(pk=revision.issue.learner_id)
+        require_applied_plan(learner, revision.data.get('activitiesOverview'))
         require_ready(revision.data.get('activitiesOverview'))
         revision.data = clean_document_presentation(revision.data)
     # Serialize issuance with first-issue signing, whose writer locks this row

@@ -83,6 +83,25 @@ def _radar_score(value, maximum):
     return score if isfinite(score) and 1 <= score <= maximum else None
 
 
+def _radar_categories(items):
+    """Group frozen responses, never substitute precomputed summary averages."""
+    categories = {'Knowledge': [], 'Skills': [], 'Behaviours': []}
+    names = {'knowledge': 'Knowledge', 'skill': 'Skills', 'skills': 'Skills',
+             'behaviour': 'Behaviours', 'behaviours': 'Behaviours',
+             'behavior': 'Behaviours', 'behaviors': 'Behaviours'}
+    for item in items:
+        category = names.get(_text(item.get('kind')).casefold())
+        if category:
+            categories[category].append((_text(item.get('code'), str(len(categories[category]) + 1)),
+                                         _radar_score(item.get('score'), 9)))
+    result = []
+    for name, rows in categories.items():
+        scores = [score for _, score in rows if score is not None]
+        result.append({'name': name, 'rows': rows,
+                       'average': sum(scores) / len(scores) if scores else None})
+    return result
+
+
 def render_report(report) -> bytes:
     """Render one draft or finalised report with the approved branded design."""
     from reportlab.lib import colors
@@ -91,8 +110,7 @@ def render_report(report) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.lib.utils import ImageReader, simpleSplit
-    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from reportlab.lib.utils import ImageReader
     from reportlab.platypus import (
         BaseDocTemplate, CondPageBreak, Frame, KeepTogether, LongTable,
         NextPageTemplate, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle,
@@ -173,73 +191,57 @@ def render_report(report) -> bytes:
         ]))
         return [card, Spacer(1, 2.5 * mm)]
 
-    def radar_panels(rows, maximum):
-        height = 89 * mm
-        chart_width = 84 * mm
-        table_x = chart_width + 3.5 * mm
-        table_width = content_width - table_x
-        table_right = content_width - 4 * mm
+    def radar_panels(categories):
+        chart_height, card_height, gap = 65 * mm, 21 * mm, 3 * mm
+        width = (content_width - 2 * gap) / 3
+        height = chart_height + card_height + gap
         drawing = Drawing(content_width, height)
+        for column, category in enumerate(categories):
+            left = column * (width + gap)
+            bottom = card_height + gap
+            drawing.add(Rect(left, bottom, width, chart_height, rx=7, ry=7,
+                             strokeColor=purple_line, strokeWidth=0.6, fillColor=white))
+            drawing.add(String(left + width / 2, height - 8 * mm, category['name'],
+                               fontName='Helvetica-Bold', fontSize=10, fillColor=purple_dark, textAnchor='middle'))
+            rows = category['rows']
+            count = max(3, len(rows))
+            cx, cy, radius = left + width / 2, bottom + 31 * mm, 18 * mm
 
-        def text_at(x, y, value, *, font='Helvetica', size=8, color=ink, anchor='start'):
-            drawing.add(String(x, y, value, fontName=font, fontSize=size, fillColor=color, textAnchor=anchor))
+            def point(index, fraction):
+                angle = pi / 2 - 2 * pi * index / count
+                return cx + cos(angle) * radius * fraction, cy + sin(angle) * radius * fraction
 
-        # The table background and header share the same rounded top corners.
-        drawing.add(Rect(0, 0, chart_width, height, rx=8, ry=8, strokeColor=purple_line, strokeWidth=0.75, fillColor=white))
-        drawing.add(Rect(table_x, 0, table_width, height, rx=8, ry=8, strokeColor=purple_line, strokeWidth=0.75, fillColor=white))
-        header_height = 11.5 * mm
-        drawing.add(Rect(table_x + 0.5, height - header_height, table_width - 1, header_height - 0.5, rx=8, ry=8, strokeColor=None, fillColor=purple_wash))
-        drawing.add(Rect(table_x + 0.5, height - header_height, table_width - 1, 9, strokeColor=None, fillColor=purple_wash))
-        text_at(4.5 * mm, height - 7.5 * mm, 'SKILLS RADAR PREVIEW', font='Helvetica-Bold', size=7.5)
-        text_at(table_x + 4 * mm, height - 7.5 * mm, 'COMPETENCY', font='Helvetica-Bold', size=7.5)
-        text_at(table_right, height - 7.5 * mm, 'SCORE', font='Helvetica-Bold', size=7.5, anchor='end')
-
-        scores = [score for _, score in rows]
-        axis_count = max(3, len(rows))
-        cx, cy, radius = chart_width / 2, height / 2 + mm, 24.5 * mm
-
-        def point(index, fraction):
-            angle = pi / 2 - 2 * pi * index / axis_count
-            return cx + cos(angle) * radius * fraction, cy + sin(angle) * radius * fraction
-
-        def polygon(points, **style):
-            drawing.add(Polygon([coordinate for xy in points for coordinate in xy], **style))
-
-        for index in range(axis_count):
-            drawing.add(Line(cx, cy, *point(index, 1), strokeColor=purple_line, strokeWidth=0.65))
-        for ring in range(1, 6):
-            polygon([point(index, ring / 5) for index in range(axis_count)], fillColor=None, strokeColor=purple_line, strokeWidth=0.65)
-        plotted = [point(index, score / maximum) for index, score in enumerate(scores) if score is not None]
-        if len(plotted) == axis_count:
-            fill = colors.Color(purple.red, purple.green, purple.blue, alpha=0.18)
-            polygon(plotted, fillColor=fill, strokeColor=purple_dark, strokeWidth=2)
-        else:
-            for x, y in plotted:
-                drawing.add(Circle(x, y, 2.4, strokeColor=None, fillColor=purple))
-        if any(score is not None for score in scores):
-            text_at(4.5 * mm, 9 * mm, f'Saved self-assessment scores on a 1-{maximum:g} scale.', size=7.5, color=muted)
-        else:
-            text_at(4.5 * mm, 9 * mm, 'No saved self-assessment scores are available.', size=7.5, color=muted)
-
-        row_height = 12.55 * mm
-        pill_width = 14.5 * mm
-        font_size = 8
-        label_width = table_width - pill_width - 12 * mm
-        for index, (name, score) in enumerate(rows):
-            row_top = height - header_height - index * row_height
-            row_bottom = row_top - row_height
-            if index % 2:
-                drawing.add(Rect(table_x + 1.5, row_bottom, table_width - 3, row_height, strokeColor=None, fillColor=colors.HexColor('#F9F5FC')))
-            drawing.add(Line(table_x + 3 * mm, row_bottom, table_right, row_bottom, strokeColor=purple_line, strokeWidth=0.3))
-            lines = simpleSplit(name, 'Helvetica', font_size, label_width)
-            for line_index, line in enumerate(lines[:2]):
-                suffix = '…' if line_index == 1 and len(lines) > 2 else ''
-                while stringWidth(line + suffix, 'Helvetica', font_size) > label_width:
-                    line, suffix = line[:-1], '…'
-                text_at(table_x + 4 * mm, row_top - row_height / 2 + (3 if len(lines) > 1 else -2.5) - line_index * 9, line + suffix, size=font_size)
-            drawing.add(Rect(table_right - pill_width, row_bottom + (row_height - 8 * mm) / 2, pill_width, 8 * mm, rx=4, ry=4, strokeColor=purple_line, strokeWidth=0.8, fillColor=white))
-            text_at(table_right - pill_width / 2, row_top - row_height / 2 - 2.5,
-                    f'{score:g}/{maximum:g}' if score is not None else 'N/A', font='Helvetica-Bold', anchor='middle')
+            for ring in (3, 6, 9):
+                drawing.add(Polygon([v for i in range(count) for v in point(i, ring / 9)],
+                                    fillColor=None, strokeColor=purple_line, strokeWidth=0.5))
+            for index, (code, score) in enumerate(rows):
+                drawing.add(Line(cx, cy, *point(index, 1), strokeColor=purple_line, strokeWidth=0.4))
+                # Stagger dense labels without omitting any saved response.
+                x, y = point(index, 1.1 + 0.2 * (index % 2) if len(rows) > 24 else 1.17)
+                drawing.add(String(x, y - 2, code, fontName='Helvetica', fontSize=5 if len(rows) > 24 else 6,
+                                   fillColor=muted, textAnchor='middle'))
+            points = [point(i, score / 9) if score is not None else None
+                      for i, (_, score) in enumerate(rows)]
+            if len(points) >= 3 and all(xy is not None for xy in points):
+                drawing.add(Polygon([v for xy in points for v in xy],
+                                    fillColor=colors.Color(purple.red, purple.green, purple.blue, alpha=0.18),
+                                    strokeColor=purple, strokeWidth=1.4))
+            # Missing answers have no plotted point and never become zero.
+            for xy in points:
+                if xy is not None:
+                    drawing.add(Circle(*xy, 1.8, fillColor=purple_dark, strokeColor=white, strokeWidth=0.4))
+            answered = sum(score is not None for _, score in rows)
+            drawing.add(String(cx, bottom + 5 * mm,
+                               f'{answered} saved responses' if answered else 'No saved scores',
+                               fontName='Helvetica', fontSize=7, fillColor=muted, textAnchor='middle'))
+            drawing.add(Rect(left, 0, width, card_height, rx=7, ry=7,
+                             strokeColor=purple_line, strokeWidth=0.6, fillColor=purple_wash))
+            drawing.add(String(cx, card_height - 6 * mm, category['name'] + ' average',
+                               fontName='Helvetica', fontSize=8, fillColor=purple_dark, textAnchor='middle'))
+            average = category['average']
+            drawing.add(String(cx, 5 * mm, f'{average:.1f}/9' if average is not None else 'Not available',
+                               fontName='Helvetica-Bold', fontSize=16 if average is not None else 10,
+                               fillColor=purple_dark, textAnchor='middle'))
         return drawing
 
     status = _text(getattr(report, 'status', 'draft'), 'draft').upper()
@@ -327,24 +329,20 @@ def render_report(report) -> bytes:
         labels = [(option.get('label') or option.get('id')) if isinstance(option, dict) else option for option in selected]
         suitability_rows.append((item.get('group') or item.get('question') or 'Programme suitability', labels))
     story += [data_table(('GROUP / QUESTION', 'SAVED ANSWERS'), suitability_rows or [('Programme suitability', 'No saved selection')], [68 * mm, 106 * mm]), Spacer(1, 2.5 * mm)]
-    story += narrative('Approved programme suitability justification', getattr(report, 'suitability_justification', ''), 'Awaiting assessor approval') if getattr(report, 'suitability_reviewed_at', None) else narrative('Programme suitability justification', '', 'Awaiting assessor approval')
+    story += narrative('Approved programme suitability justification', getattr(report, 'suitability_justification', ''), 'Awaiting assessor approval') if getattr(report, 'suitability_reviewed_at', None) else narrative('Programme suitability justification - draft, awaiting assessor approval' if status == 'DRAFT' else 'Programme suitability justification', getattr(report, 'suitability_justification', '') if status == 'DRAFT' else '', 'Awaiting assessor approval')
 
-    scale = _radar_score(skills.get('scaleMaximum'), float('inf')) or 9
-    summaries = [item for item in _safe_list(skills.get('summary')) if isinstance(item, dict)]
+    scale = 9
     items = [item for item in _safe_list(skills.get('items')) if isinstance(item, dict)]
-    radar_rows = [
-        (' - '.join(filter(None, (_text(item.get('code')), _text(item.get('description'))))) or _text(item.get('id'), 'Saved assessment item'),
-         _radar_score(item.get('score'), scale))
-        for item in items[:6]
-    ] if items else [
-        (_text(item.get('label'), 'Saved category'), _radar_score(item.get('score'), scale)) for item in summaries[:6]
-    ]
-    if not radar_rows:
-        radar_rows = [(category, None) for category in ('Knowledge', 'Skills', 'Behaviours')]
-    story += [NextPageTemplate('Skills Radar'), PageBreak(), section(4, SECTION_TITLES[3], 'Automatic values'), radar_panels(radar_rows, scale), Spacer(1, 3.5 * mm)]
-    story += [p('Skills Radar is initial evidence only. It does not independently prove prior learning.', small)]
-    if len(items) > len(radar_rows):
-        story += [p('The preview shows the first six saved items. All saved items are listed below the evidence.', small)]
+    story += [NextPageTemplate('Skills Radar'), PageBreak(), section(4, SECTION_TITLES[3], 'Saved self-assessment'),
+              radar_panels(_radar_categories(items)), Spacer(1, 3.5 * mm)]
+    story += [p('Scores are saved self-assessment scores on a 1–9 scale. Charts summarise saved responses by category; '
+                'the detailed competency table appears below. This is initial evidence, not independent proof of prior learning.', small),
+              Spacer(1, 3 * mm)]
+    if items:
+        story += [data_table(('KSB', 'SAVED ASSESSMENT ITEM', 'SCORE / 9'), [
+            (item.get('code') or item.get('id'), item.get('description'),
+             item.get('score') if _radar_score(item.get('score'), scale) is not None else 'Not answered') for item in items
+        ], [24 * mm, 118 * mm, 32 * mm])]
 
     story += [section(5, SECTION_TITLES[4], 'Available sources')]
     cv = _safe_dict(evidence.get('cv')); qualifications = _safe_dict(evidence.get('qualifications')); plr = _safe_dict(evidence.get('plr'))
@@ -360,17 +358,6 @@ def render_report(report) -> bytes:
     else:
         story += narrative('Qualifications', qualifications.get('status'), 'Not provided')
     story += narrative('Personal Learning Record (PLR)', plr.get('message') or plr.get('status'), 'Not available')
-
-    if summaries:
-        story += [data_table(('SKILLS RADAR CATEGORY', f'AVERAGE / {scale:g}', 'ANSWERED'), [
-            (item.get('label'), item.get('score') if _radar_score(item.get('score'), scale) is not None else 'N/A',
-             f"{item.get('answered', 0)}/{item.get('total', 0)}") for item in summaries
-        ], [84 * mm, 44 * mm, 46 * mm]), Spacer(1, 2.5 * mm)]
-    if items:
-        story += [data_table(('KSB', 'SAVED ASSESSMENT ITEM', f'SCORE / {scale:g}'), [
-            (item.get('code') or item.get('id'), item.get('description'),
-             item.get('score') if _radar_score(item.get('score'), scale) is not None else 'Not answered') for item in items
-        ], [24 * mm, 118 * mm, 32 * mm])]
 
     relevant = getattr(report, 'relevant_prior_learning', None)
     justified = getattr(report, 'reduction_justified', None)
@@ -409,7 +396,7 @@ def render_report(report) -> bytes:
     if relevant is True and justified is False:
         reason_heading = 'Reason no training reduction was approved' if finalised else 'Reason no training reduction is proposed'
         story += narrative(reason_heading, getattr(report, 'no_reduction_reason', ''), 'Not recorded')
-    story += narrative('Approved RPL assessment justification', getattr(report, 'rpl_justification', ''), 'Awaiting assessor approval') if getattr(report, 'rpl_reviewed_at', None) else narrative('RPL assessment justification', '', 'Awaiting assessor approval')
+    story += narrative('Approved RPL assessment justification', getattr(report, 'rpl_justification', ''), 'Awaiting assessor approval') if getattr(report, 'rpl_reviewed_at', None) else narrative('RPL assessment justification - draft, awaiting assessor approval' if status == 'DRAFT' else 'RPL assessment justification', getattr(report, 'rpl_justification', '') if status == 'DRAFT' else '', 'Awaiting assessor approval')
     if reduction:
         reduction_rows = []
         for row in rows:
@@ -420,7 +407,10 @@ def render_report(report) -> bytes:
 
     review = _safe_dict(_safe_dict(getattr(report, 'source_versions', {})).get('rplAssessment'))
     if review:
-        story += narrative('Assessment scope', 'Report-only assessment. ' + ('The learner proposal remains Under Review. ' if snapshot.get('proposedPlan') else '') + 'Official assignments, Training Plan, ILR and contract prices have not been changed.')
+        applied = (getattr(report, 'source_versions', {}) or {}).get('planApplication')
+        story += narrative('Assessment scope',
+            ('The approved official Training Plan was applied on ' + applied['at'] + '. Assigned training: ' + applied['assignedHours'] + ' hours. ILR and contract prices have not been changed.')
+            if applied else 'Draft or historical report-only assessment. Official assignments have not been changed by this report. Finalisation of a new learner assessment requires a valid home placement and reviewed curriculum. ILR and contract prices remain unchanged.')
         story += [data_table(('STANDARD MODULE', 'ORIGINAL HOURS', 'DURATION'), [
             (m['title'], _hours(m.get('plannedHours')), f"{m['durationWeeks']} weeks" if m.get('durationWeeks') is not None else 'Not available')
             for m in training.get('modules', [])], [100 * mm, 40 * mm, 34 * mm])]
@@ -441,15 +431,15 @@ def render_report(report) -> bytes:
             ('EPA cost - unchanged', currency(review.get('epaCost'))),
             ('Training cost excluding EPA', currency(review.get('trainingCost'))),
             ('Suggested reduction - not an approval', currency(review.get('suggestedDiscount'))),
-            ('Assessor-confirmed reduction', currency(review.get('confirmedDiscount'))),
-            ('Adjusted price - report only', currency(review.get('adjustedPrice'))),
+            ('No RPL financial reduction' if no_reduction else 'Assessor-confirmed reduction', currency('0' if no_reduction else review.get('confirmedDiscount'))),
+            ('Programme price - unchanged' if no_reduction else 'Adjusted price - report only', currency(review.get('originalPrice') if no_reduction else review.get('adjustedPrice'))),
         ], [110 * mm, 64 * mm])]
         story += narrative('Financial adjustment reason', review.get('financialReason'), 'No manual override reason recorded')
         story += narrative('Financial review', f"{review.get('financialReviewedBy') or 'Not yet saved/confirmed'} · {review.get('financialReviewedAt') or ''}")
         if review.get('selectedDeliveries'):
-            story += [data_table(('ASSESSED DELIVERY', 'COHORT / DATES', 'EQUIVALENCE'), [
+            story += [data_table(('ASSESSED DELIVERY', 'COHORT / DATES', 'APPROVAL' if applied else 'EQUIVALENCE'), [
                 (next((m['title'] for m in training.get('modules', []) if m['moduleId'] == (o.get('requiredModuleId') or o.get('academicModuleId') or o['moduleId'])), o['moduleId']),
-                 f"{o['cohortName']} / {o['start']} - {o['end']}", o.get('equivalence', 'unverified'))
+                 f"{o['cohortName']} / {o['start']} - {o['end']}", 'Finalise approved' if applied else o.get('equivalence', 'unverified'))
                 for o in review['selectedDeliveries']], [65 * mm, 79 * mm, 30 * mm])]
         story += narrative('Financial policy', 'Internal suggested calculation only; apprenticeship funding compliance and operational financial application require a separate review.')
     story += [CondPageBreak(34 * mm), section(7, SECTION_TITLES[6], 'Final assessment')]

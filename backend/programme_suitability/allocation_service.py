@@ -418,7 +418,8 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
                                       reason='Existing membership is protected.', using=using)
             _review(row, 'review_required', cohort, using=using, reason='existing_membership')
             return allocation
-        if len(members) >= group.maximum_capacity:
+        from .approved_plan import capacity_load
+        if capacity_load(group, members, using) >= group.maximum_capacity:
             continue
         seat = next(i for i in range(1, group.maximum_capacity + 1) if i not in taken)
         allocation = _write_state(row, source, pool, 'assigned', group, seat, offerings,
@@ -444,7 +445,7 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
 
 @transaction.atomic(using='default')
 def submit_onboarding(learner_id, *, today=None):
-    """Revalidate intake, then allocate, assign modules and submit atomically."""
+    """Revalidate intake, allocate home placement and submit for assessor review."""
     row = Assessment.objects.using('default').select_for_update().filter(learner_id=learner_id).first()
     if row is not None:
         assignment_database(row)
@@ -489,6 +490,10 @@ def submit_onboarding(learner_id, *, today=None):
     if marker.get('status') == 'pending':
         return {**marker, 'status': 'cohort_review_required'}
     _cohort_academic_signature(cohort)
+    from .learning_plan_storage import protected_plan
+    if protected_plan(source, list(LearnerProfile.objects.using('default').filter(enrolment_id=source.pk))):
+        from .wizard_finish import FinishModulesError
+        raise FinishModulesError('An existing module plan needs admissions review before automatic group assignment.')
     from .your_modules_proposal import ProposalError, for_finish
     try:
         module_proposal = for_finish(learner_id)
@@ -497,9 +502,8 @@ def submit_onboarding(learner_id, *, today=None):
     allocation = _assign(row, source, cohort, actor='learner-onboarding', reason='Onboarding submitted')
     if allocation.status == 'review_required':
         return {'status': 'review_required', 'reason': 'allocation_requires_review'}
-    if allocation.status == 'assigned':
-        from .wizard_finish import assign_home_modules
-        assign_home_modules(learner_id, using='default', require_group=True)
+    from .approved_plan import defer
+    defer(row, source)
     source.onboarding_status = 'Submitted'
     source.save(using='default', update_fields=['onboarding_status'])
     row.refresh_from_db(using='default')
@@ -564,7 +568,11 @@ def manual_change(learner_id, cohort_id, group_id, *, actor, reason):
     if existing is not None and not existing.managed_by_auto_allocation:
         _fail('historical_assignment_protected', 'Existing assignments cannot be changed through the new allocation workflow.')
     review = row.review if row and isinstance(row.review, dict) else {}
-    if existing is None and (review.get('allocationStatus') or {}).get('status') != 'review_required':
+    if (review.get('trainingPlanApproval') or {}).get('status') == 'approved':
+        _fail('approved_plan_protected', 'Reconcile the approved Training Plan before changing its home placement.')
+    awaiting_assessment = ((review.get('trainingPlanApproval') or {}).get('status') == 'awaiting_assessment'
+                           and str(source.onboarding_status or '').casefold() in {'submitted', 'completed'})
+    if existing is None and (review.get('allocationStatus') or {}).get('status') != 'review_required' and not awaiting_assessment:
         _fail('forward_only', 'Manual allocation is available after a new onboarding allocation review.')
     if existing is None and (str(source.group or '').strip() or LearnerProfile.objects.using('default').filter(
             enrolment_id=learner_id).exclude(group_id__isnull=True).exclude(group_id='').exists()):
@@ -633,6 +641,11 @@ def release(learner_id, *, actor, reason):
         row = Assessment.objects.using('default').filter(learner_id=learner_id).first()
         allocation = _write_state(row, source, allocation.pool, 'withdrawn',
                                   actor=actor, reason=reason)
+        if row and (row.review or {}).get('trainingPlanApproval'):
+            marker = row.review['trainingPlanApproval']
+            row.review = {**row.review, 'trainingPlanApproval': {
+                **marker, 'reservationsReleasedAt': timezone.now().isoformat()}}
+            row.save(using='default', update_fields=['review'])
     if source.group:
         source.group = ''
         source.save(using='default', update_fields=['group'])
@@ -773,7 +786,8 @@ def group_availability(group, *, using='default'):
         return {'assigned': None, 'available': None, 'status': 'Occupancy unverified',
                 'maximumCapacity': group.maximum_capacity, 'acceptNewLearners': group.accept_new_learners,
                 'allocationPriority': group.allocation_priority, 'allocationEnabled': group.allocation_enabled}
-    occupied = len(members)
+    from .approved_plan import capacity_load
+    occupied = capacity_load(group, members, using)
     available = max(0, group.maximum_capacity - occupied)
     return {'assigned': occupied, 'available': available,
             'status': 'Inactive' if not group.allocation_enabled else

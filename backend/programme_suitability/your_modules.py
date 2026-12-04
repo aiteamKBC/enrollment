@@ -90,7 +90,7 @@ def published_layout(kind, learner_id):
     return (current[0], current[1]) if current else (None, None)
 
 
-def learner_data(kind, learner_id, today=None, *, require_layout=True):
+def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None):
     row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
         programme_definitions=KeyTransform('programmes', 'configuration'),
     ).only('selected_programme', 'selection_confirmed_at').first()
@@ -121,12 +121,12 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True):
         cohorts=[dict(id=str(c.pk), name=c.name, externalId=c.external_id,
                       start=c.start_date.isoformat(), end=c.effective_training_end_date.isoformat())
                  for c in CatalogCohort.objects.filter(programme=selected, archived_at__isnull=True)])
-    learner = EnrolmentUser.all_learners.filter(pk=learner_id).values('programme', 'cohort').first()
+    learner = EnrolmentUser.all_learners.using(placement_using).filter(pk=learner_id).values('programme', 'cohort').first()
     if not learner or not str(learner['cohort'] or '').strip():
         return unavailable('Your permanent home cohort has not been saved. Please contact admissions.', version)
     # Current saved placement wins over any older assignment audit. Exact scoped
     # labels are supported for legacy records, never interpreted as dates.
-    profiles = list(LearnerProfile.objects.filter(enrolment_id=learner_id).only('programme_id', 'cohort_id'))
+    profiles = list(LearnerProfile.objects.using(placement_using).filter(enrolment_id=learner_id).only('programme_id', 'cohort_id'))
     profile = profiles[0] if len(profiles) == 1 else None
     if (profile and profile.programme_id and str(profile.programme_id) not in
             (programme['id'], programme.get('externalId'))):
@@ -288,9 +288,10 @@ def your_modules(request, kind, learner_id):
         submitted = review.get('yourModulesProposal')
         if review.get('learnerFinishCompleted') and isinstance(submitted, dict) and submitted.get('data') and submitted.get('saved'):
             data = {**submitted['data'], 'proposalContext': submitted['state'],
-                    'submittedProposal': submitted['saved'], 'proposalStatus': 'under_review'}
+                    'submittedProposal': submitted['saved'], 'proposalStatus': 'approved' if submitted.get('status') == 'assessed' else 'under_review'}
         else:
             data = learner_data(kind, learner_id)
+        data['trainingPlanStatus'] = (review.get('trainingPlanApproval') or {}).get('status')
         if data['status'] == 'ready' and not data.get('submittedProposal'):
             from .your_modules_proposal import context
             data['proposalContext'] = context(kind, learner_id, data)

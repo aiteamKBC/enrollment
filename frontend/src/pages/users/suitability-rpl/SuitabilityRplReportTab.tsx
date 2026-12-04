@@ -111,13 +111,13 @@ function ErrorMessage({ children }: { children: string }) {
   return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{children}</p>;
 }
 
-export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
+export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinalised }: {
   kind: LearnerKind;
   learnerId: string;
   learnerName: string;
+  onFinalised?: () => void;
 }) {
   const [evidence, setEvidence] = useState<SuitabilityRplEvidence | null>(null);
-  const [proposalPreview, setProposalPreview] = useState<SuitabilityRplState['proposalPreview']>(null);
   const [report, setReport] = useState<SuitabilityRplReport | null>(null);
   const [form, setForm] = useState<FormState>(initialForm);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -145,12 +145,10 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
     setError('');
     setContextError(null);
     setIssuedDocuments([]);
-    setProposalPreview(null);
     try {
       const state = await fetchSuitabilityRplReport(kind, learnerId, signal);
       if (sequence !== loadSequence.current || signal?.aborted) return;
       setEvidence(state.report?.sourceSnapshot || state.evidence);
-      setProposalPreview(state.proposalPreview);
       setReport(state.report);
       setForm({ ...formFromReport(state.report), baselineHash: state.sourceVersions?.catalogueBaselineHash as string | undefined });
       setAiEnabled(state.aiEnabled);
@@ -250,7 +248,20 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
 
   const save = async (finalise = false) => {
     if (locked) return;
-    if (finalise && !window.confirm('Finalise this report? Its approved snapshot and assessment will become read-only.')) return;
+    if (finalise) {
+      const modules = evidence?.trainingPlan.modules || [];
+      const reducing = form.relevantPriorLearning && form.reductionJustified;
+      const excluded = reducing ? form.reductions.filter(row => Number(row.reducedHours) === Number(modules.find(m => m.moduleId === row.moduleId)?.plannedHours)).map(row => row.moduleId) : [];
+      const proposal = evidence?.proposedPlan;
+      const differs = reducing && proposal && (excluded.length !== proposal.state.excludedModuleIds.length || proposal.state.excludedModuleIds.some(id => !excluded.includes(id)));
+      const selections = reducing ? (form.deliverySelections?.length ? form.deliverySelections : !differs ? proposal?.saved.selections || [] : []) : [];
+      const summary = modules.filter(m => !excluded.includes(m.moduleId)).map(module => {
+        const selected = selections.find(item => item.moduleId === module.moduleId);
+        const delivery = evidence?.trainingPlan.deliveries?.find(item => item.id === (selected?.deliveryId || module.deliveryId));
+        return `${module.title}: ${delivery ? `${delivery.cohortName} (${delivery.start} to ${delivery.end})` : 'home-group delivery'}`;
+      }).join('\n');
+      if (!window.confirm(`Finalise this report and approve the reviewed Training Plan?\n\n${differs ? 'The exclusions differ from the learner proposal. Confirm these remaining deliveries explicitly:\n' : ''}${summary || 'No modules remain after full approved reductions.'}\n\nFor learners awaiting their first plan, these assignments will be applied. Existing historical plans will not be replaced. The report becomes read-only.`)) return;
+    }
     setWorking(finalise ? 'finalise' : 'save');
     setError('');
     setNotice('');
@@ -260,9 +271,11 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
         ...form,
         revision: report?.revision || 0,
         finalise,
+        confirmReviewedPlan: finalise,
       });
       if (sequence !== loadSequence.current) return;
       applySavedReport(result);
+      if (finalise) onFinalised?.();
       setNotice(finalise ? 'Report finalised. The approved snapshot is now locked.' : 'Draft saved.');
       await refreshSigningStatus(sequence);
     } catch (cause) {
@@ -272,6 +285,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
           const state = await fetchSuitabilityRplReport(kind, learnerId);
           if (sequence !== loadSequence.current) return;
           if (state.report?.status === 'finalised') {
+            onFinalised?.();
             applySavedReport({ ...state, report: state.report });
             setNotice('Report finalised. The approved snapshot is now locked.');
             await refreshSigningStatus(sequence);
@@ -306,12 +320,13 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
   };
 
   const generate = async (type: 'suitability' | 'rpl') => {
+    if (locked || working) return;
     setWorking(`ai-${type}`);
     setError('');
     setNotice('');
     try {
-      if (!report) {
-        const result = await saveSuitabilityRplReport(kind, learnerId, { ...form, revision: 0, finalise: false });
+      if (!report || type === 'rpl') {
+        const result = await saveSuitabilityRplReport(kind, learnerId, { ...form, revision: report?.revision || 0, finalise: false });
         applySavedReport(result);
       }
       const result = await generateSuitabilityRplJustification(kind, learnerId, type);
@@ -363,23 +378,29 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
     finalise: false,
   }), [form, report?.revision]);
 
-  const openPdf = (blob: Blob) => {
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank', 'noopener,noreferrer');
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
+  const previewBinding = report ? { id: report.id, version: report.reportVersion,
+    revision: report.revision, issueId: currentIssued?.issueId } : undefined;
 
   const preview = async () => {
-    if (currentIssued) {
-      window.open(currentIssued.pdfUrl, '_blank', 'noopener,noreferrer');
-      setPreviewedIssueId(currentIssued.issueId);
+    // Open synchronously during the click: opening after the API await loses
+    // browser user activation and may be blocked despite a successful PDF response.
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      setError('Allow pop-ups to preview the PDF, or use Download PDF.');
       return;
     }
+    tab.opener = null;
     setWorking('preview');
     setError('');
     try {
-      openPdf(await previewSuitabilityRplReport(kind, learnerId, pdfPayload()));
+      const blob = await previewSuitabilityRplReport(kind, learnerId, pdfPayload(), previewBinding);
+      if (tab.closed) return;
+      const url = URL.createObjectURL(blob);
+      tab.location.replace(url);
+      if (currentIssued) setPreviewedIssueId(currentIssued.issueId);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
+      tab.close();
       setError(cause instanceof Error ? cause.message : 'Could not prepare the report preview.');
     } finally { setWorking(null); }
   };
@@ -388,7 +409,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
     setWorking('download');
     setError('');
     try {
-      const blob = await previewSuitabilityRplReport(kind, learnerId, pdfPayload());
+      const blob = await previewSuitabilityRplReport(kind, learnerId, pdfPayload(), previewBinding);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -512,7 +533,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
           {signingIssue && currentIssued && signingIssue.issueId === currentIssued.issueId && <section className={`${panel} space-y-4 p-5`} aria-label="Sign issued Suitability and RPL Report">
             <div className="flex items-start justify-between gap-3"><div><h3 className="font-heading text-lg font-semibold text-foreground-900">Sign issued report</h3><p className="mt-1 text-sm text-foreground-500">Review and consent to this exact immutable PDF before adding the assessor signature.</p></div><LockKeyhole className="shrink-0 text-primary-600" size={20} /></div>
             <div className="rounded-xl bg-background-100 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold text-foreground-900">1. Review the issued PDF</p><p className="mt-1 text-xs text-foreground-500">The consent checkbox is enabled only after this exact issued version has been opened.</p></div><button type="button" className={secondaryButton} onClick={() => { window.open(currentIssued.pdfUrl, '_blank', 'noopener,noreferrer'); setPreviewedIssueId(currentIssued.issueId); }}><FileSearch size={15} />{previewedIssueId === currentIssued.issueId ? 'Open issued PDF again' : 'Preview exact issued PDF'}</button></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold text-foreground-900">1. Review the issued PDF</p><p className="mt-1 text-xs text-foreground-500">The consent checkbox is enabled only after this exact issued version has been opened.</p></div><button type="button" className={secondaryButton} onClick={preview} disabled={!!working}><FileSearch size={15} />{previewedIssueId === currentIssued.issueId ? 'Open issued PDF again' : 'Preview exact issued PDF'}</button></div>
             </div>
             <div className="rounded-xl bg-background-100 p-4">
               <p className="text-sm font-semibold text-foreground-900">2. Confirm consent</p>
@@ -556,7 +577,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
               )}
             </>}
           </div>}
-          <RplProposalSummary proposal={evidence.proposedPlan} preview={locked ? null : proposalPreview} form={form} standardModules={modules} />
+          <RplProposalSummary proposal={evidence.proposedPlan} form={form} standardModules={modules} />
           <fieldset className="mt-5 space-y-2" disabled={locked}>
             <legend className={label}>Assessment outcome</legend>
             {[
@@ -583,7 +604,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName }: {
       </section>}
 
       <section className={`${panel} p-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className={label}>Editable narrative · admin decision remains separate</p><h3 className="mt-1 font-heading text-lg font-semibold">RPL justification</h3></div><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || !report || decision === 'undecided' || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('rpl')}><Sparkles size={15} />{working === 'ai-rpl' ? 'Drafting…' : 'Generate AI draft'}</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className={label}>Editable narrative · admin decision remains separate</p><h3 className="mt-1 font-heading text-lg font-semibold">RPL justification</h3></div><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || decision === 'undecided' || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('rpl')}><Sparkles size={15} />{working === 'ai-rpl' ? 'Drafting…' : 'Generate AI draft'}</button></div>
         <textarea className={`${input} min-h-32 resize-y`} disabled={locked} value={form.rplJustification} onChange={(event) => setForm((current) => ({ ...current, rplJustification: event.target.value, rplReviewed: false }))} />
         <label className="mt-3 flex items-start gap-3 rounded-xl bg-background-100 p-3 text-sm text-foreground-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" disabled={locked || !form.rplJustification.trim()} checked={form.rplReviewed} onChange={(event) => setForm((current) => ({ ...current, rplReviewed: event.target.checked }))} /><span><strong className="font-semibold">I accept this RPL justification and approve it.</strong><br /><span className="text-xs text-foreground-500">If an AI draft is not acceptable, edit or replace it first. AI never chooses the RPL outcome, modules or hours.</span></span></label>
       </section>

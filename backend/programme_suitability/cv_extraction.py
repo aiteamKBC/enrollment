@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.utils import timezone
 
@@ -40,7 +41,10 @@ def extract_approved_cv(kind, learner_id, item):
             learner_kind=kind, learner_id=learner_id, source_document_id=document_id,
             source_blob_hash='unsupported', defaults={'source_container': container, 'source_blob_name': blob_name,
             'source_filename': filename, 'status': SuitabilityCvExtraction.STATUS_UNSUPPORTED, 'error_code': 'unsupported_type'})[0]
-    data = evidence_storage.download_blob_bytes(container, blob_name, max_bytes=MAX_BYTES)
+    try:
+        data = evidence_storage.download_blob_bytes(container, blob_name, max_bytes=MAX_BYTES)
+    except ImproperlyConfigured as exc:
+        raise CvExtractionError(str(exc)) from exc
     digest = hashlib.sha256(data).hexdigest()
     with transaction.atomic():
         row, _ = SuitabilityCvExtraction.objects.select_for_update().get_or_create(

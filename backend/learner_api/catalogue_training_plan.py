@@ -7,7 +7,6 @@ from django.db.models import Q
 
 from programme_suitability.catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup, CatalogDelivery
 from programme_suitability.lms_placement import group_key
-from programme_suitability.module_replacements import resolve_saved_learning_plan
 from .mappers import stored_training_plan
 from .models import LearnerProfile
 from enrollment_service.lms_catalogue_source import read_module_descriptions
@@ -44,6 +43,18 @@ def read(learner):
     """
     using = learner._state.db or 'default'
     result = {'source': 'programme_structure', 'modules': [], 'blockers': []}
+    from programme_suitability.approved_plan import profile_status, SOURCE
+    approval = profile_status(learner) or {}
+    if approval.get('status') == 'awaiting_assessment':
+        result['blockers'].append({'code': 'training_plan_under_review',
+            'message': 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'})
+        return result
+    if approval.get('status') == 'approved':
+        from programme_suitability.rpl_review import digest
+        if digest(stored_training_plan(learner) or []) != approval.get('planHash'):
+            result['blockers'].append({'code': 'approved_plan_changed',
+                'message': 'The official plan differs from its approved report. Reconcile it before creating a Training Plan document.'})
+            return result
 
     def fail(code, message):
         result['blockers'].append({'code': code, 'message': message})
@@ -81,22 +92,25 @@ def read(learner):
             return result
         group = matches[0]
     seen = set()
-    # Reuse the existing read-only compatibility resolver for older academic
-    # assignments. It verifies deletion + one replacement in the SAME placement;
-    # new Finish assignments pass through unchanged. Never persist this view.
-    plan = resolve_saved_learning_plan(learner, stored_training_plan(learner) or [])
+    # The saved assignment is the membership authority. Deleted offerings need
+    # explicit reconciliation; a document read must never substitute a module.
+    plan = stored_training_plan(learner) or []
     if len(plan) > 500:
         fail('catalogue_plan_incomplete', 'The saved Learning Plan exceeds the supported capture size and needs review.')
         return result
     for entry in plan:
+        approved = (approval.get('status') == 'approved' and entry.get('assignmentSource') == SOURCE
+                    and entry.get('approvedReportId') == approval.get('reportId'))
         if entry.get('programmeId') and entry['programmeId'] not in (str(programme.pk), programme.external_id, programme.code):
             fail('catalogue_module_programme_conflict', 'A saved module belongs to a different programme.')
             continue
         offers = CatalogDelivery.objects.using(using).filter(
-            module__programme=programme, group__cohort=cohort, archived_at__isnull=True,
+            module__programme=programme, archived_at__isnull=True,
             module__archived_at__isnull=True, group__archived_at__isnull=True,
         ).select_related('module', 'module_revision', 'group')
-        if group:
+        if not approved:
+            offers = offers.filter(group__cohort=cohort)
+        if group and not approved:
             offers = offers.filter(group=group)
         mid = entry.get('catalogueModuleId') or entry.get('lmsOfferingId') or entry.get('moduleId')
         if not mid:
@@ -111,7 +125,8 @@ def read(learner):
             fail('catalogue_delivery_unverified', 'A saved module has no unique home-cohort delivery. Complete its allocation before issuing the Training Plan.')
             continue
         delivery = matches[0]
-        if entry.get('cohortId') and entry['cohortId'] not in (str(cohort.pk), cohort.external_id):
+        actual_cohort = delivery.group.cohort if approved else cohort
+        if entry.get('cohortId') and entry['cohortId'] not in (str(actual_cohort.pk), actual_cohort.external_id):
             fail('catalogue_module_cohort_conflict', 'A saved module belongs to a different cohort. No alternative was substituted.')
             continue
         if entry.get('groupId') and entry['groupId'] not in (str(delivery.group_id), delivery.group.external_id):
@@ -122,6 +137,13 @@ def read(learner):
             continue
         seen.add(delivery.module_id)
         revision = delivery.module_revision
+        if approved:
+            from programme_suitability.catalog_models import CatalogModuleRevision
+            revision = CatalogModuleRevision.objects.using(using).filter(
+                pk=entry.get('catalogueRevisionId'), module=delivery.module).first()
+            if revision is None:
+                fail('approved_revision_unavailable', 'The exact approved curriculum revision is unavailable.')
+                continue
         curriculum = revision.source_curriculum or {}
         if not isinstance(curriculum, dict) or not isinstance(curriculum.get('weeks', []), list):
             fail('catalogue_curriculum_invalid', 'The pinned module curriculum needs review before document creation.')
@@ -150,12 +172,23 @@ def read(learner):
         if any(w['plannedOtjHours'] is None for w in weeks):
             fail('catalogue_week_hours_unavailable', 'Some pinned Week hours are unavailable; they have not been assumed to be zero.')
         module = dict(academicModuleId=str(delivery.module_id), lmsModuleId=delivery.module.external_id,
-            programmeId=programme.external_id, cohortId=cohort.external_id, groupId=delivery.group.external_id,
+            programmeId=programme.external_id, cohortId=actual_cohort.external_id, groupId=delivery.group.external_id,
             title=revision.name, description=curriculum.get('description') or None,
             coveredKsbs=[{'code': k['code'], 'description': k.get('description')} for k in revision.ksbs if k.get('code')],
             moduleTotalOtjHours=number(curriculum.get('planned_otj_hours')),
             startDate=delivery.start_date.isoformat(), endDate=delivery.end_date.isoformat(), weeks=weeks,
             catalogueDeliveryId=str(delivery.pk), catalogueRevisionId=str(revision.pk), sourceSystem=delivery.module.source_system)
+        module.update(assignedModuleId=entry.get('moduleId'), cohortName=actual_cohort.name, groupName=delivery.group.name,
+                      catalogueModuleId=str(delivery.module_id),
+                      catalogueCohortId=str(actual_cohort.pk), catalogueGroupId=str(delivery.group_id))
+        if approved:
+            module.update(moduleTotalOtjHours=number(entry.get('hours')),
+                originalDeliveryHours=number(entry.get('originalDeliveryHours')),
+                approvedRplHours=number(entry.get('approvedRplHours')),
+                startDate=entry['startDate'], endDate=entry['endDate'],
+                academicModuleId=entry['academicModuleId'],
+                catalogueCohortId=entry['cohortId'], cohortName=entry.get('cohortName', actual_cohort.name),
+                catalogueGroupId=entry['groupId'], groupName=entry.get('groupName', delivery.group.name))
         if entry.get('replacementStatus') == 'resolved':
             module['replacesLmsOfferingId'] = entry.get('replacesLmsOfferingId')
         result['modules'].append(module)

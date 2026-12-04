@@ -19,8 +19,8 @@ it('displays the persisted submitted proposal under review without reconciling o
   data.submittedProposal = { contextKey: 'persisted-old-context', complete: true,
     selections: [{ moduleId: 'technology', deliveryId: 'technology-alternative' }] };
   render(<YourModules />);
-  await screen.findByText('Learning Plan Under Review');
-  expect(screen.getByText('Your proposed learning plan is currently under review. Your final training plan will be confirmed following your RPL assessment.')).toBeInTheDocument();
+  await screen.findByText('Training Plan Under Review');
+  expect(screen.getByText('Your modules will be assigned once your assessor has reviewed and approved your training plan.')).toBeInTheDocument();
   const card = screen.getByTestId('offering-technology-alternative');
   expect(card).toHaveAttribute('aria-checked', 'true');
   expect(card).toHaveAttribute('aria-disabled', 'true');

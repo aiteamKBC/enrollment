@@ -16,6 +16,7 @@ from time import sleep
 from urllib.parse import quote, unquote, urlparse
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from azure.storage.blob import (
     BlobServiceClient, ContentSettings,
     generate_blob_sas, BlobSasPermissions,
@@ -33,6 +34,8 @@ def azure_configured() -> bool:
 
 
 def _service_client(upload_block_bytes=None, retry_total=None, download_chunk_bytes=None) -> BlobServiceClient:
+    if not azure_configured():
+        raise ImproperlyConfigured('Azure evidence storage is not configured: AZURE_STORAGE_ACCOUNT and AZURE_STORAGE_KEY are required.')
     options = {}
     if upload_block_bytes:
         options.update({

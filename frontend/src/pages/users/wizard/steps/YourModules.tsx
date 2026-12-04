@@ -88,7 +88,7 @@ export default function YourModules() {
   };
   return <section aria-label="Your Modules">
     <h2 className="text-xl font-semibold text-purple-950">Your Modules</h2>
-    {submitted && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">Learning Plan Under Review</h3><p>Your proposed learning plan is currently under review. Your final training plan will be confirmed following your RPL assessment.</p><p className="mt-2 text-sm">Submitted proposal · Read-only</p></div>}
+    {(submitted || data.trainingPlanStatus) && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">{data.trainingPlanStatus === 'approved' ? 'Training Plan Approved' : 'Training Plan Under Review'}</h3><p>{data.trainingPlanStatus === 'approved' ? 'Your approved assignments are available in your Learner Profile Modules tab.' : 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'}</p>{submitted && <p className="mt-2 text-sm">Submitted proposal · Read-only historical snapshot</p>}</div>}
     <p className="mt-3 text-sm font-medium">{data.programmeName} · Cohort: {data.homeCohort?.name}</p>
     {!submitted && cohortReview?.status === 'pending' && !cohortReview.yourModulesReviewed && (
       <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">

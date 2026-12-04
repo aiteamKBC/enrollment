@@ -83,3 +83,24 @@ it('does not fall back to LMS modules or scheduling when a catalogue response ha
   expect(screen.queryByText('Module Schedule')).not.toBeInTheDocument();
   expect(mock.schedules).not.toHaveBeenCalled();
 });
+
+it('displays the confirmed cohort curriculum in delivery order regardless of recommendation', () => {
+  mock.wizard.suitability.state.result = { recommendedProgramme: 'MM_L6' };
+  mock.wizard.modules.data.catalogueProgramme.modules = [
+    { id: 'third', title: 'Third cohort module', weeks: 15, order: 2, active: true },
+    { id: 'first', title: 'First cohort module', weeks: 20, order: 0, active: true },
+    { id: 'second', title: 'Second cohort module', weeks: 14, order: 1, active: true },
+  ];
+  render(<ProgrammeModulesCard />);
+  const rows = screen.getAllByRole('row').slice(1);
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveTextContent('First cohort module');
+  expect(rows[0]).toHaveTextContent('20 Weeks');
+  expect(rows[1]).toHaveTextContent('Second cohort module');
+  expect(rows[1]).toHaveTextContent('14 Weeks');
+  expect(rows[2]).toHaveTextContent('Third cohort module');
+  expect(rows[2]).toHaveTextContent('15 Weeks');
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(mock.save).not.toHaveBeenCalled();
+});

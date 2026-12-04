@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RplPlanReview, RplProposalSummary } from './RplPlanReview';
-import type { RplCalculation, SuitabilityRplEvidence, SuitabilityRplSavePayload } from '@/api/suitabilityRplReport';
+import type { RplCalculation, SuitabilityRplEvidence, SuitabilityRplReport, SuitabilityRplSavePayload } from '@/api/suitabilityRplReport';
 
 const api = vi.hoisted(() => ({ calculate: vi.fn() }));
 vi.mock('@/api/suitabilityRplReport', () => ({ calculateRplReview: api.calculate }));
@@ -35,6 +35,20 @@ beforeEach(() => {
     confirmedDiscount: form.financialReduction || null, adjustedPrice: form.financialReduction ? '4433.10' : null } }));
 });
 afterEach(cleanup);
+
+it.each([
+  ['apprenticeship', 'not_applied', true],
+  ['apprenticeship', 'applied', false],
+  ['commercial', 'not_applied', false],
+] as const)('shows reconciliation guidance only for an unapplied apprenticeship plan (%s/%s)', (kind, application, visible) => {
+  const report = { status: 'finalised', planApplicationStatus: application, assessmentReview: calculation } as SuitabilityRplReport;
+  const form = { relevantPriorLearning: true, reductionJustified: true, reductions: [] } as unknown as Form;
+  render(<RplPlanReview kind={kind} learnerId="synthetic" evidence={evidence} report={report} form={form} onChange={vi.fn()} />);
+  const guidance = screen.queryByText(/do not finalise this report again/i);
+  if (visible) expect(guidance).toBeVisible();
+  else expect(guidance).not.toBeInTheDocument();
+  expect(api.calculate).not.toHaveBeenCalled();
+});
 
 it('shows an empty manual input with a server-calculated suggestion until explicitly accepted', async () => {
   render(<Harness />);
@@ -114,6 +128,8 @@ it('shows proposal preferences without applying deliveries, and identifies diffe
   expect(screen.getByText(/Fixed home module/)).toBeInTheDocument();
   expect(screen.getByText(/Proposed exclusion/)).toBeInTheDocument();
   expect(screen.getByText(/Other intake/)).toBeInTheDocument();
+  expect(screen.getByText(/Alternative cohort curriculum/)).toBeInTheDocument();
+  expect(screen.queryByText(/Academic equivalence requires review/)).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Reduce Planning'));
   expect(state().deliverySelections).toEqual([]);
@@ -154,13 +170,11 @@ it('only asks for a reason when the entered amount differs from the suggestion',
   expect(screen.queryByLabelText('Financial adjustment reason')).not.toBeInTheDocument();
 });
 
-it('labels draft previews separately and prefers frozen submitted evidence', () => {
+it('renders only persisted submitted proposals and no development fallback', () => {
   const plan = { data: { modules: [], offerings: [] }, state: { excludedModuleIds: [] }, saved: { selections: [] } } as any;
   const form = { reductions: [], relevantPriorLearning: null } as unknown as Form;
-  const { rerender } = render(<RplProposalSummary preview={{ source: 'development_draft', proposal: plan }} form={form} />);
-  expect(screen.getByText('Draft proposal \u2014 not submitted')).toBeInTheDocument();
-  expect(screen.getByText(/Excluded from report evidence/)).toBeInTheDocument();
-  rerender(<RplProposalSummary proposal={plan} preview={{ source: 'development_draft', proposal: plan }} form={form} />);
+  const { rerender } = render(<RplProposalSummary form={form} />);
+  expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  rerender(<RplProposalSummary proposal={plan} form={form} />);
   expect(screen.getByText('Submitted proposal \u2014 advisory')).toBeInTheDocument();
-  expect(screen.queryByText('Draft proposal \u2014 not submitted')).not.toBeInTheDocument();
 });
