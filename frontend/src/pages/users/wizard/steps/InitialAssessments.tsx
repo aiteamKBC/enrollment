@@ -18,47 +18,15 @@ import type { LearnerKind } from '@/api/extendedIlr';
 import { formatSystemTimestamp } from '@/lib/format';
 import type { EnrolmentBoard } from '../../types';
 import { btnPrimary, btnSecondary } from '../../components/ui';
-import { useWizard } from '../WizardContext.helpers';
+import { useWizard, type WizardContextValue } from '../WizardContext.helpers';
 import { useText } from '../layout/textsContext';
 import { StepHeading } from './fields';
 import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolmentPresentation';
 import { BookOpen, CalendarDays, TriangleAlert } from 'lucide-react';
 import { FinalStepHeader } from './FinalStepHeader';
+import { FunctionalSkillsExemption } from './FunctionalSkillsExemption';
+import { assessmentBand, assessmentStatusClass, categoricalLevel, formatAssessmentDate, STATUS_LABELS, SUBJECT_LABELS } from './assessmentPresentation';
 import styles from './finalSteps.module.css';
-
-const SUBJECT_LABELS: Record<InitialAssessmentSubject, string> = {
-  english: 'English',
-  maths: 'Maths',
-};
-
-const STATUS_LABELS: Record<InitialAssessmentStatus, string> = {
-  not_started: 'Not Started',
-  in_progress: 'In Progress',
-  completed: 'Completed',
-  error: 'Error / Unavailable',
-};
-
-const CATEGORICAL_LEVELS = new Map([
-  ['pre-entry', 'Pre-Entry'],
-  ['pre entry', 'Pre-Entry'],
-  ['entry 1', 'Entry 1'],
-  ['entry 2', 'Entry 2'],
-  ['entry 3', 'Entry 3'],
-  ['level 1', 'Level 1'],
-  ['level 2', 'Level 2'],
-  ['level 3', 'Level 3'],
-]);
-
-function categoricalLevel(value?: string | null): string | null {
-  const key = (value || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  return CATEGORICAL_LEVELS.get(key) || null;
-}
-
-function assessmentBand(level: string | null) {
-  if (level === 'Level 2' || level === 'Level 3') return 'level-2-plus';
-  if (level === 'Level 1') return 'level-1';
-  if (level === 'Pre-Entry' || level?.startsWith('Entry ')) return 'entry';
-}
 
 function actionLabel(status: InitialAssessmentStatus, subject: InitialAssessmentSubject): string {
   const label = SUBJECT_LABELS[subject];
@@ -70,25 +38,19 @@ function actionLabel(status: InitialAssessmentStatus, subject: InitialAssessment
 
 const emptyAssessment = (subject: InitialAssessmentSubject): InitialAssessment => ({ subject, status: 'not_started' });
 
-function statusClass(status: InitialAssessmentStatus): string {
-  switch (status) {
-    case 'error': return 'border-red-200 bg-red-50';
-    case 'in_progress': return 'border-amber-200 bg-amber-50';
-    default: return 'border-foreground-200 bg-background-50';
-  }
-}
-
 export default function InitialAssessments() {
-  const { userId, isCommercial, board } = useWizard();
+  const { userId, isCommercial, board, onFunctionalSkillsStatusSaved } = useWizard();
   const kind = isCommercial ? 'commercial' : 'apprenticeship';
   const functionalSkills = board?.user?.id === userId ? board.functionalSkills : undefined;
-  return <LearnerInitialAssessments key={`${kind}/${userId}`} kind={kind} userId={userId} functionalSkills={functionalSkills} />;
+  return <LearnerInitialAssessments key={`${kind}/${userId}`} kind={kind} userId={userId}
+    functionalSkills={functionalSkills} onFunctionalSkillsStatusSaved={onFunctionalSkillsStatusSaved} />;
 }
 
-function LearnerInitialAssessments({ kind, userId, functionalSkills }: {
+function LearnerInitialAssessments({ kind, userId, functionalSkills, onFunctionalSkillsStatusSaved }: {
   kind: LearnerKind;
   userId: string;
   functionalSkills?: EnrolmentBoard['functionalSkills'];
+  onFunctionalSkillsStatusSaved?: WizardContextValue['onFunctionalSkillsStatusSaved'];
 }) {
   const learner = useLearnerEnrolmentVisuals();
   const t = useText();
@@ -215,10 +177,11 @@ function LearnerInitialAssessments({ kind, userId, functionalSkills }: {
 
       <div className={learner ? styles.assessmentGrid : 'grid gap-4 md:grid-cols-2'}>
         {(['english', 'maths'] as const).map((subject) => {
+          const skills = functionalSkills?.[subject];
           // The board already carries completed BKSB scores. Use them for display
           // if the wizard opens directly on this step before the preload finishes.
           const boardResult = !snapshot && !savedReadDenied
-            ? functionalSkills?.[subject]?.assessments.find((record) => record.source === 'bksb' && record.status === 'Completed')
+            ? skills?.assessments.find((record) => record.source === 'bksb' && record.status === 'Completed')
             : undefined;
           const item: InitialAssessment = bySubject.get(subject) ?? (boardResult
             ? { subject, status: 'completed', level: boardResult.level, assessmentDate: boardResult.date }
@@ -244,16 +207,14 @@ function LearnerInitialAssessments({ kind, userId, functionalSkills }: {
           const displayStatus: InitialAssessmentStatus = directLaunchError
             ? bksbReady ? 'in_progress' : 'not_started'
             : item.status;
-          const cardClassName = learner ? styles.assessmentCard : `rounded-xl border p-4 ${statusClass(displayStatus)}`;
+          const cardClassName = learner ? styles.assessmentCard : `rounded-xl border p-4 ${assessmentStatusClass(displayStatus)}`;
           const action = actionLabel(displayStatus, subject);
           let statusLabel = STATUS_LABELS[displayStatus];
           if (!snapshot && !boardResult) {
             if (loadingSaved) statusLabel = 'Loading saved assessment…';
             else if (error) statusLabel = 'Status unavailable';
           }
-          const date = item.assessmentDate
-            ? formatSystemTimestamp(item.assessmentDate, { day: 'numeric', month: 'short', year: 'numeric' })
-            : '';
+          const date = formatAssessmentDate(item.assessmentDate);
           return (
             <section
               key={subject}
@@ -307,6 +268,32 @@ function LearnerInitialAssessments({ kind, userId, functionalSkills }: {
                   : `Open BKSB to access your ${label} course and complete your Initial Assessment.`}
               </p>
               {!complete && <p className="mt-2 text-[11px] text-foreground-500">Opening BKSB does not mark this assessment complete.</p>}
+              {skills && onFunctionalSkillsStatusSaved && (
+                <>
+                  <FunctionalSkillsExemption
+                    subject={subject} kind={kind} learnerId={userId}
+                    persistedStatus={skills.status ?? (skills.exempt ? 'EXEMPT' : 'NOT_EXEMPT')}
+                    onSaved={onFunctionalSkillsStatusSaved}
+                  />
+                  {skills.assessments.some((assessment) => assessment.source !== 'bksb') && (
+                    <details className="mt-3 text-[12px] text-foreground-700">
+                      <summary className="cursor-pointer font-semibold">Other recorded assessments</summary>
+                      <ul className="mt-2 space-y-1">
+                        {skills.assessments.filter((assessment) => assessment.source !== 'bksb').map((assessment) => (
+                          <li key={assessment.id}>
+                            {[
+                              assessment.name,
+                              assessment.level || assessment.result,
+                              assessment.status,
+                              assessment.date && formatSystemTimestamp(assessment.date, { day: 'numeric', month: 'short', year: 'numeric' }),
+                            ].filter(Boolean).join(' · ')}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
             </section>
           );
         })}

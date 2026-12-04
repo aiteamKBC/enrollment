@@ -48,7 +48,6 @@ SECTIONS_BY_REVIEW = {
     "eligibility-review": (
         "ilr",
         "extendedIlr",
-        "functionalSkills",
         "fsJobRoleDiscussion",
         "comments",
         # "programmeStatus" (the Programme Status Selector) was removed from this
@@ -368,6 +367,10 @@ def _serialize_form(review, learner, event):
     answers = review.form_answers if isinstance(review.form_answers, dict) else {}
     status = review.section_status if isinstance(review.section_status, dict) else {}
     sections = sections_for(review.review_type)
+    # Keep saved Functional Skills answers in historical review exports.
+    if "functionalSkills" in answers and "fsJobRoleDiscussion" in sections:
+        index = sections.index("fsJobRoleDiscussion")
+        sections = (*sections[:index], "functionalSkills", *sections[index:])
     payload = {
         "eventKey": review.event_key,
         "reviewType": review.review_type,

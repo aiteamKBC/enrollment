@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { reviewReturnPath } from './navigation';
+import { FunctionalSkillsSummary } from './FunctionalSkillsSummary';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
-import { DatePickerField } from '@/components/feature/DatePickerField';
 import { roleNavMap } from '@/mocks/navigation';
 import { useMyLearner } from '@/hooks/useMyLearner';
 import { ONBOARDING_NAV_ITEMS } from '@/hooks/useOnboardingRedirect';
@@ -10,7 +10,6 @@ import {
   fetchReviewForm,
   issueOnboardingReview,
   saveReviewForm,
-  type FsAssessment,
   type PriorLearningItem,
   type ReviewFormAnswers,
   type ReviewFormResponse,
@@ -45,17 +44,6 @@ const PLR_SUBJECTS = ['English', 'Maths', 'ICT'] as const;
 const EMPTY_PRIOR_LEARNING: PriorLearningItem = {
   description: '', impact: '', durationReduced: '', costReduced: '', offTheJobTimeReduced: '',
 };
-
-const FS_SUBJECTS = ['English', 'Maths', 'ICT'] as const;
-const EXEMPTION_OPTIONS = ['', 'Exempt', 'Not exempt', 'Pending evidence'] as const;
-/** Result tiles, grouped by subject as in the design. */
-const FS_RESULT_GROUPS: { subject: string; items: string[] }[] = [
-  { subject: 'English', items: ['English Reading', 'English Writing', 'English SLC'] },
-  { subject: 'Maths', items: ['Maths'] },
-  { subject: 'ICT', items: ['ICT'] },
-];
-
-const EMPTY_ASSESSMENT: FsAssessment = { subject: '', level: '', date: '', outcome: '' };
 
 function Panel({
   title,
@@ -141,58 +129,6 @@ function InfoRow({ label, value }: { label: string; value: string }) {
     <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-1 sm:gap-4 py-1.5">
       <span className="text-[12px] text-foreground-500">{label}</span>
       <span className="text-[12px] text-primary-700">{value || '—'}</span>
-    </div>
-  );
-}
-
-/** Editable list of Functional Skills assessments. */
-function AssessmentList({
-  title,
-  rows,
-  onChange,
-}: {
-  title: string;
-  rows: FsAssessment[];
-  onChange: (rows: FsAssessment[]) => void;
-}) {
-  const update = (index: number, patch: Partial<FsAssessment>) =>
-    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-  return (
-    <div className="mb-4">
-      <p className="text-[12px] font-semibold text-foreground-700 mb-2">{title}</p>
-      <div className="space-y-2">
-        {rows.map((row, index) => (
-          <div key={index} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-end rounded-lg border border-foreground-200/70 bg-background-100 p-2.5">
-            <label className="block">
-              <span className="text-[10px] font-semibold text-foreground-500 block mb-1">Subject</span>
-              <select value={row.subject} onChange={(e) => update(index, { subject: e.target.value })} className={inputClass}>
-                <option value="">Select…</option>
-                {FS_SUBJECTS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-semibold text-foreground-500 block mb-1">Level</span>
-              <input value={row.level} onChange={(e) => update(index, { level: e.target.value })} className={inputClass} placeholder="e.g. Level 2" />
-            </label>
-            <div className="block">
-              <span className="text-[10px] font-semibold text-foreground-500 block mb-1">Assessment date</span>
-              <DatePickerField label="Assessment date" hideLabel value={row.date} onChange={value => update(index, { date: value })} />
-            </div>
-            <label className="block">
-              <span className="text-[10px] font-semibold text-foreground-500 block mb-1">Outcome</span>
-              <input value={row.outcome} onChange={(e) => update(index, { outcome: e.target.value })} className={inputClass} placeholder="e.g. Pass" />
-            </label>
-            <button type="button" onClick={() => onChange(rows.filter((_, i) => i !== index))}
-              className="text-[11px] font-semibold text-red-600 hover:underline px-2 py-2">
-              <i className="ri-delete-bin-line" />
-            </button>
-          </div>
-        ))}
-      </div>
-      <button type="button" onClick={() => onChange([...rows, { ...EMPTY_ASSESSMENT }])}
-        className="mt-2 w-full rounded-lg border border-dashed border-foreground-300 py-2.5 text-[12px] font-semibold text-foreground-600 hover:bg-background-100 flex items-center justify-center gap-1.5">
-        <i className="ri-add-circle-line" />Add New
-      </button>
     </div>
   );
 }
@@ -514,7 +450,6 @@ export default function ReviewFormPage() {
   const info = data?.learnerInformation;
   const wording = (section: string, key: string, fallback: string) => reviewQuestionLabel(data?.template, section, key, fallback);
   const status = data?.sectionStatus;
-  const fs = answers.functionalSkills || {};
   const priorItems = answers.priorLearning?.items ?? [];
   // Which panels this review renders — decided server-side.
   const has = (section: ReviewSection) => !!data?.sections.includes(section);
@@ -645,62 +580,8 @@ export default function ReviewFormPage() {
             </Panel>
             )}
 
-            {/* 4. Functional Skills */}
-            {has('functionalSkills') && (
-            <Panel title="Functional Skills" complete={!!status?.functionalSkills} onSave={() => save('functionalSkills')} saving={savingSection === 'functionalSkills'} dirty={!!dirty.functionalSkills}>
-              <p className="text-[13px] font-heading font-semibold text-foreground-800 mb-3">Initial Assessments</p>
-              <AssessmentList title="Functional Skills Assessments" rows={fs.initialAssessments ?? []}
-                onChange={(rows) => setSection('functionalSkills', { ...fs, initialAssessments: rows })} />
-              <AssessmentList title="Diagnostic Assessments" rows={fs.diagnosticAssessments ?? []}
-                onChange={(rows) => setSection('functionalSkills', { ...fs, diagnosticAssessments: rows })} />
-
-              <p className="text-[13px] font-heading font-semibold text-foreground-800 mb-2 mt-5">Exemptions</p>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {FS_SUBJECTS.map((subject) => (
-                  <label key={subject} className="block rounded-lg border border-foreground-200/70 bg-background-100 p-2.5">
-                    <span className="text-[12px] font-semibold text-foreground-700 block">{subject}</span>
-                    <span className="text-[10px] text-foreground-500 block mb-1 mt-1">Status</span>
-                    <select value={fs.exemptions?.[subject] ?? ''}
-                      onChange={(e) => setSection('functionalSkills', { ...fs, exemptions: { ...fs.exemptions, [subject]: e.target.value } })}
-                      className={inputClass}>
-                      {EXEMPTION_OPTIONS.map((o) => <option key={o} value={o}>{o || 'Select…'}</option>)}
-                    </select>
-                  </label>
-                ))}
-              </div>
-
-              <p className="text-[13px] font-heading font-semibold text-foreground-800 mb-2 mt-5">Results</p>
-              {FS_RESULT_GROUPS.map((group) => (
-                <div key={group.subject} className="mb-3">
-                  <p className="text-[12px] font-semibold text-foreground-600 mb-2">{group.subject}</p>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {group.items.map((item) => (
-                      <div key={item} className="rounded-lg border border-foreground-200/70 bg-background-100 p-2.5">
-                        <p className="text-[12px] font-semibold text-foreground-700 mb-1.5">{item}</p>
-                        <label className="block mb-1.5">
-                          <span className="text-[10px] text-foreground-500 block mb-1">Score</span>
-                          <input value={fs.results?.[item]?.score ?? ''} placeholder="%"
-                            onChange={(e) => setSection('functionalSkills', {
-                              ...fs,
-                              results: { ...fs.results, [item]: { ...(fs.results?.[item] ?? { score: '', assessmentDate: '' }), score: e.target.value } },
-                            })}
-                            className={inputClass} />
-                        </label>
-                        <div className="block">
-                          <span className="text-[10px] text-foreground-500 block mb-1">Assessment Date</span>
-                          <DatePickerField label="Assessment Date" hideLabel value={fs.results?.[item]?.assessmentDate ?? ''}
-                            onChange={(value) => setSection('functionalSkills', {
-                              ...fs,
-                              results: { ...fs.results, [item]: { ...(fs.results?.[item] ?? { score: '', assessmentDate: '' }), assessmentDate: value } },
-                            })}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </Panel>
+            {adminMode && data.reviewType === 'eligibility-review' && (
+              <FunctionalSkillsSummary key={`${kind}/${id}`} kind={kind} learnerId={id} />
             )}
 
             {/* 5. Functional Skills & Job Role Discussion */}
