@@ -1,6 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllCachedResources } from '@/api/cachedRequest';
+import type { WizardContextValue } from '../WizardContext.helpers';
+
+const wizard = vi.hoisted(() => ({
+  userId: '1601', isCommercial: false,
+  board: undefined as WizardContextValue['board'] | undefined,
+  onFunctionalSkillsStatusSaved: undefined as WizardContextValue['onFunctionalSkillsStatusSaved'],
+}));
 
 const { fetchInitialAssessments, autoLoginBksbAccount, launchInitialAssessment } = vi.hoisted(() => ({
   fetchInitialAssessments: vi.fn(),
@@ -14,8 +21,9 @@ vi.mock('@/api/bksb', () => ({
   launchInitialAssessment,
 }));
 vi.mock('../WizardContext.helpers', () => ({
-  useWizard: () => ({ userId: '1601', isCommercial: false }),
+  useWizard: () => wizard,
 }));
+vi.mock('@/api/evidence', () => ({ fetchEvidence: vi.fn(async () => []) }));
 vi.mock('../layout/textsContext', () => ({
   useText: () => (key: string) => ({
     'block.initialAssessments.title': 'Initial Assessments',
@@ -58,6 +66,8 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
   beforeEach(() => {
     clearAllCachedResources();
     vi.clearAllMocks();
+    wizard.board = undefined;
+    wizard.onFunctionalSkillsStatusSaved = undefined;
     fetchInitialAssessments.mockResolvedValue(response());
     vi.spyOn(window, 'open').mockReturnValue({
       closed: false,
@@ -219,9 +229,9 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
 
   it('does not present the legacy English deep-link 404 as an assessment failure', async () => {
     renderStep();
+    expect(await screen.findAllByText('Not Started')).toHaveLength(2);
     expect(screen.getByText('Open BKSB to access your English course and complete your Initial Assessment.')).toBeInTheDocument();
     expect(screen.queryByText('BKSB returned HTTP 404.')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Not Started')).toHaveLength(2);
   });
 
   it('does not refresh on window return and supports explicit status checks', async () => {
@@ -249,4 +259,24 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(screen.getByRole('button', { name: 'Start Maths Assessment' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+});
+
+it('shows the recorded assessment and exemption together in the staff profile wizard', async () => {
+  clearAllCachedResources();
+  const block = { assessments: [], evidence: [], exempt: false };
+  wizard.board = {
+    user: { id: '1601' },
+    functionalSkills: { english: { ...block, status: 'EXEMPT', exempt: true }, maths: block, ict: block },
+  } as WizardContextValue['board'];
+  wizard.onFunctionalSkillsStatusSaved = vi.fn();
+  fetchInitialAssessments.mockResolvedValueOnce({ enabled: true, assessments: [
+    { subject: 'english', status: 'completed', level: 'Level 2', assessmentDate: '2026-11-01' },
+    { subject: 'maths', status: 'not_started' },
+  ] });
+  render(<LearnerEnrolmentVisualContext.Provider value={false}><InitialAssessments /></LearnerEnrolmentVisualContext.Provider>);
+  const english = within(screen.getByRole('region', { name: 'English' }));
+  expect(await english.findByText('Level 2')).toBeInTheDocument();
+  expect(english.getByText('Completed')).toBeInTheDocument();
+  expect(english.getByText('1 Nov 2026')).toBeInTheDocument();
+  expect(english.getByRole('combobox', { name: 'Exemption status' })).toHaveValue('EXEMPT');
 });

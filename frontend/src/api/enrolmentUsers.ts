@@ -9,6 +9,13 @@ import { invalidateLearnerDetailCache } from './learnerDetail';
 
 const BASE = '/learner_api/enrolment-users';
 export type FunctionalSkillsStatus = 'EXEMPT' | 'NOT_EXEMPT' | 'OPT_OUT';
+
+export function fetchFunctionalSkillsExemptions(id: string, signal?: AbortSignal) {
+  return request<Record<'english' | 'maths', { status: FunctionalSkillsStatus }>>(
+    `${BASE}/${encodeURIComponent(id)}/functional-skills/`, { signal },
+  );
+}
+
 export async function updateFunctionalSkillsStatus(id: string, subject: 'english' | 'maths', status: FunctionalSkillsStatus, evidenceIds: string[] = []) {
   const res = await fetch(`${BASE}/${id}/functional-skills/`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ subject, status, evidenceIds }) });
   const data = await res.json();

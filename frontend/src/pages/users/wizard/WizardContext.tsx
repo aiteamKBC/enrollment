@@ -179,6 +179,7 @@ export function WizardProvider({
   isCommercial = false,
   board,
   readOnlyLearnerSteps = false,
+  onFunctionalSkillsStatusSaved,
   recoverSavedAssessment = false,
   layout: layoutOverride,
   children,
@@ -188,6 +189,7 @@ export function WizardProvider({
   board: EnrolmentBoard;
   /** Set on the staff wizard: learner-owned steps render read-only. */
   readOnlyLearnerSteps?: boolean;
+  onFunctionalSkillsStatusSaved?: WizardContextValue['onFunctionalSkillsStatusSaved'];
   /** Learner portal: recover the assessment snapshot if its layout is unavailable. */
   recoverSavedAssessment?: boolean;
   /** Render this layout instead of the published one (the builder's preview). */
@@ -631,6 +633,7 @@ export function WizardProvider({
       userId,
       isCommercial,
       board,
+      onFunctionalSkillsStatusSaved,
       draft: { ...draft, ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
         programmeModulesCompletion: { required: modulesRequired, complete: modulesComplete } } : {}),
         skillsRadar: radarGrouping ? { ...draft.skillsRadar,
@@ -815,7 +818,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError]
+    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError]
   );
   moduleWriter.current = value.saveModules;
 

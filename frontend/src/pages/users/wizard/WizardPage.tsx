@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useToast } from "@/hooks/useToast.helpers";
 import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
@@ -10,7 +10,7 @@ import { prefetchSavedInitialAssessments } from '@/api/savedInitialAssessments';
 import type { EnrolmentBoard } from '../types';
 import { btnSecondary } from '../components/ui';
 import { WizardProvider } from './WizardContext';
-import { useWizard } from "./WizardContext.helpers";
+import { useWizard, type WizardContextValue } from "./WizardContext.helpers";
 import { WizardShell } from './WizardShell';
 import { DEFAULT_LAYOUT, visibleSteps } from './layout/resolve';
 
@@ -114,6 +114,16 @@ function WizardPageContent() {
   const [reloadToken, setReloadToken] = useState(0);
   const reload = () => setReloadToken((n) => n + 1);
 
+  const onFunctionalSkillsStatusSaved = useCallback<NonNullable<WizardContextValue['onFunctionalSkillsStatusSaved']>>((subject, status) => {
+    setBoard((current) => current?.user.id === userId ? {
+      ...current,
+      functionalSkills: {
+        ...current.functionalSkills,
+        [subject]: { ...current.functionalSkills[subject], status, exempt: status === 'EXEMPT' },
+      },
+    } : current);
+  }, [userId]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -154,7 +164,7 @@ function WizardPageContent() {
   return (
     /* readOnlyLearnerSteps: the Skills Radar is the learner's own self-assessment,
        so staff review it here rather than edit it. */
-    <WizardProvider userId={userId} isCommercial={isCommercial} board={board} readOnlyLearnerSteps>
+    <WizardProvider userId={userId} isCommercial={isCommercial} board={board} readOnlyLearnerSteps onFunctionalSkillsStatusSaved={onFunctionalSkillsStatusSaved}>
       <WizardInner stepSlug={resolvedStepSlug} />
     </WizardProvider>
   );
