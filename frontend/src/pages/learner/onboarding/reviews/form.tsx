@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { reviewReturnPath } from './navigation';
 import { FunctionalSkillsSummary } from './FunctionalSkillsSummary';
@@ -50,8 +50,10 @@ function Panel({
   complete,
   children,
   onSave,
-  saving,
-  dirty,
+  saving = false,
+  dirty = false,
+  compact = false,
+  keepMounted = false,
   /**
    * Allow saving with nothing typed. For panels whose only input is optional
    * (Skills Radar's note, Comments), requiring an edit would mean the reviewer
@@ -61,39 +63,47 @@ function Panel({
   disabled = false,
 }: {
   title: string;
-  complete: boolean;
+  complete?: boolean;
   children: ReactNode;
-  onSave: () => void;
-  saving: boolean;
-  dirty: boolean;
+  onSave?: () => void;
+  saving?: boolean;
+  dirty?: boolean;
+  compact?: boolean;
+  keepMounted?: boolean;
   alwaysSavable?: boolean;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(true);
+  const contentId = useId();
   const canSave = !disabled && !saving && (dirty || alwaysSavable);
   return (
     <section className="rounded-xl border border-foreground-200/70 bg-background-50 overflow-hidden">
       <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-background-100 border-b border-foreground-200/70">
-        <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 min-w-0 text-left">
-          <i className={`${open ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} text-foreground-500`} />
-          <h2 className="text-[13px] font-heading font-semibold text-foreground-800 truncate">{title}</h2>
-        </button>
-        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-          complete ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-background-200 text-foreground-500'
-        }`}>
-          {complete ? 'Completed' : 'Incomplete'}
-        </span>
+        <h2 className="min-w-0 text-[13px] font-heading font-semibold text-foreground-800">
+          <button type="button" aria-expanded={open} aria-controls={contentId} onClick={() => setOpen((v) => !v)}
+            className="flex max-w-full items-center gap-2 text-left">
+            <i aria-hidden="true" className={`${open ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} text-foreground-500`} />
+            <span className="truncate">{title}</span>
+          </button>
+        </h2>
+        {complete !== undefined && (
+          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+            complete ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-background-200 text-foreground-500'
+          }`}>
+            {complete ? 'Completed' : 'Incomplete'}
+          </span>
+        )}
       </header>
-      {open && (
-        <>
-          <div className="p-4">{children}</div>
+      <div id={contentId} hidden={!open}>
+        {(open || keepMounted) && <div className={compact ? 'p-2.5' : 'p-4'}>{children}</div>}
+        {open && onSave && (
           <div className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-foreground-100">
             <button type="button" onClick={onSave} disabled={!canSave} className={`${btnPrimary} ${!canSave ? 'opacity-60 cursor-not-allowed' : ''}`}>
               {saving ? <><i className="ri-loader-4-line animate-spin" />Saving…</> : <><i className="ri-save-line" />Save</>}
             </button>
           </div>
-        </>
-      )}
+        )}
+      </div>
     </section>
   );
 }
@@ -581,7 +591,9 @@ export default function ReviewFormPage() {
             )}
 
             {adminMode && data.reviewType === 'eligibility-review' && (
-              <FunctionalSkillsSummary key={`${kind}/${id}`} kind={kind} learnerId={id} />
+              <Panel title="Functional Skills" compact keepMounted>
+                <FunctionalSkillsSummary key={`${kind}/${id}`} kind={kind} learnerId={id} />
+              </Panel>
             )}
 
             {/* 5. Functional Skills & Job Role Discussion */}
