@@ -3,6 +3,7 @@ import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTa
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
+import { FunctionalSkillsSummary } from '@/features/learner-enrolment/FunctionalSkillsSummary';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
 import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
@@ -1919,21 +1920,24 @@ function BoardView({
                 </Card>
               )}
 
-              <Card title="Functional Skills" icon={Calculator}>
-                <CardButton icon={ExternalLink} label="Open Initial Assessments" onClick={() => navigate(`/users/${userId}/wizard/initial-assessments${suffix}`)} />
-              </Card>
-
-              {hasSubscription && (
-                <Card title="Subscription" icon={CreditCard}>
-                  <Facts items={[
-                    { label: 'Start date', value: board.subscription.startDate },
-                    { label: 'End date', value: board.subscription.endDate },
-                    { label: 'Status', value: board.subscription.status },
-                  ]} />
-                </Card>
-              )}
-
             </>
+          )}
+
+          {/* Keep the snapshot for this profile visit when switching tabs. */}
+          <div hidden={tab !== 'overview'}>
+            <Card title="Functional Skills" icon={Calculator}>
+              <FunctionalSkillsSummary kind={kind} learnerId={userId} />
+            </Card>
+          </div>
+
+          {tab === 'overview' && hasSubscription && (
+            <Card title="Subscription" icon={CreditCard}>
+              <Facts items={[
+                { label: 'Start date', value: board.subscription.startDate },
+                { label: 'End date', value: board.subscription.endDate },
+                { label: 'Status', value: board.subscription.status },
+              ]} />
+            </Card>
           )}
 
           {tab === 'documents' && !isCommercial && (

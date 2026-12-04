@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Download, FileText, TriangleAlert } from 'lucide-react';
+import { Download, Eye, FileText, TriangleAlert } from 'lucide-react';
 import type { InitialAssessmentsResponse, InitialAssessmentSubject } from '@/api/bksb';
 import { fetchFunctionalSkillsExemptions, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
 import { fetchEvidence, getEvidenceDownloadUrl, type EvidenceRecord } from '@/api/evidence';
@@ -22,8 +22,8 @@ function UploadedEvidence({ kind, learnerId, subject }: {
   subject: InitialAssessmentSubject;
 }) {
   const [files, setFiles] = useState<EvidenceRecord[] | null>();
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [downloadError, setDownloadError] = useState(false);
+  const [openingFile, setOpeningFile] = useState(false);
+  const [fileError, setFileError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,20 +35,33 @@ function UploadedEvidence({ kind, learnerId, subject }: {
     return () => controller.abort();
   }, [kind, learnerId, subject]);
 
-  const download = async (file: EvidenceRecord) => {
-    setDownloading(file.id);
-    setDownloadError(false);
+  const openEvidence = async (file: EvidenceRecord, action: 'view' | 'download') => {
+    // Reserve the preview tab during the click so the signed URL can arrive later.
+    const preview = action === 'view' ? window.open('about:blank', '_blank') : null;
+    if (action === 'view' && !preview) {
+      setFileError('Allow pop-ups to view evidence.');
+      return;
+    }
+    if (preview) preview.opener = null;
+    setOpeningFile(true);
+    setFileError('');
     try {
+      const url = await getEvidenceDownloadUrl(kind, learnerId, file.id);
+      if (preview) {
+        if (!preview.closed) preview.location.replace(url);
+        return;
+      }
       const link = document.createElement('a');
-      link.href = await getEvidenceDownloadUrl(kind, learnerId, file.id);
+      link.href = url;
       link.download = file.filename;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.click();
     } catch {
-      setDownloadError(true);
+      preview?.close();
+      setFileError(`Could not ${action} evidence.`);
     } finally {
-      setDownloading(null);
+      setOpeningFile(false);
     }
   };
 
@@ -65,11 +78,18 @@ function UploadedEvidence({ kind, learnerId, subject }: {
               <FileText size={13} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 break-words">{file.filename}</span>
               {file.status === 'approved' ? (
-                <button type="button" aria-label={`Download ${file.filename}`} title="Download evidence"
-                  className="shrink-0 rounded p-1.5 text-primary-700 hover:bg-primary-50 disabled:opacity-50"
-                  onClick={() => void download(file)} disabled={downloading !== null}>
-                  <Download size={14} aria-hidden="true" />
-                </button>
+                <div className="flex shrink-0 items-center">
+                  <button type="button" aria-label={`View ${file.filename}`} title="View evidence"
+                    className="rounded p-1.5 text-primary-700 hover:bg-primary-50 disabled:opacity-50"
+                    onClick={() => void openEvidence(file, 'view')} disabled={openingFile}>
+                    <Eye size={14} aria-hidden="true" />
+                  </button>
+                  <button type="button" aria-label={`Download ${file.filename}`} title="Download evidence"
+                    className="rounded p-1.5 text-primary-700 hover:bg-primary-50 disabled:opacity-50"
+                    onClick={() => void openEvidence(file, 'download')} disabled={openingFile}>
+                    <Download size={14} aria-hidden="true" />
+                  </button>
+                </div>
               ) : (
                 <span className="shrink-0 text-[11px] capitalize">{file.status}</span>
               )}
@@ -77,7 +97,7 @@ function UploadedEvidence({ kind, learnerId, subject }: {
           ))}
         </ul>
       )}
-      {downloadError && <p role="alert" className="mt-1 text-red-700">Could not download evidence.</p>}
+      {fileError && <p role="alert" className="mt-1 text-red-700">{fileError}</p>}
     </div>
   );
 }

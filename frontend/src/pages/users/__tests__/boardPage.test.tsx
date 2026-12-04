@@ -11,6 +11,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { EnrolmentBoard, FsBlock } from '../types';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { fetchCoachOptions } from '@/api/staffUsers';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 const toast = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), error: vi.fn() }));
@@ -27,6 +28,15 @@ const api = vi.hoisted(() => ({
   deleteEnrolmentUser: vi.fn(),
   finishEnrolment: vi.fn(),
   uploadEnrolmentDocument: vi.fn(),
+  fetchInitialAssessments: vi.fn(),
+  fetchFunctionalSkillsExemptions: vi.fn(),
+  fetchEvidence: vi.fn(),
+}));
+vi.mock('@/api/bksb', async (original) => ({
+  ...(await original<typeof import('@/api/bksb')>()), fetchInitialAssessments: api.fetchInitialAssessments,
+}));
+vi.mock('@/api/evidence', async (original) => ({
+  ...(await original<typeof import('@/api/evidence')>()), fetchEvidence: api.fetchEvidence,
 }));
 vi.mock('@/api/enrolmentUsers', async (original) => ({
   ...(await original<typeof import('@/api/enrolmentUsers')>()),
@@ -34,6 +44,7 @@ vi.mock('@/api/enrolmentUsers', async (original) => ({
   updateEnrolmentUser: api.updateEnrolmentUser,
   deleteEnrolmentUser: api.deleteEnrolmentUser,
   finishEnrolment: api.finishEnrolment,
+  fetchFunctionalSkillsExemptions: api.fetchFunctionalSkillsExemptions,
 }));
 vi.mock('@/api/commercialUsers', () => ({ fetchCommercialBoard: api.fetchCommercialBoard }));
 vi.mock('@/api/enrolmentDocuments', async (original) => ({
@@ -135,6 +146,10 @@ const SIGNATURES = { learner: unsigned, admin: unsigned, signable: false };
 const notIssued = (type: string, label: string) => ({ type, label, issued: false });
 
 beforeEach(() => {
+  clearAllCachedResources();
+  api.fetchInitialAssessments.mockResolvedValue({ enabled: true, assessments: [] });
+  api.fetchFunctionalSkillsExemptions.mockResolvedValue({ english: { status: 'NOT_EXEMPT' }, maths: { status: 'NOT_EXEMPT' } });
+  api.fetchEvidence.mockResolvedValue([]);
   authState.isAdmin = true;
   rplApi.fetch.mockResolvedValue({
     report: null,
@@ -266,7 +281,6 @@ describe('the enrolment board', () => {
     expect(within(employment).getByText('Robin Representative')).toBeInTheDocument();
     expect(within(employment).getByText('Pat Manager')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Contact details' })).queryByText('Employer')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open Initial Assessments' })).toBeInTheDocument();
     // Hard-coded, always-empty or dead: gone.
     for (const gone of [/Activity Summary/i, /Course progress/i, /Audit trail/i, /mandate/i, /add new note/i, /add contact/i, /Previous programmes/i, /Number of logins/i]) {
       expect(screen.queryByText(gone)).not.toBeInTheDocument();
@@ -336,12 +350,31 @@ describe('the enrolment board', () => {
     expect(api.updateEnrolmentUser.mock.calls[0][1]).not.toHaveProperty('coachName');
   });
 
-  it('opens the profile wizard assessment step from the Overview', async () => {
+  it('shows saved Functional Skills on the Overview and keeps the snapshot across tab changes', async () => {
+    api.fetchInitialAssessments.mockResolvedValueOnce({ enabled: true, assessments: [
+      { subject: 'english', status: 'completed', level: 'Level 2', assessmentDate: '2026-11-01' },
+      { subject: 'maths', status: 'completed', level: 'Level 1' },
+    ] });
+    api.fetchFunctionalSkillsExemptions.mockResolvedValueOnce({ english: { status: 'NOT_EXEMPT' }, maths: { status: 'OPT_OUT' } });
+    api.fetchEvidence.mockImplementation(async (_kind, _id, { sectionRef }) => sectionRef === 'functional-skills:maths'
+      ? [{ id: 'e1', filename: 'Maths certificate.pdf', status: 'approved' }] : []);
     renderBoard();
     const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    expect(within(fs).queryByRole('combobox', { name: 'Exemption status' })).not.toBeInTheDocument();
-    fireEvent.click(within(fs).getByRole('button', { name: 'Open Initial Assessments' }));
-    expect(location).toBe('/users/20/wizard/initial-assessments');
+    const english = within(within(fs).getByRole('region', { name: 'English' }));
+    const maths = within(within(fs).getByRole('region', { name: 'Maths' }));
+    expect(await english.findByText('Level 2')).toBeVisible();
+    expect(english.getByText('1 Nov 2026')).toBeVisible();
+    expect(await maths.findByText('Opt out')).toBeVisible();
+    expect(await maths.findByRole('button', { name: 'View Maths certificate.pdf' })).toBeEnabled();
+    expect(within(fs).queryByRole('button', { name: 'Open Initial Assessments' })).not.toBeInTheDocument();
+
+    fireEvent.click(tab(/^Modules$/));
+    expect(screen.queryByRole('region', { name: 'Functional Skills' })).not.toBeInTheDocument();
+    fireEvent.click(tab(/^Overview$/));
+    expect(maths.getByText('Maths certificate.pdf')).toBeVisible();
+    expect(api.fetchInitialAssessments).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', { source: 'saved' });
+    expect(api.fetchFunctionalSkillsExemptions).toHaveBeenCalledTimes(1);
+    expect(api.fetchEvidence).toHaveBeenCalledTimes(2);
   });
 
   it('switches tabs from the keyboard and keeps the tab in the address', async () => {

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -82,6 +82,18 @@ it('shows the selected learner’s saved BKSB results and exemption status in th
   expect(await within(english).findByText('None')).toBeInTheDocument();
   expect(await within(maths).findByText('Maths certificate.pdf')).toBeInTheDocument();
   expect(within(maths).getByRole('button', { name: 'Download Maths certificate.pdf' })).toBeEnabled();
+  const preview = { opener: {}, closed: false, location: { replace: vi.fn() } };
+  const openPreview = vi.spyOn(window, 'open').mockReturnValue(preview as unknown as Window);
+  api.getEvidenceDownloadUrl.mockResolvedValue('https://files.example.test/maths.pdf');
+  try {
+    await userEvent.click(within(maths).getByRole('button', { name: 'View Maths certificate.pdf' }));
+    expect(openPreview).toHaveBeenCalledWith('about:blank', '_blank');
+    expect(preview.opener).toBeNull();
+    expect(api.getEvidenceDownloadUrl).toHaveBeenCalledWith('apprenticeship', '670', 'maths-evidence');
+    await waitFor(() => expect(preview.location.replace).toHaveBeenCalledWith('https://files.example.test/maths.pdf'));
+  } finally {
+    openPreview.mockRestore();
+  }
   expect(maths).toHaveAttribute('data-assessment-band', 'entry');
   expect(screen.queryByRole('link', { name: /View Functional Skills/ })).not.toBeInTheDocument();
   expect(screen.queryByText('Diagnostic Assessments')).not.toBeInTheDocument();
