@@ -33,7 +33,28 @@ class CatalogSerializer(serializers.ModelSerializer):
         read_only_fields = METADATA
 
 
-class ProgrammeSerializer(CatalogSerializer):
+class ProgrammeCustomFieldSerializer(serializers.Serializer):
+    label = serializers.CharField(max_length=100)
+    value = serializers.CharField(max_length=4000, allow_blank=True)
+
+
+class ProgrammeDetailsFieldsSerializer(CatalogSerializer):
+    custom_fields = ProgrammeCustomFieldSerializer(many=True, required=False, max_length=50)
+
+    def validate_custom_fields(self, fields):
+        names = {
+            'description', 'standard', 'end-point assessment organisation',
+            'registration number', 'address', 'telephone', 'website',
+        }
+        for field in fields:
+            name = field['label'].casefold()
+            if name in names:
+                raise serializers.ValidationError('Each field must have a unique name, different from the existing fields.')
+            names.add(name)
+        return fields
+
+
+class ProgrammeSerializer(ProgrammeDetailsFieldsSerializer):
     code = serializers.CharField(max_length=80)
 
     class Meta(CatalogSerializer.Meta):
@@ -41,6 +62,8 @@ class ProgrammeSerializer(CatalogSerializer):
         fields = METADATA + (
             'name', 'code', 'level', 'description', 'total_cost', 'epa_cost', 'epao',
             'funding_band_maximum', 'lecture_hours', 'status',
+            'epao_registration_number', 'epao_address', 'epao_telephone', 'epao_website',
+            'standard', 'custom_fields',
         )
 
     def validate_status(self, value):
@@ -53,6 +76,28 @@ class ProgrammeSerializer(CatalogSerializer):
             attrs['code'] = self.unique_code(attrs['code'], CatalogProgramme.objects.all())
         services.validate_programme_cost(self.value(attrs, 'total_cost'), self.value(attrs, 'epa_cost'))
         return attrs
+
+
+class ProgrammePricingSerializer(CatalogSerializer):
+    class Meta(CatalogSerializer.Meta):
+        model = CatalogProgramme
+        fields = ('total_cost', 'epa_cost', 'funding_band_maximum', 'lecture_hours')
+
+    def validate(self, attrs):
+        services.validate_programme_cost(self.value(attrs, 'total_cost'), self.value(attrs, 'epa_cost'))
+        return attrs
+
+
+class ProgrammeDetailsSerializer(ProgrammeDetailsFieldsSerializer):
+    class Meta(CatalogSerializer.Meta):
+        model = CatalogProgramme
+        fields = ('description', 'epao', 'epao_registration_number', 'epao_address', 'epao_telephone', 'epao_website', 'standard', 'custom_fields')
+
+    def validate_epao_website(self, value):
+        from urllib.parse import urlsplit
+        if value and urlsplit(value).scheme.lower() not in ('http', 'https'):
+            raise serializers.ValidationError('Enter an http:// or https:// website address.')
+        return value
 
 
 class ProgrammeListSerializer(ProgrammeSerializer):

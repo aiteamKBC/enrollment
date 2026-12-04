@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import type { EditorState } from './CatalogEditor';
 
 export const sections = [
-  ['overview', 'Overview'], ['pricing', 'Pricing breakdown'], ['cohorts', 'Cohorts'], ['curriculum', 'Curriculum'],
+  ['overview', 'Overview'], ['pricing', 'Pricing breakdown'], ['cohorts', 'Cohorts'], ['curriculum', 'Curriculum'], ['reviews', 'Reviews'],
 ] as const;
 export type SectionId = typeof sections[number][0];
 export const curriculumTabs = ['templates', 'ksbs', 'mapping'] as const;

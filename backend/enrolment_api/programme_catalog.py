@@ -382,6 +382,62 @@ def programme_detail(request, programme_id):
 
 
 @catalog_access
+@require_http_methods(['GET', 'POST'])
+def programme_reviews(request, programme_id):
+    from programme_suitability.catalog_reviews import (
+        get_programme_reviews, programme_link, reviews_schema_ready, sync_programme_reviews,
+    )
+    from enrollment_service.lms_programme_reviews_source import ReviewsSourceError
+
+    programme = find(CatalogProgramme.objects.all(), programme_id)
+    try:
+        programme_link(programme)
+        if not reviews_schema_ready():
+            return JsonResponse({
+                'error': 'The Enrolment Corner Reviews storage migration is awaiting approval. LMS was not modified.',
+                'code': 'reviews_schema_not_ready',
+            }, status=503)
+        if request.method == 'POST':
+            return JsonResponse(sync_programme_reviews(programme))
+        enabled = request.GET.get('enabled')
+        if enabled not in (None, 'true', 'false'):
+            raise CatalogError('Enabled must be true or false.', 400)
+        return JsonResponse(get_programme_reviews(
+            programme, template_id=request.GET.get('template_id'), review_type_id=request.GET.get('review_type_id'),
+            enabled=None if enabled is None else enabled == 'true',
+        ))
+    except ReviewsSourceError as exc:
+        return JsonResponse({'error': str(exc), 'code': exc.code, **exc.details},
+                            status=409 if exc.code.startswith('reviews_mapping') else 503)
+
+
+@catalog_access
+@require_http_methods(['PATCH'])
+def programme_details(request, programme_id):
+    """Local card fields remain editable for both manual and LMS programmes."""
+    from programme_suitability.catalog_serializers import ProgrammeDetailsSerializer
+    with transaction.atomic():
+        programme = find(CatalogProgramme.objects.select_for_update(), programme_id)
+        require_current(programme)
+        check_revision(request, programme)
+        serializer = ProgrammeDetailsSerializer(programme, data=body(request), partial=True)
+        serializer.is_valid(raise_exception=True)
+        previous_revision = programme.revision
+        local_description = programme.description_is_local or (
+            programme.source_system == 'lms' and 'description' in serializer.validated_data
+            and serializer.validated_data['description'] != programme.description
+        )
+        serializer.save(revision=previous_revision + 1, description_is_local=local_description)
+        # These edits change only Enrolment-owned fields. Preserve any existing
+        # source conflict, but don't create a new one for a local card edit.
+        CatalogSourceLink.objects.filter(
+            local_entity_type='programme', local_record_id=programme.pk,
+            source_entity_type='programme', local_revision=previous_revision,
+        ).update(local_revision=programme.revision)
+        return JsonResponse(ProgrammeSerializer(programme).data)
+
+
+@catalog_access
 @require_http_methods(['GET', 'POST', 'PATCH', 'DELETE'])
 def programme_records(request, programme_id, resource, record_id=None):
     serializer = RESOURCES.get(resource)
@@ -432,10 +488,23 @@ def programme_records(request, programme_id, resource, record_id=None):
 
 
 @catalog_access
-@require_http_methods(['GET'])
+@require_http_methods(['GET', 'PATCH'])
 def programme_pricing(request, programme_id):
     with transaction.atomic():
         programme = find(CatalogProgramme.objects.select_for_update(), programme_id)
+        if request.method == 'PATCH':
+            from programme_suitability.catalog_serializers import ProgrammePricingSerializer
+            require_current(programme)
+            check_revision(request, programme)
+            serializer = ProgrammePricingSerializer(programme, data=body(request), partial=True)
+            serializer.is_valid(raise_exception=True)
+            previous_revision = programme.revision
+            serializer.save(revision=previous_revision + 1)
+            CatalogSourceLink.objects.filter(
+                local_entity_type='programme', local_record_id=programme.pk,
+                source_entity_type='programme', local_revision=previous_revision,
+            ).update(local_revision=programme.revision)
+            return JsonResponse(ProgrammeSerializer(programme).data)
         group = None
         pinned_revisions = []
         if 'group_id' in request.GET:

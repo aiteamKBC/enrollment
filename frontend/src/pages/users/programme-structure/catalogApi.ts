@@ -8,9 +8,12 @@ export type CatalogRecord = {
   external_id: string;
 };
 
+export type ProgrammeCustomField = { label: string; value: string };
 export type Programme = CatalogRecord & {
   name: string; code: string; level: number; description: string; status: 'draft' | 'active' | 'archived';
   total_cost: string; epa_cost: string; epao: string;
+  epao_registration_number?: string; epao_address?: string; epao_telephone?: string; epao_website?: string;
+  standard?: string; custom_fields?: ProgrammeCustomField[];
   funding_band_maximum: string | null; lecture_hours: string;
 };
 export type ProgrammeCounts = { cohorts: number; groups: number; scheduled_modules: number };
@@ -39,6 +42,7 @@ export type CurriculumWeek = Topic & {
   hours_state: 'available' | 'missing'; components: CurriculumComponent[];
 };
 export type SourceCurriculum = {
+  scheduling_state?: 'blocked_duplicate_weeks'; duplicate_week_numbers?: number[];
   hours_state?: 'available' | 'incomplete' | 'missing_curriculum';
   planned_otj_hours?: string | null; week_count?: number; weeks?: CurriculumWeek[];
 };

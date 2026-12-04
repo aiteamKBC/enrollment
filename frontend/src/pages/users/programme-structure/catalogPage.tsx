@@ -11,6 +11,8 @@ import { hasValidParents, isEditableParent, type ParentSelection } from './Catal
 import { PricingWorkspace } from './CatalogPricing';
 import { KsbLibraryCsv } from './KsbLibraryCsv';
 import { CatalogLmsPanel } from './CatalogLmsPanel';
+import { CatalogReviews } from './CatalogReviews';
+import { ProgrammeDetails } from './ProgrammeDetails';
 import { GroupCapacityTable, ReferenceCurriculumControls } from './AllocationControls';
 import { CatalogModuleCountsEditor } from './CatalogModuleCountsEditor';
 import { SkillsRadarThreshold } from './SkillsRadarThreshold';
@@ -90,7 +92,7 @@ function deliveryCounts(detail: Detail): ProgrammeCounts {
   return { cohorts: cohorts.length, groups: groups.length, scheduled_modules: modules.length };
 }
 
-function ProgrammeOverview({ detail, preview }: { detail: Detail; preview: boolean }) {
+function ProgrammeOverview({ detail, preview, detailsCard }: { detail: Detail; preview: boolean; detailsCard: ReactNode }) {
   const { programme } = detail;
   const quote = calculatePricing(programme, [], preview);
   const counts = deliveryCounts(detail);
@@ -109,13 +111,7 @@ function ProgrammeOverview({ detail, preview }: { detail: Detail; preview: boole
       </dl>
     </section>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <section className={`${surface} min-w-0 p-4 sm:p-5`}>
-        <h3 className="font-semibold">Programme details</h3>
-        <dl className="mt-3 space-y-3 text-sm">
-          <div><dt className="font-medium">Description</dt><dd className="mt-1 max-w-prose whitespace-pre-wrap break-words text-foreground-600">{programme.description || 'No description added.'}</dd></div>
-          <div className="border-t border-background-200 pt-3"><dt className="font-medium">End-point assessment organisation</dt><dd className="mt-1 break-words text-foreground-600">{programme.epao || 'Not confirmed'}</dd></div>
-        </dl>
-      </section>
+      {detailsCard}
       <section className={`${surface} p-4 sm:p-5`}>
         <h3 className="font-semibold">Delivery at a glance</h3>
         <p className="mt-1 text-sm text-foreground-600">Current records only. Archived records are excluded.</p>
@@ -533,8 +529,23 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
             </div>}
             {!preview && !cohort && !template && programme.source_system === 'lms' && <CatalogLmsPanel
               programme={programme} onImported={id => { refresh(); navigateProgramme(id); }} onUpdated={refresh} />}
-            {!cohort && !template && section === 'overview' && <ProgrammeOverview detail={detail} preview={preview} />}
-            {!cohort && !template && section === 'pricing' && <PricingWorkspace key={`${programme.id}:${programme.revision}`} detail={detail} preview={preview} revision={revision} />}
+            {!cohort && !template && section === 'overview' && <ProgrammeOverview detail={detail} preview={preview}
+              detailsCard={<ProgrammeDetails key={programme.id} programme={programme} onDirtyChange={navigation.setDirty} onBusyChange={setBusy}
+                onSaved={saved => {
+                  if (preview) setMemory(rows => rows.map(row => row.programme.id === saved.id ? { ...row, programme: saved } : row));
+                  else refresh();
+                }} savePreview={preview ? draft => ({ ...programme, ...draft, revision: programme.revision + 1 }) : undefined} />} />}
+            {!cohort && !template && section === 'reviews' && <CatalogReviews key={programme.id} programme={programme} preview={preview} />}
+            {!cohort && !template && section === 'pricing' && <PricingWorkspace key={`${programme.id}:${programme.revision}`} detail={detail} preview={preview} revision={revision}
+              onDirtyChange={navigation.setDirty} onBusyChange={setBusy} onSaved={saved => {
+                navigation.setDirty(false);
+                if (preview) setMemory(rows => rows.map(row => row.programme.id === saved.id ? { ...row, programme: saved } : row));
+                else {
+                  detailRequest.replaceData({ ...detail, programme: saved });
+                  if (listing.data) listing.replaceData({ programmes: listing.data.programmes.map(row => row.id === saved.id ? { ...row, ...saved } : row) });
+                }
+                setNotice({ search: catalogueSearch(view), text: preview ? 'Programme pricing saved in preview.' : 'Programme pricing saved.' });
+              }} />}
             {section === 'cohorts' && !template && !cohort && <>
               <Heading title="Cohorts" description="Set a start date, planned duration and EPA period for each intake."
                 actions={!programmeLocked && <AddButton label="Add cohort" onClick={() => editRecord({ resource: 'cohorts' })} />} />
