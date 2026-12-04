@@ -6,7 +6,7 @@ from django.utils import timezone
 from learner_api.models import StaffUser
 from login.identity import accesses_for_staff
 from .catalog_models import (
-    CatalogCohort, CatalogDelivery, CatalogGroup, CatalogModuleRevision,
+    CatalogCohort, CatalogDelivery, CatalogGroup, CatalogModuleRevision, CatalogWeeklyTopic,
     automatic_apprenticeship_end, inclusive_month_end, validate_delivery_dates,
 )
 
@@ -148,6 +148,8 @@ def validate_delivery(programme, group_id, module_id, start, *, end=None, cohort
         revision = module.revisions.first()
     if revision is None:
         raise ValidationError({'module_revision_id': 'Choose a saved revision of this curriculum module.'})
+    if revision.source_curriculum.get('scheduling_state') == 'blocked_duplicate_weeks':
+        raise ValidationError({'module_id': 'This module has duplicate LMS week numbers. Correct the source and approve its sync before scheduling it.'})
     if delivery and revision.pk != delivery.module_revision_id and delivery.start_date <= timezone.localdate():
         raise ValidationError({'module_revision_id': 'A delivery that has started keeps its recorded curriculum revision.'})
     validate_delivery_dates(start, end, group.cohort.start_date, group.cohort.effective_training_end_date, weeks=revision.weeks)
@@ -160,13 +162,24 @@ def write_module_content(module, *, ksb_ids=None, topics=None, ksb_weights=None,
     if ksb_ids is not None:
         module.ksbs.set(ksb_ids)
     if topics is not None:
-        module.weekly_topics.filter(archived_at__isnull=True).exclude(
-            week__in=[topic['week'] for topic in topics],
-        ).update(archived_at=timezone.now())
+        existing = {topic.week: topic for topic in module.weekly_topics.all()}
+        active_weeks = {topic['week'] for topic in topics}
+        changed = []
+        created = []
+        now = timezone.now()
+        for week, row in existing.items():
+            if week not in active_weeks and row.archived_at is None:
+                row.archived_at = now
+                changed.append(row)
         for topic in topics:
-            module.weekly_topics.update_or_create(
-                week=topic['week'], defaults={'content': topic['content'], 'archived_at': None},
-            )
+            row = existing.get(topic['week'])
+            if row is None:
+                created.append(CatalogWeeklyTopic(module=module, week=topic['week'], content=topic['content']))
+            elif row.content != topic['content'] or row.archived_at is not None:
+                row.content, row.archived_at = topic['content'], None
+                changed.append(row)
+        CatalogWeeklyTopic.objects.bulk_create(created, batch_size=500)
+        CatalogWeeklyTopic.objects.bulk_update(changed, ['content', 'archived_at'], batch_size=500)
     return snapshot_module(module, ksb_weights=ksb_weights, source_curriculum=source_curriculum)
 
 

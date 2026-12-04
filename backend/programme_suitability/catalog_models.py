@@ -84,6 +84,13 @@ class CatalogProgramme(CatalogRecord):
     total_cost = amount()
     epa_cost = amount()
     epao = models.CharField(max_length=200, blank=True)
+    epao_registration_number = models.CharField(max_length=100, blank=True, default='')
+    epao_address = models.TextField(max_length=4000, blank=True, default='')
+    epao_telephone = models.CharField(max_length=60, blank=True, default='')
+    epao_website = models.URLField(max_length=500, blank=True, default='')
+    description_is_local = models.BooleanField(default=False, editable=False)
+    standard = models.CharField(max_length=500, blank=True, default='')
+    custom_fields = models.JSONField(default=list, blank=True)
     # Retain historical programme values. A new programme has no duration.
     duration_months = bounded_integer(1, 120, null=True, blank=True)
     funding_band_maximum = amount(optional=True)
@@ -332,6 +339,18 @@ class CatalogSourceLink(models.Model):
                 name='catalog_source_scope_idx',
             ),
         ]
+
+
+class CatalogProgrammeReviews(models.Model):
+    """Enrolment-owned atomic mirror; independent of catalogue/document revisions."""
+    programme = models.OneToOneField(CatalogProgramme, primary_key=True, related_name='review_definitions', on_delete=models.CASCADE)
+    source_programme_id = models.CharField(max_length=200)
+    source_project_id = models.CharField(max_length=100)
+    source_branch_id = models.CharField(max_length=100)
+    source_branch_name = models.CharField(max_length=100)
+    snapshot = models.JSONField(default=dict)
+    fingerprint = models.CharField(max_length=64)
+    last_synced_at = models.DateTimeField()
 
 
 class CatalogLmsSyncSetting(models.Model):

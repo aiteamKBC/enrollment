@@ -77,6 +77,34 @@ it('shows the preserved module schedule and planned OTJ total in import preview'
   expect(screen.getAllByText('109.99 hours').length).toBeGreaterThan(0);
 });
 
+it('explains duplicate weeks in preview while allowing the rest of the import', async () => {
+  request.mockResolvedValueOnce({ ...preview, can_import: true, link_schema_ready: true, performance_warnings: [],
+    missing_fields: ['Duplicate active week numbers 2, 5. Source data is preserved; this module is not scheduled.'],
+    snapshot: { ...preview.snapshot, modules: [{ ...preview.snapshot.modules[0], source_curriculum: {
+      ...preview.snapshot.modules[0].source_curriculum, scheduling_state: 'blocked_duplicate_weeks', duplicate_week_numbers: [2, 5],
+    } }] } });
+  const user = userEvent.setup();
+  render(<CatalogLmsPanel onImported={vi.fn()} onUpdated={vi.fn()} />);
+  await user.click(screen.getByRole('button', { name: 'Import from LMS' }));
+  await user.click(screen.getByRole('button', { name: 'Preview Import' }));
+  expect(await screen.findByText(/Duplicate active week numbers 2, 5/)).toBeVisible();
+  await user.click(screen.getByText('Review module schedules and planned OTJ hours'));
+  expect(screen.getByText('Scheduling paused: duplicate weeks')).toBeVisible();
+});
+
+it('shows both preserved source records with the same week number in a blocked curriculum', async () => {
+  render(<CurriculumContent topics={[]} ksbs={[]} sourceCurriculum={{ scheduling_state: 'blocked_duplicate_weeks', duplicate_week_numbers: [2],
+    weeks: [
+      { id: 'original', week: 2, content: 'Original topic', source_status: 'active', planned_otj_hours: '1', hours_state: 'available', components: [] },
+      { id: 'duplicate', week: 2, content: 'Other topic', source_status: 'active', planned_otj_hours: '2', hours_state: 'available', components: [] },
+    ],
+  }} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Scheduling paused: duplicate active week numbers 2');
+  await userEvent.setup().click(screen.getByText('View preserved source weeks'));
+  expect(screen.getByText(/Original topic/)).toBeVisible();
+  expect(screen.getByText(/Other topic/)).toBeVisible();
+});
+
 it('shows source mapping totals in import preview without treating them as percentages', async () => {
   request.mockResolvedValueOnce({ ...preview, snapshot: {
     ...preview.snapshot, modules: [{ ...preview.snapshot.modules[0], ksb_weights: { '130': weight } }],
@@ -111,7 +139,7 @@ it('shows zero, missing historical weight, and pinned weight distinctly in the m
   expect(screen.getByText(/Total Mapping Weight:/)).toBeVisible();
 });
 
-it('allows new module counts to remain missing without converting them to zero', async () => {
+it('imports programmes without the retired module-count inputs', async () => {
   request.mockResolvedValueOnce({ ...preview, can_import: true, link_schema_ready: true, missing_fields: [] });
   request.mockResolvedValueOnce({ programme_id: 'saved-programme' });
   const imported = vi.fn();
@@ -120,6 +148,9 @@ it('allows new module counts to remain missing without converting them to zero',
   await user.click(screen.getByRole('button', { name: 'Import from LMS' }));
   await user.click(screen.getByRole('button', { name: 'Preview Import' }));
   const approve = await screen.findByRole('button', { name: 'Approve & Import' });
+  expect(screen.queryByText('Enrolment-owned module counts')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Progress Reviews')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Books')).not.toBeInTheDocument();
   await user.type(screen.getByLabelText(/Total per apprentice/), '6000');
   await user.type(screen.getByLabelText(/EPA cost/), '1000');
   expect(approve).toBeEnabled();
@@ -132,27 +163,7 @@ it('allows new module counts to remain missing without converting them to zero',
   expect(imported).toHaveBeenCalledWith('saved-programme');
 });
 
-it('requires a complete pair when optional counts are entered and preserves explicit zero', async () => {
-  request.mockResolvedValueOnce({ ...preview, can_import: true, link_schema_ready: true, missing_fields: [] });
-  request.mockResolvedValueOnce({ programme_id: 'saved-programme' });
-  const user = userEvent.setup();
-  render(<CatalogLmsPanel onImported={vi.fn()} onUpdated={vi.fn()} />);
-  await user.click(screen.getByRole('button', { name: 'Import from LMS' }));
-  await user.click(screen.getByRole('button', { name: 'Preview Import' }));
-  await user.type(screen.getByLabelText(/Total per apprentice/), '6000');
-  await user.type(screen.getByLabelText(/EPA cost/), '1000');
-  const approve = screen.getByRole('button', { name: 'Approve & Import' });
-  await user.type(screen.getByRole('spinbutton', { name: 'Progress Reviews' }), '0');
-  expect(approve).toBeDisabled();
-  await user.type(screen.getByRole('spinbutton', { name: 'Books' }), '2');
-  expect(approve).toBeEnabled();
-  await user.click(approve);
-  expect(request).toHaveBeenLastCalledWith('lms/import/', expect.objectContaining({
-    data: expect.objectContaining({ module_counts: { m1: { reviews: 0, books: 2 } } }),
-  }));
-});
-
-it('shows linked pricing and module counts read-only and omits them from approval', async () => {
+it('reuses linked pricing without showing or submitting legacy module counts', async () => {
   const linkedPreview = {
     ...preview, can_import: true, link_schema_ready: true, missing_fields: [],
     snapshot: {
@@ -178,7 +189,6 @@ it('shows linked pricing and module counts read-only and omits them from approva
   expect(screen.getByText('EPA Org')).toBeVisible();
   expect(screen.queryByLabelText(/Total per apprentice/)).not.toBeInTheDocument();
   expect(screen.queryByRole('spinbutton', { name: 'Progress Reviews' })).not.toBeInTheDocument();
-  expect(screen.getByText('Not configured')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Approve & Import' }));
   const data = request.mock.calls.at(-1)?.[1]?.data;
   expect(data).not.toHaveProperty('pricing');
