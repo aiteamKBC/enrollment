@@ -1,4 +1,4 @@
-import { Bookmark, BookOpenText, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardCheck, ClipboardList, ClipboardPenLine, ContactRound, FileSignature, Files, Funnel, GraduationCap, Home, UserRound, UsersRound } from 'lucide-react';
+import { Bookmark, BookOpenText, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardCheck, ClipboardList, ClipboardPenLine, ContactRound, FileSignature, Files, Funnel, GraduationCap, Home, Pencil, UserRound, UsersRound } from 'lucide-react';
 
 /** Users-only presentation. These components have no application state or actions. */
 export function UsersPortalFilterIcon() {
@@ -10,6 +10,12 @@ export function UsersPortalBrand() {
 }
 
 export function UsersPortalNavIcon({ path }: { path: string }) {
+  if (path.split('?')[0] === '/users/wizard-builder') {
+    return <span className="relative inline-flex h-5 w-5 shrink-0" aria-hidden="true">
+      <ClipboardList className="absolute inset-0" size={20} strokeWidth={1.6} />
+      <Pencil className="absolute -right-0.5 -bottom-0.5" size={10} strokeWidth={1.8} />
+    </span>;
+  }
   const icons = {
     '/users': UsersRound, '/users/organisations': Building2, '/users/contracts': FileSignature,
     '/users/eligibility-applications': ClipboardCheck, '/users/eligibility-builder': ClipboardPenLine,
