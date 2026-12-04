@@ -26,7 +26,6 @@ type ImportPreview = {
   existing_programme: null | {
     programme_id: string; pricing_complete: boolean; missing_pricing_fields: string[];
     pricing: { total_cost: string | null; epa_cost: string | null; funding_band_maximum: string | null; epao: string | null };
-    module_counts: Record<string, { reviews: number | null; books: number | null }>;
   };
 };
 type Change = {
@@ -36,6 +35,7 @@ type Change = {
   fields: { field: string; before: unknown; after: unknown; impact?: 'hard_readiness' | 'source_audit_only' }[];
 };
 type UpdatePreview = {
+  scheduling_warnings?: string[];
   preview_fingerprint: string; has_changes: boolean; changes: Change[];
   record_counts?: Record<'new' | 'modified' | 'unchanged' | 'removed' | 'conflict', number>;
   snapshot?: { cohorts: ImportSnapshot['cohorts']; groups: ImportSnapshot['groups'];
@@ -206,14 +206,12 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
   const [selected, setSelected] = useState<string[]>([]);
   const [archiveSelected, setArchiveSelected] = useState<string[]>([]);
   const [pricing, setPricing] = useState({ total_cost: '', epa_cost: '', funding_band_maximum: '', epao: '' });
-  const [moduleCounts, setModuleCounts] = useState<Record<string, { reviews: string; books: string }>>({});
   const [source, setSource] = useState(initialSource);
   const [acknowledged, setAcknowledged] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setError(''); setPreview(undefined); setUpdates(undefined); setSelected([]); setArchiveSelected([]); setAcknowledged(false);
-      setModuleCounts({});
     }
   }, [open]);
 
@@ -237,36 +235,20 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
   function previewImport() {
     void run(() => catalogRequest<ImportPreview>('lms/preview/', { method: 'POST', data: sourcePayload(source) }), value => {
       setPreview(value); setAcknowledged(false);
-      setModuleCounts(current => Object.fromEntries(value.snapshot.modules.map(module => [
-        module.id, current[module.id] ?? { reviews: '', books: '' },
-      ])));
     });
   }
 
   function approveImport() {
     if (!preview) return;
-    const suppliedCounts = Object.fromEntries(preview.snapshot.modules.flatMap(module => {
-      const values = moduleCounts[module.id];
-      return values && values.reviews !== '' && values.books !== ''
-        ? [[module.id, { reviews: Number(values.reviews), books: Number(values.books) }]] : [];
-    }));
     void run(() => catalogRequest<{ programme_id: string }>('lms/import/', {
       method: 'POST', data: {
         ...sourcePayload(source), preview_fingerprint: preview.preview_fingerprint,
         ...(!preview.existing_programme ? { pricing } : {}),
-        ...(Object.keys(suppliedCounts).length ? { module_counts: suppliedCounts } : {}),
         acknowledge_performance_warnings: acknowledged,
       },
     }), value => { setOpen(false); onImported(value.programme_id); });
   }
 
-  const validCount = (value: string | undefined) => value !== undefined && /^\d{1,5}$/.test(value) && Number(value) <= 10000;
-  const countsReady = Boolean(preview?.snapshot.modules.every(module => {
-    if (module.import_status !== 'new') return true;
-    const values = moduleCounts[module.id];
-    const bothBlank = !values || (values.reviews === '' && values.books === '');
-    return bothBlank || (validCount(values.reviews) && validCount(values.books));
-  }));
   const pricingReady = Boolean(preview?.existing_programme || (pricing.total_cost && pricing.epa_cost));
 
   function checkForUpdates() {
@@ -406,7 +388,7 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
           <div className="mt-3 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead><tr>
             <th className="px-2 py-1">Module</th><th className="px-2 py-1">Relationship</th><th className="px-2 py-1">Start</th><th className="px-2 py-1">End</th><th className="px-2 py-1">Weeks</th><th className="px-2 py-1">Planned OTJ</th><th className="px-2 py-1">LMS status</th>
           </tr></thead><tbody>{preview.snapshot.modules.map(module => <tr key={module.id} className="border-t border-background-200">
-            <td className="px-2 py-1">{module.name}</td><td className="px-2 py-1">{(module.relationship ?? 'unclassified').replaceAll('_', ' ')}</td>
+            <td className="px-2 py-1">{module.name}{module.source_curriculum?.scheduling_state === 'blocked_duplicate_weeks' && <span className="mt-1 block font-medium text-amber-800">Scheduling paused: duplicate weeks</span>}</td><td className="px-2 py-1">{(module.relationship ?? 'unclassified').replaceAll('_', ' ')}</td>
             <td className="px-2 py-1">{module.start_date ?? 'Missing'}</td><td className="px-2 py-1">{module.end_date ?? 'Missing'}</td>
             <td className="px-2 py-1">{module.source_curriculum?.week_count ?? 'Missing'}</td><td className="px-2 py-1"><Hours value={module.source_curriculum?.planned_otj_hours} /></td>
             <td className="px-2 py-1">{module.source_status || 'Not recorded'}</td>
@@ -466,31 +448,9 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
             <label className="space-y-1 text-sm font-medium">EPA organisation<input className={catalogueInput} maxLength={200} value={pricing.epao} onChange={event => setPricing(value => ({ ...value, epao: event.target.value }))} /></label>
           </div>
         </fieldset>}
-        <fieldset className="space-y-3">
-          <legend className="font-semibold">Enrolment-owned module counts</legend>
-          <p className="text-sm text-foreground-700">Saved counts are preserved. For a new module, leave both fields blank to configure them later; enter 0 only when zero is the intended value.</p>
-          {preview.snapshot.modules.map(module => {
-            const saved = preview.existing_programme?.module_counts[module.id];
-            return <div key={module.id} className="rounded-lg border border-background-200 bg-background-50 p-3">
-            <p className="font-medium">{module.name}</p>
-            <p className="text-xs text-foreground-600">{module.sessions} sessions</p>
-            {module.import_status !== 'new' ? <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="font-medium">Progress Reviews</dt><dd><SavedValue value={saved?.reviews} /></dd></div>
-              <div><dt className="font-medium">Books</dt><dd><SavedValue value={saved?.books} /></dd></div>
-            </dl> : <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {(['reviews', 'books'] as const).map(field => <label key={field} className="space-y-1 text-sm font-medium">
-                {field === 'reviews' ? 'Progress Reviews' : 'Books'}
-                <input className={catalogueInput} type="number" inputMode="numeric" min="0" max="10000" step="1"
-                  value={moduleCounts[module.id]?.[field] ?? ''} onChange={event => setModuleCounts(current => ({
-                    ...current, [module.id]: { ...current[module.id], [field]: event.target.value },
-                  }))} />
-              </label>)}
-            </div>}
-          </div>;})}
-        </fieldset>
         {preview.performance_warnings.length > 0 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-primary-600" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} />I reviewed the LMS query and payload warnings.</label>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={`${btnPrimary} ${focus}`} disabled={busy || !preview.can_import || !pricingReady || !countsReady || (preview.performance_warnings.length > 0 && !acknowledged)} onClick={approveImport}>{busy ? 'Revalidating and importing…' : 'Approve & Import'}</button>
+          <button type="button" className={`${btnPrimary} ${focus}`} disabled={busy || !preview.can_import || !pricingReady || (preview.performance_warnings.length > 0 && !acknowledged)} onClick={approveImport}>{busy ? 'Revalidating and importing…' : 'Approve & Import'}</button>
           <button type="button" className={secondary} disabled={busy} onClick={previewImport}>Refresh preview</button>
         </div>
       </div>}
@@ -500,6 +460,7 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
         {updates.record_counts && <dl className="flex flex-wrap gap-3 text-sm">{Object.entries(updates.record_counts).map(([state, count]) =>
           <div key={state} className="rounded-lg bg-background-100 px-3 py-2"><dt className="capitalize">{state}</dt><dd className="font-semibold tabular-nums">{count}</dd></div>)}</dl>}
         {updates.performance_warnings.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{updates.performance_warnings.map(item => <p key={item}>{item}</p>)}</div>}
+        {(updates.scheduling_warnings ?? []).length > 0 && <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">{updates.scheduling_warnings?.map(item => <p key={item}>{item}</p>)}</div>}
         {!updates.has_changes ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">No changes detected. Linked LMS records match the last approved state.</p> : <fieldset className="space-y-2">
           <legend className="font-semibold">Review Changes</legend>
           {applicable.length > 0 && <label className="flex items-center gap-2 rounded-lg bg-background-100 p-3 text-sm font-medium">

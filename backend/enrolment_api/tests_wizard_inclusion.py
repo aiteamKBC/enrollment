@@ -149,9 +149,11 @@ class InclusionAccessTests(SimpleTestCase):
         return request
 
     def call(self, request):
-        with patch.object(wi, "response_summary", return_value=(True, None)) as summary, \
+        with patch.object(wi.EnrolmentUser.all_learners, 'filter') as entry, \
+                patch.object(wi, "response_summary", return_value=(True, None)) as summary, \
                 patch.object(wi.EnrolmentUser.objects, "filter", return_value=queryset(first=SimpleNamespace(pk=41, email="a@b.example"))), \
                 patch.object(wi.LoginAccount.objects, "filter", return_value=queryset()):
+            entry.return_value.values.return_value.first.return_value = {'learner_type': 'apprenticeship', 'programme_status': 'Onboarding'}
             return wi.wizard_inclusion(request, kind="apprenticeship", learner_id=41), summary
 
     def test_the_learner_reads_their_own_status(self):

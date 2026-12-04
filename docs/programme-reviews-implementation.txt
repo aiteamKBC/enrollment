@@ -1,0 +1,273 @@
+Programme Structure Reviews implementation — 3 December 2026
+
+Status
+Implemented in source and tested in isolation. After explicit user approval,
+migration 0029 was applied exclusively to Enrolment Corner on 3 December 2026.
+Live synchronisation completed on 3 December 2026 after the user granted SELECT
+to the existing account. The original connection was reused and the separate
+Reviews alias was configured without changing the original variable. One linked
+programme was synchronised: Marketing Executive Level 4, with 4 reviews,
+4 review types, 25 sections and 160 fields. No remaining connection blocker.
+
+Location and behaviour
+Admin > Programme Structure > select any programme > Reviews, immediately after
+Curriculum. Verified LMS-linked programmes can load their imported definitions
+and explicitly Sync Reviews. Unmapped programmes show a mapping error. Preview
+stays disconnected. Cards show real enabled/disabled states, type, recurrence,
+learner statuses, anchor date, signature requirements, section and field counts.
+The read-only modal displays scheduling, eligibility, participant flags, type
+configuration, ordered sections, every field, options/validation JSON, parent
+field relationships and conditional values. No review editing actions exist.
+
+Initial source verification (before the user's SELECT grants)
+Neon project: LMS / green-term-97168878
+Branch: lms-ideal-architecture / br-raspy-sky-abvs8lq9
+Database: neondb
+Verified compute: ep-odd-grass-ab4t9q2o.eu-west-2.aws.neon.tech
+Neon branch and endpoint inventories confirmed this exact association.
+The existing backend reader URL uses this compute's pooled hostname and the
+configured project/branch/database IDs match. A live read confirmed the existing
+reader transaction_read_only=on. However, all review definition columns lack
+SELECT access for that existing connection. Its roles and grants were untouched.
+The connected Neon SQL tool could retrieve the actual definitions for inspection.
+Its connection-string tool returned "Tool get_connection_string not found", and
+the role metadata response supplied no password. No privileged connection string
+was obtained or placed in application configuration.
+
+The integration optionally reads LMS_REVIEWS_READONLY_DATABASE_URL, isolated from
+all existing readers, using an existing account. Otherwise it reuses the current
+LMS reader. It never falls back to DATABASE_URL or production. Both direct and
+pooled hostnames are pinned to the verified compute. Connections enforce
+verify-full TLS, certifi CA verification, channel binding, five-second connect
+timeout, repeatable-read READ ONLY transactions and bounded SELECT queries.
+All parameters use driver binding; identifiers come from fixed source columns.
+Connections always roll back and close. Errors expose safe codes, not credentials.
+
+Actual source schema and relationships
+All four tables use id as primary key.
+curriculum.review_templates.programme_id -> curriculum.programmes.programme_id
+curriculum.review_templates.review_type_id -> curriculum.review_types.id
+curriculum.review_sections.review_id -> curriculum.review_templates.id
+curriculum.review_fields.review_id -> curriculum.review_templates.id
+curriculum.review_fields.section_id -> curriculum.review_sections.id
+curriculum.review_fields.parent_field_id -> curriculum.review_fields.id
+Composite foreign keys also constrain section/parent relationships to the same
+review. Imported relationships are checked before saving. Duplicate identifiers,
+missing types, orphan sections/fields and cross-programme responses are rejected.
+Sections and fields retain display_order, with their stable IDs breaking ties.
+Templates retain creation ordering because no template display_order column exists.
+Soft-deleted templates/sections are excluded; disabled current definitions remain.
+
+Scheduling and definition configuration retained
+recurrence_interval, recurrence_unit, schedule_anchor_date, occurrence_count,
+applicable_statuses, applicability, signature_advisor/employer/participant/referrer,
+visible_advisor/employer/participant/referrer, record_time_spent,
+allow_editing_prior_days, notify_employer/participant, incomplete_marker,
+expected_otjh, counts_towards_otjh, coach_surface, review_type_id, field_count,
+created_at, updated_at and source IDs. Decimals retain precise strings.
+Types retain id/name/code/is_system/is_active and source timestamps.
+Sections retain id/review_id/title/estimated_minutes/display_order/enabled and
+source timestamps. Fields retain id/review_id/section_id/title/field_type/required,
+display_order/configuration/parent_field_id/condition_value and timestamps.
+Field configuration JSON remains structured, including options, validations,
+participant restrictions, defaults and visibility when present in source JSON.
+Staff audit-name columns are excluded; no completed learner review, answer,
+signature or learner personal-data tables are queried.
+
+Unavailable dedicated source columns
+Separate descriptions, version numbers, template display_order, start offsets,
+separate start/end dates and template duration are absent. The interface identifies
+these omissions instead of inventing them. occurrence_count and schedule_anchor_date
+are retained without guessing how future Training Plans should interpret them.
+Participant visibility and signature flags are displayed with their source meaning.
+
+Real data retrieved for verification
+18 current templates, 5 referenced review types, 115 current sections, 683 fields.
+All definitions were retrieved and relationships validated for all five source
+programmes. These are inspection results, not a seeded or hardcoded live mirror.
+
+The current Enrolment catalogue has one verified LMS-linked programme:
+Marketing Executive Level 4 / PROG-ME-L4
+Local ID: 5e620104-8f30-48a0-969e-36e6cfa571d1
+All four current reviews are enabled:
+- Progress Review: REV-20260911213018287319; every 12 weeks; anchor 2026-12-30;
+  occurrence_count null; 9 sections; 56 fields.
+- Monthly Coaching Meeting: REV-20260911222203147494; every 1 month;
+  anchor 2026-10-30; occurrence_count 12; 9 sections; 41 fields.
+- Gateway Review: REV-2026091510591425147380E640FDD137; every 13 months;
+  anchor 2027-10-31; occurrence_count null; 4 sections; 36 fields.
+- Personal Support Plan: REV-202609151059147322621255B500E3D4; every 1 month;
+  anchor 2026-11-01; occurrence_count 1; 3 sections; 27 fields.
+The live source currently has 56 Progress Review fields, versus 57 in the screenshot.
+
+Other source programmes inspected, not currently linked in the local catalogue:
+PROG-20260827123438706373: Progress Review, Monthly Coaching Meeting,
+  First Learning Session (disabled), test reviews.
+PROG-20260907141619067932: Monthly Coaching Meeting, Gateway Review,
+  Progress Review, Personal Support Plan.
+PROG-MM-L6: Progress Review, Monthly Coaching Meeting.
+PROG-PCP-L6: Monthly Coaching Meeting, Gateway Review, Progress Review,
+  Personal Support Plan.
+No records for these programmes are mixed into the linked Marketing programme.
+The full definition-only inspection result is held in the gitignored local file
+private/programme-reviews-source-verification.json; no credentials are included.
+
+Local storage and reusable backend service
+Migration 0029 adds only CatalogProgrammeReviews in Enrolment-owned storage:
+one row per programme, complete structured JSON snapshot, source programme,
+project and branch identity, fingerprint and last successful sync timestamp.
+The migration was tested by the isolated in-memory test runner, then applied to
+the verified Enrolment Corner database after explicit user approval.
+The existing programme/source-link data is not repurposed or overwritten.
+Sync retrieves and validates everything before a local atomic update_or_create,
+with programme row locking and mapping revalidation. Repeated syncs replace one
+snapshot, never append duplicate reviews/sections/fields. Source failures leave
+the last successful snapshot and timestamp intact. An empty successful result
+is distinguishable from failure and can legitimately replace outdated definitions.
+
+programme_suitability.catalog_reviews.get_reviews_by_programme_id(local_id,
+  template_id=None, review_type_id=None, enabled=None)
+returns complete original structured review configuration for future consumers.
+get_programme_reviews(programme, ...) also accepts a loaded programme instance.
+GET /enrolment_api/programme-structure/catalog/programmes/<uuid>/reviews/
+supports template_id, review_type_id and enabled=true|false filters.
+POST to the same endpoint synchronises only that programme's review definitions.
+Both endpoints retain existing authenticated enrolment-staff access; POST requires
+CSRF. GET never connects to LMS or implicitly synchronises. No date calculations
+or Training Plan dependencies were added.
+
+Files changed / added
+backend/.env.example
+backend/enrolment_api/programme_catalog.py
+backend/enrolment_api/urls.py
+backend/enrollment_service/lms_programme_reviews_source.py
+backend/enrollment_service/test_lms_programme_reviews_source.py
+backend/programme_suitability/catalog_models.py
+backend/programme_suitability/catalog_reviews.py
+backend/programme_suitability/migrations/0029_catalog_programme_reviews.py
+backend/programme_suitability/test_catalog_reviews.py
+frontend/src/pages/users/programme-structure/catalogNavigation.ts
+frontend/src/pages/users/programme-structure/catalogPage.tsx
+frontend/src/pages/users/programme-structure/CatalogReviews.tsx
+frontend/src/pages/users/programme-structure/CatalogReviews.test.tsx
+frontend/src/pages/users/__tests__/programmeCatalog.test.tsx
+docs/programme-reviews-implementation.txt
+private/programme-reviews-source-verification.json (gitignored verification data)
+Existing catalogue regression tests received a missing auth mock and an updated
+interaction with the existing time picker; production auth/time-picker code was
+not changed.
+
+Validation
+Backend: 71 tests passed (new source/mirror tests plus catalogue/sync regressions),
+using enrollment_service.settings_test and in-memory SQLite with networking blocked.
+Frontend: 42 tests passed across Reviews, catalogue and LMS catalogue test suites.
+TypeScript type-check passed, including the final repeat after interface completion.
+Frontend production build passed. Initial sandbox attempts failed on Windows worker
+spawn EPERM; the same checks succeeded with the permitted process execution.
+makemigrations --check --dry-run: no changes detected.
+git diff --check: passed.
+Live source definitions: retrieved with SELECT-only inspection, no learner tables.
+Live Enrolment catalogue mapping: inspected in an explicit READ ONLY transaction.
+The earlier suite run with programme_suitability.test_settings used its narrow
+URLconf and failed HTTP routing; rerunning with the full isolated URLconf passed.
+
+Safety / pending activation
+No LMS data, schema, roles, permissions or branches were modified.
+Live Enrolment writes were limited to migration 0029: the new Reviews table,
+its foreign key, and its django_migrations record. No review snapshot was saved
+because source SELECT access was denied. No existing learner, programme,
+document or curriculum records were modified by this work.
+Training Plan, Activities Overview, Reviews Schedule, OTJ calculations, PDFs,
+templates, signed/issued documents and historical snapshots were not changed.
+No automatic publishing, git commits or pushes were performed.
+The explicit approval required by section 8 was received and migration 0029 is
+now applied. The application still needs the isolated backend connection described
+above to perform its first and subsequent live synchronisations.
+
+Approved migration execution and source check — 3 December 2026
+Target project: Enrolment Corner / frosty-hall-78301843.
+Target endpoint: ep-delicate-lab-aqejxa89 (pooled hostname in application config).
+Target branch ID: br-wild-rain-aqcd99bk.
+Database: neondb; Django model write alias: default; schema: public.
+Neon endpoint inventory verified that the target belongs to Enrolment Corner,
+not the LMS project. Enrolment Created_users and catalogue identity markers were
+also verified before execution. Credentials were not printed.
+The exact target migration plan and the complete pending migration plan both
+contained only programme_suitability.0029_catalog_programme_reviews; 0028 was
+already applied. Generated SQL was inspected before execution.
+The migration has one CreateModel operation. Its SQL creates
+public.programme_suitability_catalogprogrammereviews and adds its programme FK.
+Execution used MigrationExecutor with a strict SQL guard inside an atomic
+transaction; unrelated data writes and unrelated DDL were prohibited. No
+post_migrate receivers were invoked. The migration history delta was exactly
+0029 and the target plan was empty after commit.
+Post-execution checks: reviews_schema_ready() = True; all eight expected columns
+are present; storage row count = 0.
+
+The current existing LMS connection still points to the verified
+lms-ideal-architecture branch. A READ ONLY transaction was confirmed live.
+SELECT access checks returned false for review_templates, review_types,
+review_sections and review_fields. The real sync_programme_reviews call for the
+verified Marketing programme failed with reviews_select_denied before any local
+snapshot write. The reusable view service returns state=not_synced,
+last_synced_at=null and reviews=[]. Populated live cards were not verified.
+
+Remaining connection requirement: configure backend/.env only:
+LMS_REVIEWS_READONLY_DATABASE_URL=postgresql://<existing-user>:<URL-encoded-password>@ep-odd-grass-ab4t9q2o-pooler.eu-west-2.aws.neon.tech/neondb?sslmode=verify-full&channel_binding=require&connect_timeout=5
+The existing account must already be able to SELECT the required definition
+columns in all four curriculum review tables and curriculum.programmes.programme_id,
+and have USAGE on curriculum. The direct hostname is also supported. No user,
+grant, password reset or existing integration configuration change is required
+or authorised by this implementation. Once configured, retry Sync Reviews for
+Marketing Executive Level 4 and verify its live cards and details.
+
+Completed live synchronisation - 3 December 2026, 17:50:15 UTC
+The pending-connection notes above describe the earlier blocked checks and are
+superseded by this completion record. The user supplied the required SELECT
+grants. No permissions or roles were modified during synchronisation.
+
+Verified LMS branch and endpoint inventory again: lms-ideal-architecture,
+br-raspy-sky-abvs8lq9, project green-term-97168878, database neondb.
+All required column SELECT probes on all four tables and the programme-ID lookup
+succeeded using the original connection with TLS verification and READ ONLY.
+Configured LMS_REVIEWS_READONLY_DATABASE_URL from the same existing value.
+Verified that the original variable and every other backend/.env line were
+preserved. No credentials were logged or included in this report.
+
+Synced all correctly linked programmes: currently one, Marketing Executive Level 4.
+Progress Review: every 12 weeks, 9 sections, 56 fields.
+Monthly Coaching Meeting: every 1 month, 9 sections, 41 fields.
+Gateway Review: every 13 months, 4 sections, 36 fields.
+Personal Support Plan: every 1 month, 3 sections, 27 fields.
+All four are enabled; four referenced review types were imported. Source anchors,
+occurrence counts, visibility/signature flags, eligibility, section/field ordering,
+options, validations and conditional relationships are retained in the snapshot.
+
+The Reviews connection now overrides Django's global JSON-text compatibility
+loader on that connection alone. This ensures raw Psycopg JSON definitions remain
+lists/dictionaries, without altering any existing integrations or Django loaders.
+Live verification confirmed applicable_statuses is a list, applicability is null
+or structured, and every field configuration is a dictionary. Refreshed the live
+snapshot after this correction. Twelve focused backend tests passed.
+
+Persistence verification: one snapshot row for the programme after repeated syncs;
+source fingerprint checked; programme records unchanged; migration history
+unchanged; migration 0029 was not rerun.
+The actual authenticated view was checked with RequestFactory and an existing
+administrator account object, with no login session created or account changed.
+GET Reviews returned HTTP 200 and state=ready, matching the stored payload.
+
+Browser verification used the actual ProgrammeCatalogPage in a local harness,
+feeding its read requests the captured real API responses from Enrolment storage.
+No synthetic review definitions were used. The harness supplied presentation-only
+auth context; this is not an end-to-end login test or a deployment verification.
+Verified Reviews immediately follows Curriculum, all four real cards, correct
+recurrences/types, every View details dialog, all 25 sections and all 160 fields,
+and Escape closing. No browser errors or unexpected API requests. This check
+issued no mutations. Playwright used installed headless Microsoft Edge.
+Private evidence: reviews-live-verification.json and reviews-verification/
+under private/. Browser harness files are gitignored under frontend/dev-fixtures/.
+
+No remaining synchronisation blockers. No LMS writes, role/permission changes,
+learner data changes, Training Plan modifications, commits, pushes or publishing
+were performed during this completion. The local verification server was stopped.

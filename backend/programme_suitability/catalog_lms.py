@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import date, time
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -301,6 +303,11 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_re
             'week_count': len(weeks),
             'weeks': [{key: value for key, value in item.items() if key != 'source_revision'} for item in weeks],
         }
+        duplicates = _duplicate_weeks(module)
+        if duplicates:
+            module['source_curriculum'].update(
+                scheduling_state='blocked_duplicate_weeks', duplicate_week_numbers=duplicates,
+            )
 
     programme = {
         'id': programme_id, 'name': source_programme['name'], 'code': programme_id,
@@ -366,7 +373,7 @@ def _entities(snapshot):
         result.update({(entity_type, row['id']): row for row in snapshot[key]})
     for module in snapshot['modules']:
         result[('module_template', module['id'])] = module
-        if module['delivery_eligible']:
+        if _can_schedule(module):
             result[('module_delivery', module['id'])] = module
         for topic in module['weekly_topics']:
             result[('weekly_topic', topic['id'])] = {**topic, 'module_id': module['id']}
@@ -430,17 +437,18 @@ def preview_import(programme_id, cohort_start_date=None, standard_ref=None, stan
         raw, programme_id=programme_id, cohort_start_date=cohort_start_date,
         standard_ref=standard_ref, standard_version=standard_version,
     )
+    entities = _entities(snapshot)
     links = ({(row.source_entity_type, row.source_entity_id, row.local_entity_type): row
-              for row in _source_links().filter(source_entity_id__in=[key[1] for key in _entities(snapshot)])}
+              for row in _source_links().filter(source_entity_id__in=[key[1] for key in entities])}
              if links_ready else {})
     conflicts = []
-    for entity_type, source_id in _entities(snapshot):
+    for entity_type, source_id in entities:
         local_types = [entity_type]
         status = 'linked' if any((entity_type, source_id, local) in links for local in local_types) else 'new'
         if entity_type == 'programme' and status == 'new' and CatalogProgramme.objects.filter(code=programme_id).exists():
             status = 'conflict'
             conflicts.append(f'Programme code {programme_id} already belongs to an unlinked catalogue record.')
-        _entities(snapshot)[(entity_type, source_id)]['import_status'] = status
+        entities[(entity_type, source_id)]['import_status'] = status
     missing, blocking = [], []
     if not snapshot['cohorts']:
         blocking.append('No cohorts were found for this programme.')
@@ -452,7 +460,9 @@ def preview_import(programme_id, cohort_start_date=None, standard_ref=None, stan
         missing.append('One or more LMS groups has no complete weekly schedule; missing values were preserved.')
     if any(not module['weekly_topics'] for module in snapshot['modules']):
         missing.append('One or more modules has no active weekly topics.')
-    if any(len(_catalogue_topics(module)) != len(module['weekly_topics']) for module in snapshot['modules']):
+    missing.extend(_scheduling_warnings(snapshot))
+    if any(any(type(topic.get('week')) is not int or not 1 <= topic['week'] <= 520
+               for topic in module['weekly_topics']) for module in snapshot['modules']):
         missing.append(
             'One or more LMS weeks is outside the supported scheduling range 1–520; '
             'the source week and hours remain preserved in the curriculum revision but are not scheduled locally.'
@@ -505,7 +515,7 @@ def _programme_values(source, pricing):
     }
 
 
-def _create_cohort(programme, source):
+def _create_cohort(programme, source, *, persist=True):
     start = _date(source['start_date'], 'cohort start date')
     duration = source['training_duration_months']
     if type(duration) is not int or not 1 <= duration <= 120:
@@ -521,7 +531,7 @@ def _create_cohort(programme, source):
         training_end_override=source_end if source_end != automatic_end else None,
         apprenticeship_end_override=(source_apprenticeship if source_apprenticeship != automatic_apprenticeship else None),
     )
-    return CatalogCohort.objects.create(
+    return (CatalogCohort.objects.create if persist else CatalogCohort)(
         programme=programme, name=source['name'], start_date=start,
         epa_period=source['epa_period'], source_status=source.get('source_status', ''),
         source_apprenticeship_end_date=source_apprenticeship, **schedule,
@@ -530,13 +540,13 @@ def _create_cohort(programme, source):
     )
 
 
-def _create_group(cohort, source):
+def _create_group(cohort, source, *, persist=True):
     start = time.fromisoformat(source['start_time']) if source['start_time'] else None
     end = time.fromisoformat(source['end_time']) if source['end_time'] else None
     if start is not None and end is not None:
         validate_group_times(start, end)
     numbered = re.fullmatch(r'\s*(?:G|Group\s*)([1-9][0-9]*)\s*', source['name'], re.I)
-    return CatalogGroup.objects.create(
+    return (CatalogGroup.objects.create if persist else CatalogGroup)(
         cohort=cohort, name=source['name'], weekday=source['weekday'],
         allocation_priority=int(numbered.group(1)) if numbered else 1000,
         start_time=start, end_time=end, source_status=source.get('source_status', ''), source_system=SOURCE_SYSTEM,
@@ -544,8 +554,8 @@ def _create_group(cohort, source):
     )
 
 
-def _create_ksb(programme, source):
-    return CatalogKsb.objects.create(
+def _create_ksb(programme, source, *, persist=True):
+    return (CatalogKsb.objects.create if persist else CatalogKsb)(
         programme=programme, code=source['code'], description=source['description'],
         kind=source['kind'], standard=source['standard'], standard_version=source['standard_version'],
         source_system=SOURCE_SYSTEM, external_id=source['id'],
@@ -568,17 +578,55 @@ def _module_source_values(source):
     }
 
 
+def _duplicate_weeks(source):
+    counts = Counter(item['week'] for item in source['weekly_topics']
+                     if type(item.get('week')) is int and 1 <= item['week'] <= 520)
+    return sorted(week for week, count in counts.items() if count > 1)
+
+
+def _can_schedule(source):
+    return source['delivery_eligible'] and not _duplicate_weeks(source)
+
+
+def _scheduling_warnings(snapshot):
+    cohorts = {row['id']: row['name'] for row in snapshot['cohorts']}
+    groups = {row['id']: row['name'] for row in snapshot['groups']}
+    return [
+        f'Module "{module["name"]}" ({module["id"]}), '
+        f'cohort {cohorts.get(module.get("cohort_id"), "unassigned")}, '
+        f'group {groups.get(module.get("group_id"), "unassigned")}: '
+        f'duplicate active week numbers {", ".join(map(str, duplicates))}. '
+        'All source data will be retained; local topics and new delivery for this module '
+        'are paused until the source is corrected and the sync changes are approved.'
+        for module in snapshot['modules'] if (duplicates := _duplicate_weeks(module))
+    ]
+
+
 def _catalogue_topics(source):
     """Return schedulable topics while preserving every raw week in source_curriculum."""
+    if _duplicate_weeks(source):
+        return []
     return [item for item in source['weekly_topics']
             if type(item.get('week')) is int and 1 <= item['week'] <= 520]
 
 
-def _create_module(programme, source, ksb_by_source, counts=None):
+def _replace_topic_links(module, source, actor):
+    """Replace current source-ID mappings; old curriculum revisions remain immutable."""
+    from .catalog_import_storage import source_link
+    # Rebuild together so source IDs can swap week numbers without violating the
+    # unique local identity constraint, and removed/inactive IDs cannot linger.
+    _source_links().filter(local_entity_type='weekly_topic', local_record_id__in=module.weekly_topics.values('pk')).delete()
+    by_week = {topic.week: topic for topic in module.weekly_topics.filter(archived_at__isnull=True)}
+    links = [source_link('weekly_topic', {**topic, 'module_id': source['id']}, 'weekly_topic', by_week[topic['week']], actor)
+             for topic in _catalogue_topics(source)]
+    CatalogSourceLink.objects.bulk_create(links, batch_size=500)
+
+
+def _create_module(programme, source, ksb_by_source, counts=None, *, persist=True):
     catalogue_topics = _catalogue_topics(source)
     weeks = max(1, source['sessions'] or 0, *(topic['week'] for topic in catalogue_topics))
     validate_module_topics(weeks, [item['week'] for item in catalogue_topics])
-    module = CatalogModule.objects.create(
+    module = (CatalogModule.objects.create if persist else CatalogModule)(
         programme=programme, name=source['name'], weeks=weeks, lectures=source['sessions'],
         books=counts['books'] if counts is not None else None,
         reviews=counts['reviews'] if counts is not None else None,
@@ -586,6 +634,8 @@ def _create_module(programme, source, ksb_by_source, counts=None):
         source_system=SOURCE_SYSTEM, external_id=source['id'],
         source_revision=source['source_revision'], last_synced_at=timezone.now(),
     )
+    if not persist:
+        return module, None
     topics = [{'week': item['week'], 'content': item['content']} for item in catalogue_topics]
     revision = write_module_content(
         module, ksb_ids=[ksb_by_source[item].pk for item in source['ksb_ids']], topics=topics,
@@ -595,7 +645,6 @@ def _create_module(programme, source, ksb_by_source, counts=None):
     return module, revision
 
 
-@transaction.atomic
 def approve_import(preview_fingerprint, programme_id, cohort_start_date=None, standard_ref=None, standard_version=None,
                    pricing=None, actor='', *, module_counts=None, acknowledge_performance_warnings=False):
     preview = preview_import(programme_id, cohort_start_date, standard_ref, standard_version)
@@ -609,6 +658,32 @@ def approve_import(preview_fingerprint, programme_id, cohort_start_date=None, st
         )
     if not preview['can_import']:
         raise CatalogLmsError('Resolve the import conflicts before approval.', 'lms_import_conflict', 409)
+    # Revalidate LMS before opening the local write transaction.
+    try:
+        with transaction.atomic():
+            _acquire_import_lock(programme_id)
+            return _approve_import_snapshot(preview, programme_id, pricing, actor, module_counts)
+    except DatabaseError as exc:
+        if getattr(exc.__cause__, 'sqlstate', None) == '55P03':
+            raise CatalogLmsError('The catalogue is busy with another change. Wait for it to finish, then retry the import.',
+                                  'lms_import_running', 409) from exc
+        raise
+
+
+def _acquire_import_lock(programme_id):
+    if connection.vendor != 'postgresql':
+        return
+    identity = f'{SOURCE_PROJECT_ID}:{SOURCE_BRANCH_ID}:{programme_id}'.encode()
+    key = int.from_bytes(sha256(identity).digest()[:8], byteorder='big', signed=True)
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_try_advisory_xact_lock(%s)', [key])
+        if not cursor.fetchone()[0]:
+            raise CatalogLmsError('An import is already running for this programme. Wait for it to finish.',
+                                  'lms_import_running', 409)
+        cursor.execute("SET LOCAL lock_timeout = '5s'")
+
+
+def _approve_import_snapshot(preview, programme_id, pricing, actor, module_counts):
     snapshot = preview['snapshot']
     existing_link = _source_links().select_for_update().filter(
         source_entity_type='programme', source_entity_id=programme_id, local_entity_type='programme',
@@ -639,46 +714,8 @@ def approve_import(preview_fingerprint, programme_id, cohort_start_date=None, st
         external_id=programme_id, source_revision=snapshot['programme']['source_revision'],
         last_synced_at=timezone.now(),
     )
-    cohort_by_source = {row['id']: _create_cohort(programme, row) for row in snapshot['cohorts']}
-    group_by_source = {row['id']: _create_group(cohort_by_source[row['cohort_id']], row) for row in snapshot['groups']}
-    ksb_by_source = {row['id']: _create_ksb(programme, row) for row in snapshot['ksbs']}
-    modules = {}
-    deliveries = {}
-    topics_by_source = {}
-    for source in snapshot['modules']:
-        module, revision = _create_module(programme, source, ksb_by_source, validated_counts.get(source['id']))
-        modules[source['id']] = module
-        for topic, local in zip(_catalogue_topics(source), module.weekly_topics.order_by('week', 'id')):
-            topics_by_source[topic['id']] = local
-        if source['delivery_eligible']:
-            start = _date(source['start_date'], 'module start date')
-            source_end = _date(source['end_date'], 'module end date')
-            group = group_by_source[source['group_id']]
-            validate_delivery_dates(
-                start, source_end, group.cohort.start_date, group.cohort.effective_training_end_date,
-                weeks=revision.weeks,
-            )
-            automatic_end = delivery_end(start, revision.weeks)
-            deliveries[source['id']] = CatalogDelivery.objects.create(
-                group=group, module=module, module_revision=revision,
-                start_date=start, end_date_override=source_end if source_end != automatic_end else None,
-                source_system=SOURCE_SYSTEM, external_id=source['id'],
-                source_revision=source['source_revision'], last_synced_at=timezone.now(),
-            )
-
-    _link('programme', snapshot['programme'], 'programme', programme, actor)
-    for source in snapshot['cohorts']:
-        _link('cohort', source, 'cohort', cohort_by_source[source['id']], actor)
-    for source in snapshot['groups']:
-        _link('group', source, 'group', group_by_source[source['id']], actor)
-    for source in snapshot['ksbs']:
-        _link('ksb', source, 'ksb', ksb_by_source[source['id']], actor)
-    for source in snapshot['modules']:
-        _link('module_template', source, 'module_template', modules[source['id']], actor)
-        if source['id'] in deliveries:
-            _link('module_delivery', source, 'module_delivery', deliveries[source['id']], actor)
-        for topic in _catalogue_topics(source):
-            _link('weekly_topic', {**topic, 'module_id': source['id']}, 'weekly_topic', topics_by_source[topic['id']], actor)
+    from .catalog_import_storage import import_children
+    import_children(programme, snapshot, validated_counts, actor)
     return {'programme_id': str(programme.pk), 'created': True, 'counts': snapshot['counts']}
 
 
@@ -739,6 +776,8 @@ def _review_values(entity_type, value):
 
 def repin_future_deliveries(module, revision):
     """Use the approved revision for scheduled delivery, leaving started history intact."""
+    if revision.source_curriculum.get('scheduling_state') == 'blocked_duplicate_weeks':
+        return 0
     upcoming = list(CatalogDelivery.objects.select_for_update().filter(
         module=module, archived_at__isnull=True, start_date__gt=timezone.localdate(),
     ))
@@ -780,6 +819,10 @@ def check_updates(programme):
     ksb_ids = list(programme.ksbs.values_list('id', flat=True))
     local_ids = [programme.pk, *cohort_ids, *group_ids, *module_ids, *topic_ids, *delivery_ids, *ksb_ids]
     links = list(_source_links().filter(local_record_id__in=local_ids))
+    local_records = {
+        kind: model.objects.in_bulk([link.local_record_id for link in links if link.local_entity_type == kind])
+        for kind, model in ENTITY_MODELS.items() if kind != 'weekly_topic'
+    }
     changes = []
     unchanged_count = 0
     seen = set()
@@ -792,13 +835,18 @@ def check_updates(programme):
         seen.add((link.source_entity_type, link.source_entity_id, link.local_entity_type))
         source = current.get(key)
         if source is None:
+            blocked = current.get(('module_template', link.source_entity_id))
+            if link.local_entity_type == 'module_delivery' and blocked and _duplicate_weeks(blocked):
+                # A source conflict pauses new scheduling; it does not delete
+                # an existing delivery or rewrite its historical curriculum.
+                unchanged_count += 1
+                continue
             changes.append({'key': f'{link.source_entity_type}:{link.source_entity_id}:{link.local_entity_type}',
                             'state': 'missing_source', 'entity_type': link.source_entity_type,
                             'source_id': link.source_entity_id, 'fields': []})
             continue
         fields = _field_changes(link.accepted_state, _state(link.source_entity_type, source))
-        model = ENTITY_MODELS[link.local_entity_type]
-        local = model.objects.filter(pk=link.local_record_id).first()
+        local = local_records[link.local_entity_type].get(link.local_record_id)
         state = 'conflict' if local is None or getattr(local, 'revision', 1) != link.local_revision else 'modified' if fields else 'unchanged'
         if state != 'unchanged':
             changes.append({'key': f'{link.source_entity_type}:{link.source_entity_id}:{link.local_entity_type}',
@@ -830,6 +878,7 @@ def check_updates(programme):
         'changes': changes, 'unchanged_count': unchanged_count,
         'has_changes': bool(changes), 'snapshot': snapshot,
         'metrics': raw['metrics'], 'performance_warnings': raw['performance_warnings'],
+        'scheduling_warnings': _scheduling_warnings(snapshot),
     }
 
 
@@ -861,7 +910,7 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
         return ENTITY_MODELS[entity_type].objects.get(pk=link.local_record_id) if link else None
 
     new_changes = [available[key] for key in selected if available[key]['state'] == 'new']
-    for entity_type in ('cohort', 'group', 'ksb', 'module_template', 'module_delivery'):
+    for entity_type in ('cohort', 'group', 'ksb', 'module_template'):
         for change in [item for item in new_changes if item['entity_type'] == entity_type]:
             source = entities[(entity_type, change['source_id'])]
             if entity_type == 'cohort':
@@ -880,23 +929,6 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
                 local, _revision = _create_module(locked, source, ksb_map)
                 for topic, local_topic in zip(_catalogue_topics(source), local.weekly_topics.order_by('week', 'id')):
                     _link('weekly_topic', {**topic, 'module_id': source['id']}, 'weekly_topic', local_topic, actor)
-            else:
-                group = linked('group', source['group_id'])
-                module = linked('module_template', source['id'])
-                if group is None or module is None:
-                    raise CatalogLmsError('Select the new module template and parent group before its delivery.', 'lms_change_dependency', 409)
-                revision = module.revisions.first()
-                start, end = _date(source['start_date'], 'module start date'), _date(source['end_date'], 'module end date')
-                validate_delivery_dates(
-                    start, end, group.cohort.start_date, group.cohort.effective_training_end_date,
-                    weeks=revision.weeks,
-                )
-                local = CatalogDelivery.objects.create(
-                    group=group, module=module, module_revision=revision, start_date=start,
-                    end_date_override=end if end != delivery_end(start, revision.weeks) else None,
-                    source_system=SOURCE_SYSTEM, external_id=source['id'],
-                    source_revision=source['source_revision'], last_synced_at=timezone.now(),
-                )
             _link(entity_type, source, entity_type, local, actor)
             links_by_source[(entity_type, source['id'], entity_type)] = _source_links().get(
                 source_entity_type=entity_type, source_entity_id=source['id'], local_entity_type=entity_type,
@@ -917,6 +949,8 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
         local = ENTITY_MODELS[local_type].objects.select_for_update().get(pk=link.local_record_id)
         if local_type == 'programme':
             for field in ('name', 'level', 'description'):
+                if field == 'description' and local.description_is_local:
+                    continue
                 setattr(local, field, source[field])
         elif local_type == 'cohort':
             start = _date(source['start_date'], 'cohort start date')
@@ -976,7 +1010,7 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
             local.name = source['name']
             local.weeks = max(1, source['sessions'] or 0, *(item['week'] for item in catalogue_topics))
             local.lectures = source['sessions']
-            validate_module_topics(local.weeks, [item['week'] for item in source['weekly_topics']])
+            validate_module_topics(local.weeks, [item['week'] for item in catalogue_topics])
             local.revision += 1
             local.source_revision, local.last_synced_at = source['source_revision'], timezone.now()
             local.save()
@@ -988,23 +1022,9 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
                 ksb_weights={weight_ids[item]: source['ksb_weights'][item] for item in source['ksb_ids']},
                 source_curriculum=source['source_curriculum'],
             )
-            repin_future_deliveries(local, new_revision)
-            topic_links = _source_links().filter(
-                source_entity_type='weekly_topic', accepted_state__module_id=source['id'],
-            )
-            topic_by_week = {item.week: item for item in local.weekly_topics.filter(archived_at__isnull=True)}
-            source_topics = {item['id']: item for item in source['weekly_topics']}
-            for topic_link in topic_links:
-                topic = source_topics.get(topic_link.source_entity_id)
-                if topic is None:
-                    continue
-                local_topic = topic_by_week.get(topic['week'])
-                if local_topic is not None:
-                    topic_link.local_record_id = local_topic.pk
-                    topic_link.accepted_state = _state('weekly_topic', {**topic, 'module_id': source['id']})
-                    topic_link.accepted_fingerprint = canonical_fingerprint(topic_link.accepted_state)
-                    topic_link.last_synced_at, topic_link.last_synced_by = timezone.now(), actor
-                    topic_link.save()
+            if not _duplicate_weeks(source):
+                repin_future_deliveries(local, new_revision)
+            _replace_topic_links(local, source, actor)
             link.local_revision = local.revision
             link.accepted_state, link.accepted_fingerprint = _state(entity_type, source), canonical_fingerprint(_state(entity_type, source))
             link.source_revision, link.last_synced_at, link.last_synced_by = source['source_revision'], timezone.now(), actor
@@ -1042,6 +1062,28 @@ def apply_updates(programme, preview_fingerprint, selected_keys, actor, expected
         link.accepted_state, link.accepted_fingerprint = _state(entity_type, source), canonical_fingerprint(_state(entity_type, source))
         link.source_revision, link.last_synced_at, link.last_synced_by = source.get('source_revision', ''), timezone.now(), actor
         link.save()
+        applied += 1
+    # Apply corrected template revisions before scheduling newly eligible modules,
+    # including source schedules whose start date is already in the past.
+    for change in [item for item in new_changes if item['entity_type'] == 'module_delivery']:
+        source = entities[('module_delivery', change['source_id'])]
+        group = linked('group', source['group_id'])
+        module = linked('module_template', source['id'])
+        if group is None or module is None:
+            raise CatalogLmsError('Select the new module template and parent group before its delivery.', 'lms_change_dependency', 409)
+        revision = module.revisions.first()
+        start, end = _date(source['start_date'], 'module start date'), _date(source['end_date'], 'module end date')
+        validate_delivery_dates(
+            start, end, group.cohort.start_date, group.cohort.effective_training_end_date,
+            weeks=revision.weeks,
+        )
+        local = CatalogDelivery.objects.create(
+            group=group, module=module, module_revision=revision, start_date=start,
+            end_date_override=end if end != delivery_end(start, revision.weeks) else None,
+            source_system=SOURCE_SYSTEM, external_id=source['id'],
+            source_revision=source['source_revision'], last_synced_at=timezone.now(),
+        )
+        _link('module_delivery', source, 'module_delivery', local, actor)
         applied += 1
     for key in archives:
         change = available[key]

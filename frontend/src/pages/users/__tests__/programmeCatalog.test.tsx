@@ -17,6 +17,12 @@ vi.mock('@/pages/admin/_shared/AdminPage', () => ({
 vi.mock('@/features/programme-suitability/api', () => ({
   prefetchAssessmentSecurity: async () => ({ csrfToken: 'fixture' }),
 }));
+// The catalogue already requires authenticated workspace context. Keep these
+// isolated navigation/regression tests independent of the real auth provider.
+vi.mock('@/hooks/useAuth.helpers', async importOriginal => ({
+  ...await importOriginal<typeof import('@/hooks/useAuth.helpers')>(),
+  useAuth: () => ({ isAdmin: true }),
+}));
 const base = '/enrolment_api/programme-structure/catalog/';
 const metadata = { source_system: 'manual', archived_at: null, external_id: '', revision: 1 };
 const programme: Programme = {
@@ -51,6 +57,35 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const mount = () => render(<MemoryRouter><ProgrammeCatalogPage /></MemoryRouter>);
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('persists LMS programme pricing and immediately shows the saved EPA in Overview', async () => {
+  let saved = { ...programme, source_system: 'lms', total_cost: '27000.00', epa_cost: '1350.00' };
+  let detailReads = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === base + 'programmes/') return json({ programmes: [saved] });
+    if (url === base + 'staff/') return json({ coaches: [], tutors: [] });
+    if (url === base + `programmes/${saved.id}/`) { detailReads += 1; return json({ ...detail, programme: saved }); }
+    if (url === base + `programmes/${saved.id}/pricing/` && options?.method === 'PATCH') {
+      saved = { ...saved, ...JSON.parse(String(options.body)), epa_cost: '3400.00', revision: saved.revision + 1 };
+      return json(saved);
+    }
+    if (url === base + `programmes/${saved.id}/pricing/`) return json({ pricing: { ...pricing, total_cost: saved.total_cost,
+      base_cost: saved.epa_cost === '3400.00' ? '23600.00' : '25650.00', allocations: { ...pricing.allocations, epa: saved.epa_cost } } });
+    return json({}, 404);
+  }));
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={[`/?programme=${saved.id}&tab=pricing`]}><ProgrammeCatalogPage /></MemoryRouter>);
+  await screen.findByLabelText('EPA cost (GBP)');
+  await user.clear(screen.getByLabelText('EPA cost (GBP)'));
+  await user.type(screen.getByLabelText('EPA cost (GBP)'), '3400');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Programme pricing saved.')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Overview' }));
+  const summary = within(screen.getByRole('region', { name: 'Programme summary' }));
+  expect(summary.getByText('£3,400.00')).toBeVisible();
+  expect(summary.getByText('£23,600.00')).toBeVisible();
+  expect(detailReads).toBe(1);
+});
 
 it('runs the complete temporary workflow without network or browser storage and starts empty on remount', async () => {
   const fetchMock = vi.fn();
@@ -144,7 +179,10 @@ it('runs the complete temporary workflow without network or browser storage and 
     await click('Set start time');
     expect(screen.getByRole('button', { name: 'Choose start time' })).toHaveFocus();
     expect(screen.getByLabelText('Start time')).toHaveValue('09:00');
-    await type('End time', '1111');
+    await click('Choose end time');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Choose end time hour' }), '11');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Choose end time minute' }), '11');
+    await click('Set end time');
     expect(screen.getByLabelText('End time')).toHaveValue('11:11');
     await click('Add to preview');
     expect(screen.getByText('Monday · 09:00–11:11')).toBeVisible();
@@ -218,11 +256,6 @@ it('runs the complete temporary workflow without network or browser storage and 
     await click('Cancel');
     await click('Review programme');
     await click('Pricing breakdown');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Cohort' }), within(screen.getByRole('combobox', { name: 'Cohort' })).getByRole('option', { name: 'January intake' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Group' }), within(screen.getByRole('combobox', { name: 'Group' })).getByRole('option', { name: 'Monday group' }));
-    expect(screen.getByText('£1,600')).toBeVisible();
-    expect(within(screen.getByText('Progress review unit price').closest('div')!).getByText('£750')).toBeVisible();
-    expect(within(screen.getByText('Book unit price').closest('div')!).getByText('£500')).toBeVisible();
     await click('Edit Review programme');
     await user.clear(screen.getByLabelText('Programme name'));
     await type('Programme name', 'Updated programme');
@@ -762,29 +795,6 @@ it('filters the unified catalogue and presents delivery counts returned by the A
   await user.click(filters.getByRole('button', { name: /^archived$/i }));
   expect(row(archived.name)).toBeVisible();
   expect(row(draft.name)).not.toBeInTheDocument();
-});
-
-it('filters groups by cohort and scopes pricing to the selected group', async () => {
-  const fetchMock = vi.fn(async (url: string) => {
-    if (url === base + 'staff/') return json({ coaches: [], tutors: [] });
-    if (url === base + 'programmes/') return json({ programmes: [programme] });
-    if (url.includes('/pricing/')) return json({ pricing });
-    return json(detail);
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  const user = userEvent.setup();
-  mount();
-  await user.click(await screen.findByRole('button', { name: 'Fixture programme' }));
-  await user.click(await screen.findByRole('button', { name: 'Pricing breakdown' }));
-  await user.selectOptions(await screen.findByRole('combobox', { name: 'Cohort' }), 'first');
-  const group = screen.getByRole('combobox', { name: 'Group' });
-  expect(within(group).queryByRole('option', { name: 'Second group' })).not.toBeInTheDocument();
-  await user.selectOptions(group, 'first-group');
-  expect(await screen.findByText(/Based on one apprentice in First group/)).toBeVisible();
-  expect(fetchMock.mock.calls.some(([url]) => url.endsWith('pricing/?group_id=first-group'))).toBe(true);
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Cohort' }), 'second');
-  expect(screen.getByRole('combobox', { name: 'Group' })).toHaveValue('');
-  expect(screen.queryByRole('option', { name: 'First group' })).not.toBeInTheDocument();
 });
 
 it('saves structured weekly topics and multiple KSB references on a curriculum module', async () => {

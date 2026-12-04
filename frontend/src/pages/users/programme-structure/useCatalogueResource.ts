@@ -24,5 +24,8 @@ export function useCatalogueResource<Result>(path: string | null, revision: numb
   return {
     data: matching?.data ?? null, error: matching?.error ?? null, errorCode: matching?.errorCode,
     loading: Boolean(path && matching?.revision !== revision),
+    replaceData: (data: Result) => {
+      if (path) setState({ path, revision, data, error: null });
+    },
   };
 }

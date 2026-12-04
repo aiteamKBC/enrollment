@@ -18,6 +18,14 @@ export function CurriculumContent({ topics, ksbs, sourceCurriculum, embedded = f
   return <div className="grid items-start gap-5 lg:grid-cols-2">
     <section className={`min-w-0 space-y-3 ${panel}`}>
       <h3 className="font-semibold">Weekly topics</h3>
+      {sourceCurriculum?.scheduling_state === 'blocked_duplicate_weeks' && <div role="status" className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+        <p>Scheduling paused: duplicate active week numbers {sourceCurriculum.duplicate_week_numbers?.join(', ')}. All source weeks and components are preserved. Correct the LMS source, then sync and approve its updates.</p>
+        <details><summary className={`cursor-pointer font-medium ${catalogueFocus}`}>View preserved source weeks</summary>
+          <ul className="mt-2 space-y-2">{sourceCurriculum.weeks?.map((week, index) => <li key={week.id ?? index} className="break-words">
+            <strong>Week {week.week}</strong>: {week.content} <span className="text-xs">({week.id})</span>
+          </li>)}</ul>
+        </details>
+      </div>}
       {topics.length ? topics.map(topic => {
         const week = sourceWeeks.get(topic.week);
         return <details key={topic.id ?? topic.week} className="border-t border-background-200 pt-2">
