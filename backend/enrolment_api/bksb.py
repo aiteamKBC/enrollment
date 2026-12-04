@@ -1075,9 +1075,7 @@ def _saved_assessment_response(kind, learner_id, launch_allowed, *, sync_error=N
         }
     except DatabaseError:
         logger.warning("Could not load saved BKSB assessments", exc_info=True)
-        if not sync_error:
-            return _no_store(JsonResponse({"error": "Could not load saved assessments."}, status=503))
-        rows = {}
+        return _no_store(JsonResponse({"error": "Could not load saved assessments."}, status=503))
     needs_sync = not sync_error and any(
         row.bksb_user_id and (row.status != STATUS_COMPLETED or not _categorical_level(row.level))
         for row in rows.values()

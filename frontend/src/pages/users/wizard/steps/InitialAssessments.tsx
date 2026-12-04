@@ -6,6 +6,7 @@ import {
   type InitialAssessment,
   type InitialAssessmentStatus,
   type InitialAssessmentSubject,
+  type InitialAssessmentsResponse,
 } from '@/api/bksb';
 import { formatSystemTimestamp } from '@/lib/format';
 import { btnPrimary, btnSecondary } from '../../components/ui';
@@ -68,47 +69,55 @@ export default function InitialAssessments() {
   const learner = useLearnerEnrolmentVisuals();
   const { userId, isCommercial } = useWizard();
   const t = useText();
-  const [assessments, setAssessments] = useState<InitialAssessment[]>([
-    emptyAssessment('english'),
-    emptyAssessment('maths'),
-  ]);
-  const [enabled, setEnabled] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [working, setWorking] = useState<InitialAssessmentSubject | null>(null);
+  const [snapshot, setSnapshot] = useState<InitialAssessmentsResponse | null>(null);
+  const [loadingSaved, setLoadingSaved] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [accountWorking, setAccountWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const loadedRef = useRef(false);
+  const requestScope = useRef<AbortController | null>(null);
 
   const kind = isCommercial ? 'commercial' : 'apprenticeship';
 
-  const refresh = useCallback(async (options?: { preserveError?: boolean; background?: boolean }) => {
-    setLoading(true);
+  const refresh = useCallback(async (signal: AbortSignal) => {
+    setRefreshing(true);
+    setError(null);
     try {
-      const response = await fetchInitialAssessments(kind, userId);
-      setEnabled(response.enabled);
-      setAssessments(response.assessments.length ? response.assessments : [emptyAssessment('english'), emptyAssessment('maths')]);
-      loadedRef.current = true;
-      if (!options?.preserveError) setError(null);
+      const response = await fetchInitialAssessments(kind, userId, { signal });
+      if (!signal.aborted) setSnapshot(response);
     } catch (reason) {
-      // A return-to-tab read is a best-effort sync. Keep the last provider
-      // snapshot visible when that read races BKSB's eventual consistency.
-      if (!loadedRef.current) {
-        setAssessments([
-          { subject: 'english', status: 'error', error: 'BKSB status could not be loaded.' },
-          { subject: 'maths', status: 'error', error: 'BKSB status could not be loaded.' },
-        ]);
-      }
-      if (!options?.background) {
-        setError(reason instanceof Error ? reason.message : 'Could not load BKSB assessment status.');
+      if (!signal.aborted) {
+        setError(reason instanceof Error ? reason.message : 'Could not refresh BKSB assessment status.');
       }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setRefreshing(false);
     }
   }, [kind, userId]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    requestScope.current = controller;
+    setSnapshot(null);
+    setLoadingSaved(true);
+    setRefreshing(false);
+    setError(null);
 
-  const bySubject = useMemo(() => new Map(assessments.map((item) => [item.subject, item])), [assessments]);
+    void fetchInitialAssessments(kind, userId, { source: 'saved', signal }).then((saved) => {
+      if (signal.aborted) return;
+      setSnapshot(saved);
+      setLoadingSaved(false);
+      if (saved.needsSync) void refresh(signal);
+    }).catch((reason: unknown) => {
+      if (signal.aborted) return;
+      setError(reason instanceof Error ? reason.message : 'Could not load saved assessments.');
+      setLoadingSaved(false);
+    });
+
+    return () => controller.abort();
+  }, [kind, refresh, userId]);
+
+  const enabled = snapshot?.enabled ?? true;
+  const bySubject = useMemo(() => new Map(snapshot?.assessments.map((item) => [item.subject, item])), [snapshot]);
 
   const reserveTab = () => {
     const tab = window.open('about:blank', '_blank');
@@ -147,9 +156,12 @@ export default function InitialAssessments() {
       {learner && <FinalStepHeader title={t('block.initialAssessments.title')} />}
       <div className={learner ? styles.informationPanel : undefined}>
         {!learner && <StepHeading title={t('block.initialAssessments.title')} />}
-        <button type="button" className={btnSecondary} disabled={loading} onClick={() => void refresh()}>
+        <button type="button" className={btnSecondary} disabled={loadingSaved || refreshing || accountWorking} onClick={() => {
+          if (requestScope.current) void refresh(requestScope.current.signal);
+        }}>
           Refresh assessment status
         </button>
+        {refreshing && <p role="status" className="mt-2 text-[12px] text-foreground-600">Checking for updated results in BKSB…</p>}
         <h3 className="mt-5 text-[15px] font-semibold text-foreground-900">{t('block.initialAssessments.what')}</h3>
         <p className="mt-1 text-[13px] leading-relaxed text-foreground-700">
           {t('block.initialAssessments.whatBody')}
@@ -204,7 +216,9 @@ export default function InitialAssessments() {
                 {learner && <span className={styles.subjectIcon} aria-hidden="true">{subject === 'english' ? <BookOpen size={24} /> : <CalendarDays size={24} />}</span>}
                 <div>
                   <h4 id={`bksb-${subject}`} className="text-[16px] font-semibold text-foreground-900">{label}</h4>
-                  <p className="mt-1 text-[12px] font-medium text-foreground-600">{STATUS_LABELS[displayStatus]}</p>
+                  <p className="mt-1 text-[12px] font-medium text-foreground-600">
+                    {loadingSaved ? 'Loading saved assessment…' : error && !snapshot ? 'Status unavailable' : STATUS_LABELS[displayStatus]}
+                  </p>
                 </div>
                 {complete && <AppIcon className="ri-checkbox-circle-fill text-[22px] text-emerald-600" />}
               </div>
@@ -223,10 +237,10 @@ export default function InitialAssessments() {
                 type="button"
                 className={learner ? `primary-action ${styles.assessmentButton}` : `${btnPrimary} mt-4`}
               onClick={() => void openBksbAccount(subject)}
-                disabled={loading || working !== null || accountWorking || contractLaunchBlocked}
+                disabled={loadingSaved || !snapshot || accountWorking || contractLaunchBlocked}
               >
-                <AppIcon className={working === subject || accountWorking ? 'ri-loader-4-line animate-spin' : complete ? 'ri-file-search-line' : 'ri-external-link-line'} />
-                {working === subject ? 'Opening…' : contractLaunchBlocked ? 'Contract required for new access' : action}
+                <AppIcon className={accountWorking ? 'ri-loader-4-line animate-spin' : complete ? 'ri-file-search-line' : 'ri-external-link-line'} />
+                {contractLaunchBlocked ? 'Contract required for new access' : action}
               </button>
               <p className="mt-2 text-[11px] text-foreground-500">
                 {contractLaunchBlocked

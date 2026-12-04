@@ -92,15 +92,16 @@ class BksbHelpersTests(SimpleTestCase):
         client = Client(enforce_csrf_checks=True)
         learner = SimpleNamespace()
         row = SimpleNamespace(pk=1, bksb_user_id=None, save=lambda **kwargs: None)
-        with patch.dict("os.environ", {"API_REQUIRE_AUTH": "0", "ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_ENABLED": "0"}, clear=False), patch.object(
+        with patch.dict("os.environ", {"API_REQUIRE_AUTH": "0", "ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_ENABLED": "1"}, clear=False), patch.object(
             bksb, "_learner", return_value=learner
         ), patch.object(
             bksb.BksbInitialAssessment.objects, "filter", return_value=[]
         ), patch.object(
-            bksb.BksbClient, "licensed_courses", return_value=[]
+            bksb.BksbClient, "licensed_courses", side_effect=AssertionError("saved status must not call BKSB")
         ):
-            bootstrap = client.get("/enrolment_api/wizard/apprenticeship/1601/initial-assessments/")
+            bootstrap = client.get("/enrolment_api/wizard/apprenticeship/1601/initial-assessments/?source=saved")
         self.assertEqual(bootstrap.status_code, 200)
+        self.assertEqual(bootstrap.json()["assessments"][0]["status"], "not_started")
         token = client.cookies[settings.CSRF_COOKIE_NAME].value
 
         with patch.dict("os.environ", {"API_REQUIRE_AUTH": "0", "ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_AUTO_LOGIN_ALLOWED_HOSTS": "login.example.test"}, clear=False), patch.object(
