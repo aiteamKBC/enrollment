@@ -1,4 +1,4 @@
-import { Bookmark, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, FileCheck2, FilePenLine, Files, FileUser, Funnel, GraduationCap, Home, Layers3, UserRound, UsersRound } from 'lucide-react';
+import { Bookmark, BookOpenText, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardCheck, ClipboardList, ClipboardPenLine, ContactRound, FileSignature, Files, Funnel, GraduationCap, Home, UserRound, UsersRound } from 'lucide-react';
 
 /** Users-only presentation. These components have no application state or actions. */
 export function UsersPortalFilterIcon() {
@@ -11,11 +11,12 @@ export function UsersPortalBrand() {
 
 export function UsersPortalNavIcon({ path }: { path: string }) {
   const icons = {
-    '/users': UsersRound, '/users/contracts': FileCheck2, '/users/eligibility-applications': FileUser,
-    '/users/eligibility-builder': FilePenLine, '/users/wizard-builder': CalendarCheck,
-    '/users/programme-structure': Layers3, '/users/compliance-documents': Files,
+    '/users': UsersRound, '/users/organisations': Building2, '/users/contracts': FileSignature,
+    '/users/eligibility-applications': ClipboardCheck, '/users/eligibility-builder': ClipboardPenLine,
+    '/users/wizard-builder': ClipboardList, '/users/programme-structure': BookOpenText,
+    '/users/compliance-documents': Files,
     '/admin/suitability-rpl-report': ChartNoAxesColumnIncreasing,
-    '/users/coach-directory': UsersRound, '/users/first-sessions': CalendarDays,
+    '/users/coach-directory': ContactRound, '/users/first-sessions': CalendarDays,
     '/lms': GraduationCap, '/learner/home': Bookmark,
   };
   const Icon = icons[path.split('?')[0] as keyof typeof icons] || UserRound;
