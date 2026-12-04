@@ -236,10 +236,10 @@ describe('builder page', () => {
     earlier.sections[0].title = 'Earlier Personal Details';
     fetchEligibilityLayout.mockResolvedValue({ layout: live, version: 9, versions: [
       { version: 9, status: 'published', publishedAt: '', publishedBy: 'Admin' },
-      { version: 4, status: 'archived', publishedAt: '', publishedBy: 'Admin' },
+      { version: 21, status: 'archived', publishedAt: '', publishedBy: 'Admin' },
     ] });
-    fetchEligibilityVersion.mockResolvedValue({ version: 4, layout: earlier });
-    saveEligibilityDraft.mockResolvedValue({ draft: { id: 10, layout: { ...earlier, copiedFromVersion: 4 }, updatedAt: '', updatedBy: '' } });
+    fetchEligibilityVersion.mockResolvedValue({ version: 21, layout: earlier });
+    saveEligibilityDraft.mockResolvedValue({ draft: { id: 10, layout: { ...earlier, copiedFromVersion: 21 }, updatedAt: '', updatedBy: '' } });
     archiveEligibilityDraft.mockResolvedValue({ draft: null });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderBuilder();
@@ -247,9 +247,9 @@ describe('builder page', () => {
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled();
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
-    selectCopiedVersion(4);
+    selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
-    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v4/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v21/)).toBeInTheDocument());
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     expect(publishEligibilityLayout).not.toHaveBeenCalled();
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Earlier Personal Details' })).toBeInTheDocument();
@@ -257,11 +257,11 @@ describe('builder page', () => {
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
     expect(archiveEligibilityDraft).not.toHaveBeenCalled();
 
-    selectCopiedVersion(4);
+    selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
-    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v4/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v21/)).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    await waitFor(() => expect(saveEligibilityDraft).toHaveBeenCalledWith(expect.objectContaining({ copiedFromVersion: 4 }), 9, null));
+    await waitFor(() => expect(saveEligibilityDraft).toHaveBeenCalledWith(expect.objectContaining({ copiedFromVersion: 21 }), 9, null));
     fireEvent.click(screen.getByRole('button', { name: 'Archive draft & return to published' }));
     await waitFor(() => expect(archiveEligibilityDraft).toHaveBeenCalledWith(9, 10));
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
@@ -272,26 +272,26 @@ describe('builder page', () => {
     const earlier = defaultLayout();
     earlier.sections[0].title = 'Earlier Personal Details';
     fetchEligibilityLayout.mockResolvedValue({ layout: live, version: 9,
-      versions: [{ version: 4, status: 'archived', publishedAt: '', publishedBy: 'Admin' }] });
-    fetchEligibilityVersion.mockResolvedValue({ version: 4, layout: earlier });
+      versions: [{ version: 21, status: 'archived', publishedAt: '', publishedBy: 'Admin' }] });
+    fetchEligibilityVersion.mockResolvedValue({ version: 21, layout: earlier });
     renderBuilder();
     await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
-    selectCopiedVersion(4);
+    selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
-    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v4/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v21/)).toBeInTheDocument());
     await publish();
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
-    expect(publishedLayout()).toEqual(expect.objectContaining({ copiedFromVersion: 4 }));
+    expect(publishedLayout()).toEqual(expect.objectContaining({ copiedFromVersion: 21 }));
   });
 
   it('requires archiving an existing saved draft before copying another version', async () => {
     const live = defaultLayout();
     fetchEligibilityLayout.mockResolvedValue({ layout: live, version: 9,
       draft: { id: 10, layout: live, updatedAt: '', updatedBy: '' },
-      versions: [{ version: 4, status: 'archived', publishedAt: '', publishedBy: 'Admin' }] });
+      versions: [{ version: 21, status: 'archived', publishedAt: '', publishedBy: 'Admin' }] });
     renderBuilder();
     await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
-    selectCopiedVersion(4);
+    selectCopiedVersion(21);
     expect(screen.getByRole('button', { name: 'Copy to editor' })).toBeDisabled();
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     expect(screen.getByText(/Editing saved draft/)).toBeInTheDocument();
