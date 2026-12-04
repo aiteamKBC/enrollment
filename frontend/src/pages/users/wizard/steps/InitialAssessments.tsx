@@ -8,7 +8,15 @@ import {
   type InitialAssessmentSubject,
   type InitialAssessmentsResponse,
 } from '@/api/bksb';
+import {
+  cacheRefreshedInitialAssessments,
+  invalidateSavedInitialAssessments,
+  peekSavedInitialAssessments,
+  readSavedInitialAssessments,
+} from '@/api/savedInitialAssessments';
+import type { LearnerKind } from '@/api/extendedIlr';
 import { formatSystemTimestamp } from '@/lib/format';
+import type { EnrolmentBoard } from '../../types';
 import { btnPrimary, btnSecondary } from '../../components/ui';
 import { useWizard } from '../WizardContext.helpers';
 import { useText } from '../layout/textsContext';
@@ -71,24 +79,38 @@ function statusClass(status: InitialAssessmentStatus): string {
 }
 
 export default function InitialAssessments() {
+  const { userId, isCommercial, board } = useWizard();
+  const kind = isCommercial ? 'commercial' : 'apprenticeship';
+  const functionalSkills = board?.user?.id === userId ? board.functionalSkills : undefined;
+  return <LearnerInitialAssessments key={`${kind}/${userId}`} kind={kind} userId={userId} functionalSkills={functionalSkills} />;
+}
+
+function LearnerInitialAssessments({ kind, userId, functionalSkills }: {
+  kind: LearnerKind;
+  userId: string;
+  functionalSkills?: EnrolmentBoard['functionalSkills'];
+}) {
   const learner = useLearnerEnrolmentVisuals();
-  const { userId, isCommercial } = useWizard();
   const t = useText();
-  const [snapshot, setSnapshot] = useState<InitialAssessmentsResponse | null>(null);
+  const [snapshot, setSnapshot] = useState<InitialAssessmentsResponse | null>(
+    () => peekSavedInitialAssessments(kind, userId) ?? null,
+  );
   const [loadingSaved, setLoadingSaved] = useState(true);
+  const [savedReadDenied, setSavedReadDenied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [accountWorking, setAccountWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestScope = useRef<AbortController | null>(null);
-
-  const kind = isCommercial ? 'commercial' : 'apprenticeship';
 
   const refresh = useCallback(async (signal: AbortSignal) => {
     setRefreshing(true);
     setError(null);
     try {
       const response = await fetchInitialAssessments(kind, userId, { signal });
-      if (!signal.aborted) setSnapshot(response);
+      if (!signal.aborted) {
+        setSnapshot(response);
+        cacheRefreshedInitialAssessments(kind, userId, response);
+      }
     } catch (reason) {
       if (!signal.aborted) {
         setError(reason instanceof Error ? reason.message : 'Could not refresh BKSB assessment status.');
@@ -102,18 +124,20 @@ export default function InitialAssessments() {
     const controller = new AbortController();
     const { signal } = controller;
     requestScope.current = controller;
-    setSnapshot(null);
-    setLoadingSaved(true);
-    setRefreshing(false);
-    setError(null);
 
-    void fetchInitialAssessments(kind, userId, { source: 'saved', signal }).then((saved) => {
+    void readSavedInitialAssessments(kind, userId).then((saved) => {
       if (signal.aborted) return;
       setSnapshot(saved);
       setLoadingSaved(false);
       if (saved.needsSync) void refresh(signal);
     }).catch((reason: unknown) => {
       if (signal.aborted) return;
+      if (reason instanceof Error && 'status' in reason
+        && [401, 403, 404, 409].some((status) => status === reason.status)) {
+        invalidateSavedInitialAssessments(kind, userId);
+        setSnapshot(null);
+        setSavedReadDenied(true);
+      }
       setError(reason instanceof Error ? reason.message : 'Could not load saved assessments.');
       setLoadingSaved(false);
     });
@@ -146,6 +170,7 @@ export default function InitialAssessments() {
     setAccountWorking(true);
     try {
       const result = await autoLoginBksbAccount(kind, userId, subject);
+      invalidateSavedInitialAssessments(kind, userId);
       if (tab) tab.location.replace(result.url);
       else window.open(result.url, '_blank', 'noopener,noreferrer');
     } catch (reason) {
@@ -190,7 +215,14 @@ export default function InitialAssessments() {
 
       <div className={learner ? styles.assessmentGrid : 'grid gap-4 md:grid-cols-2'}>
         {(['english', 'maths'] as const).map((subject) => {
-          const item = bySubject.get(subject) || emptyAssessment(subject);
+          // The board already carries completed BKSB scores. Use them for display
+          // if the wizard opens directly on this step before the preload finishes.
+          const boardResult = !snapshot && !savedReadDenied
+            ? functionalSkills?.[subject]?.assessments.find((record) => record.source === 'bksb' && record.status === 'Completed')
+            : undefined;
+          const item: InitialAssessment = bySubject.get(subject) ?? (boardResult
+            ? { subject, status: 'completed', level: boardResult.level, assessmentDate: boardResult.date }
+            : emptyAssessment(subject));
           const label = SUBJECT_LABELS[subject];
           // Browser launches use the account dashboard for both subjects.
           // Keep this flag only for interpreting an old direct-launch error
@@ -214,6 +246,11 @@ export default function InitialAssessments() {
             : item.status;
           const cardClassName = learner ? styles.assessmentCard : `rounded-xl border p-4 ${statusClass(displayStatus)}`;
           const action = actionLabel(displayStatus, subject);
+          let statusLabel = STATUS_LABELS[displayStatus];
+          if (!snapshot && !boardResult) {
+            if (loadingSaved) statusLabel = 'Loading saved assessment…';
+            else if (error) statusLabel = 'Status unavailable';
+          }
           const date = item.assessmentDate
             ? formatSystemTimestamp(item.assessmentDate, { day: 'numeric', month: 'short', year: 'numeric' })
             : '';
@@ -230,7 +267,7 @@ export default function InitialAssessments() {
                 <div>
                   <h4 id={`bksb-${subject}`} className="text-[16px] font-semibold text-foreground-900">{label}</h4>
                   <p className="mt-1 text-[12px] font-medium text-foreground-600">
-                    {loadingSaved ? 'Loading saved assessment…' : error && !snapshot ? 'Status unavailable' : STATUS_LABELS[displayStatus]}
+                    {statusLabel}
                   </p>
                 </div>
                 {band === 'entry' ? (

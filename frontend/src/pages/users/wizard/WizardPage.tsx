@@ -6,6 +6,7 @@ import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
 import { fetchEnrolmentBoard, updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { fetchCommercialBoard, updateCommercialBoard } from '@/api/commercialUsers';
+import { prefetchSavedInitialAssessments } from '@/api/savedInitialAssessments';
 import type { EnrolmentBoard } from '../types';
 import { btnSecondary } from '../components/ui';
 import { WizardProvider } from './WizardContext';
@@ -121,6 +122,7 @@ function WizardPageContent() {
       .then((b) => { if (!cancelled) setBoard(b); })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    prefetchSavedInitialAssessments(isCommercial ? 'commercial' : 'apprenticeship', userId);
     return () => { cancelled = true; };
   }, [userId, isCommercial, reloadToken]);
 

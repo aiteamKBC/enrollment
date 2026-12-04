@@ -8,6 +8,7 @@ import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { updateCommercialBoard } from '@/api/commercialUsers';
 import { fetchWizardBootstrap } from '@/api/extendedIlr';
+import { prefetchSavedInitialAssessments } from '@/api/savedInitialAssessments';
 import type { EnrolmentBoard } from '@/pages/users/types';
 import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
@@ -171,6 +172,7 @@ export default function LearnerOnboardingPage() {
       } })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    prefetchSavedInitialAssessments('apprenticeship', learnerId);
     return () => { cancelled = true; };
   }, [learnerId, isCommercial, reloadToken]);
 

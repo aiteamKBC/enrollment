@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 const { fetchInitialAssessments, autoLoginBksbAccount, launchInitialAssessment } = vi.hoisted(() => ({
   fetchInitialAssessments: vi.fn(),
@@ -55,6 +56,7 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
   beforeEach(() => {
+    clearAllCachedResources();
     vi.clearAllMocks();
     fetchInitialAssessments.mockResolvedValue(response());
     vi.spyOn(window, 'open').mockReturnValue({
