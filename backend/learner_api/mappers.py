@@ -9,7 +9,10 @@ And two inbound helpers:
   * validate_choices -> enforces the canonical option lists
 """
 from datetime import date
+import logging
 import re
+
+from django.db import DatabaseError
 
 from .student_activity_access import student_activity_available
 from .aptem_status import programme_status
@@ -28,6 +31,8 @@ from .constants import (
     LEVY_PAYER_CHOICES,
     HEALTH_SAFETY_CHOICES,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- #
@@ -190,29 +195,29 @@ def _fs_block(assessments, exemption):
 
 
 def _bksb_assessment_rows(user):
-    """Project completed BKSB rows into the board's existing FS assessment shape."""
+    """Read the same stored BKSB level and status used by the wizard."""
+    from enrolment_api.bksb import SUBJECTS, _categorical_level
+    from enrolment_api.models import BksbInitialAssessment
+
+    kind = "commercial" if _s(getattr(user, "learner_type", None)).casefold() == "commercial" else "apprenticeship"
+    output = {subject: [] for subject in SUBJECTS}
     try:
-        from enrolment_api.models import BksbInitialAssessment
-        kind = _s(getattr(user, "learner_type", None)) or "apprenticeship"
-        rows = BksbInitialAssessment.objects.filter(
-            learner_kind=kind, learner_id=user.pk, status="completed"
-        ).only("subject", "course_name", "result", "level", "assessment_date")
-    except Exception:
-        # The board must remain available if the additive BKSB table has not
-        # been provisioned in an older environment.
-        return {"english": [], "maths": []}
-    output = {"english": [], "maths": []}
+        rows = list(BksbInitialAssessment.objects.filter(
+            learner_kind=kind, learner_id=user.pk, subject__in=SUBJECTS,
+        ).only("subject", "course_name", "result", "level", "assessment_date", "status"))
+    except DatabaseError:
+        logger.warning("Could not load saved BKSB assessments for the profile", exc_info=True)
+        return output
     for row in rows:
-        subject = _s(row.subject).lower()
-        if subject not in output or not (row.result or row.level or row.assessment_date):
-            continue
-        output[subject].append({
+        status = _s(row.status)
+        output[row.subject].append({
             "id": f"bksb-{row.pk}",
-            "name": _s(row.course_name) or subject.title(),
-            "level": _s(row.level) or _s(row.result) or "",
+            "name": _s(row.course_name) or row.subject.title(),
+            "source": "bksb",
+            "level": _categorical_level(row.level) or "",
             "result": _s(row.result),
             "date": row.assessment_date.isoformat() if row.assessment_date else "",
-            "status": "Completed",
+            "status": "Error / Unavailable" if status == "error" else status.replace("_", " ").title(),
         })
     return output
 
@@ -451,8 +456,8 @@ def to_board(u):
     saved_signature_value, saved_signature_date = saved_signature(u.id)
     employer_name, employer_id = _employer_label(u)
     bksb = _bksb_assessment_rows(u)
-    english_assessments = bksb["english"] or _as_list(u.english_assessments)
-    maths_assessments = bksb["maths"] or _as_list(u.maths_assessments)
+    english_assessments = [*bksb["english"], *_as_list(u.english_assessments)]
+    maths_assessments = [*bksb["maths"], *_as_list(u.maths_assessments)]
     board = {
         "user": {
             "id": str(u.id),

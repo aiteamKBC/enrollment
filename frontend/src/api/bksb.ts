@@ -22,6 +22,7 @@ export interface InitialAssessment {
   assessmentDate?: string | null;
   lastSyncedAt?: string | null;
   error?: string | null;
+  syncError?: string;
   attempts?: InitialAssessmentAttempt[];
   directLaunchEnabled?: boolean;
   contractLaunchAllowed?: boolean;
@@ -29,6 +30,7 @@ export interface InitialAssessment {
 
 export interface InitialAssessmentsResponse {
   enabled: boolean;
+  needsSync?: boolean;
   assessments: InitialAssessment[];
 }
 
@@ -78,8 +80,13 @@ async function send<T>(url: string, init?: RequestInit): Promise<T> {
 
 const base = (kind: LearnerKind, learnerId: string) => `/enrolment_api/wizard/${kind}/${learnerId}/initial-assessments`;
 
-export function fetchInitialAssessments(kind: LearnerKind, learnerId: string): Promise<InitialAssessmentsResponse> {
-  return send<InitialAssessmentsResponse>(`${base(kind, learnerId)}/`);
+export function fetchInitialAssessments(
+  kind: LearnerKind,
+  learnerId: string,
+  options?: { source?: 'saved'; signal?: AbortSignal },
+): Promise<InitialAssessmentsResponse> {
+  const query = options?.source === 'saved' ? '?source=saved' : '';
+  return send<InitialAssessmentsResponse>(`${base(kind, learnerId)}/${query}`, { signal: options?.signal });
 }
 
 export function launchInitialAssessment(

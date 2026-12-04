@@ -180,19 +180,21 @@ export default function InitialAssessments() {
           // in a previously stored status response.
           const directLaunchEnabled = item.directLaunchEnabled ?? false;
           const complete = item.status === 'completed';
+          const displayLevel = categoricalLevel(item.level);
           const contractLaunchBlocked = item.contractLaunchAllowed === false;
           const bksbReady = item.bksbAccountReady === true || item.accessStatus === 'ready';
           // A legacy ENG_NEW deep-link 404 is not an assessment failure.  The
           // dashboard Auto-login path remains valid, so keep the card usable
           // and show only the separate BKSB access state.
           const directLaunchError = subject === 'english'
+            && item.status === 'error'
+            && !displayLevel
             && directLaunchEnabled === false
             && /404|direct\s+.*launch/i.test(item.error || '');
           const displayStatus: InitialAssessmentStatus = directLaunchError
             ? bksbReady ? 'in_progress' : 'not_started'
             : item.status;
           const action = actionLabel(displayStatus, subject);
-          const displayLevel = categoricalLevel(item.level);
           const date = item.assessmentDate
             ? formatSystemTimestamp(item.assessmentDate, { day: 'numeric', month: 'short', year: 'numeric' })
             : '';
@@ -206,15 +208,17 @@ export default function InitialAssessments() {
                 </div>
                 {complete && <AppIcon className="ri-checkbox-circle-fill text-[22px] text-emerald-600" />}
               </div>
-              {complete && (
+              {(complete || displayLevel || date) && (
                 <dl className="mt-4 space-y-1 text-[12px] text-foreground-700">
                   <div className="text-center">
+                    <dt className="sr-only">Assessment level</dt>
                     <dd className="text-lg font-bold text-foreground-900">{displayLevel || 'Level pending verification'}</dd>
                   </div>
                   {date && <div className="flex justify-between gap-2"><dt className="font-medium">Assessment date</dt><dd>{date}</dd></div>}
                 </dl>
               )}
               {item.error && item.status === 'error' && !directLaunchError && <p className="mt-3 text-[12px] text-red-700">{item.error}</p>}
+              {enabled && item.syncError && <p className="mt-3 text-[12px] text-red-700">Could not refresh this assessment. {item.syncError}</p>}
               <button
                 type="button"
                 className={learner ? `primary-action ${styles.assessmentButton}` : `${btnPrimary} mt-4`}

@@ -95,6 +95,8 @@ class BksbHelpersTests(SimpleTestCase):
         with patch.dict("os.environ", {"API_REQUIRE_AUTH": "0", "ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_ENABLED": "0"}, clear=False), patch.object(
             bksb, "_learner", return_value=learner
         ), patch.object(
+            bksb.BksbInitialAssessment.objects, "filter", return_value=[]
+        ), patch.object(
             bksb.BksbClient, "licensed_courses", return_value=[]
         ):
             bootstrap = client.get("/enrolment_api/wizard/apprenticeship/1601/initial-assessments/")
