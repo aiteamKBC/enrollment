@@ -20,16 +20,20 @@ function canDownloadAndroid(account: AuthUser | null) {
       && (account.access === 'coach' || account.accesses?.includes('coach'))));
 }
 
-function destinationFor(account: AuthUser, lectureFeedbackIntent: boolean) {
+function destinationFor(account: AuthUser, lectureFeedbackIntent: boolean, returnTo?: string | null) {
   return lectureFeedbackIntent && account.role === 'learner' && account.subjectType === 'learner'
     ? '/learner/feedback?category=lecture'
-    : postLoginRouteFor(account);
+    : postLoginRouteFor(account, returnTo);
 }
 
 export default function LoginPage() {
   const { login, auth, isInitialized } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const stateReturnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const returnTo = params.get('next') ?? params.get('returnTo')
+    ?? (typeof stateReturnTo === 'string' ? stateReturnTo : null);
   const androidDownload = new URLSearchParams(location.search).get('download') === 'android';
   const lectureFeedbackIntent = !androidDownload && new URLSearchParams(location.search).get('lectureFeedback') === '1';
   const [error, setError] = useState('');
@@ -61,8 +65,8 @@ export default function LoginPage() {
   useEffect(() => {
     if (!isInitialized || !auth.account) return;
     if (androidDownload && canDownloadAndroid(auth.account)) return;
-    navigate(destinationFor(auth.account, lectureFeedbackIntent), { replace: true });
-  }, [isInitialized, auth.account, androidDownload, lectureFeedbackIntent, navigate]);
+    navigate(destinationFor(auth.account, lectureFeedbackIntent, returnTo), { replace: true });
+  }, [isInitialized, auth.account, androidDownload, lectureFeedbackIntent, returnTo, navigate]);
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -89,7 +93,7 @@ export default function LoginPage() {
         setIsLoading(false);
         return;
       }
-      navigate(destinationFor(account, lectureFeedbackIntent), { replace: true });
+      navigate(destinationFor(account, lectureFeedbackIntent, returnTo), { replace: true });
     } catch (err) {
       if (err instanceof PasswordSetupRequired) {
         const path = androidDownload ? `${err.setPasswordPath}&download=android` : err.setPasswordPath;

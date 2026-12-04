@@ -9,6 +9,15 @@ from .cv_extraction import CvExtractionError, extract_approved_cv
 class CvExtractionTests(TestCase):
     databases = {'default'}
 
+    @override_settings(AZURE_STORAGE_ACCOUNT='', AZURE_STORAGE_KEY='', AZURE_APPROVED_CONTAINER='approved')
+    def test_missing_storage_configuration_fails_before_sdk_or_evidence_writes(self):
+        from .models import SuitabilityCvExtraction
+        with patch('learner_api.evidence_storage.BlobServiceClient') as sdk:
+            with self.assertRaisesMessage(CvExtractionError, 'AZURE_STORAGE_ACCOUNT and AZURE_STORAGE_KEY'):
+                extract_approved_cv('apprenticeship', 41, {'id': 'cv-1', 'docKind': 'cv', 'container': 'approved', 'blobName': 'cv.pdf'})
+        sdk.assert_not_called()
+        self.assertFalse(SuitabilityCvExtraction.objects.exists())
+
     @override_settings(AZURE_APPROVED_CONTAINER='approved')
     @patch('programme_suitability.cv_extraction.evidence_storage.download_blob_bytes')
     def test_approved_pdf_is_hashed_and_stored(self, download):

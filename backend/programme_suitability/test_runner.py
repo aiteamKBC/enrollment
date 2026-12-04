@@ -36,6 +36,12 @@ class SuitabilityRunner(DiscoverRunner):
         with connection.schema_editor() as schema_editor:
             for model in (EnrolmentUser, LearnerProfile, StaffUser, BksbInitialAssessment, ExtendedIlr, WizardSkillsRadar, WizardKsbAssessment, WizardPersonalDetails, WizardIlrLearnerDetails, WizardPlr, WizardPlrRecord, WizardCvJob, WizardPolicyAck):
                 schema_editor.create_model(model)
+        # SQLite rejects schema-qualified FK targets. Keep these existing
+        # unmanaged projection tables in the same attached Learner schema.
+        with connection.cursor() as cursor:
+            cursor.execute('CREATE TABLE Learner.learner_training_plan_modules (id INTEGER PRIMARY KEY, learner_id INTEGER NOT NULL REFERENCES learners(id), position INTEGER NOT NULL, module_ref TEXT, module_title TEXT NOT NULL)')
+            cursor.execute('CREATE TABLE Learner.learner_training_plan_weeks (id INTEGER PRIMARY KEY, plan_module_id INTEGER NOT NULL REFERENCES learner_training_plan_modules(id), position INTEGER NOT NULL, week_ref TEXT, week_title TEXT NOT NULL)')
+            cursor.execute('CREATE TABLE Learner.learner_training_plan_components (id INTEGER PRIMARY KEY, plan_week_id INTEGER NOT NULL REFERENCES learner_training_plan_weeks(id), position INTEGER NOT NULL, component_ref TEXT, component_title TEXT NOT NULL)')
         enrolment_connection = connections['enrolment']
         with enrolment_connection.cursor() as cursor:
             for schema in ('enrolment', 'login', 'curriculum'):

@@ -5,6 +5,8 @@ The saved wizard controls step availability, not the catalogue's live dates.
 """
 import logging
 import json
+import re
+import unicodedata
 from datetime import date
 from zoneinfo import ZoneInfo
 from uuid import UUID
@@ -24,6 +26,19 @@ from .models import Assessment
 
 KEY = 'yourModulesCatalogue'
 logger = logging.getLogger(__name__)
+
+
+def provisional_title_keys(name):
+    """Discovery labels only, never evidence of academic equivalence.
+
+    Accept a complete normalized label or an explicitly written parenthetical
+    acronym. Never fuzzy-match partial words or guess among multiple home modules.
+    """
+    normalize = lambda text: ''.join(c for c in unicodedata.normalize('NFKC', text).casefold() if c.isalnum())
+    keys = {normalize(name), normalize(re.sub(r'\([^)]*\)', '', name))}
+    keys.update(normalize(value) for value in re.findall(r'\(([^)]+)\)', name)
+                if re.fullmatch(r'[A-Za-z][A-Za-z0-9]{1,11}', value.strip()))
+    return keys - {''}
 
 
 def enabled(layout):
@@ -75,14 +90,14 @@ def published_layout(kind, learner_id):
     return (current[0], current[1]) if current else (None, None)
 
 
-def learner_data(kind, learner_id, today=None):
+def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None):
     row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
         programme_definitions=KeyTransform('programmes', 'configuration'),
     ).only('selected_programme', 'selection_confirmed_at').first()
     if not row or not row.selection_confirmed_at or not row.selected_programme:
         return unavailable('Confirm your programme in Programme Suitability before viewing Your Modules.')
-    version, layout = published_layout(kind, learner_id)
-    if not enabled(layout):
+    version, layout = published_layout(kind, learner_id) if require_layout else (None, {})
+    if require_layout and not enabled(layout):
         return unavailable('Your Modules is not available in this saved wizard version. Admissions must publish and assign a compatible version.', version)
     # Resolve only the confirmed programme's persisted identifier/code. A change
     # in recommendation or a similar catalogue name cannot change programme.
@@ -106,12 +121,12 @@ def learner_data(kind, learner_id, today=None):
         cohorts=[dict(id=str(c.pk), name=c.name, externalId=c.external_id,
                       start=c.start_date.isoformat(), end=c.effective_training_end_date.isoformat())
                  for c in CatalogCohort.objects.filter(programme=selected, archived_at__isnull=True)])
-    learner = EnrolmentUser.all_learners.filter(pk=learner_id).values('programme', 'cohort').first()
+    learner = EnrolmentUser.all_learners.using(placement_using).filter(pk=learner_id).values('programme', 'cohort').first()
     if not learner or not str(learner['cohort'] or '').strip():
         return unavailable('Your permanent home cohort has not been saved. Please contact admissions.', version)
     # Current saved placement wins over any older assignment audit. Exact scoped
     # labels are supported for legacy records, never interpreted as dates.
-    profiles = list(LearnerProfile.objects.filter(enrolment_id=learner_id).only('programme_id', 'cohort_id'))
+    profiles = list(LearnerProfile.objects.using(placement_using).filter(enrolment_id=learner_id).only('programme_id', 'cohort_id'))
     profile = profiles[0] if len(profiles) == 1 else None
     if (profile and profile.programme_id and str(profile.programme_id) not in
             (programme['id'], programme.get('externalId'))):
@@ -148,7 +163,8 @@ def learner_data(kind, learner_id, today=None):
     today = today or timezone.localdate(timezone.now(), ZoneInfo('Europe/London'))
     cohort_by_id = {c['id']: c for c in programme['cohorts']}
     current_modules = list(CatalogModule.objects.filter(programme=selected, archived_at__isnull=True).only(
-        'id', 'name', 'weeks', 'source_system', 'source_cohort_external_id', 'source_group_external_id'))
+        'id', 'name', 'weeks', 'source_system', 'source_cohort_external_id', 'source_group_external_id',
+        'lms_source_type', 'lms_source_id'))
     module_by_id = {str(m.pk): m for m in current_modules}
     # Local catalogue only. Reading the learner page never calls or syncs LMS.
     deliveries = CatalogDelivery.objects.filter(
@@ -158,6 +174,7 @@ def learner_data(kind, learner_id, today=None):
     ).select_related('group', 'module_revision').only(
         'id', 'module_id', 'group_id', 'start_date', 'end_date_override',
         'group__cohort_id', 'group__name', 'module_revision__module_id', 'module_revision__weeks',
+        'module_revision__ksbs', 'module_revision__weekly_topics', 'module_revision__source_curriculum',
     ).order_by('start_date', 'id')
     offerings = []
     home_module_ids = set()
@@ -180,9 +197,64 @@ def learner_data(kind, learner_id, today=None):
         if not is_home and not (start <= begins <= end and begins >= today):
             continue
         offerings.append(dict(id=str(delivery.pk), programmeId=programme['id'], moduleId=str(delivery.module_id),
+            revisionId=str(delivery.module_revision_id),
             cohortId=cohort['id'], cohortName=cohort['name'], cohortStart=cohort['start'],
             groupId=str(delivery.group_id), groupName=delivery.group.name,
             start=begins.isoformat(), end=finishes.isoformat(), home=is_home, extendsWindow=finishes > end))
+    # A different cohort can have a separate catalogue instance of the same
+    # academic module. Link it only through a unique persisted LMS source identity;
+    # titles and similar dates are not evidence of equivalence.
+    lineage = {}
+    delivery_by_id = {str(delivery.pk): delivery for delivery in deliveries}
+    home_signatures = {}
+    def academic_signature(delivery):
+        revision = delivery.module_revision
+        return json.dumps({'weeks': revision.weeks, 'ksbs': revision.ksbs,
+                           'weeklyTopics': revision.weekly_topics,
+                           'sourceCurriculum': revision.source_curriculum}, sort_keys=True)
+    for offering in offerings:
+        if offering['home']:
+            home_signatures[offering['moduleId']] = academic_signature(delivery_by_id[offering['id']])
+    for module_id in home_module_ids:
+        module = module_by_id[module_id]
+        key = (module.lms_source_type, module.lms_source_id)
+        if all(key):
+            lineage.setdefault(key, set()).add(module_id)
+    for offering in offerings:
+        module = module_by_id[offering['moduleId']]
+        key = (module.lms_source_type, module.lms_source_id)
+        candidates = lineage.get(key, set()) if all(key) else set()
+        offering['academicModuleId'] = (offering['moduleId'] if offering['moduleId'] in home_module_ids else
+                                        next(iter(candidates)) if len(candidates) == 1 else None)
+        academic_id = offering['academicModuleId']
+        if (academic_id and not offering['home'] and
+                home_signatures.get(academic_id) != academic_signature(delivery_by_id[offering['id']])):
+            offering['academicModuleId'] = None
+        # A proposal's requirement binding is deliberately separate from academic
+        # equivalence. It neither aliases records nor changes the official plan.
+        relevant = {mid for mid in home_module_ids
+                    if provisional_title_keys(module.name) & provisional_title_keys(module_by_id[mid].name)}
+        required = academic_id or (next(iter(candidates)) if len(candidates) == 1 else None)
+        if not required and len(relevant) == 1:
+            required = next(iter(relevant))
+        offering['requiredModuleId'] = required
+        offering['equivalence'] = 'verified' if offering['academicModuleId'] else 'unverified'
+        offering['relevanceBasis'] = ('catalogue_identity' if required and required == offering['moduleId'] else
+                                      'source_identity' if len(candidates) == 1 else
+                                      'title_candidate' if required else 'unresolved')
+    # Identical dates in two delivery groups are one learner-facing date option.
+    # Retain a deterministic catalogue row without exposing or reserving a group.
+    seen_dates = set()
+    distinct_offerings = []
+    for offering in offerings:
+        academic_id = offering['academicModuleId']
+        key = (academic_id, offering['cohortId'], offering['start'], offering['end']) if academic_id else None
+        if key is not None and key in seen_dates:
+            continue
+        if key is not None:
+            seen_dates.add(key)
+        distinct_offerings.append(offering)
+    offerings = distinct_offerings
     def academic(module):
         return dict(id=str(module.pk), name=module.name, weeks=module.weeks)
     # Keep the academic table scoped to the home cohort (including unscheduled
@@ -211,7 +283,18 @@ def your_modules(request, kind, learner_id):
     try:
         if learner_record(kind, learner_id) is None:
             return JsonResponse({'error': 'Not found.'}, status=404)
-        data = learner_data(kind, learner_id)
+        row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).only('review').first()
+        review = row.review if row and isinstance(row.review, dict) else {}
+        submitted = review.get('yourModulesProposal')
+        if review.get('learnerFinishCompleted') and isinstance(submitted, dict) and submitted.get('data') and submitted.get('saved'):
+            data = {**submitted['data'], 'proposalContext': submitted['state'],
+                    'submittedProposal': submitted['saved'], 'proposalStatus': 'approved' if submitted.get('status') == 'assessed' else 'under_review'}
+        else:
+            data = learner_data(kind, learner_id)
+        data['trainingPlanStatus'] = (review.get('trainingPlanApproval') or {}).get('status')
+        if data['status'] == 'ready' and not data.get('submittedProposal'):
+            from .your_modules_proposal import context
+            data['proposalContext'] = context(kind, learner_id, data)
     except LookupError:
         data = unavailable('Your saved wizard publication is unavailable. Please contact admissions.')
     except (DatabaseError, ValueError, KeyError, TypeError):

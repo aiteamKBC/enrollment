@@ -1,20 +1,37 @@
-import { dateLabel, type AcademicModule, type Result, type YourModulesData } from './model';
-import { cohortLanes, cohortRows, COHORT_LABEL_WIDTH, timelineAxis } from './timelineLayout';
+import { Lock } from 'lucide-react';
+import { dateLabel, requiredModule, deliveryOverlap, type AcademicModule, type Offering, type Result, type YourModulesData } from './model';
+import { cohortLanes, cohortRows, day, COHORT_LABEL_WIDTH, timelineAxis } from './timelineLayout';
 import styles from './ModuleTimeline.module.css';
 
 /** One row per visible cohort; every genuine delivery retains its own block. */
-export function ModuleTimeline({ data, modules, results }: {
+export function ModuleTimeline({ data, modules, results, proposalMode = false, fixedModuleIds, selectedDeliveryIds,
+  selectableDeliveryIds, onSelectOffering }: {
   data: YourModulesData; modules: AcademicModule[]; results: Map<string, Result>;
+  proposalMode?: boolean; fixedModuleIds?: Set<string>; selectedDeliveryIds?: Set<string>;
+  selectableDeliveryIds?: Set<string>; onSelectOffering?: (offering: Offering) => void;
 }) {
   const home = data.homeCohort;
   if (!home) return null;
-  const rows = cohortRows(data, modules, results);
+  const visible = new Set(modules.map(module => module.id));
+  const selectedModules = new Set((data.offerings ?? []).filter(item => selectedDeliveryIds?.has(item.id)).map(requiredModule));
+  const prior = (data.offerings ?? []).filter(item => selectedDeliveryIds?.has(item.id) ||
+    item.home && fixedModuleIds?.has(requiredModule(item) ?? ''));
+  const filtered = proposalMode ? {
+    ...data,
+    offerings: (data.offerings ?? []).filter(item => {
+      const required = requiredModule(item);
+      return required && visible.has(required) && (item.home || !fixedModuleIds?.has(required));
+    }),
+  } : data;
+  const rows = cohortRows(filtered, modules, results, proposalMode ? true : undefined);
   const axis = timelineAxis(rows, home);
   return <section aria-label="Module Timeline" className="mt-6 rounded-2xl border border-purple-200">
     <div className="rounded-t-2xl bg-purple-100 p-4">
       <h3 className="font-semibold text-purple-950">Module Timeline</h3>
       <p className="mt-1 text-xs">Home cohort: {home.name} · {dateLabel(home.start)} – {dateLabel(home.end)}</p>
-      <p className="mt-2 text-xs">Home offerings are purple; eligible alternatives are lavender. Group labels are informational. No booking or assignment is made here.</p>
+      <p className="mt-2 text-xs">{proposalMode
+        ? onSelectOffering ? 'Home cohort deliveries are purple; alternatives are lavender. Choose a remaining delivery using its radio control; no place is reserved.' : 'Submitted delivery choices are read-only. Home cohort deliveries are purple; alternatives are lavender.'
+        : 'Your home cohort schedule. Group and module assignment takes place at Finish.'}</p>
     </div>
     {!rows.length ? <p className="p-4 text-sm text-foreground-600">No published schedule is available under the applicable cohort rules.</p> :
       <div className={styles.scroll} role="region" aria-label="Scrollable cohort timeline" tabIndex={0}>
@@ -36,22 +53,53 @@ export function ModuleTimeline({ data, modules, results }: {
               <td className={styles.track}>
                 {axis.months.map(month => <span key={month.label} aria-hidden="true" className={styles.gridline} style={{ left: `${month.left}%` }} />)}
                 <div className={styles.lanes}>
-                {blocks.map(({ module, offering, lane, start, width, labelLeft, labelWidth, left, widthIncludingLabel }) =>
-                  <article key={offering.id} className={`${styles.offering} ${row.home ? styles.home : styles.alternative}`}
+                {blocks.map(({ module, offering, lane, start, width, labelLeft, labelWidth, left, widthIncludingLabel }) => {
+                  const requirement = requiredModule(offering);
+                  const fixed = proposalMode && row.home && fixedModuleIds?.has(requirement ?? '');
+                  const selected = proposalMode && selectedDeliveryIds?.has(offering.id);
+                  const available = proposalMode && selectableDeliveryIds?.has(offering.id);
+                  const locked = proposalMode && !fixed && !selected && selectedModules.has(requirement);
+                  const disabled = proposalMode && !fixed && !selected && (!available || locked);
+                  const interactive = proposalMode && !fixed && !disabled && Boolean(onSelectOffering);
+                  const overlaps = proposalMode ? prior.filter(item => item.id !== offering.id &&
+                    requiredModule(item) !== requirement).flatMap(item => {
+                      const overlap = deliveryOverlap(offering, item);
+                      return overlap ? [{ ...overlap, id: item.id }] : [];
+                    }) : [];
+                  return <article key={offering.id} className={`${styles.offering} ${row.home ? styles.home : styles.alternative} ${selected ? styles.selected : ''} ${interactive ? styles.selectable : ''} ${disabled ? styles.disabled : ''}`}
                     data-testid={`offering-${offering.id}`} data-lane={lane}
-                    aria-label={`${module.name}, ${row.name}, ${dateLabel(offering.start)} to ${dateLabel(offering.end)}${offering.groupName ? `, ${offering.groupName}` : ''}${row.home ? '' : ', Alternative option'}`}
+                    aria-label={`${module.name}, ${row.name}, ${dateLabel(offering.start)} to ${dateLabel(offering.end)}${fixed ? ', fixed' : selected ? interactive ? ', selected; click to deselect' : ', selected' : locked ? ', another delivery selected' : disabled ? ', unavailable in current order' : ', select delivery'}`}
+                    role={proposalMode && !fixed ? 'radio' : undefined}
+                    aria-checked={proposalMode && !fixed ? Boolean(selected) : undefined}
+                    aria-disabled={proposalMode && !fixed ? disabled || !onSelectOffering : undefined}
+                    tabIndex={interactive ? 0 : undefined}
+                    onClick={interactive ? () => onSelectOffering?.(offering) : undefined}
+                    onKeyDown={interactive ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelectOffering?.(offering); } } : undefined}
                     style={{ gridArea: `${lane + 1} / 1`, marginLeft: left, width: widthIncludingLabel }}>
+                    {overlaps.map(overlap => <span key={overlap.id} aria-hidden="true" className={styles.overlap}
+                      style={{ left: (day(overlap.start) - axis.left) / axis.span * axis.width - left,
+                        width: overlap.days / axis.span * axis.width }} />)}
                     <div aria-hidden="true" className={styles.dateBar} style={{ left: start - left, width }} />
                     <div className={styles.card} style={{ left: labelLeft - left, width: labelWidth }}>
+                      {proposalMode && !fixed && <span className={styles.controls} aria-hidden="true">
+                        {disabled && <Lock size={13} />}<span className={`${styles.radio} ${selected ? styles.checked : ''}`} />
+                      </span>}
                       <h4 className={styles.moduleName} title={module.name}>{module.name}</h4>
                       <p className={styles.dates}><time dateTime={offering.start}>{dateLabel(offering.start)}</time> → <time dateTime={offering.end}>{dateLabel(offering.end)}</time></p>
-                      {offering.groupName && <p className={styles.group} title={offering.groupName}>{offering.groupName}</p>}
                       <div className={styles.notes}>
-                        {!row.home && <span className={styles.alternativeBadge}>Alternative option</span>}
+                        {fixed && <span>Fixed</span>}
+                        {selected && <span>Selected</span>}
+                        {available && !selected && <span>Select delivery</span>}
+                        {locked && <span>Another delivery selected</span>}
+                        {disabled && !locked && <span>Unavailable in current order</span>}
+                        {proposalMode && !fixed && offering.equivalence === 'unverified' && <span>Academic equivalence pending assessor review</span>}
+                        {overlaps.map(overlap => <span key={overlap.id} className={styles.overlapLabel}>{overlap.days}-day overlap{!overlap.allowed ? ' ? exceeds two calendar months' : ''}</span>)}
+                        {!proposalMode && !row.home && <span className={styles.alternativeBadge}>Alternative option</span>}
                         {offering.extendsWindow && <span>Extends beyond the home-cohort window</span>}
                       </div>
                     </div>
-                  </article>)}
+                  </article>;
+                })}
                 </div>
               </td>
             </tr>;

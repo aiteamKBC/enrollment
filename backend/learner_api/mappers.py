@@ -429,10 +429,12 @@ def to_board(u):
     # learner_api.models, so a top-level import would be circular.
     from .board_wizard import fmt_date, merge_wizard_sections, record_address, saved_signature
     from programme_suitability.home_cohort import home_cohort_for_board
+    from programme_suitability.approved_plan import profile_status
     from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
     from enrolment_api.eligibility_link import may_enter_onboarding
 
     home_cohort = home_cohort_for_board(u)
+    plan_review = profile_status(u)
     resolved_home = home_cohort if home_cohort and home_cohort['status'] == 'resolved' else {}
     placement = None
     if catalogue_enabled() and str(getattr(u, 'learner_type', '') or 'apprenticeship').casefold() == 'apprenticeship':
@@ -554,7 +556,8 @@ def to_board(u):
         "competencies": _competencies(u),
         "subscription": _subscription(u),
         "auditTrail": [],
-        "trainingPlan": _as_list(u.learning_plan),
+        "trainingPlan": plan_review['modules'] if plan_review else (stored_training_plan(u) or []),
+        "trainingPlanReview": plan_review,
     }
     # For a learner who came in through the enrolment wizard the JSON columns
     # above are all NULL, but the same facts were captured during onboarding.
@@ -1247,7 +1250,10 @@ def to_learner_detail(source, learner_profile):
     source record's structured plan column, so it's visible even for learners
     who aren't currently active; KSBs, progress, and activity feed are read
     from the normalized Learner.* tables exposed through LearnerProfile."""
-    training_plan = get_training_plan(source)
+    from programme_suitability.approved_plan import profile_status
+    from .models import EnrolmentUser
+    review = profile_status(source) if isinstance(source, EnrolmentUser) else None
+    training_plan = review['modules'] if review else get_training_plan(source)
     modules, week, components = flatten_training_plan(training_plan)
 
     # Unified progress log holds both quiz attempts and video completions,

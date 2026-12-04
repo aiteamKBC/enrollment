@@ -87,8 +87,22 @@ def programme_level(learner):
     return match[1] if match else ''
 
 
-def plan_modules(learner):
+def plan_modules(learner, *, saved_only=False):
     from learner_api import learning_plan as source
+    from learner_api.models import EnrolmentUser
+    from programme_suitability.approved_plan import profile_status, state
+    if isinstance(learner, EnrolmentUser):
+        approval = (profile_status(learner) or {}) if saved_only else state(learner.pk)
+        if approval.get('status') == 'awaiting_assessment':
+            return []
+        if approval.get('status') == 'approved':
+            # Keep exact approved IDs, dates and partial hours. Legacy live
+            # curriculum/preset hydration must not replace this agreement.
+            return source.stored_training_plan(learner) or []
+    if saved_only:
+        # Training Plans must not inherit unapproved group/Aptem modules.
+        # Other document types retain their existing legacy behaviour.
+        return source.stored_training_plan(learner) or []
     catalogue = {m['moduleId']: m for m in source.learner_programme_modules(learner)}
     # Reuse the existing assignment rules: an explicitly emptied plan stays
     # empty, while non-explicit saved plans inherit newly assigned group modules.

@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   fetchIssued: vi.fn(),
   save: vi.fn(),
   sign: vi.fn(),
+  generate: vi.fn(),
+  preview: vi.fn(),
 }));
 
 vi.mock('@/api/suitabilityRplReport', async (importOriginal) => ({
@@ -20,6 +22,8 @@ vi.mock('@/api/suitabilityRplReport', async (importOriginal) => ({
   fetchSuitabilityRplIssuedDocuments: api.fetchIssued,
   saveSuitabilityRplReport: api.save,
   signSuitabilityRplReport: api.sign,
+  generateSuitabilityRplJustification: api.generate,
+  previewSuitabilityRplReport: api.preview,
 }));
 
 vi.mock('@/pages/users/wizard/steps/SignaturePad', () => ({
@@ -86,13 +90,16 @@ describe('Suitability & RPL assessor signing consent', () => {
     api.fetchReport.mockResolvedValue(state);
     api.fetchIssued.mockResolvedValue({ documents: [issued] });
     api.sign.mockResolvedValue({ status: { issueId: issued.issueId } });
-    vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    api.preview.mockResolvedValue(new Blob(['%PDF-test'], { type: 'application/pdf' }));
+    vi.spyOn(window, 'open').mockReturnValue({ opener: null, closed: false, location: { replace: vi.fn() }, close: vi.fn() } as unknown as Window);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:issued-preview'), revokeObjectURL: vi.fn() }));
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('requires the exact issued PDF preview before consent and completes signing afterwards', async () => {
@@ -106,8 +113,12 @@ describe('Suitability & RPL assessor signing consent', () => {
     expect(screen.queryByRole('button', { name: 'Complete drawn signature' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Preview exact issued PDF' }));
-    expect(window.open).toHaveBeenCalledWith(issued.pdfUrl, '_blank', 'noopener,noreferrer');
-    expect(consent).toBeEnabled();
+    expect(window.open).toHaveBeenCalledWith('about:blank', '_blank');
+    await waitFor(() => expect(consent).toBeEnabled());
+    expect(api.preview).toHaveBeenCalledWith('apprenticeship', '20', expect.any(Object), {
+      id: report.id, version: report.reportVersion, revision: report.revision, issueId: issued.issueId,
+    });
+    expect(vi.mocked(window.open).mock.results[0].value.location.replace).toHaveBeenCalledWith('blob:issued-preview');
     expect(screen.getByText('The exact issued PDF has been opened. You can now confirm consent.')).toBeVisible();
 
     fireEvent.click(consent);
@@ -125,13 +136,28 @@ describe('Suitability & RPL assessor signing consent', () => {
   });
 
   it('recognises a preview from the overview only for the current issued document', async () => {
+    const replace = vi.fn();
+    vi.mocked(window.open).mockReturnValue({ opener: null, closed: false, location: { replace }, close: vi.fn() } as unknown as Window);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:issued-preview'), revokeObjectURL: vi.fn() }));
+    api.preview.mockResolvedValue(new Blob(['%PDF-test'], { type: 'application/pdf' }));
     render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Preview PDF' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('blob:issued-preview'));
     fireEvent.click(screen.getByRole('button', { name: 'Sign as assessor' }));
 
     expect(screen.getByRole('checkbox', { name: /I have reviewed this exact report version/ })).toBeEnabled();
     expect(screen.getByText('The exact issued PDF has been opened. You can now confirm consent.')).toBeVisible();
+  });
+
+  it('keeps signature consent disabled when the exact issued PDF cannot be loaded', async () => {
+    api.preview.mockRejectedValue(new Error('This exact saved PDF is unavailable.'));
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign as assessor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact issued PDF' }));
+    await screen.findByText('This exact saved PDF is unavailable.');
+    expect(screen.getByRole('checkbox', { name: /I have reviewed this exact report version/ })).toBeDisabled();
+    expect(api.sign).not.toHaveBeenCalled();
   });
 
   it('keeps exact historical PDFs visible without selecting a report in an ambiguous context', async () => {
@@ -224,7 +250,62 @@ describe('Suitability & RPL assessor signing consent', () => {
     render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
     const summary = await screen.findByRole('region', { name: 'Module reductions' });
     for (const hours of ['200.35', '0.3', '200.05']) {
-      expect(within(summary).getByText(hours)).toBeVisible();
+      expect(within(summary).getByText(`${hours} hours`)).toBeVisible();
     }
+  });
+});
+
+
+describe('RPL generation and PDF preview', () => {
+  beforeEach(() => {
+    api.fetchReport.mockResolvedValue({ ...state, report: { ...report, status: 'draft', relevantPriorLearning: null, reductionJustified: null }, aiEnabled: true });
+    api.fetchIssued.mockResolvedValue({ documents: [] });
+    vi.spyOn(window, 'open').mockReturnValue({ opener: null, closed: false, location: { replace: vi.fn() }, close: vi.fn() } as unknown as Window);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:report-preview'), revokeObjectURL: vi.fn() }));
+  });
+  afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it.each([false, true])('saves the current RPL outcome before generating, preserving manual approval (%s)', async reducing => {
+    const updated = { ...report, status: 'draft', revision: 4, relevantPriorLearning: reducing, reductionJustified: reducing, rplReviewed: false };
+    api.save.mockResolvedValue({ ...state, report: updated });
+    api.generate.mockResolvedValue({ report: { ...updated, revision: 5, rplJustification: 'Generated narrative for human review.' } });
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    fireEvent.click(await screen.findByLabelText(reducing ? 'Relevant prior learning \u2014 training reduction required' : 'No relevant prior learning'));
+    const section = screen.getByRole('heading', { name: 'RPL justification' }).closest('section')!;
+    fireEvent.click(within(section).getByRole('button', { name: 'Generate AI draft' }));
+    await waitFor(() => expect(api.generate).toHaveBeenCalled());
+    expect(api.save).toHaveBeenCalledWith('apprenticeship', '20', expect.objectContaining({ revision: 3, finalise: false, relevantPriorLearning: reducing, reductionJustified: reducing }));
+    expect(api.save.mock.invocationCallOrder.at(-1)).toBeLessThan(api.generate.mock.invocationCallOrder.at(-1)!);
+    expect(within(section).getByRole('checkbox')).not.toBeChecked();
+  });
+
+  it('does not generate if saving the current decisions fails validation', async () => {
+    api.save.mockRejectedValue(new Error('Financial confirmation is stale'));
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    fireEvent.click(await screen.findByLabelText('No relevant prior learning'));
+    fireEvent.click(within(screen.getByRole('heading', { name: 'RPL justification' }).closest('section')!).getByRole('button', { name: 'Generate AI draft' }));
+    await screen.findByText('Financial confirmation is stale');
+    expect(api.generate).not.toHaveBeenCalled();
+  });
+
+  it('opens the PDF tab synchronously, before awaiting the real PDF response', async () => {
+    let finish!: (blob: Blob) => void;
+    api.preview.mockReturnValue(new Promise<Blob>(resolve => { finish = resolve; }));
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Preview PDF$/ }));
+    expect(window.open).toHaveBeenCalledWith('about:blank', '_blank');
+    const tab = vi.mocked(window.open).mock.results[0].value;
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).not.toHaveBeenCalled();
+    finish(new Blob(['%PDF-test'], { type: 'application/pdf' }));
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('blob:report-preview'));
+  });
+
+  it('reports popup blocking without pretending a PDF opened', async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Preview PDF$/ }));
+    await screen.findByText('Allow pop-ups to preview the PDF, or use Download PDF.');
+    expect(api.preview).not.toHaveBeenCalled();
   });
 });

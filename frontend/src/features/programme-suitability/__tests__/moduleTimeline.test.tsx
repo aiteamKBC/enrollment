@@ -94,14 +94,14 @@ it('retains future-date and home-window limits for alternatives of unflagged mod
   expect(ids).toContain('alternative-technology');
 });
 
-it('retains each block name, real dates, genuine group and window annotation', () => {
+it('retains each block name, real dates and window annotation without showing groups', () => {
   show();
   const block = screen.getByTestId('offering-early-social');
   expect(within(block).getByRole('heading', { name: 'Social Media' })).toBeVisible();
   expect(within(block).getByText('01 Nov 2027')).toHaveAttribute('dateTime', '2027-11-01');
   expect(within(block).getByText('31 Jan 2028')).toHaveAttribute('dateTime', '2028-01-31');
-  expect(within(block).getByText('Group early-social')).toBeVisible();
-  expect(block).toHaveAccessibleName(/Social Media, October 2026.*Alternative option/);
+  expect(within(block).queryByText('Group early-social')).not.toBeInTheDocument();
+  expect(block).toHaveAccessibleName(/Social Media, October 2026/);
   expect(block).toHaveTextContent('Extends beyond the home-cohort window');
   expect(screen.getByRole('region', { name: 'Scrollable cohort timeline' })).toHaveAttribute('tabIndex', '0');
 });
@@ -121,7 +121,7 @@ it('stacks overlapping genuine deliveries inside the same cohort row without mer
   expect(screen.getAllByRole('rowheader')).toHaveLength(3);
   expect(screen.getByTestId('offering-home-social')).toHaveAttribute('data-lane', '0');
   expect(screen.getByTestId('offering-second-group')).toHaveAttribute('data-lane', '1');
-  expect(within(row).getByText('Group second-group')).toBeVisible();
+  expect(within(row).queryByText('Group second-group')).not.toBeInTheDocument();
 });
 
 it('also separates visually colliding labels for short, nonoverlapping deliveries while retaining true bar widths', () => {

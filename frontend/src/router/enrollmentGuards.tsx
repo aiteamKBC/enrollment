@@ -10,10 +10,10 @@ import { canManageEnrolment, hasOwnEnrolment } from '@/lib/enrollmentAccess';
 
 export function AccessGate() {
   const { auth, isInitialized, initializationError, retryInitialization } = useAuth();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   if (!isInitialized) return <p role="status" className="p-6">Checking your session…</p>;
   if (initializationError) return <div role="alert" className="p-6"><p>{initializationError}</p><button onClick={retryInitialization}>Try again</button></div>;
-  if (!auth.account) return <Navigate to="/login" replace />;
+  if (!auth.account) return <Navigate to="/login" replace state={{ returnTo: `${pathname}${search}${hash}` }} />;
   const isStaff = ['admin', 'staff'].includes(auth.account.role);
   const manages = canManageEnrolment(auth.account);
   const own = hasOwnEnrolment(auth.account);

@@ -11,7 +11,7 @@ from django.test import TestCase, override_settings
 from learner_api import curriculum
 from learner_api.models import EnrolmentUser, LearnerProfile
 from . import enrolment_catalogue as catalogue, views, modules_views
-from .catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup, CatalogModule
+from .catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup, CatalogModule, CatalogModuleRevision, CatalogDelivery
 from .configuration import defaults
 from .models import Assessment, CohortGroupAllocation
 from .programme_assignment import CATALOGUE_NAMES
@@ -39,6 +39,10 @@ class CatalogueEnrolmentTests(TestCase):
             weekday=2, start_time='09:00', end_time='11:00')
         self.module = CatalogModule.objects.create(programme=self.programme, name='Current catalogue module',
             weeks=14, lectures=20, books=1, reviews=2)
+        self.revision = CatalogModuleRevision.objects.create(module=self.module, number=1,
+            name=self.module.name, weeks=14, lectures=20)
+        self.delivery = CatalogDelivery.objects.create(group=self.group, module=self.module,
+            module_revision=self.revision, start_date='2027-06-21')
 
     def add_cohort(self, programme, name):
         training_dates = {
@@ -166,8 +170,8 @@ class CatalogueEnrolmentTests(TestCase):
         self.assertTrue(result['programmeAssignment']['automaticCohort']['pending'])
         self.assertEqual(result['programmeAssignment']['automaticCohort']['target'], 'Feb 2027')
         modules = self.request(method='GET', endpoint=modules_views.learner_modules)
-        self.assertEqual(modules.status_code, 200, modules.content)
-        self.assertIsNone(json.loads(modules.content)['assignedCohortName'])
+        self.assertEqual(modules.status_code, 400, modules.content)
+        self.assertIn('home cohort', json.loads(modules.content)['error'])
         first = self.add_cohort(self.programme, 'Feb 2027')
         self.add_cohort(self.programme, 'February 2027')
         resolved, _ = catalogue.cohort_for(self.programme, date(2026, 11, 27))
@@ -208,7 +212,7 @@ class CatalogueEnrolmentTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         result = json.loads(response.content)
         self.assertEqual(result['source'], 'programme_catalogue')
-        self.assertEqual(result['catalogueProgramme']['modules'][0]['title'], self.module.name)
+        self.assertEqual(result['catalogueProgramme']['modules'][0]['title'], self.revision.name)
         self.assertEqual(len(result['catalogueProgramme']['modules']), 1)
         self.assertEqual(result['configuration'], old)
         self.assertEqual(result['savedSelection'], {'preserved': 'old choice'})
@@ -227,6 +231,60 @@ class CatalogueEnrolmentTests(TestCase):
                 self.assertEqual(data['catalogueProgramme']['modules'][0]['id'], str(self.module.pk))
                 self.assertEqual(Assessment.objects.values().get(), before)
         self.assertIsNone(Assessment.objects.get().modules_configuration)
+
+    def test_modules_are_only_confirmed_cohort_deliveries_in_schedule_order(self):
+        from .your_modules import learner_data
+        self.confirm()
+        # Recommendation, programme-wide templates, and other intakes must not
+        # determine this informational table.
+        Assessment.objects.update(result={'recommendedProgramme': 'MM_L6'})
+        earlier = CatalogModule.objects.create(programme=self.programme, name='Z first module', weeks=20)
+        pin = CatalogModuleRevision.objects.create(module=earlier, number=1, name=earlier.name, weeks=20)
+        CatalogDelivery.objects.create(group=self.group, module=earlier, module_revision=pin, start_date='2027-02-01')
+        unrelated = CatalogModule.objects.create(programme=self.programme, name='Other intake module', weeks=2)
+        other_pin = CatalogModuleRevision.objects.create(module=unrelated, number=1, name=unrelated.name, weeks=2)
+        other_group = CatalogGroup.objects.create(cohort=self.add_cohort(self.programme, 'June 2027'),
+            name='Other intake group', weekday=2, start_time='09:00', end_time='11:00')
+        CatalogDelivery.objects.create(group=other_group, module=unrelated, module_revision=other_pin, start_date='2027-07-01')
+        CatalogModule.objects.create(programme=self.programme, name='Unscheduled unrelated offering', weeks=99)
+        response = self.request(method='GET', endpoint=modules_views.learner_modules)
+        self.assertEqual(response.status_code, 200, response.content)
+        data = json.loads(response.content)
+        modules = data['catalogueProgramme']['modules']
+        self.assertEqual(data['selectedProgramme'], 'ME_L4')
+        self.assertEqual([(m['id'], m['weeks'], m['order']) for m in modules],
+                         [(str(earlier.pk), 20, 0), (str(self.module.pk), 14, 1)])
+        context = learner_data('apprenticeship', self.source.pk, require_layout=False)
+        self.assertEqual([m['id'] for m in modules],
+                         [o['moduleId'] for o in context['offerings'] if o['home']])
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.learning_plan, [])
+        self.assertEqual(self.source.group, '')
+        self.assertFalse(CohortGroupAllocation.objects.exists())
+
+    def test_modules_use_pinned_duration_not_latest_template_or_revision(self):
+        self.confirm()
+        CatalogModule.objects.filter(pk=self.module.pk).update(name='Future module', weeks=99)
+        CatalogModuleRevision.objects.create(module=self.module, number=2, name='Future revision', weeks=99)
+        response = self.request(method='GET', endpoint=modules_views.learner_modules)
+        self.assertEqual(response.status_code, 200, response.content)
+        module = json.loads(response.content)['catalogueProgramme']['modules'][0]
+        self.assertEqual((module['title'], module['weeks']), (self.revision.name, 14))
+
+    def test_no_cohort_delivery_never_falls_back_to_programme_templates(self):
+        self.confirm()
+        self.delivery.archived_at = datetime(2026, 1, 1, tzinfo=utc.utc)
+        self.delivery.save(update_fields=['archived_at'])
+        response = self.request(method='GET', endpoint=modules_views.learner_modules)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertNotIn('catalogueProgramme', json.loads(response.content))
+
+    def test_unverified_saved_cohort_never_substitutes_current_intake(self):
+        self.confirm()
+        EnrolmentUser.all_learners.filter(pk=self.source.pk).update(cohort='Missing cohort')
+        response = self.request(method='GET', endpoint=modules_views.learner_modules)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn('cannot be verified', json.loads(response.content)['error'])
 
     def test_a_completed_learner_is_not_reassigned_even_when_the_old_programme_is_empty(self):
         self.submit()

@@ -368,6 +368,7 @@ export interface EnrolmentBoard {
   subscription: { startDate: string; endDate: string; status: string };
   auditTrail: AuditEntry[];
   trainingPlan: TrainingPlan;
+  trainingPlanReview?: { status: 'awaiting_assessment' | 'approved'; reportId?: number; modules?: TrainingPlan } | null;
 }
 
 // ---- Wizard ----
@@ -646,6 +647,10 @@ export interface PoliciesState {
 }
 
 export interface WizardDraft {
+  /** Provisional learner choices; verified against Programme Structure at save and Finish. */
+  yourModulesProposal?: import('@/features/programme-suitability/your-modules/model').YourModulesProposal | null;
+  /** Navigation hint from verified screening; Finish independently recomputes it. */
+  yourModulesSelectionRequired?: boolean;
   /** Server-derived contract prerequisite, never persisted as a wizard answer. */
   contractOfServices?: { complete: boolean; loading?: boolean; error?: string };
   /** Derived from published rules and the last successful wizard save. */

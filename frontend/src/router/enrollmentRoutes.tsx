@@ -60,6 +60,9 @@ export const enrollmentRoutes: RouteObject[] = [
   ...(contractUiEnabled ? [{ path: '/contract-invitation/:invitationId', element: <ContractPreview /> }] : []),
   { element: <AccessGate />, children: [
     ...['/', '/enrollment', '/choose-workspace'].map(path => ({ path, element: <Home /> })),
+    // The shared login service can advertise this full-LMS workspace URL.
+    // Keep its admin-only AccessGate rule, but open the Enrolment admin console.
+    { path: '/workspace/admin', element: <Home /> },
     { path: '/users', element: <Users /> },
     { path: '/users/organisations', element: <Organisations /> },
     { path: '/users/wizard-builder', element: <WizardBuilder /> },

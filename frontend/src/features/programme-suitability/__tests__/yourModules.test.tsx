@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultLayout, layoutForLearner, resolveLayout, visibleSteps } from '@/pages/users/wizard/layout/resolve';
+import { missingForStep } from '@/pages/users/wizard/validation';
+import type { WizardDraft } from '@/pages/users/types';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
-import { moduleResults, permittedOfferings, type Offering, type YourModulesData } from '../your-modules/model';
+import { deliveryOverlap, moduleResults, nextDeliveryOptions, permittedOfferings, reconcileProposal, type Offering, type YourModulesData } from '../your-modules/model';
 
 const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any }));
 vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, acknowledgeCohortReview: mock.acknowledgeReview }));
@@ -12,6 +14,20 @@ import YourModules from '@/pages/users/wizard/steps/YourModules';
 let data: YourModulesData;
 let impact: ModuleImpact;
 let bound: BoundModule[];
+it('displays the persisted submitted proposal under review without reconciling or editing it', async () => {
+  data.proposalStatus = 'under_review';
+  data.submittedProposal = { contextKey: 'persisted-old-context', complete: true,
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-alternative' }] };
+  render(<YourModules />);
+  await screen.findByText('Training Plan Under Review');
+  expect(screen.getByText('Your modules will be assigned once your assessor has reviewed and approved your training plan.')).toBeInTheDocument();
+  const card = screen.getByTestId('offering-technology-alternative');
+  expect(card).toHaveAttribute('aria-checked', 'true');
+  expect(card).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(card);
+  expect(mock.wizard.setSection).not.toHaveBeenCalled();
+  expect(screen.queryByText('One delivery option per module')).not.toBeInTheDocument();
+});
 afterEach(() => vi.useRealTimers());
 const offering = (id: string, moduleId: string, cohortId: string, start: string): Offering => ({
   id, moduleId, cohortId, programmeId: 'programme-uuid', cohortName: cohortId === 'home' ? 'February 2027' : 'October 2026',
@@ -34,6 +50,11 @@ beforeEach(() => {
       { ...offering('social-last', 'social', 'later', '2028-01-20'), cohortName: 'June 2027' },
       offering('technology-home', 'technology', 'home', '2027-09-01'), offering('technology-alternative', 'technology', 'later', '2027-10-01'),
     ] };
+  data.proposalContext = { contextKey: 'synthetic-context', screening: { planning: 'none', social: 'potential', technology: 'none' },
+    excludedModuleIds: ['social'], fixedModuleIds: ['planning'], selectableModuleIds: ['technology'],
+    scheduleReady: true, selectionKnown: true };
+  for (const item of data.offerings ?? []) item.end = item.moduleId === 'planning' ? '2027-06-20'
+    : item.moduleId === 'social' ? '2027-09-26' : '2028-01-04';
   impact = { status: 'ready', programmeId: 'ME_L4', minimumQualifyingRating: 5, maximumQualifyingRating: 9,
     minimumHighRatedHardKsbs: 2, savedLevels: { 'question-1': 'mastery', 'question-2': 'consistently' },
     modules: data.modules.map(module => ({ id: `academic-${module.id}`, name: module.name,
@@ -44,6 +65,7 @@ beforeEach(() => {
   bound = impact.modules.map(module => ({ id: module.id, title: module.name, impact: module,
     questions: module.ksbs.map((ksb, index) => ({ id: `question-${index + 1}`, codes: [ksb.code] } as any)) }));
   mock.wizard = { userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact, radarBoundModules: bound,
+    draft: { yourModulesProposal: null }, readOnly: false,
     retryRadarImpact: vi.fn(), suitability: { state: { selectedProgramme: 'ME_L4', recommendedProgramme: 'MM_L6' } },
     setSection: vi.fn(), saveIlr: vi.fn(), saveModules: vi.fn() };
   mock.request.mockResolvedValue(data);
@@ -69,6 +91,32 @@ it('registers fourteen steps with Your Modules immediately after Skills Radar an
   const steps = visibleSteps(layoutForLearner(defaultLayout(), false));
   expect(steps).toHaveLength(14);
   expect(steps.slice(8, 11).map(step => step.slug)).toEqual(['skills-radar', 'your-modules', 'inclusion']);
+});
+
+it.each(['none', 'unavailable'] as const)('keeps the home schedule with no proposal or extra confirmation for %s screening', async result => {
+  data.proposalContext = { ...data.proposalContext!, screening: { planning: result, social: result, technology: result },
+    excludedModuleIds: [], fixedModuleIds: ['planning', 'social', 'technology'], selectableModuleIds: [] };
+  render(<YourModules />);
+  await screen.findByTestId('offering-social-home');
+  expect(screen.getByTestId('offering-planning-home')).toBeVisible();
+  expect(screen.getByTestId('offering-technology-home')).toBeVisible();
+  expect(screen.queryByTestId('offering-technology-alternative')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('offering-social-first')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Choose your module order/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/formal Training Plan until RPL/)).not.toBeInTheDocument();
+  expect(mock.wizard.setSection).not.toHaveBeenCalled();
+});
+
+it('gates Your Modules only when verified screening requires the alternative workflow', () => {
+  const layout = defaultLayout();
+  const index = visibleSteps(layout).findIndex(step => step.slug === 'your-modules');
+  expect(missingForStep(index, {} as WizardDraft, layout)).toEqual([]);
+  expect(missingForStep(index, { yourModulesSelectionRequired: false } as WizardDraft, layout)).toEqual([]);
+  expect(missingForStep(index, { yourModulesSelectionRequired: true } as WizardDraft, layout))
+    .toContain('Choose and save the remaining modules and deliveries');
+  expect(missingForStep(index, { yourModulesSelectionRequired: true,
+    yourModulesProposal: { contextKey: 'verified', selections: [], complete: true } } as WizardDraft, layout)).toEqual([]);
 });
 
 it('keeps old pinned journeys and their progress denominator unchanged until explicitly enabled and published', () => {
@@ -134,29 +182,77 @@ it('requires stable programme and module identities rather than similar module n
   expect(permittedOfferings(data, 'social', true).some(row => row.id === 'foreign')).toBe(false);
 });
 
-it('preserves the same Potential as Skills Radar after a revision change or an old wizard snapshot', async () => {
+it('offers the home delivery after a middle exclusion and persists a completed valid choice', () => {
+  const context = data.proposalContext!;
+  expect(nextDeliveryOptions(data, context, []).map(item => item.id)).toEqual(['technology-home', 'technology-alternative']);
+  const proposal = reconcileProposal(data, context, { contextKey: context.contextKey,
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-home' }], complete: false });
+  expect(proposal.complete).toBe(true);
+  expect(proposal.selections).toHaveLength(1);
+});
+
+it('supports either order after first exclusion and clears a later overlapping choice', () => {
+  const context = { ...data.proposalContext!, excludedModuleIds: ['planning'], fixedModuleIds: [],
+    selectableModuleIds: ['social', 'technology'] };
+  expect(new Set(nextDeliveryOptions(data, context, []).map(item => item.moduleId))).toEqual(new Set(['social', 'technology']));
+  const proposal = reconcileProposal(data, context, { contextKey: context.contextKey,
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-home' },
+      { moduleId: 'social', deliveryId: 'social-home' }], complete: true });
+  expect(proposal.selections).toEqual([{ moduleId: 'technology', deliveryId: 'technology-home' }]);
+  expect(proposal.complete).toBe(false);
+});
+
+it('rejects unmapped catalogue alternatives and clears a saved choice when its context changes', () => {
+  data.offerings!.push({ ...offering('unmapped', 'other-module', 'early', '2027-10-10'), academicModuleId: null });
+  const context = data.proposalContext!;
+  expect(nextDeliveryOptions(data, context, []).some(item => item.id === 'unmapped')).toBe(false);
+  const proposal = reconcileProposal(data, context, { contextKey: 'old-context',
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-home' }], complete: true });
+  expect(proposal.selections).toEqual([]);
+  expect(proposal.complete).toBe(false);
+});
+
+it('selects a real delivery from the timeline through the same saved wizard proposal', async () => {
+  render(<YourModules />);
+  const block = await screen.findByTestId('offering-technology-home');
+  fireEvent.click(block);
+  expect(mock.wizard.setSection).toHaveBeenCalledWith('yourModulesProposal', {
+    contextKey: 'synthetic-context',
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-home' }],
+    complete: true,
+  });
+});
+
+it('explains when all later real deliveries overlap a fixed module', async () => {
+  data.offerings = data.offerings!.filter(item => item.moduleId !== 'technology');
+  render(<YourModules />);
+  expect(await screen.findByText(/No suitable delivery is available/)).toBeVisible();
+  expect(screen.getByText('0 of 1 remaining modules selected')).toBeVisible();
+});
+
+it('uses the current verified screening after a revision change and removes provisional RPL from the proposed schedule', async () => {
   data.modules[1].revisionIds = ['older-published-revision'];
   bound[1].impact!.revisionId = 'new-home-revision';
   render(<YourModules />);
   const table = await screen.findByRole('table', { name: '' });
-  expect(within(table).getByText('Social Media').closest('tr')).toHaveTextContent('Potential Prior Learning');
-  expect(screen.queryByText(/Some saved Skills Radar module results/)).not.toBeInTheDocument();
-  expect(screen.getByTestId('offering-planning-alternative')).toBeVisible();
+  expect(within(table).queryByText('Social Media')).not.toBeInTheDocument();
+  expect(screen.getByText(/Potential prior learning: Social Media/)).toBeVisible();
+  expect(screen.queryByTestId('offering-social-home')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('offering-planning-alternative')).not.toBeInTheDocument();
+  expect(screen.getByTestId('offering-planning-home')).toBeVisible();
 });
 
-it('shows current other-cohort module instances for any Potential without changing the home table', async () => {
+it('does not offer unverified other-cohort module identities as substitutes', async () => {
   data.alternativeModules = [{ id: 'new-instance', name: 'Current other-cohort module', weeks: 8 }];
   data.offerings!.push(offering('new-delivery', 'new-instance', 'early', '2027-05-01'));
   const view = render(<YourModules />);
   const table = await screen.findByRole('table', { name: '' });
   expect(within(table).queryByText('Current other-cohort module')).not.toBeInTheDocument();
-  expect(screen.getByTestId('offering-new-delivery')).toHaveTextContent('Current other-cohort module');
-  expect(screen.getByTestId('offering-new-delivery')).toHaveTextContent('Alternative option');
-  expect(within(table).getByText('Social Media').closest('tr')).toHaveTextContent('Potential Prior Learning');
-  mock.wizard.radarImpact = { ...impact, savedLevels: { 'question-1': 'never', 'question-2': 'never' } };
+  expect(screen.queryByTestId('offering-new-delivery')).not.toBeInTheDocument();
+  expect(within(table).queryByText('Social Media')).not.toBeInTheDocument();
   view.rerender(<YourModules />);
   expect(screen.queryByTestId('offering-new-delivery')).not.toBeInTheDocument();
-  expect(screen.getByTestId('offering-social-home')).toBeVisible();
+  expect(screen.queryByTestId('offering-social-home')).not.toBeInTheDocument();
 });
 
 it('keeps current other-cohort instances inside the same programme and date window', async () => {
@@ -195,38 +291,40 @@ it('keeps saved PCP pathway scope and does not invent optional module choices', 
   expect(moduleResults(data, null, []).selectionKnown).toBe(false);
 });
 
-it('renders the actual table and separate delivery bars with no allocation or LMS requests', async () => {
+it('renders remaining modules, fixed home delivery and selectable later delivery without allocating', async () => {
   const before = structuredClone(data);
   render(<YourModules />);
   const moduleTable = await screen.findByRole('table', { name: '' });
   expect(moduleTable).toBeVisible();
-  const social = within(moduleTable).getByText('Social Media').closest('tr')!;
-  expect(within(social).getByText('Potential Prior Learning')).toBeVisible();
+  expect(within(moduleTable).queryByText('Social Media')).not.toBeInTheDocument();
+  expect(screen.getByText(/Potential prior learning: Social Media/)).toBeVisible();
   expect(screen.getAllByText('No prior-learning indication')).toHaveLength(2);
-  expect(screen.getByTestId('offering-social-first').closest('tr')).toHaveTextContent('October 2026');
-  expect(screen.getByTestId('offering-social-last').closest('tr')).toHaveTextContent('June 2027');
-  expect(screen.getByTestId('offering-social-last')).toHaveTextContent('20 Feb 2028');
-  expect(screen.getByTestId('offering-social-last')).toHaveTextContent('Extends beyond');
-  expect(screen.getByTestId('offering-planning-alternative')).toBeVisible();
+  expect(screen.queryByTestId('offering-social-first')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('offering-social-last')).not.toBeInTheDocument();
+  expect(screen.getByTestId('offering-planning-home')).toHaveTextContent('Fixed');
+  expect(screen.queryByTestId('offering-planning-alternative')).not.toBeInTheDocument();
   expect(screen.getByTestId('offering-technology-alternative')).toBeVisible();
+  expect(screen.getByTestId('offering-technology-home')).toHaveTextContent('Select delivery');
+  expect(screen.queryByText(/Genuine group/)).not.toBeInTheDocument();
   expect(mock.request).toHaveBeenCalledExactlyOnceWith('/enrolment_api/programme-suitability/apprenticeship/41/your-modules/');
-  expect(mock.wizard.setSection).not.toHaveBeenCalled();
+  expect(mock.wizard.setSection).toHaveBeenCalledWith('yourModulesProposal', expect.objectContaining({ complete: false }));
   expect(mock.wizard.saveIlr).not.toHaveBeenCalled();
   expect(mock.wizard.saveModules).not.toHaveBeenCalled();
   expect(data).toEqual(before);
 });
 
-it('updates from refreshed saved Skills Radar answers without changing programme or cohort', async () => {
+it('revalidates a saved proposal when the server context changes after Skills Radar edits', async () => {
   const view = render(<YourModules />);
-  expect(await screen.findByTestId('offering-social-first')).toBeVisible();
-  mock.wizard.radarImpact = { ...impact, savedLevels: { 'question-1': 'never', 'question-2': 'never' } };
-  mock.wizard.ilrSavedAt = '2026-11-27T12:00:00Z';
-  view.rerender(<YourModules />);
-  await waitFor(() => expect(screen.getAllByText('No prior-learning indication')).toHaveLength(3));
-  expect(screen.queryByTestId('offering-social-first')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('offering-planning-alternative')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('offering-technology-alternative')).not.toBeInTheDocument();
-  expect(screen.getByTestId('offering-social-home')).toBeVisible();
+  expect(await screen.findByTestId('offering-technology-home')).toBeVisible();
+  data.proposalContext = { ...data.proposalContext!, contextKey: 'new-context', screening: { planning: 'none', social: 'none', technology: 'none' },
+    excludedModuleIds: [], fixedModuleIds: ['planning', 'social', 'technology'], selectableModuleIds: [] };
+  mock.request.mockResolvedValue(data);
+  view.unmount();
+  render(<YourModules />);
+  await screen.findByTestId('offering-social-home');
+  expect(screen.getAllByText('No prior-learning indication')).toHaveLength(3);
+  expect(screen.queryByText(/Potential prior learning/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: /Select the next module/ })).not.toBeInTheDocument();
 });
 
 it('keeps the loaded step on focus, visibility and ordinary saves, and fetches again on re-entry', async () => {
@@ -238,7 +336,7 @@ it('keeps the loaded step on focus, visibility and ordinary saves, and fetches a
   mock.wizard.ilrSavedAt = 'new-save';
   view.rerender(<YourModules />);
   expect(mock.request).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('offering-social-home')).toBeVisible();
+  expect(screen.queryByTestId('offering-social-home')).not.toBeInTheDocument();
   expect(screen.queryByText(/Loading Your Modules/)).not.toBeInTheDocument();
   view.unmount();
   mock.request.mockResolvedValue({ ...data, programmeName: 'Updated Programme Structure name' });
@@ -253,11 +351,11 @@ it('preserves verified Potential Prior Learning and alternatives during saving w
   render(<YourModules />);
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(screen.getByRole('table', { name: '' })).toBeVisible();
-  expect(screen.getByText('Potential Prior Learning')).toBeVisible();
-  expect(screen.getByTestId('offering-social-first')).toBeVisible();
+  expect(screen.getByText(/Potential prior learning: Social Media/)).toBeVisible();
+  expect(screen.getByTestId('offering-technology-home')).toBeVisible();
   await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
-  expect(screen.getByText('Potential Prior Learning')).toBeVisible();
-  expect(screen.getByTestId('offering-social-first')).toBeVisible();
+  expect(screen.getByText(/Potential prior learning: Social Media/)).toBeVisible();
+  expect(screen.getByTestId('offering-technology-home')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByText(/waiting for|until saving completes/i)).not.toBeInTheDocument();
   expect(mock.request).toHaveBeenCalledTimes(1);
@@ -277,11 +375,11 @@ it('ignores a late response from a step that has already been left', async () =>
 });
 
 it('keeps individual results accurate when one verified indication opens alternatives for an unavailable module', async () => {
-  impact.modules[2].status = 'unavailable';
+  data.proposalContext!.screening.technology = 'unavailable';
   render(<YourModules />);
   const table = await screen.findByRole('table', { name: '' });
   expect(within(table).getByText('Technology').closest('tr')).toHaveTextContent('Skills Radar result unavailable');
-  expect(within(table).getAllByText('Potential Prior Learning')).toHaveLength(1);
+  expect(screen.getByText(/Potential prior learning: Social Media/)).toBeVisible();
   expect(screen.getByTestId('offering-technology-alternative')).toBeVisible();
   expect(screen.getByText(/An unavailable result is not a negative assessment/)).toBeVisible();
 });
@@ -309,4 +407,58 @@ it('isolates load errors with Retry and supports Admin and Student learner conte
 it('rejects an unverified question binding through the existing binder', () => {
   const guarded = bindImpactModules(bound, [], impact, 'ME_L4', 'standard:st0596-v1-0');
   expect(moduleResults(data, impact, guarded).results.get('social')).toBe('unavailable');
+});
+
+
+it.each([
+  ['2027-06-10','2027-06-20',true],
+  ['2027-01-01','2027-02-28',true],
+  ['2027-01-01','2027-03-01',false],
+  ['2028-01-01','2028-02-29',true],
+  ['2028-01-01','2028-03-01',false],
+  ['2027-12-31','2028-02-28',true],
+  ['2027-12-31','2028-02-29',false],
+] as const)('uses calendar months for inclusive overlap %s to %s', (start,end,allowed) => {
+  const interval = {...data.offerings![0],start,end};
+  expect(deliveryOverlap(interval,interval)?.allowed).toBe(allowed);
+});
+
+it('selects an unverified cross-identity candidate on the timeline, locks its alternative and restores it on deselection', async () => {
+  const alternative = data.offerings!.find(item => item.id === 'technology-alternative')!;
+  Object.assign(alternative, {moduleId:'another-catalogue-id',academicModuleId:null,requiredModuleId:'technology',
+    equivalence:'unverified',revisionId:'another-revision',start:'2027-06-10',end:'2027-09-15'});
+  data.alternativeModules=[{id:'another-catalogue-id',name:'Technology alternative',weeks:14}];
+  const view=render(<YourModules />);
+  const card=await screen.findByTestId('offering-technology-alternative');
+  expect(card).toHaveAttribute('role','radio');
+  expect(card).toHaveTextContent('11-day overlap');
+  expect(card).toHaveTextContent('Academic equivalence pending assessor review');
+  expect(screen.getByTestId('offering-planning-home')).not.toHaveAttribute('role','radio');
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  fireEvent.click(card);
+  const saved=mock.wizard.setSection.mock.calls.filter(([key]: [string])=>key==='yourModulesProposal').at(-1)![1];
+  expect(saved).toMatchObject({complete:true,selections:[{moduleId:'technology',deliveryId:alternative.id}]});
+  mock.wizard.draft.yourModulesProposal=saved;view.rerender(<YourModules />);
+  expect(card).toHaveAttribute('aria-checked','true');
+  await waitFor(() => expect(mock.wizard.saveIlr).toHaveBeenCalledOnce());
+  expect(screen.getByTestId('offering-technology-home')).toHaveAttribute('aria-disabled','true');
+  fireEvent.click(screen.getByTestId('offering-technology-home'));
+  expect(mock.wizard.draft.yourModulesProposal).toEqual(saved);
+  view.unmount();render(<YourModules />);
+  const restored=await screen.findByTestId('offering-technology-alternative');
+  expect(restored).toHaveAttribute('aria-checked','true');
+  fireEvent.click(restored);
+  const cleared=mock.wizard.setSection.mock.calls.filter(([key]:[string])=>key==='yourModulesProposal').at(-1)![1];
+  expect(cleared).toMatchObject({complete:false,selections:[]});
+});
+
+it('checks every previous interval and retains only the valid prefix after an earlier choice changes', () => {
+  const context={...data.proposalContext!,fixedModuleIds:[],excludedModuleIds:['social'],selectableModuleIds:['planning','technology']};
+  data.offerings!.find(item=>item.id==='planning-home')!.end='2027-12-31';
+  const first={moduleId:'planning',deliveryId:'planning-home'};
+  expect(nextDeliveryOptions(data,context,[first]).map(item=>item.id)).not.toContain('technology-home');
+  const proposal=reconcileProposal(data,context,{contextKey:context.contextKey,complete:true,selections:[first,
+    {moduleId:'technology',deliveryId:'technology-home'}]});
+  expect(proposal.selections).toEqual([first]);
+  expect(proposal.complete).toBe(false);
 });

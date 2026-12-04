@@ -573,6 +573,12 @@ def _profile_enrolment_board(profile):
 
 
 def _update_profile_from_delivery_payload(profile, payload):
+    if 'trainingPlan' in payload and profile.enrolment_id:
+        from programme_suitability.approved_plan import edit_blocker
+        linked = EnrolmentUser.all_learners.filter(pk=profile.enrolment_id).first()
+        blocker = edit_blocker(linked) if linked else None
+        if blocker:
+            raise ValidationError(blocker)
     from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
     from programme_suitability.models import Assessment
     if (catalogue_enabled() and profile.enrolment_id and
@@ -986,6 +992,11 @@ def enrolment_user_detail(request, pk):
         try:
             payload = _parse_body(request)
             assign_modules = payload.pop('assignHomeCohortModules', False)
+            if 'trainingPlan' in payload:
+                from programme_suitability.approved_plan import edit_blocker
+                blocker = edit_blocker(user)
+                if blocker:
+                    return _error(blocker, 409)
             if not isinstance(assign_modules, bool):
                 return _error('assignHomeCohortModules must be a boolean.', 400)
             # A learner submitting their own wizard may only touch their own

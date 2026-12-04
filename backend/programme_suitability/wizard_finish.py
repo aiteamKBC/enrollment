@@ -1,4 +1,4 @@
-"""Assign home-cohort modules only on explicit wizard Finish; never allocate groups."""
+"""Preserve legacy plans; defer new Finish assignments to assessor approval."""
 import math
 import hashlib
 import json
@@ -22,7 +22,7 @@ class FinishModulesError(Exception):
 
 
 def assign_home_modules(learner_id, using='enrolment', *, require_group=False, allow_reassignment=False):
-    """The caller's transaction includes both assignment and submitted status.
+    """Keep the existing Finish API, deferring first plans to report finalisation.
 
     Existing plans, including explicitly cleared plans, are preserved. A retry
     must not repopulate a later edited plan. All module reads are local catalogue
@@ -67,6 +67,13 @@ def assign_home_modules(learner_id, using='enrolment', *, require_group=False, a
         if len(matches) != 1 or group_key(source.group) != group_key(matches[0].name):
             raise FinishModulesError('Assign a verified group before creating its module plan.')
         current_group_id = str(matches[0].pk)
+    from .approved_plan import defer, KEY
+    from .learning_plan_storage import protected_plan
+    if (row.review or {}).get(KEY) or not protected_plan(source, profiles):
+        # Staff Finish and manual placement use the same forward-only gate,
+        # after the existing programme/cohort/group validation above.
+        defer(row, source, using)
+        return source
     previous = (row.review or {}).get('wizardModulesAssignment')
     replacement = False
     if previous:

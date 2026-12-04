@@ -2,6 +2,7 @@ import { useAdminDocumentPreview } from '@/features/compliance-documents/useAdmi
 import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTab';
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
+import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
 import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
@@ -1971,10 +1972,10 @@ function BoardView({
 
         <div role="tabpanel" id={`board-panel-${tab}`} aria-labelledby={`board-tab-${tab}`} className="space-y-4">
           {tab === 'suitability-rpl' && isAdmin && (
-            <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} />
+            <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
 
-          {tab === 'modules' && <LmsAssignedModules home={board.programme.homeCohort} />}
+          {tab === 'modules' && (board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />)}
 
           {tab === 'overview' && (
             <>

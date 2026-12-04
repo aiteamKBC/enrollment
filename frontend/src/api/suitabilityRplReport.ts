@@ -1,5 +1,18 @@
 import type { LearnerKind } from '@/api/learnerDetail';
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import type { YourModulesData, YourModulesProposal, ProposalContext, Offering } from '@/features/programme-suitability/your-modules/model';
+
+export interface RplCalculation {
+  contextKey: string;
+  originalHours: string | null; reductionHours: string; remainingHours: string | null;
+  reductionPercentage: string | null; deliveryHoursDifference: string; projectedDeliveryHours: string | null;
+  originalPrice: string | null; epaCost: string | null; trainingCost: string | null;
+  suggestedDiscount: string | null; suggestedAdjustedPrice: string | null;
+  confirmedDiscount: string | null; adjustedPrice: string | null; financialReason: string;
+  deliverySelections: Array<{ moduleId: string; deliveryId: string }>;
+  financialReviewedBy?: string | null; financialReviewedAt?: string | null;
+}
+export interface RplDelivery extends Offering { plannedHours: string | null; durationWeeks: number }
 
 export interface SuitabilityRplSkill {
   id: string;
@@ -21,8 +34,12 @@ export interface SuitabilityRplSkillSummary {
 export interface SuitabilityRplTrainingModule {
   moduleId: string;
   title: string;
-  plannedHours: number | null;
+  plannedHours: number | string | null;
   ksbCodes: string[];
+  durationWeeks?: number | null;
+  revisionId?: string;
+  deliveryId?: string;
+  start?: string; end?: string;
 }
 
 export interface SuitabilityRplEvidence {
@@ -68,11 +85,15 @@ export interface SuitabilityRplEvidence {
   };
   trainingPlan: {
     available: boolean;
-    source: 'authoritative_training_plan';
-    plannedHours: number | null;
+    source: 'authoritative_training_plan' | 'programme_structure';
+    plannedHours: number | string | null;
     modules: SuitabilityRplTrainingModule[];
     message: string;
+    deliveries?: RplDelivery[];
+    homeCohort?: { id: string; name: string };
+    pricing?: { originalPrice: string | null; epaCost: string | null; currency: string };
   };
+  proposedPlan?: { data: YourModulesData; state: ProposalContext; saved: YourModulesProposal; status?: string; submittedAt?: string } | null;
   limitations: string[];
   capturedAt: string;
 }
@@ -90,6 +111,7 @@ export interface SuitabilityRplReduction {
 
 export interface SuitabilityRplReport {
   id: string;
+  planApplicationStatus?: 'applied' | 'not_applied';
   status: 'draft' | 'finalised';
   reportReference: string;
   reportVersion: number;
@@ -127,6 +149,8 @@ export interface SuitabilityRplReport {
   sourceVersions: Record<string, unknown>;
   sourceSnapshotHash: string;
   trainingHours: { originalHours: number | null; reductionHours: number; remainingHours: number | null };
+  assessmentReview?: RplCalculation | null;
+  evidenceRefreshHistory?: Array<{ at: string; actor: string; reason: string; previousHash: string }>;
   reductions: SuitabilityRplReduction[];
   createdAt: string;
   updatedAt: string;
@@ -144,6 +168,7 @@ export interface SuitabilityRplState {
 }
 
 export interface SuitabilityRplSavePayload {
+  confirmReviewedPlan?: boolean;
   revision: number;
   newVersion?: boolean;
   amendmentReason?: string;
@@ -161,6 +186,27 @@ export interface SuitabilityRplSavePayload {
   cvExtractionAcknowledgementReason?: string;
   reductions: SuitabilityRplReduction[];
   finalise: boolean;
+  deliverySelections?: Array<{ moduleId: string; deliveryId: string }>;
+  financialReduction?: string;
+  financialReason?: string;
+  financialContext?: string;
+  baselineHash?: string;
+}
+
+export async function calculateRplReview(kind: LearnerKind, learnerId: string, payload: SuitabilityRplSavePayload) {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  return readJson<{ calculation: RplCalculation | null }>(await fetch(`${base(kind, learnerId)}calculations/`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify(payload),
+  }));
+}
+
+export async function refreshRplEvidence(kind: LearnerKind, learnerId: string, revision: number, reason: string) {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  return readJson<{ report: SuitabilityRplReport } & Pick<SuitabilityRplState, 'history' | 'aiEnabled'>>(await fetch(`${base(kind, learnerId)}refresh-evidence/`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify({ revision, reason, resetDecisions: true }),
+  }));
 }
 
 export type RplAnalysisOutcome =
@@ -263,9 +309,29 @@ async function readPdf(response: Response): Promise<Blob> {
     try { message = (JSON.parse(text) as { error?: string }).error || message; } catch { /* use status message */ }
     throw new SuitabilityRplRequestError(message, response.status);
   }
-  const blob = await response.blob();
-  if (!blob.type.includes('pdf')) throw new Error('The report service returned an invalid PDF.');
-  return blob;
+  let bytes: Uint8Array<ArrayBuffer>;
+  let expectedHash: string | undefined;
+  if (response.headers.get('Content-Type')?.includes('application/json')) {
+    const data = await response.json();
+    if (data?.kind !== 'suitability-rpl-preview-pdf-v1' || typeof data.pdf !== 'string'
+      || data.pdf.length > 24 * 1024 * 1024 || !Number.isInteger(data.byteLength)
+      || typeof data.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(data.sha256))
+      throw new Error('The report service returned an invalid PDF envelope.');
+    try { bytes = Uint8Array.from(atob(data.pdf), char => char.charCodeAt(0)); }
+    catch { throw new Error('The report service returned invalid PDF encoding.'); }
+    if (bytes.length !== data.byteLength) throw new Error('The report PDF was incomplete. Please retry.');
+    expectedHash = data.sha256;
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-'
+    || !new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 2048))).includes('%%EOF'))
+    throw new Error(`The report service returned an invalid PDF (HTTP ${response.status}, ${bytes.length} bytes).`);
+  if (expectedHash) {
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('');
+    if (hash !== expectedHash) throw new Error('The report PDF integrity check failed. Please retry.');
+  }
+  return new Blob([bytes], { type: 'application/pdf' });
 }
 
 export async function fetchSuitabilityRplReport(kind: LearnerKind, learnerId: string, signal?: AbortSignal) {
@@ -287,12 +353,13 @@ export async function previewSuitabilityRplReport(
   kind: LearnerKind,
   learnerId: string,
   payload: SuitabilityRplSavePayload,
+  previewReport?: { id: string; version: number; revision: number; issueId?: string },
 ) {
   const { csrfToken } = await prefetchAssessmentSecurity();
   return readPdf(await fetch(`${base(kind, learnerId)}preview-pdf/`, {
     method: 'POST', credentials: 'include', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrfToken },
+    body: JSON.stringify({ ...payload, previewReport }),
   }));
 }
 

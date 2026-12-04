@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 from pypdf import PdfReader
 
-from .server_pdf import SECTION_TITLES, render_finalised_report, render_report
+from .server_pdf import SECTION_TITLES, _radar_categories, render_finalised_report, render_report
 
 
 class ServerSuitabilityPdfTests(SimpleTestCase):
@@ -119,6 +119,18 @@ class ServerSuitabilityPdfTests(SimpleTestCase):
                 report.source_snapshot = {'trainingPlan': {'plannedHours': planned}}
                 self.assertIn(expected, self.pdf_text(report))
 
+    def test_draft_preview_shows_unapproved_narratives_without_claiming_approval(self):
+        report = SimpleNamespace(status='draft', source_snapshot={},
+            suitability_justification='Draft suitability explanation.', rpl_justification='Draft RPL explanation.')
+        text = self.pdf_text(report)
+        self.assertIn('Draft suitability explanation.', text)
+        self.assertIn('Draft RPL explanation.', text)
+        self.assertIn('DRAFT, AWAITING ASSESSOR APPROVAL', text)
+        report.status = 'finalised'
+        final = self.pdf_text(report)
+        self.assertNotIn('Draft suitability explanation.', final)
+        self.assertNotIn('Draft RPL explanation.', final)
+
     def test_saved_pathway_and_distinct_original_declarations(self):
         report = SimpleNamespace(status='draft', source_snapshot={'programmeSuitability': {'pathway': 'project-management'}})
         text = self.pdf_text(report)
@@ -140,37 +152,62 @@ class ServerSuitabilityPdfTests(SimpleTestCase):
         pages = PdfReader(BytesIO(render_report(report))).pages
         return ' '.join(' '.join(p.extract_text() or '' for p in pages).split())
 
-    def test_radar_draws_saved_scores_to_scale_and_keeps_evidence_below(self):
+    def test_three_radars_use_all_saved_category_responses_and_full_labels(self):
+        long_label = 'Explain and apply the detailed professional requirements ' * 12 + 'UNTRUNCATED END.'
+        items = [{'kind': kind, 'code': f'{prefix}{i + 1}', 'description': long_label if i == 0 else f'Saved {prefix}{i + 1}', 'score': score}
+                 for kind, prefix, scores in [('Knowledge', 'K', [1] * 6 + [8]),
+                                               ('Skill', 'S', [3] * 8), ('Behaviour', 'B', [9] * 9)]
+                 for i, score in enumerate(scores)]
         report = SimpleNamespace(status='finalised', source_snapshot={'skillsRadar': {
-            'scaleMaximum': 5,
-            'items': [{'description': name, 'score': score} for name, score in (
-                ('Communication', 4), ('Teamwork', 4), ('Planning', 3),
-                ('Leadership', 2), ('Problem solving', 3), ('Digital skills', 4),
-            )],
+            'scaleMaximum': 9, 'items': items,
+            'summary': [{'label': 'Knowledge', 'score': 9}],  # Do not trust a stale summary.
         }})
         pdf = render_report(report)
         self.assertEqual(pdf, render_finalised_report(report))
         pages = PdfReader(BytesIO(pdf)).pages
-        radar_page = next(page for page in pages if 'SKILLS RADAR & AVAILABLE EVIDENCE' in page.extract_text())
+        radar_page = next(page for page in pages if SECTION_TITLES[3] in page.extract_text())
         text = radar_page.extract_text()
-        for value in ('04', 'AUTOMATIC VALUES', 'COMPETENCY', 'SCORE', 'Communication', 'Digital skills', '4/5', '3/5', '2/5'):
+        for value in ('Knowledge average', 'Skills average', 'Behaviours average', '2.0/9', '3.0/9', '9.0/9', 'K7', 'S8', 'B9'):
             self.assertIn(value, text)
-        self.assertLess(text.index('independently prove prior learning'), text.index(SECTION_TITLES[4]))
-        # Five vector grid rings and the saved-score polygon have six sides each.
+        # Three grid polygons plus the complete score polygon in each category.
         operations = [op for _, op in radar_page.get_contents().operations]
-        hexagon = [b'm', *([b'l'] * 5), b'h']
-        self.assertGreaterEqual(sum(operations[i:i + len(hexagon)] == hexagon for i in range(len(operations))), 6)
+        for sides in (7, 8, 9):
+            polygon = [b'm', *([b'l'] * (sides - 1)), b'h']
+            self.assertGreaterEqual(sum(operations[i:i + len(polygon)] == polygon for i in range(len(operations))), 4)
+        full = ' '.join(' '.join(page.extract_text() for page in pages).split())
+        self.assertIn(long_label, full)
+        self.assertLess(full.index('UNTRUNCATED END.'), full.index(SECTION_TITLES[4]))
+        for item in items:
+            self.assertIn(item['code'], full)
+        self.assertNotIn('first six', full)
 
-    def test_missing_radar_scores_do_not_become_zero_values(self):
+    def test_missing_invalid_and_uncategorised_scores_are_not_zero_or_invented_averages(self):
+        items = [{'code': 'B1', 'kind': 'behaviors', 'score': 7},
+                 {'code': 'K1', 'kind': 'Knowledge', 'score': None},
+                 {'code': 'S1', 'kind': 'Skills', 'score': 0},
+                 {'code': 'S2', 'kind': 'Skills', 'score': float('nan')},
+                 {'code': 'S3', 'kind': 'Skills', 'score': 10},
+                 {'code': 'S4', 'kind': 'Skills', 'score': True},
+                 {'code': 'unknown', 'kind': '', 'score': 9}]
+        categories = _radar_categories(items)
+        self.assertEqual([c['average'] for c in categories], [None, None, 7])
+        report = SimpleNamespace(source_snapshot={'skillsRadar': {'items': items}})
+        text = self.pdf_text(report)
+        self.assertIn('7.0/9', text)
+        self.assertIn('Not available', text)
+        self.assertIn('Not answered', text)
+        self.assertIn('unknown', text)  # Retained in the detailed table.
+        self.assertNotIn('0.0/9', text)
+        self.assertNotIn('9.0/9', text)
+
+    def test_empty_evidence_does_not_substitute_category_summaries(self):
         report = SimpleNamespace(source_snapshot={'skillsRadar': {
-            'scaleMaximum': 9,
-            'items': [{'code': 'B1', 'score': 7}, {'code': 'K1', 'score': None}, {'code': 'S1', 'score': 0}],
-        }})
-        pages = PdfReader(BytesIO(render_report(report))).pages
-        text = next(text for page in pages if 'SKILLS RADAR PREVIEW' in (text := page.extract_text()))
-        self.assertIn('7/9', text)
-        self.assertIn('N/A', text)
-        self.assertNotIn('0/9', text)
+            'summary': [{'label': 'Knowledge', 'score': 8}], 'items': []}})
+        text = self.pdf_text(report)
+        for category in ('Knowledge', 'Skills', 'Behaviours'):
+            self.assertIn(category + ' average', text)
+        self.assertIn('No saved scores', text)
+        self.assertNotIn('8.0/9', text)
 
     def test_long_report_paginates_without_losing_approved_sections(self):
         report = SimpleNamespace(
@@ -190,7 +227,7 @@ class ServerSuitabilityPdfTests(SimpleTestCase):
                 'programmeSuitability': {'responses': [{'group': f'Group {index}', 'answers': [f'Answer {index}', 'Second answer']} for index in range(30)]},
                 'skillsRadar': {
                     'summary': [{'label': 'Knowledge', 'score': 7, 'answered': 60, 'total': 60}],
-                    'items': [{'code': f'K{index}', 'description': 'A saved skills radar item with descriptive content.', 'score': index % 9} for index in range(60)],
+                    'items': [{'kind': 'Knowledge', 'code': f'K{index}', 'description': 'A saved skills radar item with descriptive content.', 'score': index % 9} for index in range(60)],
                 },
                 'evidence': {'cv': {'status': 'provided', 'documents': [{'filename': 'cv.pdf'}]}, 'qualifications': {'items': []}, 'plr': {'message': 'Not available'}},
                 'trainingPlan': {'plannedHours': 368},
@@ -207,4 +244,4 @@ class ServerSuitabilityPdfTests(SimpleTestCase):
         self.assertIn('K59', text)
         self.assertIn('Narrative conclusion.', ' '.join(text.split()))
         self.assertEqual(text.count('SKILLS RADAR & AVAILABLE EVIDENCE'), 1)
-        self.assertIn('All saved items are listed below the evidence.', text)
+        self.assertIn('the detailed competency table appears below.', text)

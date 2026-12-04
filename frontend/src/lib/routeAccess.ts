@@ -169,12 +169,15 @@ export function mayAccessRoute(path: string, account: Pick<AuthUser, 'role' | 'a
 export function homeRouteFor(
   account: Pick<AuthUser, 'role' | 'access' | 'accesses' | 'accessWorkspaces' | 'accessHome' | 'subjectId' | 'hasLegacyRecord' | 'learnerRecordId'>,
 ): string {
+  // The Enrolment app's admin console is Users. The shared identity service
+  // may still advertise the full LMS application's /workspace/admin home.
+  if (account.role === 'admin') return '/users';
   if (account.role === 'learner') return '/learner/home';
   if (hasOwnEnrolment(account) && !canManageEnrolment(account)) return '/learner/home';
   if (account.role === 'employer' && account.subjectId) {
     return `/employers/${account.subjectId}/documents`;
   }
-  if (account.role === 'admin' || account.role === 'staff') {
+  if (account.role === 'staff') {
     return account.accessHome || '/users';
   }
   return '/users';
@@ -227,9 +230,9 @@ export function shouldChooseWorkspace(
 }
 
 /**
- * Every successful sign-in starts at the account's own home. A route left in
- * browser history or old login state must never choose the new session's page.
- * Keep the optional legacy argument so older callers cannot restore that route.
+ * Normal sign-in starts at the account's own home. Admins may explicitly return
+ * to a protected deep link; callers must not supply stale login `state.from`.
+ * Other audiences keep their existing home/workspace-selection workflow.
  *
  * An account holding more than one access grant is asked which one it wants
  * first — landing it on the primary silently would hide the others behind a
@@ -238,8 +241,23 @@ export function shouldChooseWorkspace(
  */
 export function postLoginRouteFor(
   account: Pick<AuthUser, 'role' | 'access' | 'accessHome' | 'subjectId' | 'hasLegacyRecord' | 'accessWorkspaces'>,
-  _requestedPath?: string | null,
+  requestedPath?: string | null,
 ): string {
+  if (account.role === 'admin') {
+    if (requestedPath?.startsWith('/') && !requestedPath.startsWith('//')) {
+      try {
+        const decoded = decodeURIComponent(requestedPath);
+        const target = new URL(requestedPath, 'https://enrolment.invalid');
+        if (!/[\\\u0000-\u001f\u007f]/.test(decoded) && !decoded.startsWith('//')
+          && target.origin === 'https://enrolment.invalid'
+          && !['/', '/login', '/forgot-password', '/set-password', '/reset-password', '/workspace/admin'].includes(target.pathname.replace(/\/+$/, '') || '/')
+          && mayAccessRoute(target.pathname, account)) {
+          return `${target.pathname}${target.search}${target.hash}`;
+        }
+      } catch { /* Invalid return destinations use the normal admin home. */ }
+    }
+    return homeRouteFor(account);
+  }
   if (shouldChooseWorkspace(account)) return CHOOSE_WORKSPACE_ROUTE;
   return homeRouteFor(account);
 }

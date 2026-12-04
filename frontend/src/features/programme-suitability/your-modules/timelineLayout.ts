@@ -1,4 +1,4 @@
-import { permittedOfferings, type AcademicModule, type Offering, type Result, type YourModulesData } from './model';
+import { permittedOfferings, requiredModule, type AcademicModule, type Offering, type Result, type YourModulesData } from './model';
 
 export const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
 export const COHORT_LABEL_WIDTH = 180;
@@ -10,16 +10,19 @@ export interface CohortRow {
 }
 
 /** Group only the existing permitted offerings, without changing eligibility. */
-export function cohortRows(data: YourModulesData, modules: AcademicModule[], results: Map<string, Result>): CohortRow[] {
+export function cohortRows(data: YourModulesData, modules: AcademicModule[], results: Map<string, Result>,
+  allowAlternativesOverride?: boolean): CohortRow[] {
   const rows = new Map<string, CohortRow>();
   // One verified indication opens eligible alternatives for every applicable
   // module. The table's individual Skills Radar results remain unchanged.
-  const allowAlternatives = modules.some(module => results.get(module.id) === 'potential');
+  const allowAlternatives = allowAlternativesOverride ?? modules.some(module => results.get(module.id) === 'potential');
   const visibleModules = new Map(modules.map(module => [module.id, module]));
   // Other cohorts may use distinct catalogue module instances. Show their real
   // identities/names without a revision or title-equality requirement. Keep PCP
   // electives restricted to the existing verified saved module selection.
-  if (allowAlternatives && !data.requiresModuleSelection) for (const module of data.alternativeModules ?? []) {
+  if (allowAlternatives) for (const module of data.alternativeModules ?? []) {
+    if (data.requiresModuleSelection && !(data.offerings ?? []).some(item =>
+      item.moduleId === module.id && modules.some(required => required.id === requiredModule(item)))) continue;
     if (!visibleModules.has(module.id)) visibleModules.set(module.id, module);
   }
   for (const module of visibleModules.values()) for (const offering of permittedOfferings(data, module.id, allowAlternatives)) {

@@ -45,6 +45,10 @@ class WizardFinishTests(TestCase):
                     'allocationStatus': {'status': 'provisional'}})
         layout = patch('enrolment_api.wizard_layout.current_layout', return_value={'programmeSuitability': defaults()})
         layout.start(); self.addCleanup(layout.stop)
+        # These historical Finish fixtures have no published Your Modules step.
+        # The PostgreSQL wizard-layout query is unavailable in SQLite.
+        modules_layout = patch('programme_suitability.your_modules.published_layout', return_value=(None, None))
+        modules_layout.start(); self.addCleanup(modules_layout.stop)
         self.deliveries = []
         for index, name in enumerate(('Planning', 'Social Media', 'MarTech')):
             module = CatalogModule.objects.create(programme=self.programme, name=name, weeks=4,
@@ -66,7 +70,7 @@ class WizardFinishTests(TestCase):
     def reload(self):
         self.source.refresh_from_db(); self.profile.refresh_from_db(); self.row.refresh_from_db()
 
-    def test_finish_assigns_the_verified_group_and_its_modules_despite_potential_prior_learning(self):
+    def test_finish_assigns_verified_group_but_defers_modules_for_every_learner(self):
         self.row.review = {**self.row.review, 'potentialPriorLearning': ['social-media']}; self.row.save()
         alternative = CatalogCohort.objects.create(programme=self.programme, name='October 2026',
             start_date='2026-10-01', training_end_date='2027-12-01', epa_period=0)
@@ -77,17 +81,14 @@ class WizardFinishTests(TestCase):
             response = self.request()
         self.assertEqual(response.status_code, 200, response.content)
         self.reload()
-        plan = self.source.learning_plan
-        self.assertEqual({m['moduleId'] for m in plan}, {'home-module-0', 'home-module-1', 'home-module-2'})
-        self.assertEqual([m['hours'] for m in plan], [40, 41, 42])
-        self.assertTrue(all(m['assignmentSource'] == FINISH_SOURCE and m['cohortId'] == 'home' for m in plan))
-        self.assertEqual(plan, self.profile.learning_plan)
+        self.assertIsNone(self.source.learning_plan)
+        self.assertIsNone(self.profile.learning_plan)
+        self.assertEqual(self.row.review['trainingPlanApproval']['status'], 'awaiting_assessment')
         self.assertEqual(self.source.group, 'Group 1')
         self.assertEqual(self.profile.group_id, str(self.group.pk))
         self.assertEqual(self.profile.group_name, 'Group 1')
         allocation = CohortGroupAllocation.objects.get(learner_id=self.source.pk)
         self.assertEqual((allocation.group_id, allocation.seat), (str(self.group.pk), 1))
-        self.assertTrue(all(module['groupId'] == 'g1' for module in plan))
         self.assertEqual(self.source.onboarding_status, 'Submitted')
         self.assertEqual(self.row.review['keepThis'], 'saved review')
 
@@ -97,13 +98,30 @@ class WizardFinishTests(TestCase):
         self.reload(); self.assertIsNone(self.source.learning_plan)
         self.assertNotIn('wizardModulesAssignment', self.row.review)
 
+    def test_staff_finish_defers_modules_and_allows_controlled_manual_home_allocation(self):
+        from django.db import transaction
+        from .wizard_finish import assign_home_modules
+        from .allocation_service import manual_change
+        with transaction.atomic():
+            assign_home_modules(self.source.pk, using='default')
+            EnrolmentUser.all_learners.filter(pk=self.source.pk).update(onboarding_status='Completed')
+        self.reload()
+        self.assertIsNone(self.source.learning_plan)
+        self.assertFalse(CohortGroupAllocation.objects.exists())
+        self.assertEqual(self.row.review['trainingPlanApproval']['status'], 'awaiting_assessment')
+        placed = manual_change(self.source.pk, self.home.pk, self.group.pk,
+                               actor='admin', reason='Reviewed staff-completed onboarding')
+        self.assertEqual(placed.status, 'assigned')
+        self.reload()
+        self.assertIsNone(self.source.learning_plan)
+
     def test_repeat_finish_does_not_duplicate_or_restore_later_removed_modules(self):
         self.assertEqual(self.request().status_code, 200)
-        self.reload(); marker = self.row.review['wizardModulesAssignment']
+        self.reload(); marker = self.row.review['trainingPlanApproval']
         EnrolmentUser.all_learners.filter(pk=self.source.pk).update(learning_plan=[])
         self.assertEqual(self.request().status_code, 200)
         self.reload(); self.assertEqual(self.source.learning_plan, [])
-        self.assertEqual(self.row.review['wizardModulesAssignment'], marker)
+        self.assertEqual(self.row.review['trainingPlanApproval'], marker)
 
     def test_existing_plan_and_saved_group_are_preserved(self):
         # The isolated SQLite runner keeps its two aliases in separate memory
@@ -134,8 +152,8 @@ class WizardFinishTests(TestCase):
         self.assertEqual(self.source.onboarding_status, 'In progress')
 
     def test_assignment_and_status_roll_back_together_when_save_fails(self):
-        with patch('programme_suitability.wizard_finish.assign_home_modules',
-                   side_effect=DatabaseError('Synthetic module write failure')) as save:
+        with patch('programme_suitability.approved_plan.defer',
+                   side_effect=DatabaseError('Synthetic pending-state write failure')) as save:
             response = self.request()
         save.assert_called_once()
         self.assertEqual(response.status_code, 503)
@@ -185,5 +203,5 @@ class WizardFinishTests(TestCase):
         with patch('learner_api.learning_plan._meetings', return_value=([], '')), \
              patch('learner_api.learning_plan.learner_programme_modules', side_effect=AssertionError('No LMS fallback')):
             payload = _serialize(self.source)
-        self.assertEqual([m['moduleId'] for m in payload['plan']], [m['moduleId'] for m in self.source.learning_plan])
-        self.assertEqual([m['startDate'] for m in payload['plan']], [m['startDate'] for m in self.source.learning_plan])
+        self.assertEqual(payload['plan'], [])
+        self.assertIsNone(self.source.learning_plan)

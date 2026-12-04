@@ -193,7 +193,7 @@ it.each(homeAccounts.flatMap(account => [false, true].map(existingSession => ({ 
     else login.mockResolvedValue(account);
     render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { from: '/notifications?filter=unread' } }]}><Routes>
       <Route path="/login" element={<LoginPage/>}/>
-      <Route path={account.accessHome} element={<h1>Account home</h1>}/>
+      <Route path={account.role === 'admin' ? '/users' : account.role === 'employer' ? `/employers/${account.subjectId}/documents` : account.accessHome} element={<h1>Account home</h1>}/>
       <Route path="/notifications" element={<h1>Old page</h1>}/>
     </Routes></MemoryRouter>);
     if (!existingSession) {

@@ -7,8 +7,8 @@ plan that delivers it. All three parties sign it.
 Content is assembled from what we already hold:
   * programme particulars  -> the learner's record and their group's dates
   * employment details     -> the learner's employer and the Extended ILR
-  * the learning plan      -> the modules on enrolment."Created_users".Learning_plan,
-    which is what the learning-plan editor writes
+  * the learning plan      -> the canonical saved assignment on Created_users,
+    populated by assessor approval for learners awaiting their first plan
   * off-the-job hours      -> that plan's total
 
 Those values are SNAPSHOT at issue: once three parties have signed, editing the
@@ -70,9 +70,9 @@ def _extended_ilr_answers(learner_id):
 
 
 def _plan_modules(learner):
-    """The learner's learning plan, falling back to their group's preset."""
+    """Only saved assignments; never group presets, CSV or Aptem inheritance."""
     from enrolment_api.document_templates.learner_sources import plan_modules
-    return plan_modules(learner)
+    return plan_modules(learner, saved_only=True)
 
 
 # How a component's `type` reads in the Method column of the printed plan.
@@ -169,8 +169,8 @@ def derive_content(learner, *, activities=False):
         if end_issue:
             overview['warnings'].append({'field': 'programme.endDate', 'code': end_issue,
                 'message': 'The assigned LMS cohort apprenticeship end date could not be verified; no local date was substituted.'})
-        modules = [{'moduleId': m['lmsOfferingId'], 'moduleTitle': m['title'], 'hours': m['hours'],
-            'startDate': m['startDate'], 'groupName': _s(learner.group)} for m in overview['modules']]
+        modules = [{**m, 'moduleId': m.get('moduleId') or m['lmsOfferingId'] or m.get('catalogueModuleId'),
+            'moduleTitle': m['title']} for m in overview['modules']]
     else:
         end = practical_end
         modules = _plan_modules(learner)
@@ -230,6 +230,8 @@ def derive_content(learner, *, activities=False):
             "plannedEmHours": None,
             "plannedOtjHours": float(m.get("hours") or 0),
             "groupName": _s(m.get("groupName")),
+            **{key: m.get(key) for key in ('endDate', 'cohortId', 'cohortName', 'groupId',
+                'catalogueModuleId', 'catalogueDeliveryId', 'catalogueRevisionId')},
             "weeks": weeks,
             "componentHours": component_hours,
             "componentCount": sum(len(w["components"]) for w in weeks),
@@ -379,7 +381,7 @@ def training_plan_document(request, pk):
         if learner is None:
             return _error("Learner not found.", 404)
 
-        derived = derive_content(learner)
+        derived = derive_content(learner, activities=True)
         document = _active_document(_learner_kind(learner), learner.pk)
     except DatabaseError as exc:
         logger.exception("training_plan_document: build failed")
@@ -423,7 +425,8 @@ def issue_training_plan(request, pk):
 
         kind = _learner_kind(learner)
         derived = derive_content(learner, activities=True)
-        from .training_plan_activities import require_ready
+        from .training_plan_activities import require_ready, require_applied_plan
+        require_applied_plan(learner, derived.get('activitiesOverview'))
         require_ready(derived.get('activitiesOverview'))
 
         # `using="enrolment"` is required — a bare atomic() opens on `default`

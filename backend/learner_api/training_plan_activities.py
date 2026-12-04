@@ -75,7 +75,11 @@ def build(learner):
     """
     from enrolment_api.document_templates.learner_sources import lms_cohort_end
     from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
-    local = catalogue_enabled()
+    from programme_suitability.approved_plan import profile_status
+    approval = profile_status(learner) or {}
+    # An approved catalogue plan keeps its exact pins even if the legacy reader
+    # is enabled for other learners. Pending plans cannot bypass the same gate.
+    local = catalogue_enabled() or bool(approval)
     activities = None
     if local:
         from .catalogue_training_plan import read
@@ -105,7 +109,9 @@ def build(learner):
     if start and end and start > end:
         result['blockers'].append({'code': 'programme_period_conflict', 'message': 'The saved learner start date is after the assigned LMS cohort end date.'})
     plan = stored_training_plan(learner)
-    if not plan:
+    if approval.get('status') == 'approved':
+        result['approvedPlanHash'] = approval.get('planHash')
+    if plan is None or (not plan and approval.get('status') != 'approved'):
         result['blockers'].append({'code': 'persisted_learning_plan_required', 'message': 'Save the confirmed learner Learning Plan before creating this document.'})
     try:
         if not local:
@@ -140,6 +146,12 @@ def build(learner):
             result['blockers'].append({'code': 'programme_reviews_' + reason, 'message': 'Programme review dates could not be verified.'})
     week_windows = {}
     for module in activities.get('modules', []):
+        if not local and module.get('lmsModuleId') not in {
+            entry.get('lmsOfferingId') or entry.get('moduleId') for entry in (plan or [])
+        }:
+            result['blockers'].append({'code': 'saved_module_reconciliation_required',
+                'message': 'A saved module requires explicit reconciliation. No replacement was added to this document.'})
+            continue
         rows = []
         windows = []
         week_records = []
@@ -182,10 +194,15 @@ def build(learner):
                         'parentComponentId': component['sourceId']})
         week_windows[module['academicModuleId']] = windows
         result['modules'].append({'academicModuleId': module['academicModuleId'],
-            **({k: module[k] for k in ('catalogueDeliveryId', 'catalogueRevisionId')} if local else {}),
+            'moduleId': module.get('assignedModuleId') or module['lmsModuleId'],
+            **({k: module[k] for k in ('catalogueDeliveryId', 'catalogueRevisionId', 'catalogueModuleId')} if local else {}),
+            'cohortId': module.get('catalogueCohortId', module.get('cohortId')),
+            'groupId': module.get('catalogueGroupId', module.get('groupId')),
+            'cohortName': module.get('cohortName'), 'groupName': module.get('groupName'),
             'lmsOfferingId': module['lmsModuleId'], 'title': module.get('lmsTitle') or module['title'],
             'description': module.get('description'), 'coveredKsbs': copy.deepcopy(module.get('coveredKsbs') or []),
             'hours': module.get('moduleTotalOtjHours'), 'hoursPending': module.get('moduleHoursPending', False),
+            **({k: module[k] for k in ('originalDeliveryHours', 'approvedRplHours') if k in module} if local else {}),
             'startDate': module.get('startDate'), 'endDate': module.get('endDate'), 'weeks': week_records, 'activities': rows})
         module_start, module_end = day(module.get('startDate')), day(module.get('endDate'))
         if not module_start or not module_end or module_start > module_end:
@@ -279,6 +296,29 @@ def build(learner):
         result['warnings'].extend(diagnostics)
     result['finalisationAllowed'] = not result['blockers']
     return result
+
+
+def require_applied_plan(learner, overview=None):
+    """Gate new issuance, including previously captured or custom drafts.
+
+    Historical issued artifacts are never changed or revalidated here.
+    """
+    from enrolment_api.document_templates.registry import TemplateError
+    from programme_suitability.approved_plan import profile_status
+    from programme_suitability.rpl_review import digest
+    approval = profile_status(learner) or {}
+    if approval.get('status') == 'awaiting_assessment':
+        raise TemplateError('Training Plan cannot be issued until the assessor has finalised and applied the first official Learning Plan.')
+    if approval.get('status') == 'approved':
+        saved = stored_training_plan(learner) or []
+        saved_hash = digest(saved)
+        fields = ('moduleId', 'catalogueModuleId', 'catalogueDeliveryId', 'catalogueRevisionId',
+                  'startDate', 'endDate', 'cohortId', 'groupId', 'hours')
+        expected = [{key: entry.get(key) for key in fields} for entry in saved]
+        captured = [{key: entry.get(key) for key in fields} for entry in (overview or {}).get('modules', [])]
+        if (saved_hash != approval.get('planHash') or (overview or {}).get('approvedPlanHash') != saved_hash
+                or captured != expected):
+            raise TemplateError('Capture a new Training Plan draft from the current approved Learning Plan before issuance. Existing documents remain unchanged.')
 
 
 def require_ready(overview):

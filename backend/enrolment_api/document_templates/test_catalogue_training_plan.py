@@ -140,14 +140,17 @@ class CatalogueTrainingPlanTests(TestCase):
         self.assertFalse(value['finalisationAllowed'])
         self.assertIn('catalogue_source_unavailable', [i['code'] for i in value['blockers']])
 
-    def test_existing_legacy_replacement_resolver_is_read_only_and_new_capture_is_still_catalogue_scoped(self):
+    def test_new_document_does_not_substitute_a_legacy_replacement(self):
         saved = copy.deepcopy(self.source.learning_plan)
         effective = [dict(lmsOfferingId='m1', moduleId='m1', cohortId='home', groupId='g1',
             replacementStatus='resolved', replacesLmsOfferingId='old-module')]
-        with patch('learner_api.catalogue_training_plan.resolve_saved_learning_plan', return_value=effective):
+        self.source.learning_plan = [dict(moduleId='old-module', lmsOfferingId='old-module',
+            assignmentSource='programme_suitability_fixed', academicModuleId='old-academic')]
+        with patch('programme_suitability.module_replacements.resolve_saved_learning_plan', return_value=effective) as replacement:
             value = read(self.source)
-        self.assertEqual(value['modules'][0]['replacesLmsOfferingId'], 'old-module')
-        self.assertEqual(value['modules'][0]['catalogueRevisionId'], str(self.revision.pk))
+        self.assertEqual(value['modules'], [])
+        self.assertIn('catalogue_delivery_unverified', [b['code'] for b in value['blockers']])
+        replacement.assert_not_called()
         self.source.refresh_from_db(); self.assertEqual(self.source.learning_plan, saved)
 
     @override_settings(DOCUMENT_BRANDED_PDF_ENABLED=True)
