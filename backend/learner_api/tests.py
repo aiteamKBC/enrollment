@@ -94,8 +94,8 @@ class FunctionalSkillsMappingTests(SimpleTestCase):
         }.issubset(names))
 
     def test_completed_bksb_rows_are_projected_for_each_subject(self):
-        row = SimpleNamespace(pk=7, subject="english", course_name="English", result="Pass", level="Level 2", assessment_date=date(2026, 11, 1))
-        maths = SimpleNamespace(pk=8, subject="maths", course_name="Maths", result="Pass", level="Level 2", assessment_date=date(2026, 11, 1))
+        row = SimpleNamespace(pk=7, subject="english", course_name="English", result="Pass", level="Level 2", status="completed", assessment_date=date(2026, 11, 1))
+        maths = SimpleNamespace(pk=8, subject="maths", course_name="Maths", result="Pass", level="Level 2", status="completed", assessment_date=date(2026, 11, 1))
         user = SimpleNamespace(pk=42, learner_type="apprenticeship")
         queryset = MagicMock()
         queryset.only.return_value = [row, maths]

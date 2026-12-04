@@ -223,9 +223,17 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
   });
 
   it('does not refresh on window return and supports explicit status checks', async () => {
+    const saved = { enabled: true, assessments: [
+      { subject: 'english', status: 'completed', level: 'Level 2' },
+      { subject: 'maths', status: 'not_started' },
+    ] };
+    let finishRefresh!: (data: typeof saved) => void;
+    fetchInitialAssessments
+      .mockResolvedValueOnce(saved)
+      .mockReturnValueOnce(new Promise<typeof saved>((resolve) => { finishRefresh = resolve; }));
     renderStep();
-    expect(await screen.findByRole('button', { name: 'Start Maths Assessment' })).toBeInTheDocument();
-    await waitFor(() => expect(fetchInitialAssessments).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Level 2')).toBeInTheDocument();
+    expect(fetchInitialAssessments).toHaveBeenCalledWith('apprenticeship', '1601', expect.objectContaining({ source: 'saved' }));
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     fireEvent(window, new Event('focus'));
@@ -233,6 +241,9 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(fetchInitialAssessments).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh assessment status' }));
     await waitFor(() => expect(fetchInitialAssessments).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('status')).toHaveTextContent('Checking for updated results in BKSB');
+    expect(screen.getByText('Level 2')).toBeInTheDocument();
+    await act(async () => { finishRefresh(saved); });
     expect(screen.getByRole('button', { name: 'Start Maths Assessment' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

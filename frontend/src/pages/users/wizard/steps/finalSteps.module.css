@@ -20,8 +20,22 @@
 .assessmentHeader h4 { margin: 0; color: #310b5d; font-size: 18px; line-height: 1.3; font-weight: 800; }
 .assessmentHeader p { margin: 3px 0 0; color: #6a5a7d; font-size: 12px; }
 .assessmentCard[data-assessment-status='error'] .assessmentHeader p { color: #be2139; }
-.assessmentCard[data-assessment-status='completed'] { border-color: #cbe6d8; background: linear-gradient(140deg, #fff, #f1fbf6); }
-.assessmentCard[data-assessment-status='completed'] .assessmentHeader p { color: #168454; }
+.assessmentResult[data-assessment-band='level-2-plus'] {
+  --assessment-indicator: #168454;
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+.assessmentResult[data-assessment-band='level-1'] {
+  --assessment-indicator: #518063;
+  border-color: #d5eade;
+  background: #f7fcf8;
+}
+.assessmentResult[data-assessment-band='entry'] {
+  --assessment-indicator: #a34b12;
+  border-color: #fdba74;
+  background: #fff7ed;
+}
+.assessmentIndicator { flex-shrink: 0; color: var(--assessment-indicator, #6a5a7d); }
 .assessmentCard[data-assessment-status='in_progress'] .assessmentHeader p { color: #946212; }
 .assessmentCard > p { font-size: 11px; line-height: 1.6; }
 .assessmentButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 41px; margin-top: 16px; padding: 10px 13px; border: 1px solid #ac3fe9; border-radius: 26px; color: #fff; background: linear-gradient(110deg, #9d15e4, #7409c6); box-shadow: inset 0 1px 2px #e6a4ff66, 0 3px 7px #7625b31c; font-size: 12px; font-weight: 700; line-height: 1.4; }

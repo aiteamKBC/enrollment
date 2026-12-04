@@ -675,10 +675,17 @@ function FunctionalSkill({ subject, block, learnerId, kind }: { subject: string;
       ) : (
         <div className="mt-2 space-y-2">
           {block.assessments.map((a) => <div key={a.id} className="rounded-lg bg-background-100 px-3 py-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground-400">Assessment result</p>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground-400">
+              {a.source === 'bksb' ? 'BKSB initial assessment level' : 'Assessment result'}
+            </p>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-[16px] font-semibold text-foreground-900">{a.level || a.result || '—'}</span>
-              {a.status && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{a.status}</span>}
+              <span className="text-[16px] font-semibold text-foreground-900">
+                {a.level || (a.source === 'bksb' ? '—' : a.result || '—')}
+              </span>
+              {a.status && (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${a.status === 'Completed'
+                  ? 'bg-emerald-50 text-emerald-700' : 'bg-background-200 text-foreground-700'}`}>{a.status}</span>
+              )}
               <span className="text-[12px] text-foreground-500">Assessment date: {formatDate(a.date)}</span>
             </div>
           </div>)}

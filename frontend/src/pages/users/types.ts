@@ -158,6 +158,7 @@ export interface FsAssessmentRecord {
   name: string;
   level: string;
   date: string;
+  source?: 'bksb';
   result?: string;
   status?: string;
 }

@@ -78,7 +78,7 @@ def _generate_provider_password(length: int = 32) -> str:
 
 
 def _no_store(response: JsonResponse) -> JsonResponse:
-    """Prevent browser/proxy caches from retaining provider login material."""
+    """Prevent browser/proxy caches from retaining private BKSB responses."""
     response["Cache-Control"] = "no-store"
     response["Referrer-Policy"] = "no-referrer"
     return response
@@ -724,6 +724,8 @@ def _result_matches_session(result: dict[str, Any], session: dict[str, Any] | No
 
 
 def _set_error(row: BksbInitialAssessment, message: str) -> None:
+    if row.status == STATUS_COMPLETED or row.level:
+        return
     row.status = STATUS_ERROR
     row.last_error = message[:500]
     row.last_synced_at = datetime.now(timezone.utc)
@@ -731,7 +733,10 @@ def _set_error(row: BksbInitialAssessment, message: str) -> None:
 
 
 def _sync_row(row: BksbInitialAssessment, client: BksbClient, course: dict[str, Any]) -> None:
+    has_recorded_result = row.status == STATUS_COMPLETED or bool(row.level)
     if not row.bksb_user_id:
+        if has_recorded_result:
+            return
         preserve_error = row.status == STATUS_ERROR and bool(row.last_error)
         row.course_subject = _course_subject(course)
         row.course_name = _first(course, "CourseName", "courseName")
@@ -793,17 +798,29 @@ def _sync_row(row: BksbInitialAssessment, client: BksbClient, course: dict[str, 
                 report_evidence = None
     if latest_result and _result_matches_session(latest_result, latest_session):
         result_text, level, result_date = _result_value(latest_result)
-        row.provider_session_id = str(_first(latest_result, "SessionId", "sessionId") or _session_id(latest_session) or "") or row.provider_session_id
+        session_id = _session_id(latest_result) or _session_id(latest_session or {})
+        same_result = not session_id or not row.provider_session_id or session_id == row.provider_session_id
+        assessment_date = result_date or _iso_datetime(_first(latest_session or {}, "DateCompleted", "DateStarted"))
+        if has_recorded_result and assessment_date and row.assessment_date and assessment_date < row.assessment_date:
+            return
+        row.provider_session_id = session_id or row.provider_session_id
         row.result = result_text
-        row.level = level or report_level
-        row.assessment_date = result_date or _iso_datetime(_first(latest_session or {}, "DateCompleted", "DateStarted"))
+        row.level = level or report_level or (row.level if same_result else None)
+        row.assessment_date = assessment_date or (row.assessment_date if same_result else None)
         row.status = STATUS_COMPLETED
     elif report_evidence:
-        row.provider_session_id = _session_id(latest_session) or row.provider_session_id
+        session_id = _session_id(latest_session)
+        if session_id and row.provider_session_id and session_id != row.provider_session_id:
+            row.result = None
+            row.level = None
+        row.provider_session_id = session_id or row.provider_session_id
         row.assessment_date = _iso_datetime(_first(latest_session or {}, "DateCompleted", "DateStarted"))
         if report_level:
             row.level = report_level
         row.status = STATUS_COMPLETED
+    elif has_recorded_result:
+        # An empty or still-processing provider response cannot supersede a saved result.
+        return
     elif latest_session:
         # A provider session status alone is not a genuine result.  Keep the
         # projection resumable/reconcilable until result or report evidence is
@@ -1032,6 +1049,50 @@ def _status_json(row: BksbInitialAssessment) -> dict[str, Any]:
     }
 
 
+def _assessment_item(subject, item, launch_allowed, *, direct_launch_enabled=False, sync_error=None):
+    if item is None:
+        item = {
+            "subject": subject,
+            "status": STATUS_ERROR if sync_error else STATUS_NOT_STARTED,
+            "error": sync_error,
+        }
+    elif sync_error:
+        item["syncError"] = sync_error
+    return {
+        **item,
+        "directLaunchEnabled": direct_launch_enabled,
+        "contractLaunchAllowed": launch_allowed,
+    }
+
+
+def _saved_assessment_response(kind, learner_id, launch_allowed, *, sync_error=None):
+    try:
+        rows = {
+            row.subject: row
+            for row in BksbInitialAssessment.objects.filter(
+                learner_kind=kind, learner_id=learner_id, subject__in=SUBJECTS,
+            )
+        }
+    except DatabaseError:
+        logger.warning("Could not load saved BKSB assessments", exc_info=True)
+        return _no_store(JsonResponse({"error": "Could not load saved assessments."}, status=503))
+    needs_sync = not sync_error and any(
+        row.bksb_user_id and (row.status != STATUS_COMPLETED or not _categorical_level(row.level))
+        for row in rows.values()
+    )
+    return _no_store(JsonResponse({
+        "enabled": not sync_error,
+        "needsSync": needs_sync,
+        "assessments": [
+            _assessment_item(
+                subject, _status_json(rows[subject]) if subject in rows else None,
+                launch_allowed[subject], sync_error=sync_error,
+            )
+            for subject in SUBJECTS
+        ],
+    }))
+
+
 def _learner_error(kind: str, learner_id: int) -> JsonResponse | None:
     if _learner(kind, learner_id) is None:
         return JsonResponse({"error": "Learner not found."}, status=404)
@@ -1079,32 +1140,40 @@ def initial_assessments(request, kind, learner_id):
         return denial
     from .contracts.prerequisite import active_attempt, check as contract_check
     contract_launch_allowed = kind != 'apprenticeship' or contract_check(learner_id)[0]
+    launch_allowed = {
+        subject: contract_launch_allowed or active_attempt(learner_id, subject)
+        for subject in SUBJECTS
+    }
     client = BksbClient()
     if not client.enabled:
-        return JsonResponse({"enabled": False, "assessments": [{"subject": subject, "status": STATUS_ERROR,
-            "error": "BKSB is unavailable.", "directLaunchEnabled": False,
-            "contractLaunchAllowed": contract_launch_allowed or active_attempt(learner_id, subject)} for subject in SUBJECTS]})
+        return _saved_assessment_response(kind, learner_id, launch_allowed, sync_error="BKSB is unavailable.")
+    if request.GET.get("source") == "saved":
+        return _saved_assessment_response(kind, learner_id, launch_allowed)
     try:
         courses = client.licensed_courses()
-        output = []
-        for subject in SUBJECTS:
-            row = _get_or_create_row(kind, learner_id, subject)
-            direct_launch_enabled = False
-            try:
-                course = _course_for_subject(courses, subject)
-                _sync_row(row, client, course)
-                direct_launch_enabled = _direct_launch_enabled(course)
-            except Exception as exc:  # noqa: BLE001 - one subject must not hide the other
-                logger.warning("BKSB status sync failed subject=%s: %s", subject, _safe_error(exc))
-                _set_error(row, _safe_error(exc))
-            item = _status_json(row)
-            item["directLaunchEnabled"] = direct_launch_enabled
-            item["contractLaunchAllowed"] = contract_launch_allowed or active_attempt(learner_id, subject)
-            output.append(item)
-        return JsonResponse({"enabled": True, "assessments": output})
     except Exception as exc:  # noqa: BLE001 - external integration boundary
-        logger.warning("BKSB status request failed: %s", _safe_error(exc))
-        return JsonResponse({"enabled": True, "assessments": [{"subject": subject, "status": STATUS_ERROR, "error": _safe_error(exc), "directLaunchEnabled": False} for subject in SUBJECTS]}, status=502)
+        error = _safe_error(exc)
+        logger.warning("BKSB status request failed: %s", error)
+        return _saved_assessment_response(kind, learner_id, launch_allowed, sync_error=error)
+
+    output = []
+    for subject in SUBJECTS:
+        saved = None
+        try:
+            row = _get_or_create_row(kind, learner_id, subject)
+            saved = _status_json(row)
+            course = _course_for_subject(courses, subject)
+            _sync_row(row, client, course)
+            item = _assessment_item(
+                subject, _status_json(row), launch_allowed[subject],
+                direct_launch_enabled=_direct_launch_enabled(course),
+            )
+        except Exception as exc:  # noqa: BLE001 - one subject must not hide the other
+            error = _safe_error(exc)
+            logger.warning("BKSB status sync failed subject=%s: %s", subject, error)
+            item = _assessment_item(subject, saved, launch_allowed[subject], sync_error=error)
+        output.append(item)
+    return _no_store(JsonResponse({"enabled": True, "assessments": output}))
 
 
 @enrolment_login_required
