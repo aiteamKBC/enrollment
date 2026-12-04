@@ -46,6 +46,12 @@ function categoricalLevel(value?: string | null): string | null {
   return CATEGORICAL_LEVELS.get(key) || null;
 }
 
+function assessmentBand(level: string | null) {
+  if (level === 'Level 2' || level === 'Level 3') return 'level-2-plus';
+  if (level === 'Level 1') return 'level-1';
+  if (level === 'Pre-Entry' || level?.startsWith('Entry ')) return 'entry';
+}
+
 function actionLabel(status: InitialAssessmentStatus, subject: InitialAssessmentSubject): string {
   const label = SUBJECT_LABELS[subject];
   if (status === 'completed') return `Review ${label} Assessment`;
@@ -58,7 +64,6 @@ const emptyAssessment = (subject: InitialAssessmentSubject): InitialAssessment =
 
 function statusClass(status: InitialAssessmentStatus): string {
   switch (status) {
-    case 'completed': return 'border-emerald-200 bg-emerald-50';
     case 'error': return 'border-red-200 bg-red-50';
     case 'in_progress': return 'border-amber-200 bg-amber-50';
     default: return 'border-foreground-200 bg-background-50';
@@ -193,6 +198,7 @@ export default function InitialAssessments() {
           const directLaunchEnabled = item.directLaunchEnabled ?? false;
           const complete = item.status === 'completed';
           const displayLevel = categoricalLevel(item.level);
+          const band = complete ? assessmentBand(displayLevel) : undefined;
           const contractLaunchBlocked = item.contractLaunchAllowed === false;
           const bksbReady = item.bksbAccountReady === true || item.accessStatus === 'ready';
           // A legacy ENG_NEW deep-link 404 is not an assessment failure.  The
@@ -206,12 +212,19 @@ export default function InitialAssessments() {
           const displayStatus: InitialAssessmentStatus = directLaunchError
             ? bksbReady ? 'in_progress' : 'not_started'
             : item.status;
+          const cardClassName = learner ? styles.assessmentCard : `rounded-xl border p-4 ${statusClass(displayStatus)}`;
           const action = actionLabel(displayStatus, subject);
           const date = item.assessmentDate
             ? formatSystemTimestamp(item.assessmentDate, { day: 'numeric', month: 'short', year: 'numeric' })
             : '';
           return (
-            <section key={subject} className={learner ? styles.assessmentCard : `rounded-xl border p-4 ${statusClass(displayStatus)}`} data-assessment-status={learner ? displayStatus : undefined} aria-labelledby={`bksb-${subject}`}>
+            <section
+              key={subject}
+              className={`${styles.assessmentResult} ${cardClassName}`}
+              data-assessment-status={displayStatus}
+              data-assessment-band={band}
+              aria-labelledby={`bksb-${subject}`}
+            >
               <div className={learner ? styles.assessmentHeader : 'flex items-start justify-between gap-3'}>
                 {learner && <span className={styles.subjectIcon} aria-hidden="true">{subject === 'english' ? <BookOpen size={24} /> : <CalendarDays size={24} />}</span>}
                 <div>
@@ -220,13 +233,20 @@ export default function InitialAssessments() {
                     {loadingSaved ? 'Loading saved assessment…' : error && !snapshot ? 'Status unavailable' : STATUS_LABELS[displayStatus]}
                   </p>
                 </div>
-                {complete && <AppIcon className="ri-checkbox-circle-fill text-[22px] text-emerald-600" />}
+                {band === 'entry' ? (
+                  <TriangleAlert className={styles.assessmentIndicator} size={22} aria-hidden="true" />
+                ) : complete && (
+                  <AppIcon className={`ri-checkbox-circle-fill text-[22px] ${styles.assessmentIndicator}`} aria-hidden="true" />
+                )}
               </div>
               {(complete || displayLevel || date) && (
                 <dl className="mt-4 space-y-1 text-[12px] text-foreground-700">
                   <div className="text-center">
                     <dt className="sr-only">Assessment level</dt>
-                    <dd className="text-lg font-bold text-foreground-900">{displayLevel || 'Level pending verification'}</dd>
+                    <dd className="text-lg font-bold text-foreground-900">
+                      {displayLevel || 'Level pending verification'}
+                      {band === 'entry' && <span className="sr-only">. Below Level 1</span>}
+                    </dd>
                   </div>
                   {date && <div className="flex justify-between gap-2"><dt className="font-medium">Assessment date</dt><dd>{date}</dd></div>}
                 </dl>
