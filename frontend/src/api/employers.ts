@@ -36,7 +36,7 @@ export interface OrganisationRow {
   contactRole: string;
   website: string;
   referenceNumber: string;
-  levyPayer: string;
+  levyStatus: string;
   approxNoOfEmployees: number | null;
   logoUrl: string;
 }
@@ -66,7 +66,7 @@ export interface EmployerRow {
 export interface EmployerOptions {
   status: string[];
   groupType: string[];
-  levyPayer: string[];
+  levyStatus: string[];
 }
 
 export type OrganisationInput = Partial<Omit<OrganisationRow, 'id'>>;
@@ -74,7 +74,7 @@ export type EmployerInput = Partial<
   Omit<EmployerRow, 'id' | 'name' | 'employerGroupNames' | 'invitation'>
 >;
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function requestResponse(url: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -94,12 +94,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    throw new Error((data && data.error) || `Request failed (${res.status})`);
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || `Request failed (${res.status})`);
   }
-  return data as T;
+  return res;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const text = await (await requestResponse(url, init)).text();
+  return text ? JSON.parse(text) : null;
 }
 
 export interface OrganisationPage {
@@ -109,29 +113,40 @@ export interface OrganisationPage {
   results: OrganisationRow[];
 }
 
-/**
- * List organisations. `page` drives the Employer Group picker's pager; omitting
- * it returns every row, which the existing form pickers use.
- */
-export function listOrganisations(opts: {
+interface OrganisationFilters {
   search?: string;
   postcode?: string;
+  cityTown?: string;
   status?: string;
   contactName?: string;
   contactEmail?: string;
   includeMerged?: boolean;
-  page?: number;
-} = {}): Promise<OrganisationPage> {
+}
+
+function organisationQuery(opts: OrganisationFilters) {
   const qs = new URLSearchParams();
   if (opts.search) qs.set('search', opts.search);
   if (opts.postcode) qs.set('postcode', opts.postcode);
+  if (opts.cityTown) qs.set('cityTown', opts.cityTown);
   if (opts.status) qs.set('status', opts.status);
   if (opts.contactName) qs.set('contactName', opts.contactName);
   if (opts.contactEmail) qs.set('contactEmail', opts.contactEmail);
   if (opts.includeMerged) qs.set('includeMerged', '1');
+  return qs;
+}
+
+/** Omit page to return all rows, as used by the form pickers. */
+export function listOrganisations(opts: OrganisationFilters & { page?: number } = {}): Promise<OrganisationPage> {
+  const qs = organisationQuery(opts);
   if (opts.page) qs.set('page', String(opts.page));
   const suffix = qs.toString() ? `?${qs}` : '';
   return request<OrganisationPage>(`${ORGS}/${suffix}`);
+}
+
+export async function exportOrganisations(filters: OrganisationFilters): Promise<Blob> {
+  const qs = organisationQuery(filters).toString();
+  const response = await requestResponse(`${ORGS}/export/${qs ? `?${qs}` : ''}`);
+  return response.blob();
 }
 
 export function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {

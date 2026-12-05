@@ -23,12 +23,13 @@ is exempted because these are JSON endpoints; cross-site protection is the
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
+from django.views.decorators.http import require_GET
+from django.http import HttpResponse, JsonResponse
 
 from .constants import (
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
-    LEVY_PAYER_CHOICES,
+    LEVY_STATUS_CHOICES,
 )
 from .mappers import (
     ValidationError,
@@ -42,6 +43,7 @@ from login.permissions import staff_only
 
 from .models import Employer, EnrolmentUser, Organisation
 from .organisation_contacts import primary_contacts, representative_contacts
+from .organisation_export import organisations_workbook
 from .profile_email import (
     ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
 )
@@ -64,38 +66,45 @@ def _resolve_groups(ids):
     return {pk: (name or "").strip() for pk, name in rows}
 
 
+def _filtered_organisations(params):
+    search = (params.get("search") or "").strip()
+    postcode = (params.get("postcode") or "").strip()
+    city_town = (params.get("cityTown") or "").strip()
+    status = (params.get("status") or "").strip()
+    contact_name = (params.get("contactName") or "").strip()
+    contact_email = (params.get("contactEmail") or "").strip()
+    qs = Organisation.objects.all()
+    if params.get("includeMerged") != "1":
+        qs = qs.filter(merged_into_organisation_id__isnull=True)
+    if search:
+        qs = qs.filter(name__icontains=search)
+    if postcode:
+        qs = qs.filter(post_code__icontains=postcode)
+    if city_town:
+        qs = qs.filter(city_town__icontains=city_town)
+    if status:
+        qs = qs.filter(status=status)
+    if contact_name or contact_email:
+        contacts = representative_contacts().filter(is_primary=True)
+        if contact_name:
+            contacts = contacts.filter(contact_name__icontains=contact_name)
+        if contact_email:
+            contacts = contacts.filter(contact_email__icontains=contact_email)
+        qs = qs.filter(pk__in=contacts.values("organisation_id"))
+    return qs.order_by("name", "id")
+
+
 @csrf_exempt
 @staff_only()  # A4: organisation directory — staff/admin only, reads too.
 def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
     The directory and Employer Group picker share this paged endpoint. Filters
-    include search, postcode, status, contactName and contactEmail.
+    include search, postcode, cityTown, status, contactName and contactEmail.
     """
     if request.method == "GET":
-        search = (request.GET.get("search") or "").strip()
-        postcode = (request.GET.get("postcode") or "").strip()
-        status = (request.GET.get("status") or "").strip()
-        contact_name = (request.GET.get("contactName") or "").strip()
-        contact_email = (request.GET.get("contactEmail") or "").strip()
         try:
-            qs = Organisation.objects.all()
-            if request.GET.get("includeMerged") != "1":
-                qs = qs.filter(merged_into_organisation_id__isnull=True)
-            if search:
-                qs = qs.filter(name__icontains=search)
-            if postcode:
-                qs = qs.filter(post_code__icontains=postcode)
-            if status:
-                qs = qs.filter(status=status)
-            if contact_name or contact_email:
-                contacts = representative_contacts().filter(is_primary=True)
-                if contact_name:
-                    contacts = contacts.filter(contact_name__icontains=contact_name)
-                if contact_email:
-                    contacts = contacts.filter(contact_email__icontains=contact_email)
-                qs = qs.filter(pk__in=contacts.values("organisation_id"))
-            qs = qs.order_by("name", "id")
+            qs = _filtered_organisations(request.GET)
             total = qs.count()
 
             # ?page= is optional: without it the whole list is returned, which is
@@ -141,6 +150,19 @@ def organisations(request):
         return JsonResponse(to_organisation_row(org, contact), status=201)
 
     return _error("Method not allowed.", 405)
+
+
+@require_GET
+@staff_only()
+def export_organisations(request):
+    try:
+        content = organisations_workbook(_filtered_organisations(request.GET))
+    except DatabaseError:
+        return _error("Could not load the organisations for export.", 503)
+    response = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = 'attachment; filename="organisations.xlsx"'
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @csrf_exempt
@@ -374,5 +396,5 @@ def employer_options(request):
     return JsonResponse({
         "status": ORGANISATION_STATUS_CHOICES,
         "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
-        "levyPayer": LEVY_PAYER_CHOICES,
+        "levyStatus": LEVY_STATUS_CHOICES,
     })

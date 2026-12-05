@@ -1978,7 +1978,7 @@ CREATE TABLE enrolment."Organisations" (
     "Country" text,
     "Website" text,
     "Reference_number" text,
-    "Levy_payer" text,
+    "Levy_status" text,
     "Approx_no_of_employees" integer,
     "Logo_url" text,
     "Created_at" timestamp with time zone DEFAULT now() NOT NULL,

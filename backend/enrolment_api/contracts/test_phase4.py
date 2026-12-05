@@ -22,7 +22,7 @@ class Phase4Tests(SimpleTestCase):
             programme='Old Programme', cohort='Feb 2027')
         organisation = SimpleNamespace(pk=20, name='Example Ltd', address_1='1 Example Street',
             address_2='', city_town='London', county='', post_code='E1 1AA',
-            approx_no_of_employees=12, levy_payer='Non Levy',
+            approx_no_of_employees=12, levy_status='Non Levy',
             contact=SimpleNamespace(pk=31, contact_name='Rita Rep', contact_email='rita@example.test',
                 contact_phone='200', contact_role='Director'))
         eligibility = {'id': 'application-1', 'employer_name': 'Example Ltd',

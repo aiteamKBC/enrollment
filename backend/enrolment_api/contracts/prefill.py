@@ -161,10 +161,10 @@ def build_prefill(*, learner, organisation, eligibility=None, contact=None, mana
         ('city', 'city_town', 'employer_town_city'), ('county', 'county', 'employer_county'),
         ('postcode', 'post_code', 'employer_postcode')):
         put(f'organisation.{path}', org(org_field) + eligible(eligibility_field))
-    for path, org_field in (('size', 'approx_no_of_employees'), ('levy_status', 'levy_payer')):
+    for path, org_field in (('size', 'approx_no_of_employees'), ('levy_status', 'levy_status')):
         put(f'organisation.{path}', org(org_field))
-    put('funding.option', [c(_funding_from_levy(_value(organisation, 'levy_payer')),
-                             'organisation', 'levy_payer', org_id)])
+    put('funding.option', [c(_funding_from_levy(_value(organisation, 'levy_status')),
+                             'organisation', 'levy_status', org_id)])
     def contact_source(key):
         return [c(_value(contact, key), 'organisation_contact', key, _id(contact))] if contact else []
 

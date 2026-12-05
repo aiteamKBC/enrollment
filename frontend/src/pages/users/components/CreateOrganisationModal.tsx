@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   createOrganisation,
   fetchEmployerOptions,
+  updateOrganisation,
   type EmployerOptions,
+  type OrganisationInput,
   type OrganisationRow,
 } from '@/api/employers';
 import { COUNTRY_OPTIONS, DEFAULT_COUNTRY } from '@/lib/countries';
@@ -11,7 +13,7 @@ import { Modal } from './Modal';
 import { inputClass, btnPrimary, btnSecondary } from './ui';
 
 // ============================================================================
-// Create organisation profile — the employing companies.
+// Create or edit an employing organisation profile.
 //
 // Aptem-shaped: label column on the left, control on the right, grouped into
 // sections, in the same order as the source screens. Writes to
@@ -57,7 +59,7 @@ interface FormState {
   contactRole: string;
   website: string;
   referenceNumber: string;
-  levyPayer: string;
+  levyStatus: string;
   approxNoOfEmployees: string;
 }
 
@@ -105,7 +107,7 @@ const SECTIONS: SectionDef[] = [
     title: 'Funding & compliance',
     icon: 'ri-shield-check-line',
     fields: [
-      { name: 'levyPayer', label: 'Levy payer', type: 'select', lookup: 'levyPayer' },
+      { name: 'levyStatus', label: 'Levy status', type: 'select', lookup: 'levyStatus' },
       { name: 'approxNoOfEmployees', label: 'Approx. no of employees', type: 'number', placeholder: 'integer value' },
     ],
   },
@@ -116,18 +118,30 @@ const EMPTY: FormState = {
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: DEFAULT_COUNTRY, contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
-  levyPayer: 'Not selected', approxNoOfEmployees: '',
+  levyStatus: '', approxNoOfEmployees: '',
 };
 
+const FORM_FIELDS = Object.keys(EMPTY) as (keyof FormState)[];
+
 export function CreateOrganisationModal({
+  organisation,
   onClose,
-  onCreated,
+  onSaved,
 }: {
+  organisation?: OrganisationRow;
   onClose: () => void;
-  onCreated: (row: OrganisationRow) => void;
+  onSaved: () => void;
 }) {
   const { success, error } = useToast();
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const formId = useId();
+  const [initial] = useState(() => {
+    const values = { ...EMPTY };
+    if (organisation) {
+      for (const field of FORM_FIELDS) values[field] = String(organisation[field] ?? '');
+    }
+    return values;
+  });
+  const [form, setForm] = useState(initial);
   const [options, setOptions] = useState<EmployerOptions | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -142,24 +156,43 @@ export function CreateOrganisationModal({
 
   const set = (name: keyof FormState, value: string) => setForm((f) => ({ ...f, [name]: value }));
 
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!form.name.trim()) {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+    if (!form.name.trim() && (!organisation || form.name !== initial.name)) {
       error('Missing details', 'Please enter the organisation name.');
+      return;
+    }
+    const payload: OrganisationInput = {};
+    for (const field of FORM_FIELDS) {
+      const value = form[field];
+      // An older saved value can be invalid under current rules. Validate and
+      // submit only the fields edited, so it cannot block unrelated changes.
+      if (organisation && value === initial[field]) continue;
+      if (organisation) {
+        const input = event.currentTarget.elements.namedItem(field);
+        if (input instanceof HTMLInputElement && !input.reportValidity()) return;
+      }
+      if (field === 'approxNoOfEmployees') {
+        payload[field] = value.trim() ? Number(value) : null;
+      } else {
+        payload[field] = value;
+      }
+    }
+    if (organisation && !Object.keys(payload).length) {
+      onClose();
       return;
     }
     setSubmitting(true);
     try {
-      const row = await createOrganisation({
-        ...form,
-        // Sent as a number-or-null; the API rejects anything non-numeric.
-        approxNoOfEmployees: form.approxNoOfEmployees.trim() ? Number(form.approxNoOfEmployees) : null,
-      });
-      success('Organisation created', `${row.name} was saved.`);
-      onCreated(row);
+      const row = organisation
+        ? await updateOrganisation(organisation.id, payload)
+        : await createOrganisation(payload);
+      success(organisation ? 'Organisation updated' : 'Organisation created', `${row.name} was saved.`);
+      onSaved();
       onClose();
     } catch (err) {
-      error('Could not create organisation', err instanceof Error ? err.message : 'Unexpected error');
+      error(organisation ? 'Could not update organisation' : 'Could not create organisation', err instanceof Error ? err.message : 'Unexpected error');
     } finally {
       setSubmitting(false);
     }
@@ -169,6 +202,8 @@ export function CreateOrganisationModal({
   const renderField = (field: FieldDef, index: number) => {
     const value = String(form[field.name] ?? '');
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
+    const original = initial[field.name];
+    const isLevyStatus = field.name === 'levyStatus';
     return (
       <div
         key={field.name}
@@ -184,16 +219,19 @@ export function CreateOrganisationModal({
           {field.type === 'select' ? (
             <select
               id={`co-${field.name}`}
+              name={field.name}
               value={value}
               onChange={(e) => set(field.name, e.target.value)}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">--Select--</option>
+              <option value="" disabled={isLevyStatus} hidden={isLevyStatus}>{isLevyStatus ? 'Choose levy status' : '--Select--'}</option>
+              {!isLevyStatus && original && !list.includes(original) && <option value={original}>{original}</option>}
               {list.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>
           ) : (
             <input
               id={`co-${field.name}`}
+              name={field.name}
               type={field.type}
               value={value}
               placeholder={field.placeholder}
@@ -209,19 +247,20 @@ export function CreateOrganisationModal({
 
   return (
     <Modal
-      title="Add organisation"
+      title={organisation ? 'Edit organisation' : 'Add organisation'}
       size="max-w-3xl"
       onClose={onClose}
+      dismissible={!submitting}
       footer={
         <>
           <button type="button" className={btnSecondary} onClick={onClose} disabled={submitting}>Close</button>
-          <button type="button" className={btnPrimary} onClick={() => handleSubmit()} disabled={submitting}>
-            {submitting ? <><i className="ri-loader-4-line animate-spin" />Saving…</> : <><i className="ri-building-line" />Create</>}
+          <button type="submit" form={formId} className={btnPrimary} disabled={submitting}>
+            {submitting ? <><i className="ri-loader-4-line animate-spin" />Saving…</> : organisation ? 'Save changes' : <><i className="ri-building-line" />Create</>}
           </button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form id={formId} onSubmit={handleSubmit} noValidate={Boolean(organisation)} className="space-y-5">
         {SECTIONS.map((section) => (
           <section key={section.title} className="rounded-xl border border-foreground-200/70 overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-2.5 bg-background-100/70 border-b border-foreground-200/60">
@@ -233,9 +272,6 @@ export function CreateOrganisationModal({
             </div>
           </section>
         ))}
-
-        {/* allow Enter-to-submit without a visible duplicate button */}
-        <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
       </form>
     </Modal>
   );

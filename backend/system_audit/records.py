@@ -176,7 +176,7 @@ def register_enrolment_records():
             'id', 'status', 'name', 'category', 'group_type',
             'edrs_ern_number', 'apprenticeship_agreement_id',
             'city_town', 'county', 'country', 'website', 'reference_number',
-            'levy_payer', 'approx_no_of_employees', 'logo_url',
+            'levy_status', 'approx_no_of_employees', 'logo_url',
             'created_at', 'updated_at',
             'post_code',
         ),

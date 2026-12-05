@@ -31,7 +31,7 @@ The approval gate requires a `TemplateVersion` for `contract-of-services` with `
 | --- | --- |
 | `organisation.name` | Linked `Organisations.name` only. |
 | `organisation.address_1`, `address_2`, `city`, `county`, `postcode` | Linked `Organisations` fields, then accepted linked Eligibility employer address fields if the application's employer name matches the linked organisation. |
-| `organisation.size`, `levy_status` | Linked `Organisations.approx_no_of_employees`, `levy_payer` only. |
+| `organisation.size`, `levy_status` | Linked `Organisations.approx_no_of_employees`, `levy_status` only. |
 | `organisation.company_registration_number`, `agreement_type`, `agreement_expires_at` | No verified prefill; remain blank until reviewed or entered. |
 | `representative.name`, `email` | Linked organisation contact fields, then accepted linked Eligibility representative fields only when employer names match. |
 | `representative.phone`, `position` | Linked organisation contact telephone and role only. |

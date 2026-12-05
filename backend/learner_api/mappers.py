@@ -28,7 +28,8 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
-    LEVY_PAYER_CHOICES,
+    LEVY_STATUS_CHOICES,
+    organisation_levy_status,
 )
 
 logger = logging.getLogger(__name__)
@@ -1398,7 +1399,7 @@ ORGANISATION_WRITABLE_FIELDS = {
     "country": "country",
     "website": "website",
     "referenceNumber": "reference_number",
-    "levyPayer": "levy_payer",
+    "levyStatus": "levy_status",
     "logoUrl": "logo_url",
 }
 
@@ -1445,7 +1446,7 @@ def to_organisation_row(o, contact=None):
         **{key: _s(getattr(contact, attr, None)) for key, attr in ORGANISATION_CONTACT_FIELDS.items()},
         "website": _s(o.website),
         "referenceNumber": _s(o.reference_number),
-        "levyPayer": _s(o.levy_payer),
+        "levyStatus": organisation_levy_status(o.levy_status),
         "approxNoOfEmployees": o.approx_no_of_employees,
         "logoUrl": _s(o.logo_url),
     }
@@ -1465,7 +1466,7 @@ def write_organisation_fields(payload, *, require_create=False):
     for key, allowed in (
         ("status", ORGANISATION_STATUS_CHOICES),
         ("groupType", ORGANISATION_GROUP_TYPE_CHOICES),
-        ("levyPayer", LEVY_PAYER_CHOICES),
+        ("levyStatus", LEVY_STATUS_CHOICES),
     ):
         val = payload.get(key)
         if val not in (None, "") and val not in allowed:

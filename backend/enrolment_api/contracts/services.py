@@ -507,6 +507,9 @@ def _current_master_value(correction):
         from .prefill import prepare_prefill
         scope = ContractScope.objects.using(DB).get(pk=correction.scope_id, contract=contract)
         latest = (prepare_prefill(scope.learner_id)['source'].get('fields') or {}).get(f'{correction.target_kind}.{correction.field_key}')
+        # A draft made before the column rename still points at the same value.
+        if special == ('organisation', 'levy_status') and source.get('source_field') == 'levy_payer':
+            source = {**source, 'source_field': 'levy_status'}
         if not latest or any(str(latest.get(key)) != str(source.get(key)) for key in
                              ('source_entity', 'source_field', 'source_record_id')):
             raise ContractConflict('The correction source changed; refresh the draft for review.')

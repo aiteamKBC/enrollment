@@ -1639,7 +1639,7 @@ class Organisation(models.Model):
 
     website = models.TextField(db_column="Website", null=True, blank=True)
     reference_number = models.TextField(db_column="Reference_number", null=True, blank=True)
-    levy_payer = models.TextField(db_column="Levy_payer", null=True, blank=True)
+    levy_status = models.TextField(db_column="Levy_status", null=True, blank=True)
     approx_no_of_employees = models.IntegerField(
         db_column="Approx_no_of_employees", null=True, blank=True
     )
