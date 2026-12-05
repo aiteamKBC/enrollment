@@ -1637,28 +1637,13 @@ class Organisation(models.Model):
     county = models.TextField(db_column="County", null=True, blank=True)
     country = models.TextField(db_column="Country", null=True, blank=True)
 
-    # The form's "Add another session" repeats a {day, start, end} triple, so this
-    # is a list rather than a set of columns.
-    working_hours = SafeJSONField(db_column="Working_hours", default=list, blank=True)
-
-    contact_name = models.TextField(db_column="Contact_name", null=True, blank=True)
-    contact_email = models.TextField(db_column="Contact_email", null=True, blank=True)
-    contact_telephone = models.TextField(db_column="Contact_telephone", null=True, blank=True)
-    contact_role = models.TextField(db_column="Contact_role", null=True, blank=True)
-
     website = models.TextField(db_column="Website", null=True, blank=True)
     reference_number = models.TextField(db_column="Reference_number", null=True, blank=True)
     levy_payer = models.TextField(db_column="Levy_payer", null=True, blank=True)
     approx_no_of_employees = models.IntegerField(
         db_column="Approx_no_of_employees", null=True, blank=True
     )
-    health_and_safety = models.TextField(db_column="Health_and_safety", null=True, blank=True)
     logo_url = models.TextField(db_column="Logo_url", null=True, blank=True)
-    # Nullable rather than defaulting to False: "not yet decided" is a distinct
-    # state from "deliberately off" on a form where the field can be left alone.
-    send_hours_verification_emails = models.BooleanField(
-        db_column="Send_hours_verification_emails", null=True, blank=True
-    )
 
     created_at = models.DateTimeField(db_column="Created_at", auto_now_add=True)
     updated_at = models.DateTimeField(db_column="Updated_at", auto_now=True)
@@ -1670,6 +1655,25 @@ class Organisation(models.Model):
 
     def __str__(self):
         return f"{self.name or 'Unnamed organisation'} [{self.status or 'no status'}]"
+
+
+class OrganisationContact(models.Model):
+    EMPLOYER_REPRESENTATIVE = "EMPLOYER_REPRESENTATIVE"
+
+    id = models.BigAutoField(primary_key=True)
+    organisation_id = models.IntegerField(null=True)
+    contact_name = models.TextField(blank=True)
+    contact_email = models.TextField(null=True, blank=True)
+    contact_phone = models.TextField(null=True, blank=True)
+    contact_role = models.TextField(null=True, blank=True)
+    contact_type = models.TextField(default=EMPLOYER_REPRESENTATIVE)
+    is_primary = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = 'enrolment"."organisation_contacts'
 
 
 class Employer(models.Model):

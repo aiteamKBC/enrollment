@@ -14,13 +14,6 @@ import type { InvitationOutcome } from '@/pages/users/types';
 const ORGS = '/learner_api/organisations';
 const EMPLOYERS = '/learner_api/employers';
 
-/** One {day, start, end} row of the organisation form's working-hours repeater. */
-export interface WorkingHoursSession {
-  day: string;
-  start: string;
-  end: string;
-}
-
 export interface OrganisationRow {
   id: string;
   mergedIntoOrganisationId?: string | null;
@@ -37,7 +30,6 @@ export interface OrganisationRow {
   cityTown: string;
   county: string;
   country: string;
-  workingHours: WorkingHoursSession[];
   contactName: string;
   contactEmail: string;
   contactTelephone: string;
@@ -46,10 +38,7 @@ export interface OrganisationRow {
   referenceNumber: string;
   levyPayer: string;
   approxNoOfEmployees: number | null;
-  healthAndSafety: string;
   logoUrl: string;
-  /** Null when never set — distinct from a deliberate "no". */
-  sendHoursVerificationEmails: boolean | null;
 }
 
 export interface EmployerRow {
@@ -78,7 +67,6 @@ export interface EmployerOptions {
   status: string[];
   groupType: string[];
   levyPayer: string[];
-  healthAndSafety: string[];
 }
 
 export type OrganisationInput = Partial<Omit<OrganisationRow, 'id'>>;

@@ -179,14 +179,6 @@ LEVY_PAYER_CHOICES = [
     "No",
 ]
 
-# The organisation's health & safety risk rating, not a pass/fail outcome.
-HEALTH_SAFETY_CHOICES = [
-    "Not known",
-    "Low",
-    "Medium",
-    "High",
-]
-
 # What kind of group an organisation is. The Employer Group picker shows this in
 # its own column; every row in the reference screenshots is an Employer.
 ORGANISATION_GROUP_TYPE_CHOICES = [

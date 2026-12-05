@@ -18,10 +18,10 @@ class Field:
 
 
 FIELDS = (
-    Field('representative', 'name', 'correction', required=True, sources=('organisation.contact_name', 'eligibility.representative_name')),
-    Field('representative', 'email', 'correction', 'email', True, sources=('organisation.contact_email', 'eligibility.representative_email')),
-    Field('representative', 'phone', 'correction', sources=('organisation.contact_telephone',)),
-    Field('representative', 'position', 'correction', sources=('organisation.contact_role',)),
+    Field('representative', 'name', 'correction', required=True, sources=('organisation_contact.contact_name', 'eligibility.representative_name')),
+    Field('representative', 'email', 'correction', 'email', True, sources=('organisation_contact.contact_email', 'eligibility.representative_email')),
+    Field('representative', 'phone', 'correction', sources=('organisation_contact.contact_phone',)),
+    Field('representative', 'position', 'correction', sources=('organisation_contact.contact_role',)),
     Field('representative', 'authority_declared', 'editable', 'bool', True),
     Field('organisation', 'name', 'correction', required=True, sources=('organisation.name',)),
     Field('organisation', 'address_1', 'correction', required=True, sources=('organisation.address_1', 'eligibility.employer_address_line1')),

@@ -29,7 +29,6 @@ from .constants import (
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
     LEVY_PAYER_CHOICES,
-    HEALTH_SAFETY_CHOICES,
 )
 
 logger = logging.getLogger(__name__)
@@ -1397,14 +1396,9 @@ ORGANISATION_WRITABLE_FIELDS = {
     "cityTown": "city_town",
     "county": "county",
     "country": "country",
-    "contactName": "contact_name",
-    "contactEmail": "contact_email",
-    "contactTelephone": "contact_telephone",
-    "contactRole": "contact_role",
     "website": "website",
     "referenceNumber": "reference_number",
     "levyPayer": "levy_payer",
-    "healthAndSafety": "health_and_safety",
     "logoUrl": "logo_url",
 }
 
@@ -1417,27 +1411,19 @@ EMPLOYER_WRITABLE_FIELDS = {
 }
 
 
-def _working_hours(value):
-    """Normalise the repeated {day, start, end} sessions to a clean list.
-
-    The form's "Add another session" control can leave a half-filled row behind,
-    so a session with no day and no times is dropped rather than stored as noise.
-    """
-    sessions = []
-    for item in _as_list(value):
-        if not isinstance(item, dict):
-            continue
-        session = {
-            "day": _s(item.get("day")),
-            "start": _s(item.get("start")),
-            "end": _s(item.get("end")),
-        }
-        if any(session.values()):
-            sessions.append(session)
-    return sessions
+ORGANISATION_CONTACT_FIELDS = {
+    "contactName": "contact_name",
+    "contactEmail": "contact_email",
+    "contactTelephone": "contact_phone",
+    "contactRole": "contact_role",
+}
 
 
-def to_organisation_row(o):
+def write_organisation_contact_fields(payload):
+    return {attr: _s(payload[key]) for key, attr in ORGANISATION_CONTACT_FIELDS.items() if key in payload}
+
+
+def to_organisation_row(o, contact=None):
     """An organisation, shaped for the list table and the Employer Group picker."""
     return {
         "id": str(o.id),
@@ -1456,18 +1442,12 @@ def to_organisation_row(o):
         "cityTown": _s(o.city_town),
         "county": _s(o.county),
         "country": _s(o.country),
-        "workingHours": _working_hours(o.working_hours),
-        "contactName": _s(o.contact_name),
-        "contactEmail": _s(o.contact_email),
-        "contactTelephone": _s(o.contact_telephone),
-        "contactRole": _s(o.contact_role),
+        **{key: _s(getattr(contact, attr, None)) for key, attr in ORGANISATION_CONTACT_FIELDS.items()},
         "website": _s(o.website),
         "referenceNumber": _s(o.reference_number),
         "levyPayer": _s(o.levy_payer),
         "approxNoOfEmployees": o.approx_no_of_employees,
-        "healthAndSafety": _s(o.health_and_safety),
         "logoUrl": _s(o.logo_url),
-        "sendHoursVerificationEmails": o.send_hours_verification_emails,
     }
 
 
@@ -1486,7 +1466,6 @@ def write_organisation_fields(payload, *, require_create=False):
         ("status", ORGANISATION_STATUS_CHOICES),
         ("groupType", ORGANISATION_GROUP_TYPE_CHOICES),
         ("levyPayer", LEVY_PAYER_CHOICES),
-        ("healthAndSafety", HEALTH_SAFETY_CHOICES),
     ):
         val = payload.get(key)
         if val not in (None, "") and val not in allowed:
@@ -1505,13 +1484,6 @@ def write_organisation_fields(payload, *, require_create=False):
         agreement = _s(payload.get("apprenticeshipAgreementId"))
         if agreement and not re.fullmatch(r"[A-Za-z0-9]{1,7}", agreement):
             raise ValidationError("Apprenticeship agreement id must be 1-7 alphanumeric characters.")
-    if "workingHours" in payload:
-        fields["working_hours"] = _working_hours(payload["workingHours"])
-    # A boolean, so it bypasses the string-coercing loop above.
-    if "sendHoursVerificationEmails" in payload:
-        fields["send_hours_verification_emails"] = _bool_or_none(
-            payload["sendHoursVerificationEmails"]
-        )
     if "approxNoOfEmployees" in payload:
         raw = payload["approxNoOfEmployees"]
         if raw in (None, ""):

@@ -29,18 +29,19 @@ from .constants import (
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
     LEVY_PAYER_CHOICES,
-    HEALTH_SAFETY_CHOICES,
 )
 from .mappers import (
     ValidationError,
     to_employer_row,
     to_organisation_row,
     write_employer_fields,
+    write_organisation_contact_fields,
     write_organisation_fields,
 )
 from login.permissions import staff_only
 
 from .models import Employer, EnrolmentUser, Organisation
+from .organisation_contacts import primary_contacts, representative_contacts
 from .profile_email import (
     ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
 )
@@ -102,7 +103,9 @@ def organisations(request):
             else:
                 page_no = 1
 
-            rows = [to_organisation_row(o) for o in qs]
+            organisations_page = list(qs)
+            contacts = primary_contacts([org.pk for org in organisations_page])
+            rows = [to_organisation_row(org, contacts.get(org.pk)) for org in organisations_page]
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         return JsonResponse({
@@ -116,13 +119,18 @@ def organisations(request):
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload, require_create=True)
+            contact_fields = write_organisation_contact_fields(payload)
         except ValidationError as exc:
             return _error(str(exc), 400)
         try:
-            org = Organisation.objects.create(**fields)
+            with transaction.atomic(using="enrolment"):
+                org = Organisation.objects.create(**fields)
+                contact = None
+                if any(contact_fields.values()):
+                    contact = representative_contacts().create(organisation_id=org.pk, is_primary=True, **contact_fields)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
-        return JsonResponse(to_organisation_row(org), status=201)
+        return JsonResponse(to_organisation_row(org, contact), status=201)
 
     return _error("Method not allowed.", 405)
 
@@ -130,37 +138,47 @@ def organisations(request):
 @csrf_exempt
 @staff_only()  # A4: organisation detail — staff/admin only, reads too.
 def organisation_detail(request, pk):
-    try:
-        org = Organisation.objects.get(pk=pk)
-    except Organisation.DoesNotExist:
-        return _error("Organisation not found.", 404)
-    except DatabaseError as exc:
-        return _error(f"Database error: {exc}", 502)
-
     if request.method == "GET":
-        return JsonResponse(to_organisation_row(org))
+        try:
+            org = Organisation.objects.get(pk=pk)
+            return JsonResponse(to_organisation_row(org, primary_contacts([pk]).get(pk)))
+        except Organisation.DoesNotExist:
+            return _error("Organisation not found.", 404)
+        except DatabaseError as exc:
+            return _error(f"Database error: {exc}", 502)
 
     if request.method in ("PATCH", "PUT"):
-        if org.merged_into_organisation_id is not None:
-            return _error("This organisation was merged. Edit its active target.", 409)
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload)
+            contact_fields = write_organisation_contact_fields(payload)
         except ValidationError as exc:
             return _error(str(exc), 400)
-        if fields:
-            for attr, value in fields.items():
-                setattr(org, attr, value)
-            try:
-                # auto_now on Updated_at only fires when it's in update_fields.
-                org.save(update_fields=[*fields.keys(), "updated_at"])
-            except DatabaseError as exc:
-                return _error(f"Database error: {exc}", 502)
-            # A renamed organisation would otherwise leave stale names on the
-            # employers pointing at it, since those are denormalised.
-            if "name" in fields:
-                _resync_group_names(org)
-        return JsonResponse(to_organisation_row(org))
+        try:
+            with transaction.atomic(using="enrolment"):
+                org = Organisation.objects.select_for_update().get(pk=pk)
+                if org.merged_into_organisation_id is not None:
+                    return _error("This organisation was merged. Edit its active target.", 409)
+                contacts = representative_contacts().filter(organisation_id=pk)
+                contact = contacts.filter(is_primary=True).select_for_update().first()
+                if contact_fields and contact:
+                    for attr, value in contact_fields.items():
+                        setattr(contact, attr, value)
+                    contact.save(update_fields=[*contact_fields, "updated_at"])
+                elif any(contact_fields.values()):
+                    contact = contacts.create(organisation_id=pk, is_primary=True, **contact_fields)
+                for attr, value in fields.items():
+                    setattr(org, attr, value)
+                if fields or contact_fields:
+                    org.save(update_fields=[*fields, "updated_at"])
+                row = to_organisation_row(org, contact)
+        except Organisation.DoesNotExist:
+            return _error("Organisation not found.", 404)
+        except DatabaseError as exc:
+            return _error(f"Database error: {exc}", 502)
+        if "name" in fields:
+            _resync_group_names(org)
+        return JsonResponse(row)
 
     return _error("Method not allowed.", 405)
 
@@ -208,8 +226,9 @@ def merge_organisation(request, pk):
             source.merged_at = timezone.now()
             source.merged_by_account_id = actor.pk
             source.save(update_fields=["merged_into_organisation_id", "merged_at", "merged_by_account_id", "updated_at"])
-        return JsonResponse({"source": to_organisation_row(source),
-                             "target": to_organisation_row(target), "learnersReassigned": reassigned})
+            contacts = primary_contacts([source.pk, target.pk])
+        return JsonResponse({"source": to_organisation_row(source, contacts.get(source.pk)),
+                             "target": to_organisation_row(target, contacts.get(target.pk)), "learnersReassigned": reassigned})
     except DatabaseError as exc:
         return _error(f"Database error: {exc}", 502)
 
@@ -348,5 +367,4 @@ def employer_options(request):
         "status": ORGANISATION_STATUS_CHOICES,
         "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
         "levyPayer": LEVY_PAYER_CHOICES,
-        "healthAndSafety": HEALTH_SAFETY_CHOICES,
     })

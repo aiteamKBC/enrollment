@@ -58,7 +58,7 @@ For each populated field, `draft_source.fields` stores field key, value, entity/
   },
   "source": {
     "fields": {
-      "representative.email": {"field_key": "representative.email", "value": "rita@example.test", "source_entity": "organisation", "source_field": "contact_email", "source_record_id": "20", "prefilled_at": "2026-11-29T12:00:00+00:00", "requirement": "correction", "confirmation_status": "not_applicable", "correction_required": true}
+      "representative.email": {"field_key": "representative.email", "value": "rita@example.test", "source_entity": "organisation_contact", "source_field": "contact_email", "source_record_id": "31", "prefilled_at": "2026-11-29T12:00:00+00:00", "requirement": "correction", "confirmation_status": "not_applicable", "correction_required": true}
     }
   }
 }

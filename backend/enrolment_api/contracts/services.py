@@ -6,6 +6,7 @@ from django.db import connections, transaction
 from django.utils import timezone
 
 from learner_api.models import Employer, EnrolmentUser, Organisation
+from learner_api.organisation_contacts import representative_contacts
 from login.identity import ensure_account, normalize_email
 from login.models import LoginAccount
 from .catalogue import BY_PATH
@@ -386,7 +387,7 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
         raise ValueError('A reason and requester email are required.')
     if target_kind not in {'organisation', 'learner', 'representative', 'programme'}:
         raise ValueError('Unknown correction target.')
-    if target_kind == 'representative' and not str(target_id).startswith(('organisation:', 'application:')):
+    if target_kind == 'representative' and not str(target_id).startswith(('organisation:', 'application:', 'contact:')):
         raise ContractConflict('Representative correction must target the linked organisation contact or application.')
     with transaction.atomic(using=DB):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
@@ -403,6 +404,11 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
             raise ContractConflict('Representative contact belongs to another organisation.')
         path = f'{target_kind}.{field_key}'
         metadata = (contract.draft_source.get('fields') or {}).get(path)
+        if target_kind == 'representative' and str(target_id).startswith('contact:') and (
+            not metadata or metadata.get('source_entity') != 'organisation_contact'
+            or str(target_id) != f'contact:{metadata.get("source_record_id")}'
+        ):
+            raise ContractConflict('Representative contact was not used for this field.')
         definition = BY_PATH.get(path)
         if definition and definition.kind == 'integer' and path != 'programme.schedule_version' and isinstance(proposed_value, str):
             if not proposed_value.isdecimal():
@@ -457,17 +463,26 @@ def _current_master_value(correction):
         if not application or str(application['id']) != correction.target_id.removeprefix('application:'):
             raise ContractConflict('Eligibility source does not match this learner.')
         return application['representative_name' if correction.field_key == 'name' else 'representative_email']
-    if correction.target_kind == 'representative' and correction.target_id.startswith('organisation:'):
-        if correction.field_key not in {'name', 'email'}:
+    if correction.target_kind == 'representative' and correction.target_id.startswith(('organisation:', 'contact:')):
+        attr = {'name': 'contact_name', 'email': 'contact_email', 'phone': 'contact_phone',
+                'position': 'contact_role'}.get(correction.field_key)
+        if not attr:
             raise ContractConflict('Unsupported organisation contact correction.')
-        pk = int(correction.target_id.removeprefix('organisation:'))
-        column = 'Contact_name' if correction.field_key == 'name' else 'Contact_email'
-        with connections[DB].cursor() as cursor:
-            cursor.execute(f'SELECT "{column}" FROM enrolment."Organisations" WHERE id=%s FOR UPDATE', [pk])
-            row = cursor.fetchone()
-        if row is None:
+        target_type, raw_id = correction.target_id.split(':', 1)
+        try:
+            pk = int(raw_id)
+        except ValueError as exc:
+            raise ContractConflict('Invalid representative contact target.') from exc
+        contract = Contract.objects.using(DB).only('organisation_id').get(pk=correction.contract_id)
+        contacts = representative_contacts().select_for_update().filter(organisation_id=contract.organisation_id)
+        if target_type == 'contact':
+            contact = contacts.filter(pk=pk).first()
+        else:
+            # Existing drafts recorded the organisation ID before contacts moved.
+            contact = contacts.filter(is_primary=True).first() if pk == contract.organisation_id else None
+        if contact is None:
             raise ContractConflict('Representative contact no longer exists.')
-        return row[0]
+        return (getattr(contact, attr) or '').strip()
     if correction.target_kind == 'organisation' and correction.field_key == 'company_registration_number':
         # No reviewed canonical CRN column exists on Organisations yet. The
         # approved value is contract-only; never pretend to update master data.
