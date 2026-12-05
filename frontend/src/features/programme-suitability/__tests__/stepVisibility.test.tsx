@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ToastProvider } from '@/hooks/useToast';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
@@ -16,7 +16,7 @@ vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: vi.fn(async () => ({ resul
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: api.layout, peekWizardLayout: () => undefined }));
-vi.mock('../api', () => ({ getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(),
+vi.mock('../api', () => ({ request: vi.fn().mockResolvedValue({}), getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(),
   prefetchAssessmentSecurity: vi.fn(async () => ({ csrfToken: 'synthetic' })), saveAssessment: vi.fn(), saveReview: vi.fn() }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: api.saveModules }));
 
@@ -89,6 +89,23 @@ it('keeps a local Builder preview without assessment configuration offline', asy
   expect(api.layout).not.toHaveBeenCalled();
   expect(api.assessment).not.toHaveBeenCalled();
   expect(api.modules).not.toHaveBeenCalled();
+});
+
+it('keeps local edits visible and pauses further saves after an answer revision conflict', async () => {
+  api.read.mockResolvedValue({ answers: null, draft: { cvJob: { experienceText: 'Saved answer' } },
+    meta: { updatedAt: 'saved', answersRevision: '7' } });
+  api.write.mockRejectedValueOnce(Object.assign(new Error('Answers changed elsewhere.'), { name: 'WizardAnswerConflict' }));
+  render(page());
+  await waitFor(() => expect(latest.ready).toBe(true));
+  act(() => latest.setSection('cvJob', { ...latest.draft.cvJob, experienceText: 'Unsaved local answer' }));
+  await act(async () => {
+    await expect(latest.saveIlr()).rejects.toThrow('Answers changed elsewhere.');
+  });
+  expect(api.write.mock.calls[0][4]).toMatchObject({ expectedAnswersRevision: '7', mutationId: expect.any(String) });
+  expect(latest.draft.cvJob.experienceText).toBe('Unsaved local answer');
+  expect(screen.getByRole('button', { name: 'Load saved answers and review local edits' })).toBeVisible();
+  await expect(latest.saveIlr()).rejects.toThrow('Answers changed elsewhere.');
+  expect(api.write).toHaveBeenCalledTimes(1);
 });
 
 it('does not activate learner snapshot fallback for an unconfigured staff review', async () => {

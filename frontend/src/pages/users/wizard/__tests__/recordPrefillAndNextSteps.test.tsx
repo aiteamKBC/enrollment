@@ -88,6 +88,39 @@ beforeEach(() => {
   fetchKsbProfile.mockResolvedValue({ results: [] });
 });
 
+it('lets a conflicting writer review local changes and save explicitly from the current revision', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { ilrDetails: { jobTitle: 'Original title' } },
+    meta: { updatedAt: 'original', answersRevision: '1' } });
+  const conflict = new Error('Answers changed elsewhere.');
+  conflict.name = 'WizardAnswerConflict';
+  saveExtendedIlr.mockRejectedValueOnce(conflict);
+  renderWizard(board(), { mode: 'staff' });
+  await waitFor(() => expect(latest!.hydrated).toBe(true));
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, jobTitle: 'Unsaved title' }));
+  await act(async () => { await expect(latest!.saveIlr()).rejects.toThrow('Answers changed elsewhere'); });
+
+  fetchExtendedIlr.mockRejectedValueOnce(new Error('Temporary connection loss'));
+  const reviewButton = screen.getByRole('button', { name: 'Load saved answers and review local edits' });
+  fireEvent.click(reviewButton);
+  expect(await screen.findByText('Could not load the saved answers. Your local edits are still in the form.')).toBeVisible();
+  expect(latest!.draft.ilrDetails.jobTitle).toBe('Unsaved title');
+  expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
+
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { ilrDetails: { jobTitle: 'Current saved title' } },
+    meta: { updatedAt: 'current', answersRevision: '2' } });
+  fireEvent.click(reviewButton);
+  const recovery = await screen.findByRole('region', { name: 'Local edits' });
+  expect(within(recovery).getByText('Unsaved title')).toBeVisible();
+  expect(within(recovery).getByText('Current saved title')).toBeVisible();
+  expect(latest!.draft.ilrDetails.jobTitle).toBe('Current saved title');
+  expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
+
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, jobTitle: 'Confirmed title' }));
+  await act(async () => { await latest!.saveIlr(); });
+  expect(saveExtendedIlr.mock.calls[1][3].ilrDetails.jobTitle).toBe('Confirmed title');
+  expect(saveExtendedIlr.mock.calls[1][4].expectedAnswersRevision).toBe('2');
+});
+
 describe('legacy PLR enrolment regression', () => {
   it('imports from the preview, fills ULN automatically and preserves pending manual additions', async () => {
     const existing = { id: 'manual', subject: 'Existing manual award', placeOfStudy: 'Synthetic College', qualificationType: 'GCSE', grade: '5', credits: 0, recordType: 'Manual' };

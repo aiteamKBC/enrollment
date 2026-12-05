@@ -6,7 +6,7 @@
 // the builder's custom "File upload" fields. See enrolment_api/wizard_layout.py.
 // ============================================================================
 import type { LearnerKind } from './extendedIlr';
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, currentCacheAccountGeneration, staleCacheResponse } from './cachedRequest';
 import type { CustomUploadRef, WizardLayout, WizardLayoutResponse } from '@/pages/users/wizard/layout/types';
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 
@@ -62,17 +62,29 @@ export interface PublishWizardLayoutOptions {
 }
 
 export async function publishWizardLayout(layout: WizardLayout, baseVersion: number | null, options: PublishWizardLayoutOptions = {}): Promise<WizardLayoutResponse> {
+  const account = currentCacheAccountGeneration();
+  const key = `current:${options.learnerKind ?? 'apprenticeship'}`;
+  const generation = layoutResource.capture(key);
+  const defaultGeneration = layoutResource.capture('current');
   const security = layout.skillsRadarCatalogues || options.scope === 'targeted'
     ? { 'X-CSRFToken': (await prefetchAssessmentSecurity()).csrfToken }
     : {};
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
   const saved = await send<WizardLayoutResponse>(`${BASE}/publish/`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...security },
     body: JSON.stringify({ layout, baseVersion, ...options }),
   });
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
   if ((options.scope ?? 'default') === 'default') {
-    layoutResource.prime(`current:${options.learnerKind ?? 'apprenticeship'}`, saved);
-    if (!options.learnerKind || options.learnerKind === 'apprenticeship') layoutResource.prime('current', saved);
+    const accepted = layoutResource.prime(key, saved, generation);
+    const defaultAccepted = options.learnerKind && options.learnerKind !== 'apprenticeship'
+      ? true : layoutResource.prime('current', saved, defaultGeneration);
+    if (!accepted || !defaultAccepted) {
+      layoutResource.invalidate(key);
+      if (!options.learnerKind || options.learnerKind === 'apprenticeship') layoutResource.invalidate('current');
+      throw staleCacheResponse();
+    }
   }
   return saved;
 }

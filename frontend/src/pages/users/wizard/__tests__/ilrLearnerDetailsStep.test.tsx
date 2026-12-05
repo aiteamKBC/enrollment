@@ -3,9 +3,11 @@
  * record cannot answer, and what the step requires before the learner moves on.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { AppIcon } from '@/components/feature/AppIcon';
+import { AuthContext, type RbacContextValue } from '@/hooks/useAuth.helpers';
 import type { IlrLearnerDetails as Details, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
 import { missingForStep } from '../validation';
@@ -53,6 +55,11 @@ vi.mock("../WizardContext.helpers", async (importOriginal) => ({
 
 import IlrLearnerDetails from '../steps/IlrLearnerDetails';
 import { ageFromDob } from "../WizardContext.helpers";
+
+const learnerAuth = { auth: { account: { role: 'learner' } } } as RbacContextValue;
+function render(ui: ReactElement) {
+  return renderComponent(<AuthContext.Provider value={learnerAuth}>{ui}</AuthContext.Provider>);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();

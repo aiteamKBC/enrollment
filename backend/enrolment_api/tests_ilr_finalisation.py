@@ -76,6 +76,11 @@ class FinalisationValidationTests(SimpleTestCase):
 
 
 class FinalisationEndpointTests(SimpleTestCase):
+    def setUp(self):
+        # Finalisation tests isolate storage; PLR is now read independently of
+        # ExtendedIlr and must have its own synthetic fixture.
+        self.enterContext(patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []}))
+
     def request(self, draft, finalise=False):
         request = RequestFactory().put('/enrolment_api/extended-ilr/apprenticeship/41/',
                                        data=json.dumps({'draft': draft, **({'finalizeIlr': True} if finalise else {})}),
@@ -157,7 +162,7 @@ class FinalisationEndpointTests(SimpleTestCase):
     def test_signed_ilr_does_not_block_later_extended_ilr_answers(self):
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic Learner')
-        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner')
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner', programme_status='Onboarding')
         row = MagicMock()
         previous = SimpleNamespace(wizard_draft={'personalDetails': {'staff': 'retained'}})
         request = self.request({'personalDetails': PERSONAL, 'ilrDetails': DETAILS, 'policies': {'acknowledged': {}}})

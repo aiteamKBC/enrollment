@@ -78,8 +78,8 @@
 .spinner { animation: spin 800ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.loadingPanel, .errorPanel { width: min(100% - 40px, 720px); min-height: 180px; margin: 40px auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: oklch(var(--background-50)); border: 1px solid oklch(var(--foreground-100)); border-radius: 8px; }
-.loadingPanel p, .errorPanel p, .muted { margin: 0; color: oklch(var(--foreground-400)); font-size: 14px; }
+.errorPanel { width: min(100% - 40px, 720px); min-height: 180px; margin: 40px auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: oklch(var(--background-50)); border: 1px solid oklch(var(--foreground-100)); border-radius: 8px; }
+.errorPanel p, .muted { margin: 0; color: oklch(var(--foreground-400)); font-size: 14px; }
 
 .signatureLayout { display: grid; gap: 0; }
 .savedSignature { height: 150px; display: grid; place-items: center; padding: 12px; background: #fff; border: 1px solid oklch(var(--foreground-100)); border-radius: 8px; }

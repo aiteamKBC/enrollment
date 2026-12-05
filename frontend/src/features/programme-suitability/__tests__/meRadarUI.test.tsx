@@ -89,6 +89,7 @@ it('restores existing flat-layout ratings/notes/evidence/action plans under Mark
   const answer: KsbAssessment = { ksbId: 'st0596-v1-0-S14', level: 'expert', note: 'Previous flat-layout note', evidenceFiles: ['old-me.pdf'], actionPlan: { text: 'Keep plan' } };
   render(<Harness saved={{ [answer.ksbId]: answer, historical: { ...answer, ksbId: 'historical' } }} />);
   expect(within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getByText('Marketing Technology (MarTech)')).toBeVisible();
+  await userEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(screen.getByText('S14 Use appropriate technologies to deliver marketing outcomes e.g. digital/web analytics, social media, CRM.')).toBeVisible();
   expect(screen.getByText('1 of 33')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Edit S14' }));

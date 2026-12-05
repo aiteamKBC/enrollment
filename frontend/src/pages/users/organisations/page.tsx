@@ -166,7 +166,9 @@ export default function OrganisationsPage() {
               )}
             </div>
           </div>
-          <DataPanel loading={loading} error={error} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none">
+          {loading && result && <p role="status" className="px-5 py-2 text-sm text-foreground-600">Updating organisations…</p>}
+          <DataPanel loading={loading && !result} loadingLabel="Loading organisations…" error={error} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none">
+            <div aria-busy={loading} inert={loading || undefined}>
             {result?.results.length ? (
               <div className="overflow-x-auto">
                 <table id="organisations-directory-table" className="w-full min-w-[760px] text-left text-[13px]">
@@ -198,7 +200,8 @@ export default function OrganisationsPage() {
                 </table>
               </div>
             ) : <p className="border-t border-foreground-100 px-5 py-8 text-center text-[13px] text-foreground-500">No organisations match your search or filters.</p>}
-            {result && <Pager page={page} pageSize={result.pageSize} count={result.count} onPage={setPage} />}
+            {result && <Pager page={result.page} pageSize={result.pageSize} count={result.count} onPage={setPage} />}
+            </div>
           </DataPanel>
         </div>
       </div>

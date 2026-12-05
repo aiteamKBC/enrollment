@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronRight, Eye, FileText, History, Info, Layers, List, Pencil, Search } from 'lucide-react';
 import './documentsBuilder.css';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { SkeletonBlock, TableBodySkeleton } from '@/components/feature/Skeletons';
 import { Modal } from '@/pages/users/components/Modal';
 import { btnPrimary, btnSecondary, inputClass } from '@/pages/users/components/ui';
 import { BlockEditor } from './BlockEditor';
@@ -128,7 +129,7 @@ export default function ComplianceDocumentsBuilder() {
       <p className="db-warning rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><Info aria-hidden="true" />These documents may contain contractual or compliance wording. Obtain the appropriate organisational review before publishing. Publishing a template does not certify legal compliance. Previously issued and signed documents retain their original content.</p>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {message && <p role="status" className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm">{message}</p>}
-      {!index && !error && <p role="status">Loading document templates…</p>}
+      {!index && !error && <p role="status" className="sr-only">Loading document templates…</p>}
       {index?.setupRequired && <p role="alert" className="rounded-lg border border-amber-200 p-3 text-sm">Document template storage has not been deployed. Current templates can be previewed. Ask the deployment owner to run <code>python manage.py apply_document_templates</code> before saving or publishing.</p>}
       <section aria-label="Document templates" className="db-templates">
         <div className="db-search-row"><label className="db-search"><span className="sr-only">Search document templates</span><Search aria-hidden="true" /><input className={inputClass} value={query} onChange={(e) => search(e.target.value)} placeholder="Search document templates..." /></label></div>
@@ -144,16 +145,17 @@ export default function ComplianceDocumentsBuilder() {
                 onClick={() => setSelectedCategory(category.value)}>
                 <FileText size={24} className="shrink-0 text-foreground-500" aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block font-semibold">{category.label}</span>
-                  <span className="block text-sm text-foreground-500">{index ? `${total} ${total === 1 ? 'document' : 'documents'}${query ? ` / ${matching} matching` : ''}` : error ? 'Could not load documents' : 'Loading documents...'}</span></span>
+                  <span className="block text-sm text-foreground-500">{index ? `${total} ${total === 1 ? 'document' : 'documents'}${query ? ` / ${matching} matching` : ''}` : error ? 'Could not load documents' : <SkeletonBlock className="kbc-loading-placeholder my-1 h-3 w-24" />}</span></span>
                 <ChevronRight className="db-category-chevron" aria-hidden="true" />
               </button>;
             })}
           </nav>
           <section id="document-category-content" aria-label={selectedCategoryLabel ?? 'Document category content'} className="db-document-panel min-w-0 rounded-xl border border-foreground-200 bg-background-50 p-4">
             {!selectedCategory ? <p className="py-8 text-center text-sm text-foreground-500">Select a document category</p> : <>
-              <header className="db-category-banner"><span className="db-category-icon" aria-hidden="true"><FileText /></span><div><h2>{selectedCategoryLabel}</h2><p>{index ? `${documents.length} ${documents.length === 1 ? 'document' : 'documents'}` : error ? 'Could not load documents' : 'Loading documents...'}</p></div><svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><path fill="currentColor" d="M0 100Q120 15 260 80T480 60T600 35V100Z" /></svg></header>
+              <header className="db-category-banner"><span className="db-category-icon" aria-hidden="true"><FileText /></span><div><h2>{selectedCategoryLabel}</h2><p>{index ? `${documents.length} ${documents.length === 1 ? 'document' : 'documents'}` : error ? 'Could not load documents' : <SkeletonBlock className="kbc-loading-placeholder my-1 h-3 w-24" />}</p></div><svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true"><path fill="currentColor" d="M0 100Q120 15 260 80T480 60T600 35V100Z" /></svg></header>
               <div className="db-list-heading"><List aria-hidden="true" />Document List</div>
-              <div className="db-table-scroll overflow-x-auto"><table className="db-table w-full min-w-[780px] text-left text-sm"><thead><tr><th className="p-2">Document title</th><th>Category</th><th>Programmes</th><th>Published version</th><th>Draft</th><th>Last updated</th><th>Actions</th></tr></thead><tbody>
+              <div className="db-table-scroll overflow-x-auto"><table aria-busy={!index && !error} className="db-table w-full min-w-[780px] text-left text-sm"><thead><tr><th className="p-2">Document title</th><th>Category</th><th>Programmes</th><th>Published version</th><th>Draft</th><th>Last updated</th><th>Actions</th></tr></thead><tbody>
+          {!index && !error && <TableBodySkeleton rows={4} columns={7} leading={false} />}
           {documents.map((t) => <tr key={t.templateId} className="border-t align-top"><th className="p-2"><div className="db-document-title"><FileText aria-hidden="true" />{t.title}</div>{t.fullTitle && <div className="mt-1 text-xs font-normal text-foreground-600">PDF: {t.fullTitle}</div>}</th><td className="p-2"><span className="db-category-badge">{t.category}</span></td><td className="p-2">{t.programmes.length ? t.programmes.map((p) => index!.programmes[p]).join(', ') : 'Shared — all programmes'}</td><td className="p-2"><span className="db-version-badge">{t.dynamic ? 'Learner-specific' : t.publishedVersion ? t.publishedVersion.number ? `v${t.publishedVersion.number}` : 'Original' : 'Not published'}</span></td><td className="p-2">{t.dynamic ? 'Managed by report workflow' : t.draft ? 'Saved draft' : '—'}</td><td className="p-2">{t.dynamic ? 'Finalised report snapshot' : t.updatedAt ? new Date(t.updatedAt).toLocaleString('en-GB') : 'Original template'}</td><td className="p-2"><div className="db-row-actions flex flex-wrap gap-2">
             {t.dynamic ? <span className="text-xs text-foreground-600">Open from the learner’s Suitability &amp; RPL Report tab</span> : <><button className={btnSecondary} disabled={busy} title={`Edit ${t.title}`} aria-label={`Edit ${t.title}`} onClick={() => void open(t.templateId)}><Pencil aria-hidden="true" /></button>
             <button className={btnSecondary} disabled={busy || !t.publishedVersion} title={`Preview ${t.title}`} aria-label={`Preview ${t.title}`} onClick={() => void previewSaved(t.templateId, t.publishedVersion?.id, true)}><Eye aria-hidden="true" /></button>

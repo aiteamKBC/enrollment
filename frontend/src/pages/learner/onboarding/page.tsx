@@ -16,7 +16,7 @@ import { WizardShell } from '@/pages/users/wizard/WizardShell';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
 import { ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { markEnrolmentSubmitted, syncLearnerStatus } from '@/hooks/useLearnerNavGate';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { LoadingPlaceholder, RowsSkeleton } from '@/components/feature/Skeletons';
 import { shouldRedirectLearnerWizardStep } from './navigation';
 import { EnrolmentHero } from '@/features/learner-enrolment/EnrolmentVisuals';
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
@@ -202,7 +202,7 @@ export default function LearnerOnboardingPage() {
       <main ref={topRef} className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${enrolmentStyles.onboardingPage}`}>
         {loading && (
           <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
-            <RowsSkeleton rows={5} />
+            <LoadingPlaceholder label="Loading your enrolment…"><RowsSkeleton rows={5} /></LoadingPlaceholder>
           </div>
         )}
         {!loading && loadError && (

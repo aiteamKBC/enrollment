@@ -1,6 +1,6 @@
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { AssessmentChanges, AssessmentState, Configuration, Pathway, ProgrammeId, Responses, Result } from './types';
-import { createCachedResource } from '@/api/cachedRequest';
+import { createCachedResource, currentCacheAccountGeneration, staleCacheResponse, type CacheGeneration } from '@/api/cachedRequest';
 import { invalidateWizardCacheById } from '@/api/extendedIlr';
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 
@@ -28,13 +28,16 @@ const csrf = createCachedResource<{ csrfToken: string }>('suitability-csrf', asy
 export function prefetchAssessmentSecurity() { return csrf.read('current'); }
 
 export async function request<T>(url: string, data?: unknown, retryCsrf = true): Promise<T> {
+  const account = currentCacheAccountGeneration();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (data !== undefined) {
     headers['X-CSRFToken'] = (await csrf.read('current')).csrfToken;
   }
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
   const response = await fetch(url, { credentials: 'include', cache: 'no-store', headers,
     ...(data !== undefined ? { method: url.endsWith('/preview/') ? 'POST' : 'PUT', body: JSON.stringify(data) } : {}) });
   const text = await response.text();
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
   let payload;
   try { payload = JSON.parse(text); } catch { payload = null; }
   const rejectedCsrf = response.status === 403 && /csrf|origin checking failed/i.test(text);
@@ -58,23 +61,62 @@ const assessments = createCachedResource<AssessmentState>('programme-suitability
   return request<AssessmentState>(`${BASE}/${kind}/${id}/`);
 });
 const cacheKey = (kind: LearnerKind, learnerId: string, version?: number | null) => JSON.stringify([kind, learnerId, version ?? 'current']);
-export const getAssessment = (kind: LearnerKind, learnerId: string, version?: number | null, force = false) =>
-  assessments.read(cacheKey(kind, learnerId, version), { force });
+const responseGenerations = new WeakMap<AssessmentState, { generation: CacheGeneration; kind: LearnerKind; learnerId: string }>();
+export const getAssessment = async (kind: LearnerKind, learnerId: string, version?: number | null, force = false) => {
+  const account = currentCacheAccountGeneration();
+  const key = cacheKey(kind, learnerId, version);
+  const pending = assessments.read(key, { force });
+  const generation = assessments.capture(key);
+  const saved = await pending;
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
+  responseGenerations.set(saved, { generation, kind, learnerId });
+  return saved;
+};
 export const peekAssessment = (kind: LearnerKind, learnerId: string, version?: number | null) => assessments.peek(cacheKey(kind, learnerId, version));
-export const primeAssessment = (kind: LearnerKind, learnerId: string, version: number | null | undefined, state: AssessmentState) =>
-  assessments.prime(cacheKey(kind, learnerId, version), state);
+export const primeAssessment = (kind: LearnerKind, learnerId: string, version: number | null | undefined, state: AssessmentState) => {
+  const origin = responseGenerations.get(state);
+  const key = cacheKey(kind, learnerId, version);
+  if (!origin || origin.kind !== kind || origin.learnerId !== learnerId || !assessments.prime(key, state, origin.generation)) return false;
+  responseGenerations.set(state, { generation: assessments.capture(key), kind, learnerId });
+  return true;
+};
 export async function saveAssessment(kind: LearnerKind, learnerId: string, state: AssessmentState,
   changes: AssessmentChanges) {
+  const account = currentCacheAccountGeneration();
+  assessments.invalidate();
+  const generation = assessments.capture();
   const saved = await request<AssessmentState>(`${BASE}/${kind}/${learnerId}/`, { revision: state.revision,
     configurationVersion: state.configurationVersion, pathway: state.pathway, responses: state.responses,
     selectedProgramme: state.selectedProgramme, ...changes });
-  assessments.invalidate();
-  if ((changes.action === 'select' || changes.action === 'continue') && saved.selectionStatus === 'SELECTION_CONFIRMED') {
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
+  if (generation.current()) {
+    assessments.invalidate();
+    responseGenerations.set(saved, { generation: assessments.capture(), kind, learnerId });
+    if ((changes.action === 'select' || changes.action === 'continue') && saved.selectionStatus === 'SELECTION_CONFIRMED') {
+      invalidateWizardCacheById(learnerId);
+      invalidateLearnerDetailCache();
+    }
+  } else {
+    assessments.invalidate();
     invalidateWizardCacheById(learnerId);
     invalidateLearnerDetailCache();
+    throw staleCacheResponse();
   }
   return saved;
 }
-export const saveReview = (kind: LearnerKind, learnerId: string, revision: number, status: string,
-  recommendedProgramme: ProgrammeId | '', reason: string) =>
-  request<AssessmentState>(`${BASE}/${kind}/${learnerId}/review/`, { revision, status, recommendedProgramme, reason });
+export const saveReview = async (kind: LearnerKind, learnerId: string, revision: number, status: string,
+  recommendedProgramme: ProgrammeId | '', reason: string) => {
+  const account = currentCacheAccountGeneration();
+  assessments.invalidate();
+  const generation = assessments.capture();
+  const saved = await request<AssessmentState>(`${BASE}/${kind}/${learnerId}/review/`, { revision, status, recommendedProgramme, reason });
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
+  if (generation.current()) {
+    assessments.invalidate();
+    responseGenerations.set(saved, { generation: assessments.capture(), kind, learnerId });
+  } else {
+    assessments.invalidate();
+    throw staleCacheResponse();
+  }
+  return saved;
+};

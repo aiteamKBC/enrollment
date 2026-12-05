@@ -126,8 +126,8 @@ export function updateCommercialProgramme(id: string, patch: CommercialProgramme
  * shape by enrolment_api. Sections the commercial table has no columns for come
  * back empty, so the wizard renders those steps blank instead of erroring.
  */
-export function fetchCommercialBoard(id: string): Promise<EnrolmentBoard> {
-  return request<EnrolmentBoard>(`${UNIFIED_ENROLMENT_BASE}/${id}/`);
+export function fetchCommercialBoard(id: string, signal?: AbortSignal): Promise<EnrolmentBoard> {
+  return request<EnrolmentBoard>(`${UNIFIED_ENROLMENT_BASE}/${id}/`, { signal });
 }
 
 /** Save wizard edits for a commercial learner (flat columns + training plan). */

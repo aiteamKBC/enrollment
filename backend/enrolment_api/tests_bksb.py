@@ -111,7 +111,7 @@ class BksbHelpersTests(SimpleTestCase):
             bksb, "_ensure_enrolled", return_value="ENG_NEW"
         ), patch.object(
             bksb.BksbInitialAssessment.objects, "select_for_update", return_value=SimpleNamespace(get=lambda **kwargs: row)
-        ), patch.object(bksb.transaction, "atomic", return_value=nullcontext()), patch.object(
+        ), patch.object(bksb, "transaction", SimpleNamespace(atomic=lambda **_: nullcontext())), patch.object(
             bksb.BksbClient, "auto_login_link", return_value={"Link": "https://login.example.test/one-time"}
         ):
             response = client.post(
@@ -138,6 +138,9 @@ class BksbHelpersTests(SimpleTestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_auto_login_endpoint_returns_only_validated_link_and_no_store_headers(self):
+        # This test isolates the provider credential bridge, including its
+        # independently tested eligibility prerequisite (which reads storage).
+        self.enterContext(patch('enrolment_api.contracts.prerequisite.bksb_denial', return_value=None))
         row = SimpleNamespace(pk=1, bksb_user_id=None, save=lambda **kwargs: None)
         learner = SimpleNamespace()
         request = RequestFactory().post("/enrolment_api/wizard/apprenticeship/1601/initial-assessments/bksb-account/")
@@ -152,7 +155,7 @@ class BksbHelpersTests(SimpleTestCase):
             bksb, "_ensure_enrolled", return_value="ENG_NEW"
         ), patch.object(
             bksb.BksbInitialAssessment.objects, "select_for_update", return_value=SimpleNamespace(get=lambda **kwargs: row)
-        ), patch.object(bksb.transaction, "atomic", return_value=nullcontext()), patch.object(
+        ), patch.object(bksb, "transaction", SimpleNamespace(atomic=lambda **_: nullcontext())), patch.object(
             bksb.BksbClient, "auto_login_link", return_value={"Token": "secret", "Link": "https://login.example.test/one-time", "Expiry": "soon"}
         ):
             response = bksb.auto_login_account(request, "apprenticeship", 1601)
@@ -619,7 +622,7 @@ class BksbHelpersTests(SimpleTestCase):
             }
         ), patch.object(bksb, "_candidate_usernames", return_value=[]), patch.object(
             bksb.BksbInitialAssessment.objects, "select_for_update", return_value=SimpleNamespace(get=lambda **kwargs: row)
-        ), patch.object(bksb.transaction, "atomic", return_value=nullcontext()), patch.dict(
+        ), patch.object(bksb, "transaction", SimpleNamespace(atomic=lambda **_: nullcontext())), patch.dict(
             os.environ, {"BKSB_REMOVE_REQUEST_CHANGE_PASSWORD_ON_CREATE": "true"}
         ):
             provisioned_row, user_id = bksb._provision_account_for_auto_login(
@@ -658,7 +661,7 @@ class BksbHelpersTests(SimpleTestCase):
         row.save = lambda **kwargs: None
         with patch.object(
             bksb.BksbInitialAssessment.objects, "select_for_update", return_value=SimpleNamespace(get=lambda **kwargs: row)
-        ), patch.object(bksb.transaction, "atomic", return_value=nullcontext()), patch.object(
+        ), patch.object(bksb, "transaction", SimpleNamespace(atomic=lambda **_: nullcontext())), patch.object(
             bksb, "_ensure_provider_user", side_effect=bksb.BksbError("BKSB returned HTTP 502.")
         ), patch.object(bksb, "_get_or_create_row", return_value=recovery) as get_or_create, patch.object(
             bksb, "_reconcile_provider_user_mapping"
@@ -692,7 +695,7 @@ class BksbHelpersTests(SimpleTestCase):
             }
         ), patch.object(bksb, "_candidate_usernames", return_value=[]), patch.object(
             bksb.BksbInitialAssessment.objects, "select_for_update", return_value=SimpleNamespace(get=lambda **kwargs: row)
-        ), patch.object(bksb.transaction, "atomic", return_value=nullcontext()), patch.object(
+        ), patch.object(bksb, "transaction", SimpleNamespace(atomic=lambda **_: nullcontext())), patch.object(
             bksb, "_get_or_create_row", return_value=row
         ):
             with self.assertRaises(bksb.BksbError):

@@ -10,7 +10,7 @@ retain their existing replacement behavior. PLR drafts add entries only;
 authorized record operations own changes and deletions so stale drafts are safe.
 """
 import logging
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connections, router, transaction
 
 from .ilr_health import working_hours_value
 from .models import (
@@ -30,6 +30,19 @@ from .plr_uln_storage import read_uln, write_uln
 logger = logging.getLogger(__name__)
 
 PLR_LOAD_ERROR = 'Personal Learning Record could not be loaded. Please retry.'
+
+
+def _locked_ksb_assessments(scope):
+    alias = router.db_for_write(WizardKsbAssessment)
+    database = connections[alias]
+    if database.vendor != 'postgresql' or not database.in_atomic_block:
+        return {}
+    # The wizard already holds its learner lock. Read and lock the existing
+    # projection in one stable order, while retaining update_or_create for new
+    # rows and for any historical identity with duplicate rows.
+    rows = list(WizardKsbAssessment.objects.using(alias).filter(**scope).order_by('pk').select_for_update())
+    by_id = {row.ksb_id: row for row in rows}
+    return by_id if len(by_id) == len(rows) else {}
 
 
 def log_plr_error(exc, operation):
@@ -216,6 +229,7 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
         )
 
         assessments = _dict(sr.get("assessments"))
+        existing = _locked_ksb_assessments(scope) if assessments else {}
         seen = []
         for ksb_id, raw in assessments.items():
             a = _dict(raw)
@@ -223,21 +237,27 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
             level = _s(a.get("level"))
             if level and level.lower() not in RAG_LEVELS:
                 level = None  # ignore an unknown RAG value rather than storing junk
-            WizardKsbAssessment.objects.update_or_create(
-                **scope,
-                ksb_id=str(ksb_id),
-                defaults={
-                    "level": level.lower() if level else None,
-                    "score": LEVEL_SCORES.get(level.lower()) if level else None,
-                    "note": _s(a.get("note")),
-                    "action_text": _s(plan.get("text")),
-                    "action": _s(plan.get("action")),
-                    "goal": _s(plan.get("goal")),
-                    "due_date": _date(plan.get("dueDate")),
-                    "evidence_files": _list(a.get("evidenceFiles")),
-                },
-            )
-            seen.append(str(ksb_id))
+            key = str(ksb_id)
+            values = {
+                'level': level.lower() if level else None,
+                'score': LEVEL_SCORES.get(level.lower()) if level else None,
+                'note': _s(a.get('note')),
+                'action_text': _s(plan.get('text')),
+                'action': _s(plan.get('action')),
+                'goal': _s(plan.get('goal')),
+                'due_date': _date(plan.get('dueDate')),
+                'evidence_files': _list(a.get('evidenceFiles')),
+            }
+            row = existing.get(key)
+            if row is None:
+                WizardKsbAssessment.objects.update_or_create(**scope, ksb_id=key, defaults=values)
+            else:
+                for field, value in values.items():
+                    setattr(row, field, value)
+                # Match update_or_create's auto-field writes. Calling save
+                # keeps before/after auditing and all other save receivers.
+                row.save(using=row._state.db, update_fields=[*values, 'created_at', 'updated_at'])
+            seen.append(key)
         # Drop assessments the learner has since cleared.
         WizardKsbAssessment.objects.filter(**scope).exclude(ksb_id__in=seen).delete()
 

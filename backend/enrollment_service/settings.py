@@ -7,11 +7,13 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Preserve process environment precedence and load only this service's .env.
-for raw in (BASE_DIR / '.env').read_text(encoding='utf-8-sig').splitlines() if (BASE_DIR / '.env').exists() else []:
-    line = raw.strip()
-    if line and not line.startswith('#') and '=' in line:
-        key, value = line.split('=', 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+env_file = BASE_DIR / '.env'
+if os.environ.get('ENROLMENT_SKIP_LOCAL_ENV') != '1' and env_file.exists():
+    for raw in env_file.read_text(encoding='utf-8-sig').splitlines():
+        line = raw.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 database_url = os.environ.get('DATABASE_URL', '')
 if not database_url:

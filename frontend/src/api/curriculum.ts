@@ -4,7 +4,7 @@
 // Django backend.
 // ============================================================================
 
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, type CacheGeneration } from './cachedRequest';
 
 const BASE = '/learner_api/curriculum';
 
@@ -86,8 +86,9 @@ export async function fetchKsbProfile(programme: string): Promise<KsbProfileResp
  * answers had arrived, which put it third in a chain of round-trips and left the
  * Skills Radar with no rows until it landed.
  */
-export function primeKsbProfile(programme: string, data: KsbProfileResponse): void {
-  ksbProfileResource.prime(programme, data);
+export const captureKsbProfile = () => ksbProfileResource.capture();
+export function primeKsbProfile(programme: string, data: KsbProfileResponse, generation: CacheGeneration): void {
+  ksbProfileResource.prime(programme, data, generation);
 }
 
 /**

@@ -78,6 +78,7 @@ it('restores existing flat-layout ratings/notes/evidence/action plans under Proj
   const answer: KsbAssessment = { ksbId: 'st0310-v1-5-S14', level: 'expert', note: 'Previous flat-layout note', evidenceFiles: ['old-apm.pdf'], actionPlan: { text: 'Keep plan' } };
   render(<Harness saved={{ [answer.ksbId]: answer, historical: { ...answer, ksbId: 'historical' } }} />);
   expect(within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getByText('Project Management Professional')).toBeVisible();
+  await userEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(screen.getByText('S14 Identify and monitor project risks and issues; and plan and implement responses to them.')).toBeVisible();
   expect(screen.getByText('1 of 62')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Edit S14' }));

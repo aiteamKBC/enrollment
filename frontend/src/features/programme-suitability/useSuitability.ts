@@ -22,8 +22,9 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
   const [continueToken, setContinueToken] = useState(0);
   const state = snapshot.key === key ? snapshot.state : null;
   const accept = useCallback((saved: AssessmentState) => {
-    primeAssessment(kind, learnerId, version, saved);
+    if (primeAssessment(kind, learnerId, version, saved) === false) return false;
     setSnapshot({ key, state: saved }); setError('');
+    return true;
   }, [kind, learnerId, version, key]);
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -46,7 +47,7 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
     required: enabled && !legacyComplete && (state?.required ?? true), status: completion(state), selectionConfirmed: selectionConfirmed(state),
     refresh, accept, start: () => setOpen(true), close: () => setOpen(false),
     submitted: accept,
-    continued: (saved: AssessmentState) => { accept(saved); if (selectionConfirmed(saved)) { setOpen(false); setContinueToken((n) => n + 1); } },
+    continued: (saved: AssessmentState) => { if (accept(saved) && selectionConfirmed(saved)) { setOpen(false); setContinueToken((n) => n + 1); } },
   }), [state, loading, error, open, continueToken, enabled, legacyComplete, refresh, accept]);
 }
 

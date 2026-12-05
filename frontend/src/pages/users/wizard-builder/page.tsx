@@ -1,3 +1,4 @@
+import { FormWorkspaceSkeleton, LoadingPlaceholder } from '@/components/feature/Skeletons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { SuitabilityAdmin } from '@/features/programme-suitability/SuitabilityAdmin';
@@ -325,15 +326,16 @@ export default function WizardBuilderPage() {
         </div>
         {version !== defaultVersion && <p className="text-[12px] text-foreground-600">You are editing a copy of an earlier or targeted version. Use Create targeted version to save it as a new named version.</p>}
 
-        {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line mr-2 animate-spin" />Loading the wizard…</p>}
+        {loading && (layout ? <p role="status" className="text-[13px] text-foreground-500">Loading the selected wizard version…</p> :
+          <LoadingPlaceholder label="Loading the wizard…"><FormWorkspaceSkeleton railClassName="lg:w-72" /></LoadingPlaceholder>)}
         {!loading && loadError && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
             <AppIcon className="ri-error-warning-line mr-1.5" />{loadError}
             <button type="button" className={`${btnSecondary} ml-3`} onClick={() => setReloadToken((n) => n + 1)}><AppIcon className="ri-refresh-line" />Retry</button>
           </div>
         )}
 
-        {!loading && !loadError && layout && (
+        {!loadError && layout && (
           <>
             <p className="wb-publication text-[12px] text-foreground-500" aria-live="polite">
               {dirty ? (
@@ -345,7 +347,7 @@ export default function WizardBuilderPage() {
               )}
             </p>
             <p className="wb-pinning-note text-[12px] text-foreground-500">Unsubmitted learners use the latest global version until the successful step change that takes them to Skills Radar, which pins their version. Admins can assign a different published version to unsubmitted learners.</p>
-            <div className="wb-workspace flex flex-col gap-4 lg:flex-row lg:items-start">
+            <div aria-busy={loading} inert={loading || undefined} className="wb-workspace flex flex-col gap-4 lg:flex-row lg:items-start">
               <StepList
                 layout={layout}
                 selected={selected}

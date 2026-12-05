@@ -7,6 +7,7 @@ import SkillsRadar from '@/pages/users/wizard/steps/SkillsRadar';
 import { BUILTIN_ITEMS } from '@/pages/users/wizard/layout/registry';
 import type { EnrolmentBoard, KsbAssessment, WizardDraft } from '@/pages/users/types';
 import { confirmedMm, mmModules, mmProfile } from './mmRadarFixtures';
+import { expectQuestionsAcrossCategories } from './radarCategoryAssertions';
 
 const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), profile: vi.fn(), modules: vi.fn(), impact: vi.fn() }));
 vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: api.read, peekExtendedIlr: () => undefined, saveExtendedIlr: api.write }));
@@ -47,7 +48,7 @@ it('uses confirmed MM with a stale board and filters categories without changing
   expect(latest.draft.skillsRadar.assessments[answer.ksbId]).toEqual(answer);
   const calls = api.profile.mock.calls.length;
   expect(screen.queryByRole('searchbox')).toBeNull();
-  expect(within(screen.getByRole('table', { name: 'Skills assessments' })).getAllByRole('row')).toHaveLength(43);
+  expectQuestionsAcrossCategories(mmProfile.map(({ codes }) => codes[0]));
   expect(api.profile).toHaveBeenCalledTimes(calls);
   expect(api.write).not.toHaveBeenCalled();
   expect(BUILTIN_ITEMS['block.skillsRadar'].missing!(latest.draft, true)).toEqual(['41 competencies not yet rated']);

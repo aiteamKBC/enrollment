@@ -1,3 +1,4 @@
+import { FormSkeleton, FormWorkspaceSkeleton, LoadingPlaceholder } from '@/components/feature/Skeletons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
@@ -257,9 +258,14 @@ export default function EligibilityBuilderPage() {
             </div>
         </div>
 
-        {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line mr-2 inline animate-spin" />Loading the eligibility form…</p>}
+        {loading && <LoadingPlaceholder label="Loading the eligibility form…">
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-foreground-200 bg-background-50 p-4"><FormSkeleton fields={1} columns={1} /></div>
+            <FormWorkspaceSkeleton railClassName="lg:w-72" />
+          </div>
+        </LoadingPlaceholder>}
         {!loading && loadError && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
             <AppIcon className="ri-error-warning-line mr-1.5 inline" />{loadError}
             <button type="button" className={`${btnSecondary} ml-3`} onClick={() => setReloadToken((n) => n + 1)}><AppIcon className="ri-refresh-line" />Retry</button>
           </div>

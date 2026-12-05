@@ -1,7 +1,7 @@
 import type { LearnerKind } from './learnerDetail';
 import type { PlanReview, PlanModule } from './trainingPlanDashboard';
 import type { DisplayTimelineModule } from '@/pages/learner/training-plan-timeline/model';
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, currentCacheAccountGeneration, staleCacheResponse } from './cachedRequest';
 import { peekLearnerJson, readLearnerJson, subscribeLearnerReadInvalidation, withCallerSignal } from './learnerRead';
 
 export type TrainingModule = DisplayTimelineModule;
@@ -49,14 +49,17 @@ const validTraining = (data: DashboardTrainingPayload | undefined) => !!data?.ti
 export const dashboardTraining = {
   read: async (kind: LearnerKind, id: string, signal?: AbortSignal, fresh = false, subject = '', month = '', programmeStartDate = '', programmeEndDate = '') => {
     const requestGeneration = generation;
+    const account = currentCacheAccountGeneration();
+    const detailGeneration = details.capture();
     const url = trainingPath(kind, id, subject, month, programmeStartDate, programmeEndDate);
     const data = await readLearnerJson<DashboardTrainingPayload>(url, { signal, revalidate: fresh, ttlMs: 30_000 });
+    if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
     if (!validTraining(data)) {
       throw new Error('Could not load your training dashboard. Please try again.');
     }
     if (data.selectedModule && requestGeneration === generation && !signal?.aborted
       && peekLearnerJson<DashboardTrainingPayload>(url) === data) {
-      details.prime(key(kind, id, data.selectedModule.id), data.selectedModule);
+      details.prime(key(kind, id, data.selectedModule.id), data.selectedModule, detailGeneration);
     }
     return data;
   },

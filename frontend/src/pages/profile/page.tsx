@@ -1,3 +1,4 @@
+import { FormSkeleton, LoadingPlaceholder, SkeletonBlock } from '@/components/feature/Skeletons';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight, KeyRound, LoaderCircle, ShieldCheck, Signature, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -34,7 +35,21 @@ function BackToSettings() {
 }
 
 function LoadingPanel() {
-  return <div className={styles.loadingPanel}><LoaderCircle className={styles.spinner} size={22} aria-hidden="true" /><p>Loading your account settings…</p></div>;
+  return <main className={styles.page}>
+    <BackToSettings />
+    <LoadingPlaceholder label="Loading your account settings…">
+      <div className="space-y-5">
+        <div className={styles.profileSummary}>
+          <SkeletonBlock className={styles.largeAvatar} />
+          <div className="space-y-2"><SkeletonBlock className="h-6 w-40" /><SkeletonBlock className="h-3 w-32" /></div>
+        </div>
+        {[4, 3, 6].map(fields => <div key={fields} className={styles.settingsRow}>
+          <div className="space-y-2"><SkeletonBlock className="h-4 w-24" /><SkeletonBlock className="h-3 w-40 max-w-full" /></div>
+          <div className={styles.panel}><FormSkeleton fields={fields} /></div>
+        </div>)}
+      </div>
+    </LoadingPlaceholder>
+  </main>;
 }
 
 function ErrorPanel({ error, onRetry }: { error: { message: string; status: number }; onRetry: () => void }) {
@@ -119,20 +134,21 @@ export default function ProfilePage({ view = 'home' }: { view?: AccountSettingsV
   const role = account?.role === 'learner' ? 'learner' : 'compliance';
   const nav = roleNavMap[role] || roleNavMap.compliance;
   const copy = viewCopy[view];
-  const [data, setData] = useState<LearnerAccountSettings | null>(null);
+  const [loaded, setLoaded] = useState<{ learnerId: number; data: LearnerAccountSettings } | null>(null);
   const [loading, setLoading] = useState(view === 'about');
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
   const requestId = useRef(0);
   const learnerId = isLearner ? account?.subjectId : null;
+  const data = loaded?.learnerId === learnerId ? loaded?.data : undefined;
   const load = useCallback(() => {
     if (!learnerId || view !== 'about') return;
     const currentRequest = ++requestId.current;
-    setData(null); setLoading(true); setError(null);
+    setLoaded(null); setLoading(true); setError(null);
     fetchAccountSettings(learnerId)
-      .then((next) => { if (currentRequest === requestId.current) setData(next); })
+      .then((next) => { if (currentRequest === requestId.current) setLoaded({ learnerId, data: next }); })
       .catch((reason) => { if (currentRequest === requestId.current) setError({ message: reason instanceof AccountSettingsApiError ? reason.message : 'Your account settings could not be loaded. Please try again.', status: reason instanceof AccountSettingsApiError ? reason.status : 0 }); })
       .finally(() => { if (currentRequest === requestId.current) setLoading(false); });
   }, [learnerId, view]);
   useEffect(() => { load(); return () => { requestId.current += 1; }; }, [load]);
-  return <WorkspaceShell role={role} roleLabel={nav.label} navItems={nav.items} pageTitle={isLearner ? copy.title : 'My profile'} pageSubtitle={isLearner ? copy.subtitle : 'Your signed-in account'}>{!isLearner ? <GenericAccount /> : view === 'home' ? <SettingsHome /> : view === 'about' ? (loading ? <LoadingPanel /> : error ? <ErrorPanel error={error} onRetry={load} /> : data ? <AboutYou data={data} /> : null) : view === 'signature' ? <main className={styles.page}><BackToSettings /><SignatureSettings accountKey={`${account.subjectType}:${account.subjectId}`} /></main> : <SecuritySettings email={account.email} />}</WorkspaceShell>;
+  return <WorkspaceShell role={role} roleLabel={nav.label} navItems={nav.items} pageTitle={isLearner ? copy.title : 'My profile'} pageSubtitle={isLearner ? copy.subtitle : 'Your signed-in account'}>{!isLearner ? <GenericAccount /> : view === 'home' ? <SettingsHome /> : view === 'about' ? (loading ? <LoadingPanel /> : error ? <ErrorPanel error={error} onRetry={load} /> : data ? <AboutYou data={data} /> : <LoadingPanel />) : view === 'signature' ? <main className={styles.page}><BackToSettings /><SignatureSettings accountKey={`${account.subjectType}:${account.subjectId}`} /></main> : <SecuritySettings email={account.email} />}</WorkspaceShell>;
 }

@@ -406,8 +406,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
           </div>
         </div>
       ) : (
-        <DataPanel loading={listing.loading} error={listing.error} onRetry={refresh}
-          skeleton={<p role="status" className="text-sm text-foreground-600">Loading programmes…</p>}>{null}</DataPanel>
+        <DataPanel loading={listing.loading} loadingLabel="Loading programmes…" error={listing.error} onRetry={refresh}>{null}</DataPanel>
       )}
     </section> :
     <div className="mx-auto max-w-screen-2xl space-y-4">
@@ -489,8 +488,10 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
             <button type="button" className={action} onClick={() => editRecord({ resource: 'groups' })}>Add group</button>
             <button type="button" className={action} onClick={() => editRecord({ resource: 'deliveries' })}>Add module</button>
           </div>}
-          <DataPanel loading={listing.loading} error={listing.error} onRetry={refresh}>
-            {emptyCatalogue ? <section className={`${surface} flex flex-col items-center space-y-3 px-4 py-9 text-center sm:py-12`}>
+          {listing.loading && <p role="status" className="text-sm text-foreground-600">Refreshing programmes…</p>}
+          <DataPanel loading={listing.loading && !listing.data} error={listing.error} onRetry={refresh}>
+            <div aria-busy={listing.loading} inert={listing.loading || undefined}>
+            {!allProgrammes.length ? <section className={`${surface} flex flex-col items-center space-y-3 px-4 py-9 text-center sm:py-12`}>
               <span className="grid size-11 place-items-center rounded-lg bg-primary-50 text-primary-700"><BookOpen size={21} aria-hidden /></span>
               <h2 className="font-semibold">No programmes to show</h2>
               <p className="max-w-md text-sm text-foreground-600">Add a programme to set its costs, then create cohorts and schedule delivery.</p>
@@ -508,9 +509,11 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
             }))} empty={query.trim() ? 'No programmes match your search.' : 'No programmes match this status.'}
               clearLabel={statusFilter === 'all' ? 'Clear search' : 'Clear filters'}
               onClearSearch={query.trim() || statusFilter !== 'all' ? () => { setQuery(''); setStatusFilter('all'); } : undefined} />}
+            </div>
           </DataPanel>
-        </> : <DataPanel loading={detailRequest.loading} error={detailRequest.error} onRetry={refresh}>
-          {programme && detail && <div className="space-y-4">
+        </> : <DataPanel loading={detailRequest.loading && !detail} loadingLabel="Loading programme details…" error={detailRequest.error} onRetry={refresh}>
+          {detailRequest.loading && <p role="status" className="mb-2 text-sm text-foreground-600">Refreshing programme details…</p>}
+          {programme && detail && <div className="space-y-4" aria-busy={detailRequest.loading} inert={detailRequest.loading || undefined}>
             {!cohort && !template && <div className={`${surface} space-y-3 px-4 pt-4 sm:px-5 sm:pt-5`}>
               <Heading title={programme.name} description={<><span translate="no">{programme.code}</span> · Level {programme.level} · <StateBadge value={programme.status} />{programme.source_system !== 'manual' && ` · ${programme.source_system} (read-only)`}</>}
                 actions={!programmeLocked && <div className="flex flex-wrap items-center gap-2">

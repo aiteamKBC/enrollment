@@ -22,6 +22,7 @@ is exempted because these are JSON endpoints; cross-site protection is the
 """
 from django.db import DatabaseError, transaction
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 
@@ -237,6 +238,7 @@ def _resync_group_names(org):
 
 
 @csrf_exempt
+@never_cache
 @staff_only()  # A4: employer directory (PII) — staff/admin only, reads too.
 def employers(request):
     """Employer profiles — enrolment."Employers".

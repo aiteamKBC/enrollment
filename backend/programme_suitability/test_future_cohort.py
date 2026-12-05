@@ -13,6 +13,9 @@ from .programme_assignment import automatic_cohort_window
 
 class FutureCohortTests(SimpleTestCase):
     def setUp(self):
+        # These cases exercise pinned publications. A live-reader setting left
+        # by another suite must not switch them to the LMS adapter.
+        self.enterContext(patch('programme_suitability.lms_placement.enabled', return_value=False))
         self.row = SimpleNamespace(learner_id=2001, learner_kind='apprenticeship',
                                    selected_programme='ME_L4', modules_configuration_version=31)
         self.layout = {'programmeStructure': {'programmes': [{

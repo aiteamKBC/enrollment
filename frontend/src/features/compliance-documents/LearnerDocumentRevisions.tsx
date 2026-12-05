@@ -1,5 +1,5 @@
 import { DocumentSignatureTarget } from '@/features/pending-signatures/DocumentSignatureTarget';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
@@ -7,12 +7,13 @@ import { Modal } from '@/pages/users/components/Modal';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import { SignaturePad } from '@/pages/users/wizard/steps/SignaturePad';
 import { DocumentPreview } from './DocumentPreview';
-import { LearnerRevisionEditor } from './LearnerRevisionEditor';
 import { DeleteDraftDialog, deleteDraftClass } from './DeleteDraftDialog';
 import { previewPdf } from './previewPdf';
 import * as api from './revisionApi';
 import type { DocumentKey, PreviewResponse } from './types';
 import type { DocumentHistoryControl } from './DocumentHistory';
+
+const LearnerRevisionEditor = lazy(() => import('./LearnerRevisionEditor').then(module => ({ default: module.LearnerRevisionEditor })));
 
 const templateLabel = (number: number) => number > 0 ? `Template V${number}.0` : 'Original application template';
 
@@ -77,7 +78,9 @@ export function LearnerDocumentRevisions({ learnerId, documentKey, sourceId, his
     </article></DocumentSignatureTarget>)}
     </>}
     </div>
-    {editor && <LearnerRevisionEditor learnerId={learnerId} initial={editor} onChanged={() => void load()} onClose={() => setEditor(null)} />}
+    {editor && <Suspense fallback={<Modal title="Document revision" onClose={() => setEditor(null)}><p role="status">Loading editor…</p></Modal>}>
+      <LearnerRevisionEditor learnerId={learnerId} initial={editor} onChanged={() => void load()} onClose={() => setEditor(null)} />
+    </Suspense>}
     {preview && <DocumentPreview showDiagnostics={admin} value={preview} onClose={() => showPreview(null)} />}
     {signing && <Modal title={`Sign Revision R${signing.revision.number}`} onClose={() => setSigning(null)} footer={<button className={btnSecondary} onClick={() => setSigning(null)}>Close</button>}><p className="mb-3 text-sm">Read this revision before signing. Your signature applies to this revised content.</p><button className={`${btnSecondary} mb-3`} onClick={() => open(signing.revision)}>View revised document</button><SignaturePad onCancel={() => setSigning(null)} onCommit={async (signature) => { await api.signRevision(learnerId, signing.revision.id, signing.party, auth.user?.fullName || '', signature); await load(); setSigning(null); }} /></Modal>}
     {history && <Modal title="Document revision history" dismissible={!discarding} onClose={() => showHistory(false)} footer={<button className={btnSecondary} disabled={Boolean(discarding)} onClick={() => showHistory(false)}>Close history</button>}><div className="space-y-3">{filtered.map((r) => <article key={r.id} className="rounded-lg border p-3 text-sm"><p className="font-semibold">{templateLabel(r.templateVersionNumber)} / Revision R{r.number} · {r.status}</p><p>{r.createdBy} · {new Date(r.createdAt).toLocaleString('en-GB')}</p><p className="whitespace-pre-wrap">{r.reason}</p><p>Signature method: {r.signatureMethod || 'Not selected'}</p>{Object.entries(r.provenance).map(([party, v]) => <p key={party}>Historical {party} signature: {v.name}, {v.signedAt}, from R{v.sourceRevision}. No new approval of revised wording.</p>)}<p className="break-all text-xs">Checksum: {r.checksum}</p><div className="mt-2 flex flex-wrap gap-2"><button className={btnSecondary} disabled={busy} onClick={() => open(r)}>View</button><button className={btnSecondary} disabled={busy} onClick={() => download(r)}>Download</button>{adminActions(r)}</div></article>)}</div></Modal>}

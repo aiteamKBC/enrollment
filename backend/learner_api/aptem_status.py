@@ -8,15 +8,21 @@ from django.db.models import TextField
 from django.db.models.expressions import RawSQL
 
 
+LOOKUP_ID_SQL = '''CASE
+    WHEN btrim("enrolment"."Created_users".aptem_id::text) ~ '^[0-9]{1,19}$'
+    THEN CASE
+        WHEN btrim("enrolment"."Created_users".aptem_id::text)::numeric <= 9223372036854775807
+        THEN btrim("enrolment"."Created_users".aptem_id::text)::bigint
+    END
+END'''
+
+
 def with_aptem_status(queryset):
     # This projection keeps the directory to one query, without loading plans
     # or fetching an external status separately for each learner.
-    return queryset.annotate(_aptem_programme_status=RawSQL('''(
+    return queryset.annotate(_aptem_programme_status=RawSQL(f'''(
         SELECT a."Program-Status" FROM enrollment_reference.aptem_status a
-        WHERE a."ID"::numeric = CASE
-            WHEN btrim("enrolment"."Created_users".aptem_id::text) ~ '^[0-9]{1,19}$'
-            THEN btrim("enrolment"."Created_users".aptem_id::text)::numeric
-            ELSE NULL END
+        WHERE a."ID" = {LOOKUP_ID_SQL}
         LIMIT 1
     )''', [], output_field=TextField()))
 

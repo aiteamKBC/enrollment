@@ -100,5 +100,5 @@ class Command(BaseCommand):
         from ... import document_tables
 
         document_tables._READY = False
-        ensure_enrolment_documents_table()
+        ensure_enrolment_documents_table(force=True)
         document_tables._READY = False

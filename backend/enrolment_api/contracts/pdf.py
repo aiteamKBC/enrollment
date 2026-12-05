@@ -35,17 +35,18 @@ def validate_signature(data_url):
         raw = base64.b64decode(data_url.split(',', 1)[1], validate=True)
         if not raw.startswith(b'\x89PNG\r\n\x1a\n') or len(raw) > 300000:
             raise ValueError('Invalid PNG bytes')
-        image = Image.open(BytesIO(raw))
-        image.verify()
-        layer = Image.open(BytesIO(raw)).convert('RGBA')
+        with Image.open(BytesIO(raw)) as image:
+            if not (40 <= image.width <= 2400 and 20 <= image.height <= 1000):
+                raise ValueError('Invalid dimensions')
+            image.verify()
+        with Image.open(BytesIO(raw)) as image:
+            layer = image.convert('RGBA')
         image = Image.new('RGBA', layer.size, 'white')
         image.alpha_composite(layer)
         image = image.convert('RGB')
-        if not (40 <= image.width <= 2400 and 20 <= image.height <= 1000):
-            raise ValueError('Invalid dimensions')
         if ImageChops.difference(image, Image.new('RGB', image.size, 'white')).getbbox() is None:
             raise ValueError('Empty mark')
-    except (ValueError, OSError, TypeError) as exc:
+    except (ValueError, OSError, TypeError, Image.DecompressionBombError) as exc:
         raise ContractConflict('Signature image is invalid or blank.') from exc
     return raw
 

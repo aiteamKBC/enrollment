@@ -21,7 +21,7 @@ import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import SignReviewModal from './SignReviewModal';
 import { downloadReviewPdf } from './reviewDocument';
 import { REVIEW_QUESTION_LABELS } from './questions';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { LoadingPlaceholder, RowsSkeleton } from '@/components/feature/Skeletons';
 import { ArrowRight, CalendarDays, CircleCheck, FileText, HeartPulse, LockKeyhole, ShieldCheck, ShieldUser } from 'lucide-react';
 import { ReviewsBanner, ReviewStatusSummary } from './ReviewsPresentation';
 import styles from './reviews.module.css';
@@ -170,8 +170,12 @@ function ReviewCard({ review, onChanged }: { review: OnboardingReviewSlot; onCha
  * learner then completes and signs it here.
  */
 export default function OnboardingReviewsPage() {
-  const signatureTarget = new URLSearchParams(useLocation().search).get('signature');
   const { kind, id } = useMyLearner();
+  return <OnboardingReviews key={`${kind}:${id}`} kind={kind} id={id} />;
+}
+
+function OnboardingReviews({ kind, id }: Pick<ReturnType<typeof useMyLearner>, 'kind' | 'id'>) {
+  const signatureTarget = new URLSearchParams(useLocation().search).get('signature');
   const isCommercial = kind === 'commercial';
   const navigate = useNavigate();
   // Locked until the enrolment is submitted; the sidebar item is locked too, so
@@ -269,30 +273,31 @@ export default function OnboardingReviewsPage() {
     >
       <main className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${styles.page}`}>
         <ReviewsBanner completed={completedCount} total={total} />
-        {!loading && !error && data && <ReviewStatusSummary reviews={data.reviews} />}
+        {!error && data && <ReviewStatusSummary reviews={data.reviews} />}
 
-        {loading && (
-          <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
-            <RowsSkeleton rows={4} />
-          </div>
+        {loading && data && <p role="status" className="text-sm text-foreground-600">Refreshing reviews…</p>}
+        {loading && !data && (
+          <LoadingPlaceholder label="Loading reviews…">
+            <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5"><RowsSkeleton rows={4} /></div>
+          </LoadingPlaceholder>
         )}
 
         {!loading && error && (
-          <div className="py-16 text-center text-[13px]">
+          <div className="py-16 text-center text-[13px]" role="alert">
             <p className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>
             <button className={btnSecondary} onClick={load}><i className="ri-refresh-line" />Retry</button>
           </div>
         )}
 
-        {!loading && !error && data && (
-          <div className={styles.reviewList}>
+        {!error && data && (
+          <div className={styles.reviewList} aria-busy={loading} inert={loading || undefined}>
             {data.reviews.map((review) => (
               <ReviewCard key={review.type} review={review} onChanged={load} />
             ))}
           </div>
         )}
 
-        {!loading && !error && data?.allCompleted && (
+        {!error && data?.allCompleted && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-start gap-3">
             <span className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
               <i className="ri-check-double-line" />

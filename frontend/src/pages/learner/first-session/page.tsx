@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { LoadingPlaceholder, RowsSkeleton } from '@/components/feature/Skeletons';
 import { Booking, Waiting } from '@/components/feature/FirstSessionGate';
 import { roleNavMap } from '@/mocks/navigation';
 import { useMyLearner } from '@/hooks/useMyLearner';
@@ -54,7 +54,7 @@ export default function LearnerFirstSessionPage() {
               <button className={`${btnSecondary} mt-4`} onClick={load}><i className="ri-refresh-line" aria-hidden="true" />Retry</button>
             </div>
           ) : !state ? (
-            <RowsSkeleton rows={3} />
+            <LoadingPlaceholder label="Loading first learning session…"><RowsSkeleton rows={3} /></LoadingPlaceholder>
           ) : !canBook ? (
             <LockedSessionPanel key={`${kind}:${id}`} learnerId={id} onCompliance={() => navigate('/learner/compliance-documents')} />
           ) : state.booked ? (

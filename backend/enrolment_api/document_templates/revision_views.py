@@ -133,16 +133,25 @@ def preview_revision(request, pk, identifier):
 @gate
 def finalize_revision(request, pk, identifier):
     if request.method != 'POST': return error('Method not allowed.', 405)
+    from . import pdf_artifacts as pdf
     data = body(request)
+    revision = document_revision(request, pk, identifier)
+    if revision is None: return error('Not found.', 404)
+    try: token = signing.loads(data.get('previewToken', ''), salt=SALT, max_age=86400)
+    except (signing.BadSignature, TypeError): raise TemplateError('Preview the saved revision before finalizing it.')
+    if token != [str(revision.pk), revision.edit_version, revision.checksum]: raise TemplateError('This revision changed elsewhere. Save and preview it again.')
+    # A kept-signature revision renders from the pinned draft. A fresh-signature
+    # revision still creates and serializes its signing envelope in finalize.
+    candidate = pdf.prepare_revision_pdf(revision) if revision.state == 'draft' and revision.signature_method == 'keep' else None
     with transaction.atomic(using=service.database()):
         revision = document_revision(request, pk, identifier, lock=True)
         if revision is None: return error('Not found.', 404)
-        try: token = signing.loads(data.get('previewToken', ''), salt=SALT, max_age=86400)
-        except (signing.BadSignature, TypeError): raise TemplateError('Preview the saved revision before finalizing it.')
         if token != [str(revision.pk), revision.edit_version, revision.checksum]: raise TemplateError('This revision changed elsewhere. Save and preview it again.')
         revisions.finalize(revision, service.actor(request))
-        from .pdf_artifacts import store_revision
-        store_revision(revision)
+        if candidate is not None:
+            pdf.commit_revision_pdf(revision, candidate)
+        else:
+            pdf.store_revision(revision)
         return response({'revision': revisions.summary(revision), 'preview': revisions.preview_response(revision)})
 
 

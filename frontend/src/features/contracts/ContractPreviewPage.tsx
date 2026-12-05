@@ -141,6 +141,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCount = useRef(0);
+  const mounted = useRef(false);
   const saveInFlight = useRef<Promise<ContractDraft | null> | null>(null);
   const [validation, setValidation] = useState<string[]>([]);
   const [correctionField, setCorrectionField] = useState<string | null>(null);
@@ -176,9 +177,13 @@ export function ContractFormPage({ live, scenario, createApi }: {
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
-  useEffect(() => () => {
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    if (retryTimer.current) clearTimeout(retryTimer.current);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (autoTimer.current) clearTimeout(autoTimer.current);
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
   }, []);
 
   const legalApproved = draft?.legal.status === 'approved';
@@ -278,12 +283,14 @@ export function ContractFormPage({ live, scenario, createApi }: {
       next.line_manager.name = `${next.line_manager.first_name || ''} ${next.line_manager.surname || ''}`.trim();
     }
     answersRef.current = next; setAnswers(next); editSerial.current += 1;
+    retryCount.current = 0;
     autoDelay.current = ['bool', 'date', 'select', 'radio'].includes(field.kind) || field.key === 'agreement_type' ? 0 : 1000;
     setSaveStatus('saving'); setValidation([]); setNotice('');
   };
   const updateProgress = (next: ContractProgress, delay = 0) => {
     if (draftRef.current?.document || revisionConflict) return;
     progressRef.current = next; setProgress(next); editSerial.current += 1;
+    retryCount.current = 0;
     autoDelay.current = delay; setSaveStatus('saving');
   };
   const save = async (): Promise<ContractDraft | null> => {
@@ -312,14 +319,14 @@ export function ContractFormPage({ live, scenario, createApi }: {
         return saved;
       } catch (cause) {
         if (cause instanceof ContractAccessError && cause.code === 'revision_conflict') setRevisionConflict(true);
-        retryable = !(cause instanceof ContractAccessError && ['revision_conflict', 'session_expired'].includes(cause.code));
+        retryable = !(cause instanceof ContractAccessError);
         handleError(cause); setSaveStatus('unable'); return null;
       }
     })();
     saveInFlight.current = task;
     const result = await task;
     if (saveInFlight.current === task) saveInFlight.current = null;
-    if (!result && retryable) {
+    if (!result && retryable && mounted.current && retryCount.current < 3) {
       retryCount.current += 1;
       retryTimer.current = setTimeout(() => { void save(); }, Math.min(1000 * 2 ** retryCount.current, 30000));
     }
@@ -418,7 +425,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
       <div className="contract-heading"><div><span className="contract-eyebrow">{draft?.document ? 'EMPLOYER AGREEMENT · ISSUED FOR SIGNATURE' : 'EMPLOYER AGREEMENT · DRAFT'}</span><h1>Contract of Services</h1><p>{draft?.document ? 'Review the exact issued PDF and its version before signing.' : 'Editable answers and correction drafts save automatically. You can also use Save & Exit.'}</p></div>
         <div className="contract-heading-controls"><div className="contract-heading-status"><span className="contract-status-dot" /> {draft?.document ? 'Issued' : 'Draft'} · Revision {draft?.revision}</div>
           {!draft?.document ? <div className="contract-save-status" role="status" aria-live="polite">{saveStatus === 'unable' ? 'Unable to save' : dirty || saveStatus === 'saving' ? 'Saving' : 'All changes saved'}
-            {saveStatus === 'unable' && !revisionConflict ? <button type="button" className="contract-link-button" onClick={() => void save()}>Retry save</button> : null}</div> : null}
+            {saveStatus === 'unable' && !revisionConflict ? <button type="button" className="contract-link-button" onClick={() => { retryCount.current = 0; void save(); }}>Retry save</button> : null}</div> : null}
           {previewEnabled ? <button type="button" className="contract-link-button" onClick={() => { api.expireSession?.(); setDraft(null); setAnswers({}); setMode('resume'); setNotice('Your saved answers remain available after email re-verification.'); }}>Simulate session expiry</button> : null}</div></div>
       <div className="contract-layout"><aside className="contract-sidebar" aria-label="Contract sections"><p className="contract-sidebar-title">YOUR PROGRESS</p>
         <ol>{[...layout.map(section => ({ key: section.key, short: steps[sectionKeys.indexOf(section.key as typeof sectionKeys[number])]?.short || section.title })), { key: 'review', short: 'Review' }].map((item, index) => <li key={item.key}><button type="button" className={step === index ? 'active' : ''} disabled={index > maxReached || Boolean(draft?.document && index !== reviewStep) || revisionConflict} onClick={() => void goToSection(index)}><span className="contract-step-number">{index < maxReached && index < reviewStep && draft && validationForStep(index, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout).length === 0 ? <Check size={15} /> : String(index + 1).padStart(2, '0')}</span><span>{item.short}</span></button></li>)}</ol>

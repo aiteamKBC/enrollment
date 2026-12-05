@@ -1,4 +1,5 @@
 import type { UserListRow } from '@/pages/users/types';
+import { invalidateDirectoryAfter } from './directoryInvalidation';
 
 const BASE = '/learner_api/enrolment-users';
 
@@ -38,7 +39,12 @@ async function readImportResponse(response: Response): Promise<LearnerImportResu
 }
 
 /** Validate first; only an explicit dryRun=false request creates learners. */
-export async function importEnrolmentUsers(file: File, dryRun: boolean): Promise<LearnerImportResult> {
+export function importEnrolmentUsers(file: File, dryRun: boolean): Promise<LearnerImportResult> {
+  const write = sendImport(file, dryRun);
+  return dryRun ? write : invalidateDirectoryAfter(write);
+}
+
+async function sendImport(file: File, dryRun: boolean): Promise<LearnerImportResult> {
   const body = new FormData();
   body.append('file', file);
   body.append('dryRun', String(dryRun));

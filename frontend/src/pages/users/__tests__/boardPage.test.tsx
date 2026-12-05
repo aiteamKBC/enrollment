@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { EnrolmentBoard, FsBlock } from '../types';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { fetchCoachOptions } from '@/api/staffUsers';
@@ -138,6 +138,25 @@ function renderBoard(path = '/users/20') {
 }
 
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
+
+it('ignores a delayed board response when switching learner records', async () => {
+  let finishOld!: (board: EnrolmentBoard) => void;
+  const old = new Promise<EnrolmentBoard>(resolve => { finishOld = resolve; });
+  api.fetchEnrolmentBoard.mockReturnValueOnce(old).mockResolvedValueOnce(makeBoard({
+    user: { ...makeBoard().user, id: '21', name: 'Current learner' },
+  }));
+  render(<MemoryRouter initialEntries={['/users/20']}>
+    <Link to="/users/21">Open current learner</Link>
+    <Routes><Route path="/users/:userId" element={<BoardPage />} /></Routes>
+  </MemoryRouter>);
+  const signal = api.fetchEnrolmentBoard.mock.calls[0][1];
+  fireEvent.click(screen.getByRole('link', { name: 'Open current learner' }));
+  expect(await screen.findByRole('heading', { name: 'Current learner' })).toBeVisible();
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finishOld(makeBoard()); await old; });
+  expect(screen.getByRole('heading', { name: 'Current learner' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Sam Example' })).not.toBeInTheDocument();
+});
 
 beforeAll(() => {
   (globalThis as Record<string, unknown>).AppIcon = ({ className }: { className?: string }) => <i className={className} />;
@@ -467,7 +486,7 @@ describe('the enrolment board', () => {
     const status = within(fs).getAllByRole('combobox', { name: 'Exemption status' })[0];
     fireEvent.change(status, { target: { value: 'EXEMPT' } });
     const file = new File(['certificate'], evidence.filename, { type: 'application/pdf' });
-    fireEvent.change(within(fs).getByLabelText('Add file'), { target: { files: [file] } });
+    fireEvent.change(await within(fs).findByLabelText('Add file'), { target: { files: [file] } });
     await waitFor(() => expect(api.uploadEvidence).toHaveBeenCalledWith('apprenticeship', '20', file, 'functional-skills:english'));
     expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();
     expect(await within(fs).findByText(evidence.filename)).toBeInTheDocument();
@@ -490,7 +509,7 @@ describe('the enrolment board', () => {
   it('has no Documents tab for a commercial learner', async () => {
     renderBoard('/users/20?source=commercial');
     await screen.findByRole('heading', { name: 'Sam Example' });
-    expect(api.fetchCommercialBoard).toHaveBeenCalledWith('20');
+    expect(api.fetchCommercialBoard).toHaveBeenCalledWith('20', expect.any(AbortSignal));
     expect(screen.queryByRole('tab', { name: /Documents/ })).not.toBeInTheDocument();
   });
 
@@ -513,7 +532,7 @@ describe('the enrolment board', () => {
       fireEvent.change(screen.getByLabelText('Signed PDF to upload'), { target: { files: [file] } });
     });
     await waitFor(() => expect(api.uploadEnrolmentDocument).toHaveBeenCalledWith(
-      'apprenticeship', '20', 'extended-ilr', file, 'signed.pdf', { signed: true, learnerName: 'Sam Example' },
+      'apprenticeship', '20', 'extended-ilr', file, 'signed.pdf', { signed: true, learnerName: 'Sam Example', source: 'external-original' },
     ));
     await waitFor(() => expect(api.fetchEnrolmentBoard).toHaveBeenCalledTimes(2));
     expect(tab(/Documents/)).toHaveAttribute('aria-selected', 'true');
@@ -756,7 +775,7 @@ describe('the enrolment board', () => {
     expect(within(panel).getByText('16')).toBeVisible();
     expect(within(panel).getByText('2027-02-01')).toBeVisible();
     expect(within(panel).getByText('2027-06-20')).toBeVisible();
-    expect(api.fetchEnrolmentBoard).toHaveBeenCalledWith('20');
+    expect(api.fetchEnrolmentBoard).toHaveBeenCalledWith('20', expect.any(AbortSignal));
     expect(within(panel).queryByRole('button')).toBeNull();
   });
 

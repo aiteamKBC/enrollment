@@ -1,3 +1,4 @@
+import { FormSkeleton, LoadingPlaceholder } from '@/components/feature/Skeletons';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { reviewReturnPath } from './navigation';
@@ -569,14 +570,14 @@ export default function ReviewFormPage() {
         </div>
 
         {loading && (
-          <p className="py-16 text-center text-[13px] text-foreground-400">
-            <i className="ri-loader-4-line animate-spin mr-2" />Loading the review…
-          </p>
+          <LoadingPlaceholder label="Loading the review…">
+            <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5"><FormSkeleton /></div>
+          </LoadingPlaceholder>
         )}
 
         {!loading && error && !data && (
           <div className="py-16 text-center text-[13px]">
-            <p className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>
+            <p role="alert" className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>
             <button className={btnSecondary} onClick={load}><i className="ri-refresh-line" />Retry</button>
           </div>
         )}

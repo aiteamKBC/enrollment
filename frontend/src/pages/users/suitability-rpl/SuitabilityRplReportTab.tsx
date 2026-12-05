@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot, Check, CheckCircle2, Clock3, Download, FileCheck2, FileSearch, History,
-  Loader2, LockKeyhole, Plus, Save, Sparkles, Trash2, UserRound,
+  LockKeyhole, Plus, Save, Sparkles, Trash2, UserRound,
 } from 'lucide-react';
+import { LoadingPlaceholder, PanelSkeleton, SkeletonBlock } from '@/components/feature/Skeletons';
 import type { LearnerKind } from '@/api/learnerDetail';
 import {
   fetchSuitabilityRplReport,
@@ -458,7 +459,19 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
     } finally { setWorking(null); }
   };
 
-  if (loading) return <div className={`${panel} flex min-h-52 items-center justify-center gap-3 p-8 text-sm text-foreground-500`}><Loader2 className="animate-spin" size={18} />Loading report evidence…</div>;
+  if (loading) return <LoadingPlaceholder label="Loading report evidence…">
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start">
+      <div className="space-y-4">
+        <div className="min-h-52 space-y-4 rounded-2xl bg-primary-950 p-5 sm:p-6">
+          <SkeletonBlock className="h-7 w-56 max-w-full" />
+          <SkeletonBlock className="h-3 w-4/5" />
+          <SkeletonBlock className="h-8 w-36 rounded-lg" />
+        </div>
+        <PanelSkeleton lines={6} />
+      </div>
+      <PanelSkeleton />
+    </div>
+  </LoadingPlaceholder>;
   const versionHistory = (
     <section className={`${panel} p-4 sm:p-5`} aria-labelledby="version-history-title">
       <div className="flex items-center gap-2"><History className="text-primary-600" size={18} /><h3 id="version-history-title" className="font-heading text-lg font-semibold text-foreground-900">Version history</h3></div>

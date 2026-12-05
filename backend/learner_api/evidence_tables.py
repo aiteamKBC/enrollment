@@ -22,16 +22,36 @@ SQL rather than Django migrations — consistent with the rest of learner_api.
           Evidence_name the original filename
           Evidence_path the approved-container blob URL
 """
-from django.db import connections
+from django.db import connections, transaction
 
 _READY = False
 
 
-def ensure_evidence_tables():
+def _mark_ready():
     global _READY
+    _READY = True
+
+
+def ensure_evidence_tables():
     if _READY:
         return
     with connections["enrolment"].cursor() as cur:
+        cur.execute(
+            '''SELECT count(*) = 3
+               AND to_regclass('"Learner"."Evidence"') IS NOT NULL
+               AND to_regclass('"Learner".idx_evidence_files_learner') IS NOT NULL
+               AND to_regclass('"Learner".idx_evidence_files_section') IS NOT NULL
+               AND to_regclass('"Learner".idx_evidence_files_status') IS NOT NULL
+               AND to_regclass('"Learner".idx_evidence_files_component_ref') IS NOT NULL
+               AND to_regclass('"Learner".idx_evidence_files_progress_entry') IS NOT NULL
+               FROM pg_attribute
+               WHERE attrelid = to_regclass('"Learner".evidence_files')
+                 AND NOT attisdropped
+                 AND attname IN ('Training_plan_details', 'component_ref', 'progress_entry_id')'''
+        )
+        if cur.fetchone()[0]:
+            transaction.on_commit(_mark_ready, using="enrolment")
+            return
         # Lifecycle table (own metadata + status). Kept in the curriculum schema
         # alongside the other app-owned Neon tables.
         cur.execute("create schema if not exists \"Learner\"")
@@ -73,7 +93,6 @@ def ensure_evidence_tables():
         )
 
         # The requested approved-evidence index in the "Learner" schema.
-        cur.execute('create schema if not exists "Learner"')
         cur.execute(
             '''
             create table if not exists "Learner"."Evidence" (
@@ -84,4 +103,4 @@ def ensure_evidence_tables():
             )
             '''
         )
-    _READY = True
+    transaction.on_commit(_mark_ready, using="enrolment")

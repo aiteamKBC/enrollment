@@ -19,11 +19,32 @@ class CvExtractionError(ValueError):
 
 def _text_pdf(data):
     from pypdf import PdfReader
-    return '\n'.join(page.extract_text() or '' for page in PdfReader(io.BytesIO(data), strict=False).pages)
+    return _bounded_text(page.extract_text() or '' for page in PdfReader(io.BytesIO(data), strict=False).pages)
 
 def _text_docx(data):
     from docx import Document
-    return '\n'.join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+    return _bounded_text(p.text for p in Document(io.BytesIO(data)).paragraphs)
+
+
+def _bounded_text(parts):
+    # Preserve the existing NUL removal and outer whitespace trimming. Stop
+    # extracting once text already seen exceeds the limit, including internal
+    # whitespace. Pending trailing whitespace need not be stored past the cap.
+    output = io.StringIO()
+    pending = ''
+    for index, part in enumerate(parts):
+        chunk = ('\n' if index else '') + part.replace('\x00', '')
+        if output.tell() == 0:
+            chunk = chunk.lstrip()
+        content = chunk.rstrip()
+        if content:
+            if output.tell() + len(pending) + len(content) > MAX_CHARS:
+                raise CvExtractionError('The CV exceeds the permitted extracted-text limit.')
+            output.write(pending)
+            output.write(content)
+            pending = ''
+        pending = (pending + chunk[len(content):])[:MAX_CHARS + 1]
+    return output.getvalue()
 
 def extract_approved_cv(kind, learner_id, item):
     """Extract one exact approved manifest item and persist a private version."""
@@ -46,27 +67,32 @@ def extract_approved_cv(kind, learner_id, item):
     except ImproperlyConfigured as exc:
         raise CvExtractionError(str(exc)) from exc
     digest = hashlib.sha256(data).hexdigest()
+    identity = {'learner_kind': kind, 'learner_id': learner_id, 'source_document_id': document_id,
+                'source_blob_hash': digest}
+    ready = SuitabilityCvExtraction.objects.filter(**identity, status=SuitabilityCvExtraction.STATUS_READY).first()
+    if ready is not None:
+        return ready
+    try:
+        text = _text_pdf(data) if filename.endswith('.pdf') else _text_docx(data)
+        status = SuitabilityCvExtraction.STATUS_READY
+        error_code = ''
+    except CvExtractionError:
+        raise
+    except Exception as exc:
+        status = SuitabilityCvExtraction.STATUS_FAILED
+        error_code = type(exc).__name__[:80]
+        text = ''
     with transaction.atomic():
         row, _ = SuitabilityCvExtraction.objects.select_for_update().get_or_create(
-            learner_kind=kind, learner_id=learner_id, source_document_id=document_id, source_blob_hash=digest,
+            **identity,
             defaults={'source_container': container, 'source_blob_name': blob_name, 'source_filename': filename,
                       'source_content_type': str(item.get('contentType') or ''), 'extractor_version': EXTRACTOR_VERSION})
         if row.status == SuitabilityCvExtraction.STATUS_READY:
             return row
-        try:
-            text = _text_pdf(data) if filename.endswith('.pdf') else _text_docx(data)
-            text = text.replace('\x00', '').strip()
-            if len(text) > MAX_CHARS:
-                raise CvExtractionError('The CV exceeds the permitted extracted-text limit.')
-            row.status = SuitabilityCvExtraction.STATUS_READY
-            row.extracted_text = text
-            row.error_code = ''
+        row.status = status
+        row.extracted_text = text
+        row.error_code = error_code
+        if status == SuitabilityCvExtraction.STATUS_READY:
             row.extracted_at = timezone.now()
-        except CvExtractionError:
-            raise
-        except Exception as exc:
-            row.status = SuitabilityCvExtraction.STATUS_FAILED
-            row.error_code = type(exc).__name__[:80]
-            row.extracted_text = ''
         row.save()
         return row

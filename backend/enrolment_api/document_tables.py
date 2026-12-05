@@ -44,11 +44,26 @@ _PATCH_COLUMNS = (
 )
 
 
-def ensure_enrolment_documents_table():
+def ensure_enrolment_documents_table(*, force=False):
     global _READY
-    if _READY:
+    if _READY and not force:
         return
     with connections["enrolment"].cursor() as cur:
+        if not force:
+            # Most processes start against a provisioned schema. A catalog
+            # probe avoids repeated ALTER TABLE locks on the first request.
+            cur.execute(
+                '''SELECT count(*) = %s
+                   AND to_regclass('enrolment.idx_enrolment_docs_learner') IS NOT NULL
+                   AND to_regclass('enrolment.idx_enrolment_docs_type') IS NOT NULL
+                   FROM pg_attribute
+                   WHERE attrelid = to_regclass('enrolment."Enrolment_Documents"')
+                     AND NOT attisdropped AND attname = ANY(%s)''',
+                [len(_PATCH_COLUMNS), [column for column, _ in _PATCH_COLUMNS]],
+            )
+            if cur.fetchone()[0]:
+                _READY = True
+                return
         cur.execute('create schema if not exists enrolment')
         cur.execute(
             '''

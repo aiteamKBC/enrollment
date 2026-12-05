@@ -25,7 +25,7 @@ export const PLAN_EDITABLE_STATUSES: string[] = [DELIVERY_STATUS, 'Active', 'On 
  * extra Staff_users columns the edit modal prefills from, so the list holds the
  * union and narrows on `source === 'staff'`.
  */
-export type DirectoryRow = UserListRow & Partial<StaffUserRow> & { employer?: EmployerRow };
+export type DirectoryRow = UserListRow & Partial<StaffUserRow> & { employer?: EmployerRow; attendanceMode?: 'live' | 'lazy' | null };
 
 
 /**
@@ -43,16 +43,6 @@ export function isLearnerRow(row: Pick<UserListRow, 'source'>): boolean {
 }
 
 
-/**
- * An employer contact, shaped like a UserListRow so the directory can list them
- * alongside learners and staff.
- *
- * Employers aren't learners or staff: they have no subscription, learning plan or
- * programme, so those columns stay blank rather than being filled with something
- * that isn't true. Their organisations stand in for the Group column, which is
- * the closest real equivalent — a learner's group is their cohort, an employer's
- * is the company they belong to.
- */
 /** Keep staff, learner and employer records separate even when emails match.
  * Import updates may contain an already loaded record, so deduplicate only by
  * the record's own source and id. The first copy is the newest. */
@@ -92,4 +82,9 @@ export function matches(row: DirectoryRow, f: UsersFilter): boolean {
   // compared the same folded way.
   if (f.caseOwner && f.caseOwner !== 'any' && differs(row.caseOwner, f.caseOwner)) return false;
   return true;
+}
+
+export function mixedDirectoryPage(learners: DirectoryRow[], learnerTotal: number, secondary: DirectoryRow[], page: number, size: number) {
+  const start = (page - 1) * size;
+  return [...learners, ...secondary.slice(Math.max(0, start - learnerTotal), Math.max(0, start + size - learnerTotal))];
 }

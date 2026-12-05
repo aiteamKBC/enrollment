@@ -5,16 +5,14 @@
 // the app needed them: a module named for one section that every section imports
 // is a name that lies about its scope.
 //
-// One animation, deliberately: Tailwind's `animate-pulse` over `bg-background-200`.
-// The gold shimmer in index.css is decorative and is not a loading pattern — two
-// competing "this is loading" animations read as two different kinds of wait.
+// The shared `kbc-skeleton` style in index.css owns the loading animation.
 //
 // The rule for using these: a skeleton stands in for content whose SHAPE is
 // already known — a table with rows, a grid of cards, a page with a hero. It is
 // not action feedback. A button that has been clicked keeps its spinner, because
 // what the reader is waiting for there is an outcome, not a layout.
 // ============================================================================
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_EXPANDED_WIDTH, SIDEBAR_CONTENT_GAP } from './Sidebar';
 import { LEARNER_SIDEBAR_WIDTH } from './learnerShellAssets';
 
@@ -23,7 +21,21 @@ interface SkeletonProps {
 }
 
 export function SkeletonBlock({ className = '' }: SkeletonProps) {
-  return <span className={`kbc-skeleton block rounded bg-background-200 animate-pulse ${className}`} />;
+  return <span aria-hidden="true" className={`kbc-skeleton block rounded bg-background-200 ${className}`} />;
+}
+
+/** Reserve the layout immediately, and reveal the placeholder only for a perceptible wait. */
+export function LoadingPlaceholder({ label, className = '', children }: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`relative ${className}`}>
+      <span role="status" className="sr-only">{label}</span>
+      <div aria-hidden="true" className="kbc-loading-placeholder">{children}</div>
+    </div>
+  );
 }
 
 /** A paragraph's worth of lines. The last one is short, as prose usually is. */
@@ -44,7 +56,7 @@ export function HeroStatsSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
           <div className="flex items-center gap-2 mb-3">
             <SkeletonBlock className="w-7 h-7 rounded-md" />
             <SkeletonBlock className="h-2.5 w-24" />
@@ -60,7 +72,7 @@ export function TableRowsSkeleton({ rows = 8, columns = 6, gridClass }: { rows?:
   return (
     <>
       {Array.from({ length: rows }).map((_, rowIndex) => (
-        <div key={rowIndex} className={`${gridClass} gap-3 px-4 py-3.5 items-center animate-pulse`}>
+        <div key={rowIndex} className={`${gridClass} gap-3 px-4 py-3.5 items-center`}>
           {Array.from({ length: columns }).map((_, columnIndex) => (
             <SkeletonBlock
               key={columnIndex}
@@ -95,7 +107,7 @@ export function TableBodySkeleton({
   return (
     <>
       {Array.from({ length: rows }).map((_, rowIndex) => (
-        <tr key={rowIndex} className="border-t border-foreground-100">
+        <tr key={rowIndex} aria-hidden="true" className="kbc-loading-placeholder border-t border-foreground-100">
           {Array.from({ length: columns }).map((_, columnIndex) => (
             <td key={columnIndex} className="py-3 px-3">
               {columnIndex === 0 && leading ? (
@@ -121,7 +133,7 @@ export function TableBodySkeleton({
  */
 export function CardSkeleton({ lines = 2 }: { lines?: number }) {
   return (
-    <div className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+    <div className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
       <div className="flex items-center gap-3 mb-3">
         <SkeletonBlock className="w-10 h-10 rounded-xl shrink-0" />
         <div className="flex-1 min-w-0 space-y-2">
@@ -139,7 +151,7 @@ export function CardGridSkeleton({ count = 6 }: { count?: number }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-5 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-5">
           <div className="flex items-start justify-between mb-4">
             <div className="flex items-center gap-3">
               <SkeletonBlock className="w-10 h-10 rounded-xl" />
@@ -169,7 +181,7 @@ export function ListSkeleton({ count = 5 }: { count?: number }) {
   return (
     <div className="space-y-2">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
           <div className="flex items-center gap-4">
             <SkeletonBlock className="w-10 h-10 rounded-lg shrink-0" />
             <div className="flex-1 space-y-2">
@@ -244,6 +256,26 @@ export function FormSkeleton({ fields = 6, columns = 2 }: { fields?: number; col
           <SkeletonBlock className="h-9 w-full rounded-lg" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** A desktop navigation rail alongside a form, stacked on smaller screens. */
+export function FormWorkspaceSkeleton({ railClassName = 'hidden lg:block lg:w-64 xl:w-72', children }: {
+  railClassName?: string;
+  children?: ReactNode;
+}) {
+  const panel = 'rounded-2xl border border-foreground-200/60 bg-background-50 p-4 sm:p-5';
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <div className={`shrink-0 space-y-5 ${panel} ${railClassName}`}>
+        <SkeletonBlock className="h-4 w-24" />
+        <RowsSkeleton rows={5} />
+      </div>
+      <div className={`min-w-0 flex-1 space-y-5 ${panel}`}>
+        <SkeletonBlock className="h-5 w-48 max-w-full" />
+        {children ?? <FormSkeleton />}
+      </div>
     </div>
   );
 }

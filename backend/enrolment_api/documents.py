@@ -20,14 +20,15 @@ import logging
 import uuid
 
 from django.conf import settings
-from django.db import DatabaseError, connections
+from django.db import DatabaseError, connections, transaction
 from django.http import JsonResponse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from learner_api.evidence_storage import azure_configured, blob_url, get_download_sas, upload_blob
+from learner_api.evidence_storage import azure_configured, blob_url, delete_blob, get_download_sas, upload_blob
 
-from .auth import enrolment_login_required
+from .auth import STAFF_ROLES, auth_required, enrolment_login_required
 from .document_tables import ensure_enrolment_documents_table
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ DOC_TYPES = {
 
 ALLOWED_TYPES = {"application/pdf"}
 MAX_BYTES = 25 * 1024 * 1024  # 25 MB — a generated PDF is far smaller
+EXTERNAL_ORIGINAL_PREFIX = 'external-original-v1/'
 
 
 def _error(message, status):
@@ -84,6 +86,13 @@ def _row_to_json(r):
             "signed": bool(r[12]),
         },
     }
+
+
+def _with_external_provenance(document, blob_name):
+    if blob_name and blob_name.startswith(EXTERNAL_ORIGINAL_PREFIX):
+        document['source'] = 'external-original'
+        document['signatureVerification'] = 'unverified'
+    return document
 
 
 SELECT_COLS = (
@@ -170,6 +179,7 @@ def document_types(request):
 
 @enrolment_login_required
 @csrf_exempt
+@never_cache
 def documents(request, kind, learner_id):
     """POST stores a generated document; GET lists what is stored."""
     if kind not in VALID_KINDS:
@@ -189,7 +199,7 @@ def documents(request, kind, learner_id):
         try:
             with _conn().cursor() as cur:
                 cur.execute(
-                    f'select {SELECT_COLS} from enrolment."Enrolment_Documents" '
+                    f'select {SELECT_COLS}, "Blob_name" from enrolment."Enrolment_Documents" '
                     f'where {" and ".join(where)} order by "Generated_at" desc',
                     params,
                 )
@@ -197,7 +207,7 @@ def documents(request, kind, learner_id):
         except DatabaseError as exc:
             logger.warning("Could not list enrolment documents: %s", exc)
             return _error("Could not load documents.", 502)
-        return JsonResponse({"results": [_row_to_json(r) for r in rows]})
+        return JsonResponse({"results": [_with_external_provenance(_row_to_json(r), r[13]) for r in rows]})
 
     if request.method == "POST":
         if not azure_configured():
@@ -218,6 +228,7 @@ def documents(request, kind, learner_id):
             return _error("Document exceeds the 25 MB size limit.", 400)
 
         signed = (request.POST.get("signed") or "").strip().lower() in ("1", "true", "yes")
+        external_original = request.POST.get('source') == 'external-original'
 
         container = settings.AZURE_ENROLMENT_DOCS_CONTAINER
         doc_id = uuid.uuid4()
@@ -226,9 +237,11 @@ def documents(request, kind, learner_id):
         # at the time stays retrievable.
         stamp = timezone.now().strftime("%Y%m%dT%H%M%S")
         blob_name = f"{kind}/{learner_id}/{doc_type}/{stamp}-{doc_id}.pdf"
+        if external_original:
+            blob_name = EXTERNAL_ORIGINAL_PREFIX + blob_name
 
         try:
-            upload_blob(f, container, blob_name, "application/pdf")
+            upload_blob(f, container, blob_name, "application/pdf", overwrite=False)
         except Exception as exc:  # SDK / network errors
             logger.warning("Enrolment document upload failed: %s", exc)
             return _error("Upload to storage failed.", 502)
@@ -256,8 +269,10 @@ def documents(request, kind, learner_id):
             return _error("Document stored but could not be recorded.", 502)
 
         return JsonResponse(
-            {"id": str(doc_id), "docType": doc_type, "docLabel": DOC_TYPES[doc_type],
-             "filename": f.name, "path": path, "signed": signed},
+            _with_external_provenance(
+                {"id": str(doc_id), "docType": doc_type, "docLabel": DOC_TYPES[doc_type],
+                 "filename": f.name, "path": path, "signed": signed}, blob_name,
+            ),
             status=201,
         )
 
@@ -265,6 +280,7 @@ def documents(request, kind, learner_id):
 
 
 @enrolment_login_required
+@never_cache
 def download_document(request, kind, learner_id, doc_id):
     """Short-lived SAS URL for one stored document."""
     if request.method != "GET":
@@ -301,6 +317,7 @@ MAX_SIGNATURE_CHARS = 400_000
 
 @enrolment_login_required
 @csrf_exempt
+@never_cache
 def replace_document_file(request, kind, learner_id, doc_id):
     """Swap the stored PDF on an existing document row, keeping its signatures.
 
@@ -336,8 +353,9 @@ def replace_document_file(request, kind, learner_id, doc_id):
         with _conn().cursor() as cur:
             cur.execute(
                 'select "Doc_type", "Container" from enrolment."Enrolment_Documents" '
-                'where id = %s and "Learner_kind" = %s and "Learner_id" = %s',
-                [str(doc_id), kind, int(learner_id)],
+                'where id = %s and "Learner_kind" = %s and "Learner_id" = %s '
+                'and coalesce("Blob_name", \'\') not like %s',
+                [str(doc_id), kind, int(learner_id), EXTERNAL_ORIGINAL_PREFIX + '%'],
             )
             row = cur.fetchone()
     except DatabaseError as exc:
@@ -348,10 +366,12 @@ def replace_document_file(request, kind, learner_id, doc_id):
 
     doc_type, container = row[0], row[1] or settings.AZURE_ENROLMENT_DOCS_CONTAINER
     stamp = timezone.now().strftime("%Y%m%dT%H%M%S")
-    blob_name = f"{kind}/{learner_id}/{doc_type}/{stamp}-{doc_id}.pdf"
+    # Two signed-PDF renders in the same second must never overwrite a blob
+    # that an earlier response or historical record already referenced.
+    blob_name = f"{kind}/{learner_id}/{doc_type}/{stamp}-{doc_id}-{uuid.uuid4()}.pdf"
 
     try:
-        upload_blob(f, container, blob_name, "application/pdf")
+        upload_blob(f, container, blob_name, "application/pdf", overwrite=False)
     except Exception as exc:  # SDK / network errors
         logger.warning("Enrolment document replacement upload failed: %s", exc)
         return _error("Upload to storage failed.", 502)
@@ -364,9 +384,10 @@ def replace_document_file(request, kind, learner_id, doc_id):
                 update enrolment."Enrolment_Documents"
                 set "Blob_name" = %s, "Doc_path" = %s, "Size_bytes" = %s
                 where id = %s and "Learner_kind" = %s and "Learner_id" = %s
+                  and coalesce("Blob_name", '') not like %s
                 returning {AUDIT_COLS}
                 ''',
-                [blob_name, path, f.size, str(doc_id), kind, int(learner_id)],
+                [blob_name, path, f.size, str(doc_id), kind, int(learner_id), EXTERNAL_ORIGINAL_PREFIX + '%'],
             )
             updated = cur.fetchone()
             _record_document(updated)
@@ -375,12 +396,20 @@ def replace_document_file(request, kind, learner_id, doc_id):
         return _error("Document stored but could not be recorded.", 502)
 
     if not updated:
+        # The successful UPDATE matched no row. Its unique candidate blob
+        # cannot be referenced. A database exception has an ambiguous commit
+        # outcome, so that case deliberately leaves the artifact for review.
+        try:
+            delete_blob(container, blob_name)
+        except Exception:
+            logger.warning('Could not remove an unused document replacement blob.')
         return _error("Document not found.", 404)
     return JsonResponse(_row_to_json(updated))
 
 
 @enrolment_login_required
 @csrf_exempt
+@never_cache
 def sign_document(request, kind, learner_id, doc_id):
     """Record an employer's signature on a generated compliance document.
 
@@ -419,12 +448,25 @@ def sign_document(request, kind, learner_id, doc_id):
     party = str(payload.get("party") or "employer").strip().lower()
     if party not in ("learner", "employer"):
         return _error("party must be 'learner' or 'employer'.", 400)
+    if auth_required():
+        account = getattr(request, "login_account", None)
+        if account is not None:
+            # The outer gate checks learner ownership and live staff grants.
+            # A body parameter must not expand those permissions, including
+            # when clearing a signature. Employer portal routes remain separate.
+            allowed = account.role in STAFF_ROLES or (account.role == "learner" and party == "learner")
+        else:
+            user = getattr(request, "user", None)
+            allowed = bool(user and getattr(user, 'is_authenticated', False)
+                           and (getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False)))
+        if not allowed:
+            return _error("You do not have permission to sign for this party.", 403)
     column = "Learner" if party == "learner" else "Employer"
 
     ensure_enrolment_documents_table()
     now = timezone.now() if signature else None
     try:
-        with _conn().cursor() as cur:
+        with transaction.atomic(using="enrolment"), _conn().cursor() as cur:
             cur.execute(
                 f'''
                 update enrolment."Enrolment_Documents"
@@ -432,6 +474,7 @@ def sign_document(request, kind, learner_id, doc_id):
                     "{column}_signed_name" = %s,
                     "{column}_signed_at" = %s
                 where id = %s and "Learner_kind" = %s and "Learner_id" = %s
+                  and coalesce("Blob_name", '') not like %s
                 returning {SELECT_COLS}
                 ''',
                 [
@@ -441,6 +484,7 @@ def sign_document(request, kind, learner_id, doc_id):
                     str(doc_id),
                     kind,
                     int(learner_id),
+                    EXTERNAL_ORIGINAL_PREFIX + '%',
                 ],
             )
             row = cur.fetchone()
@@ -458,15 +502,14 @@ def sign_document(request, kind, learner_id, doc_id):
                 [complete, str(doc_id)],
             )
             row = cur.fetchone()
-            # Recorded from the second statement only. The pair is one action --
-            # a party signs, and the summary flag is recomputed from it -- so
-            # this row is the settled state, and recording the first as well
-            # would report one signature as two edits.
-            _record_document(row)
     except DatabaseError as exc:
         logger.warning("Could not sign enrolment document: %s", exc)
         return _error("Could not save the signature.", 502)
 
+    # Record only the committed final state. The existing best-effort audit
+    # sink catches its own failures; running it inside the signing transaction
+    # could leave that transaction aborted after an audit database error.
+    _record_document(row)
     return JsonResponse({
         **_row_to_json(row),
         "signedName": name if signature else "",

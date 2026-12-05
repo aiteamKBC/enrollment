@@ -50,7 +50,7 @@ import {
   writtenAgreementFilename,
 } from '@/lib/writtenAgreementPdf';
 import { DocumentCard, Field, FieldGroup } from './DocumentCard';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { LoadingPlaceholder, PanelSkeleton } from '@/components/feature/Skeletons';
 import { SuitabilityRplIssuedCard } from '@/features/compliance-documents/SuitabilityRplIssuedCard';
 import { Building2, CalendarDays, ClipboardList, FileSignature, FileText, Flag, GraduationCap, Layers3, Phone, UserRound } from 'lucide-react';
 import styles from './compliance.module.css';
@@ -78,8 +78,12 @@ import type { PreviewResponse } from '@/features/compliance-documents/types';
 const learnerNav = roleNavMap.learner;
 
 export default function LearnerCompliancePage() {
-  const signatureTarget = new URLSearchParams(useLocation().search).get('signature');
   const { kind, id } = useMyLearner();
+  return <LearnerCompliance key={`${kind}:${id}`} kind={kind} id={id} />;
+}
+
+function LearnerCompliance({ kind, id }: Pick<ReturnType<typeof useMyLearner>, 'kind' | 'id'>) {
+  const signatureTarget = new URLSearchParams(useLocation().search).get('signature');
   const isCommercial = kind === 'commercial';
   const toast = useToast();
   const navigate = useNavigate();
@@ -274,10 +278,13 @@ export default function LearnerCompliancePage() {
       pageSubtitle="Your statutory apprenticeship paperwork"
     >
       <div className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${styles.page}`}>
-        {loading ? (
-          <RowsSkeleton rows={5} className="py-2" />
+        {loading && agreementData && <p role="status" className="text-sm text-foreground-600">Refreshing documents…</p>}
+        {loading && !agreementData ? (
+          <LoadingPlaceholder label="Loading compliance documents…">
+            <div className="space-y-3"><PanelSkeleton /><PanelSkeleton /><PanelSkeleton /></div>
+          </LoadingPlaceholder>
         ) : error ? (
-          <div className="rounded-xl border border-foreground-200/60 bg-background-50 p-6 text-center">
+          <div role="alert" className="rounded-xl border border-foreground-200/60 bg-background-50 p-6 text-center">
             <p className="text-[13px] text-red-600">{error}</p>
             <button
               onClick={() => void load()}
@@ -287,7 +294,7 @@ export default function LearnerCompliancePage() {
             </button>
           </div>
         ) : (
-          <>
+          <div className="space-y-3 md:space-y-4" aria-busy={loading} inert={loading || undefined}>
             <DocumentSignatureTarget documentKey="apprenticeship-agreement" sourceId={agreement?.id}>
             <DocumentCard
               title="Apprenticeship Agreement"
@@ -490,7 +497,7 @@ export default function LearnerCompliancePage() {
             </DocumentSignatureTarget>
             {written && <LearnerDocumentRevisions learnerId={String(id)} documentKey="written-agreement" sourceId={written.id} />}
             <SuitabilityRplIssuedCard kind={kind} learnerId={String(id)} signatoryName={agreementName || writtenData?.learner.name || ''} />
-          </>
+          </div>
         )}
       </div>
       {currentPreview && <DocumentPreview value={currentPreview} onClose={() => setCurrentPreview(null)} />}

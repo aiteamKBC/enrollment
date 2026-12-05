@@ -8,12 +8,13 @@ import {
   type LearnerKind,
 } from '@/api/extendedIlr';
 import { uploadEnrolmentDocument } from '@/api/enrolmentDocuments';
+import { currentCacheAccountGeneration } from '@/api/cachedRequest';
+import { AuthContext } from '@/hooks/useAuth.helpers';
 import { fetchKsbProfile } from '@/api/curriculum';
 import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
 import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
-import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
@@ -58,6 +59,36 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
     learnerSignature: { firstNames, surname, date: '' },
     providerSignature: { printName: '', date: '' },
   };
+}
+
+function recoveryFields(baseline: WizardDraft, local: WizardDraft, latest: WizardDraft) {
+  const fields: { field: string; local: string; saved: string }[] = [];
+  const describe = (value: unknown) => {
+    if (value == null || value === '') return 'Blank';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'string' && !/^(data:|blob:|https?:)/i.test(value)) return value;
+    return 'Review this value in the form';
+  };
+  const compare = (before: unknown, attempted: unknown, current: unknown, field: string) => {
+    if (before === attempted || JSON.stringify(before) === JSON.stringify(attempted)) return;
+    if (/signature|evidence|attachment|token|file|document/i.test(field)) {
+      fields.push({ field, local: 'Changed', saved: 'Review this value in the form' });
+    } else if (attempted && typeof attempted === 'object') {
+      const old = (before ?? {}) as Record<string, unknown>;
+      const saved = (current ?? {}) as Record<string, unknown>;
+      const edited = attempted as Record<string, unknown>;
+      for (const key of new Set([...Object.keys(old), ...Object.keys(edited)])) {
+        compare(old[key], edited[key], saved[key], `${field} › ${key}`);
+      }
+    } else {
+      fields.push({ field, local: describe(attempted), saved: describe(current) });
+    }
+  };
+  for (const section of ['personalDetails', 'ilrDetails', 'ilr', 'plr', 'cvJob', 'skillsRadar', 'policies', 'custom'] as const) {
+    compare(baseline[section], local[section], latest[section], section);
+  }
+  return fields;
 }
 
 function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft {
@@ -174,15 +205,7 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   return next;
 }
 
-export function WizardProvider({
-  userId,
-  isCommercial = false,
-  board,
-  readOnlyLearnerSteps = false,
-  recoverSavedAssessment = false,
-  layout: layoutOverride,
-  children,
-}: {
+interface WizardProviderProps {
   userId: string;
   isCommercial?: boolean;
   board: EnrolmentBoard;
@@ -193,7 +216,18 @@ export function WizardProvider({
   /** Render this layout instead of the published one (the builder's preview). */
   layout?: WizardLayout;
   children: ReactNode;
-}) {
+}
+
+export function WizardProvider(props: WizardProviderProps) {
+  const account = useContext(AuthContext)?.auth.account;
+  const scope = JSON.stringify([account?.id, account?.role, account?.accesses, props.userId, props.isCommercial]);
+  return <WizardDraftProvider key={scope} {...props} />;
+}
+
+function WizardDraftProvider({
+  userId, isCommercial = false, board, readOnlyLearnerSteps = false, recoverSavedAssessment = false,
+  layout: layoutOverride, children,
+}: WizardProviderProps) {
   const kindForSeed: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
   const importTarget = useRef(`${kindForSeed}/${userId}`);
   importTarget.current = `${kindForSeed}/${userId}`;
@@ -207,6 +241,12 @@ export function WizardProvider({
    * "Loading your answers…" for a draft that was never actually missing.
    */
   const seed = peekExtendedIlr(kindForSeed, userId);
+  const answersRevision = useRef(seed?.meta.answersRevision);
+  const answerConflict = useRef<Error | null>(null);
+  const [ilrConflict, setIlrConflict] = useState('');
+  const answerEpoch = useRef(0);
+  const [ilrRecovery, setIlrRecovery] = useState<ReturnType<typeof recoveryFields> | null>(null);
+  const pendingAnswerMutation = useRef<{ fingerprint: string; id: string } | null>(null);
   const [ulnAllowed, setUlnAllowed] = useState(seed?.meta.canEditUln === true);
   const ulnBaseline = useRef(seed?.draft?.plr?.uln ?? '');
   const canEditUln = readOnlyLearnerSteps && ulnAllowed;
@@ -374,8 +414,13 @@ export function WizardProvider({
   const originalSignature = useRef(initial.filled.personalDetails.signature);
   const originalSignatureDeclaration = useRef(initial.filled.personalDetails.signatureDeclaration);
   useEffect(() => {
-    if (isCommercial) return;
     const preventSignatureLoss = (event: BeforeUnloadEvent) => {
+      if (answerConflict.current || pendingAnswerMutation.current || ilrRecovery?.length) {
+        event.preventDefault();
+        event.returnValue = '';
+        return;
+      }
+      if (isCommercial) return;
       const saved = lastSavedDraft.current ? lastSavedDraft.current.personalDetails?.signature : originalSignature.current;
       const savedDeclaration = lastSavedDraft.current ? lastSavedDraft.current.personalDetails?.signatureDeclaration : originalSignatureDeclaration.current;
       if (currentDraft.current.personalDetails.signature !== saved
@@ -386,9 +431,36 @@ export function WizardProvider({
     };
     window.addEventListener('beforeunload', preventSignatureLoss);
     return () => window.removeEventListener('beforeunload', preventSignatureLoss);
-  }, [isCommercial]);
+  }, [isCommercial, ilrRecovery]);
 
   const kind: LearnerKind = kindForSeed;
+  useEffect(() => () => { answerEpoch.current += 1; }, [kind, userId]);
+
+  const reviewIlrConflict = useCallback(async () => {
+    const epoch = answerEpoch.current;
+    const generation = currentCacheAccountGeneration();
+    const res = await fetchExtendedIlr(kind, userId, { force: true });
+    if (epoch !== answerEpoch.current || generation !== currentCacheAccountGeneration() || !answerConflict.current) return;
+    if (res.meta.answersRevision === undefined) throw new Error('Could not verify the latest answer revision. Try again.');
+    const local = currentDraft.current;
+    const latest = mergeSaved(makeInitialDraft(boardRef.current, isCommercial), res);
+    if (moduleServerLoaded.current) latest.programmeModules = local.programmeModules;
+    latest.inclusion = local.inclusion;
+    setIlrRecovery(recoveryFields(lastSavedDraft.current ?? initial.saved, local, latest));
+    answerEpoch.current += 1;
+    answersRevision.current = res.meta.answersRevision;
+    pendingAnswerMutation.current = null;
+    ulnBaseline.current = res.draft?.plr?.uln ?? '';
+    lastSavedDraft.current = latest;
+    setDraft(latest);
+    setCompletedBySlug({});
+    setUlnAllowed(res.meta.canEditUln === true);
+    setIlrSavedAt(res.meta.updatedAt);
+    setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
+    setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
+    answerConflict.current = null;
+    setIlrConflict('');
+  }, [kind, userId, isCommercial, initial.saved]);
 
   // Hydrate the previously saved Extended ILR. A learner with nothing saved
   // comes back with answers: null, which leaves the seeded blank form in place.
@@ -397,7 +469,9 @@ export function WizardProvider({
     fetchExtendedIlr(kind, userId)
       .then((res) => {
         loadFailed.current = false;
-        if (cancelled || (!res.answers && !res.draft && !res.prefill)) return;
+        if (cancelled) return;
+        answersRevision.current = res.meta.answersRevision;
+        if (!res.answers && !res.draft && !res.prefill) return;
         setUlnAllowed(res.meta.canEditUln === true);
         if (res.draft?.plr && !res.draft.plr.loadError) ulnBaseline.current = res.draft.plr.uln ?? '';
         setDraft((prev) => {
@@ -704,8 +778,11 @@ export function WizardProvider({
         if (options.submitted && draft.plr.loadError) throw new Error(draft.plr.loadError);
         if (options.plrRecordChange && (!canEditUln || draft.plr.loadError)) throw new Error('PLR records cannot be changed right now.');
         const saving = draft;
+        const epoch = answerEpoch.current;
         const requestedUlnBaseline = ulnBaseline.current;
         const operation = saveQueue.current.catch(() => {}).then(async () => {
+          if (epoch !== answerEpoch.current) throw new Error('The answer snapshot changed. Review the current form before saving.');
+          if (answerConflict.current) throw answerConflict.current;
           const ulnUpdate = canEditUln && !saving.plr.loadError && saving.plr.uln !== requestedUlnBaseline && saving.plr.uln !== ulnBaseline.current
             ? { value: saving.plr.uln, expected: requestedUlnBaseline } : undefined;
           if (ulnUpdate && ulnUpdate.value !== '' && !/^[0-9]{10}$/.test(ulnUpdate.value)) {
@@ -745,7 +822,7 @@ export function WizardProvider({
               delete skillsRadar.configurationError;
               rest.skillsRadar = skillsRadar;
             }
-            const res = await saveExtendedIlr(kind, userId, ilr, rest, {
+            const versioning = {
               layoutVersion: publishedVersion,
               layoutToken: publishedLayoutToken,
               skillsRadarCheckpoint: Boolean(options.skillsRadarCheckpoint),
@@ -753,7 +830,21 @@ export function WizardProvider({
               finalizeIlr: Boolean(options.finalizeIlr),
               ...(ulnUpdate ? { ulnUpdate } : {}),
               ...(options.plrRecordChange ? { plrRecordChange: options.plrRecordChange } : {}),
+            };
+            const revision = answersRevision.current;
+            let mutationId: string | undefined;
+            if (revision !== undefined) {
+              const fingerprint = JSON.stringify([kind, userId, revision, ilr, rest, versioning]);
+              if (pendingAnswerMutation.current?.fingerprint !== fingerprint) {
+                pendingAnswerMutation.current = { fingerprint, id: crypto.randomUUID() };
+              }
+              mutationId = pendingAnswerMutation.current.id;
+            }
+            const res = await saveExtendedIlr(kind, userId, ilr, rest, {
+              ...versioning, expectedAnswersRevision: revision, mutationId,
             });
+            answersRevision.current = res.meta.answersRevision;
+            pendingAnswerMutation.current = null;
             lastSavedDraft.current = saving;
             if (res.draft && 'yourModulesProposal' in res.draft &&
                 JSON.stringify(res.draft.yourModulesProposal) !== JSON.stringify(saving.yourModulesProposal)) {
@@ -778,6 +869,12 @@ export function WizardProvider({
             setIlrSavedAt(res.meta.updatedAt);
             setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
             setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
+          } catch (error) {
+            if (error instanceof Error && error.name === 'WizardAnswerConflict') {
+              answerConflict.current = error;
+              setIlrConflict(error.message);
+            }
+            throw error;
           } finally {
             setIlrSaving(false);
           }
@@ -789,12 +886,17 @@ export function WizardProvider({
       ilrSavedAt,
       ilrFinalisedAt,
       ilrLegacyReadOnly,
+      ilrConflict,
+      reviewIlrConflict,
+      ilrRecovery,
+      closeIlrRecovery: () => setIlrRecovery(null),
       hydrated,
       ready: hydrated && ksbsSettled && impactSettled && !radarCatalogue.loading && layoutSettled && inclusionSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
       fileIlrDocument: async () => {
         setIlrFiling(true);
         try {
           const sig = draft.ilr.learnerSignature;
+          const { ilrDocumentBlob, ilrDocumentFilename } = await import('./steps/ilrDocument');
           // Printed in the wording the learner was asked — edits from the builder included.
           const pdf = await ilrDocumentBlob(draft.ilr, board, layout.texts);
           await uploadEnrolmentDocument(
@@ -815,7 +917,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError]
+    [userId, isCommercial, board, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, ilrConflict, reviewIlrConflict, ilrRecovery, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, refreshLearningStep]
   );
   moduleWriter.current = value.saveModules;
 

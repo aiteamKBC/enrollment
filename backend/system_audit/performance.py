@@ -6,8 +6,10 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 import json
 import math
+import uuid
 
 from django.conf import settings
+from django.core.exceptions import RequestDataTooBig
 from django.db import DatabaseError
 from django.http import JsonResponse
 from django.urls import Resolver404, resolve
@@ -24,6 +26,7 @@ from . import pages
 
 
 MAX_REQUESTS = 100
+MAX_BODY_BYTES = 64 * 1024
 MAX_SAMPLE_MS = 120_000
 API_PREFIXES = (
     "/curriculum_api/", "/coach_api/", "/learner_api/", "/enrolment_api/",
@@ -40,7 +43,7 @@ WORKSPACE_PRIORITY = {
 
 
 def diagnostic_account_allowed(account) -> bool:
-    if account is None or not getattr(settings, "PERFORMANCE_DIAGNOSTICS", False):
+    if account is None or not getattr(account, 'is_active', False) or not getattr(settings, "PERFORMANCE_DIAGNOSTICS", False):
         return False
     configured = getattr(settings, "PERFORMANCE_DIAGNOSTIC_ACCOUNT_IDS", frozenset())
     return str(getattr(account, "pk", "")) in configured
@@ -62,6 +65,15 @@ def _integer(value, *, minimum=0, maximum=1_000_000):
     except (TypeError, ValueError):
         return None
     return parsed if minimum <= parsed <= maximum else None
+
+
+def _generated_id(value):
+    if not isinstance(value, str) or len(value) != 36:
+        return ''
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return ''
 
 
 def _clean_request(raw):
@@ -89,7 +101,7 @@ def _clean_request(raw):
         "status": status,
         "durationMs": duration_ms,
     }
-    request_id = str(raw.get("requestId") or "")[:64]
+    request_id = _generated_id(raw.get("requestId"))
     if request_id:
         detail["requestId"] = request_id
     query_count = _integer(raw.get("queryCount"))
@@ -133,7 +145,12 @@ def performance_record(request):
     if not diagnostic_account_allowed(account):
         return JsonResponse({"error": "Performance diagnostics are not enabled for this account."}, status=403)
     try:
-        payload = json.loads(request.body.decode("utf-8") or "{}")
+        body = request.body
+        if len(body) > MAX_BODY_BYTES:
+            return JsonResponse({"error": "Performance sample is too large."}, status=413)
+        payload = json.loads(body.decode("utf-8") or "{}")
+    except RequestDataTooBig:
+        return JsonResponse({"error": "Performance sample is too large."}, status=413)
     except (UnicodeDecodeError, ValueError):
         return JsonResponse({"error": "Body must be JSON."}, status=400)
     if not isinstance(payload, dict):
@@ -148,8 +165,11 @@ def performance_record(request):
     if page_ready_ms is None:
         return JsonResponse({"error": "pageReadyMs is invalid."}, status=400)
 
+    raw_requests = payload.get("requests", [])
+    if not isinstance(raw_requests, list):
+        return JsonResponse({"error": "Requests must be a list."}, status=400)
     requests = []
-    for raw in (payload.get("requests") or [])[:MAX_REQUESTS]:
+    for raw in raw_requests[:MAX_REQUESTS]:
         cleaned = _clean_request(raw)
         if cleaned:
             requests.append(cleaned)
@@ -162,7 +182,7 @@ def performance_record(request):
 
     try:
         PerformanceSample.objects.create(
-            run_id=str(payload.get("runId") or "")[:64],
+            run_id=_generated_id(payload.get("runId")),
             subject_type=str(getattr(account, "subject_type", "") or "")[:24],
             role=str(getattr(account, "role", "") or "")[:32],
             workspace=page["workspace"][:48],

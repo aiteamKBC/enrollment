@@ -1,6 +1,6 @@
 import { AuthContext, useAuth, type AuthState, type RbacContextValue } from './useAuth.helpers';
 export type { AuthState, RbacContextValue } from './useAuth.helpers';
-import { createContext, useContext, useState, useCallback, useMemo, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TenantUser } from '@/mocks/users';
 import type { RoleDef, PermissionLevel, AccessScope } from '@/mocks/rbac';
@@ -15,7 +15,7 @@ import { clearCoachViewAs, syncCoachViewAsAccount } from '@/lib/coachViewAs';
 import { clearTutorViewAs, syncTutorViewAsAccount } from '@/lib/tutorViewAs';
 import { installSessionExpiryHandler, resetSessionExpiryNotice } from '@/lib/sessionExpiry';
 import { useToastOptional } from "@/hooks/useToast.helpers";
-import { clearAllCachedResources } from '@/api/cachedRequest';;
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 // ============================================================
 // Helpers
@@ -43,7 +43,8 @@ const ROLE_TO_RBAC_IDS: Record<Role, string[]> = {
 
 /** Build the local AuthState from a server account record. */
 function stateFromAccount(account: AuthUser): AuthState {
-  const identity = JSON.stringify([account.id, account.role, account.access, account.subjectType, account.subjectId, account.learnerType]);
+  const identity = JSON.stringify([account.id, account.role, account.access, account.subjectType, account.subjectId,
+    account.learnerType, account.accesses, account.permissions, account.organisationIds]);
   if (identity !== cachedIdentity) clearAllCachedResources();
   cachedIdentity = identity;
   // A learner's own pages (/workspace/learner and the paramless /learner/*
@@ -148,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const toast = useToastOptional();
 
   const [auth, setAuth] = useState<AuthState>(SIGNED_OUT);
+  const sessionRevision = useRef(0);
   // Starts false: the session lives in an HttpOnly cookie, which JS cannot
   // read, so the only way to know whether we are signed in is to ask the
   // server. Routes must wait for this rather than briefly rendering as
@@ -164,10 +166,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Resolve the session cookie into an identity on mount.
   useEffect(() => {
     let cancelled = false;
+    const revision = sessionRevision.current;
+    const current = () => !cancelled && revision === sessionRevision.current;
     void (async () => {
       try {
         const account = await apiMe();
-        if (!cancelled) {
+        if (current()) {
           if (!account) { clearAllCachedResources(); cachedIdentity = null; }
           setAuth(account ? stateFromAccount(account) : signedOutState());
           setInitializationError(null);
@@ -175,9 +179,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // Keep protected content closed, but let the user retry the existing
         // cookie instead of sending them to sign in during a server outage.
-        if (!cancelled) setInitializationError('We could not check your session. Check your connection and try again.');
+        if (current()) setInitializationError('We could not check your session. Check your connection and try again.');
       } finally {
-        if (!cancelled) setIsInitialized(true);
+        if (current()) setIsInitialized(true);
       }
     })();
     return () => { cancelled = true; };
@@ -222,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const uninstall = installSessionExpiryHandler(() => {
+      const revision = sessionRevision.current;
       void (async () => {
         let account: AuthUser | null = null;
         try {
@@ -233,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!cancelled) rearmSoon();
           return;
         }
-        if (cancelled) return;
+        if (cancelled || revision !== sessionRevision.current) return;
 
         if (account) {
           // Still signed in, so that 401 belonged to that one request. Keep the
@@ -246,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         // Re-authentication starts at the account home after the login form.
+        sessionRevision.current++;
         localStorage.removeItem(AUTH_STORAGE_KEY);
         clearCoachViewAs();
         clearTutorViewAs();
@@ -271,31 +277,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // no longer load data for. The flag is a same-origin broadcast only — the
   // authority is always the cookie and /me.
   useEffect(() => {
+    let cancelled = false;
     const handleStorage = (e: StorageEvent) => {
       if (e.key !== AUTH_STORAGE_KEY) return;
+      const revision = ++sessionRevision.current;
+      const current = () => !cancelled && revision === sessionRevision.current;
+      clearAllCachedResources();
+      cachedIdentity = null;
+      setAuth(signedOutState());
+      setInitializationError(null);
       if (e.newValue === null) {
-        clearAllCachedResources();
-        cachedIdentity = null;
-        setAuth(signedOutState());
+        setIsInitialized(true);
         return;
       }
+      setIsInitialized(false);
       void apiMe()
-        .then(account => setAuth(account ? stateFromAccount(account) : signedOutState()))
-        .catch(() => undefined);
+        .then(account => { if (current() && account) setAuth(stateFromAccount(account)); })
+        .catch(() => {
+          if (current()) setInitializationError('We could not check your session. Check your connection and try again.');
+        })
+        .finally(() => { if (current()) setIsInitialized(true); });
     };
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string, remember = false) => {
     // Throws AuthError on failure; the caller renders err.message.
     const account = await apiLogin(email, password, remember);
+    sessionRevision.current++;
     // Re-arm the expiry notice: this browser has a live session again.
     resetSessionExpiryNotice();
     setAuth(stateFromAccount(account));
     setInitializationError(null);
     setIsInitialized(true);
-    localStorage.setItem(AUTH_STORAGE_KEY, account.email);
+    // Older tabs already recognise the key. Its value is only a change signal.
+    localStorage.setItem(AUTH_STORAGE_KEY, globalThis.crypto?.randomUUID?.() ?? String(Date.now()));
     return account;
   }, []);
 
@@ -321,6 +341,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    sessionRevision.current++;
     clearAllCachedResources();
     cachedIdentity = null;
     void clearChatSession();
@@ -331,6 +352,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearCoachViewAs();
     clearTutorViewAs();
     setAuth(signedOutState());
+    setIsInitialized(true);
     navigate('/login');
   }, [navigate]);
 

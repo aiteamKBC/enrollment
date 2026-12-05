@@ -112,6 +112,11 @@ export interface WizardContextValue {
    * on questions the enrolment team has since removed (or let them past new ones).
    */
   ready: boolean;
+  /** A conflicting edit pauses writes until the learner starts from current answers. */
+  ilrConflict?: string;
+  reviewIlrConflict?: () => Promise<void>;
+  ilrRecovery?: { field: string; local: string; saved: string }[] | null;
+  closeIlrRecovery?: () => void;
   /**
    * Render the Extended ILR to PDF and file it in the enrolment-docs container,
    * so it shows up under Compliance documents on the learner's board.

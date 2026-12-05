@@ -5,6 +5,7 @@
 // menu's "Create admin" option.
 // ============================================================================
 import type { UserListRow } from '@/pages/users/types';
+import { invalidateDirectoryAfter } from './directoryInvalidation';
 
 const BASE = '/learner_api/staff-users';
 
@@ -193,7 +194,7 @@ async function request<T>(url: string, init?: globalThis.RequestInit): Promise<T
 /** List staff/admin accounts, optionally restricted to the given positions. */
 export async function fetchStaffUsers(positions?: string[]): Promise<StaffUserRow[]> {
   const qs = (positions ?? []).map((p) => `position=${encodeURIComponent(p)}`).join('&');
-  const data = await request<{ count: number; results: StaffUserRow[] }>(`${BASE}/${qs ? `?${qs}` : ''}`);
+  const data = await request<{ count: number; results: StaffUserRow[] }>(`${BASE}/${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
   return data.results;
 }
 
@@ -242,10 +243,10 @@ export function fetchStaffUser(id: string): Promise<StaffUserRow> {
 
 /** Create a staff/admin account; returns the new row. */
 export function createStaffUser(input: CreateStaffUserInput): Promise<StaffUserRow> {
-  return request<StaffUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+  return invalidateDirectoryAfter(request<StaffUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) }));
 }
 
 /** Patch a staff/admin account (e.g. change position). */
 export function updateStaffUser(id: string, patch: Partial<CreateStaffUserInput>): Promise<StaffUserRow> {
-  return request<StaffUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  return invalidateDirectoryAfter(request<StaffUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) }));
 }

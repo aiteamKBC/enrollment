@@ -10,11 +10,13 @@ const TRANSIENT_READ_RETRY_DELAY_MS = 600;
 export class LearnerReadError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status = 0, code?: string) {
+  retryAfterMs?: number;
+  constructor(message: string, status = 0, code?: string, retryAfterMs?: number) {
     super(message);
     this.name = 'LearnerReadError';
     this.status = status;
     this.code = code;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -27,10 +29,10 @@ type ReadOptions = Pick<globalThis.RequestInit, 'headers' | 'credentials' | 'cac
 
 function aborted() { return new DOMException('The operation was aborted.', 'AbortError'); }
 
-function waitForRetry(signal: AbortSignal): Promise<void> {
+function waitForRetry(signal: AbortSignal, delay: number): Promise<void> {
   if (signal.aborted) return Promise.reject(aborted());
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, TRANSIENT_READ_RETRY_DELAY_MS);
+    const timer = setTimeout(done, delay);
     function done() {
       signal.removeEventListener('abort', cancel);
       resolve();
@@ -42,6 +44,14 @@ function waitForRetry(signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener('abort', cancel, { once: true });
   });
+}
+
+function retryDelay(response: Response): number | undefined {
+  const value = response.headers?.get('Retry-After')?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined;
 }
 
 export function withCallerSignal<T>(pending: Promise<T>, signal?: AbortSignal | null): Promise<T> {
@@ -76,6 +86,7 @@ async function fetchJson(key: string): Promise<unknown> {
       : /^\/learner_api\/(student-activity|metrics)\//.test(url)
         ? LEARNER_SOURCE_READ_TIMEOUT_MS : LEARNER_READ_TIMEOUT_MS;
   const controller = new AbortController();
+  const deadlineAt = Date.now() + timeoutMs;
   let timer: ReturnType<typeof setTimeout>;
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
@@ -92,10 +103,10 @@ async function fetchJson(key: string): Promise<unknown> {
     }
     let data: unknown;
     try { data = await response.json(); }
-    catch { throw new LearnerReadError(`The server returned an invalid response (${response.status}).`, response.status); }
+    catch { throw new LearnerReadError(`The server returned an invalid response (${response.status}).`, response.status, undefined, retryDelay(response)); }
     if (!response.ok) {
       const body = data as { error?: string; detail?: string; code?: string } | null;
-      throw new LearnerReadError(body?.error || body?.detail || `Request failed (${response.status}).`, response.status, body?.code);
+      throw new LearnerReadError(body?.error || body?.detail || `Request failed (${response.status}).`, response.status, body?.code, retryDelay(response));
     }
     if (data == null) throw new LearnerReadError('The server returned an empty response.', response.status);
     return data;
@@ -104,10 +115,11 @@ async function fetchJson(key: string): Promise<unknown> {
     try {
       return await loadOnce();
     } catch (error) {
-      const transient = error instanceof LearnerReadError
-        && (error.status >= 500 || error.status === 429 || error.code === 'network');
-      if (!transient || controller.signal.aborted) throw error;
-      await waitForRetry(controller.signal);
+      if (!(error instanceof LearnerReadError) || controller.signal.aborted
+        || !(error.status >= 500 || error.status === 429 || error.code === 'network')) throw error;
+      const delay = Math.max(TRANSIENT_READ_RETRY_DELAY_MS, error.retryAfterMs ?? 0);
+      if (Date.now() + delay >= deadlineAt) throw error;
+      await waitForRetry(controller.signal, delay);
       return loadOnce();
     }
   };

@@ -6268,7 +6268,16 @@ html[data-theme="light"][data-accessibility="monochrome"] {
 .kbc-skeleton {
   background: linear-gradient(90deg, var(--kbc-purple-wash) 25%, #EEE8FA 50%, var(--kbc-purple-wash) 75%);
   background-size: 200% 100%;
-  animation: kbc-skeleton-shimmer 1.5s ease-in-out infinite;
+  animation: kbc-skeleton-shimmer 1.5s ease-in-out 3;
+}
+
+.kbc-loading-placeholder {
+  visibility: hidden;
+  animation: kbc-show-placeholder 0s 140ms forwards;
+}
+
+@keyframes kbc-show-placeholder {
+  to { visibility: visible; }
 }
 
 @keyframes kbc-skeleton-shimmer {

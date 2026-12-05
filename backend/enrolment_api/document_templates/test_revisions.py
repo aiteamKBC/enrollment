@@ -5,6 +5,7 @@ import os
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
+from django.db import DatabaseError, connections
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from . import service, revisions, revision_views as views
@@ -79,6 +80,64 @@ class RevisionTests(TestCase):
         self.assertTrue(all(r['templateVersionNumber'] == 1 for r in rows))
         read = self.result(self.learner_request(views.revision_detail, identifier=finalized['revision']['id']))
         self.assertEqual(read['preview']['data']['marks']['employer'], MARK)
+
+    def test_kept_signature_pdf_is_prepared_before_finalisation_locks(self):
+        from django.core import signing
+        from . import pdf_artifacts as pdf
+
+        doc, _ = self.original()
+        identifier = self.save_revision(self.draft(doc))['revision']['id']
+        draft = Revision.objects.get(pk=identifier)
+        draft.data['documentPresentationTheme'] = pdf.BRAND
+        draft.save(update_fields=['data'])
+        token = signing.dumps([str(draft.pk), draft.edit_version, draft.checksum], salt=views.SALT)
+        outer_savepoints = connections[service.database()].savepoint_ids[:]
+        rendered = b'%PDF-1.4\nFrozen synthetic draft\n%%EOF'
+
+        def render(value):
+            self.assertEqual(connections[service.database()].savepoint_ids, outer_savepoints)
+            self.assertEqual(value['data']['signatureProvenance']['apprentice']['sourceRevision'], 1)
+            return rendered
+
+        with patch.object(pdf, 'render', side_effect=render) as renderer:
+            request = lambda: self.request(views.finalize_revision, 'POST', {'previewToken': token},
+                                           pk=self.learner.pk, identifier=identifier)
+            final = self.result(request())
+            self.assertEqual(final['revision']['state'], 'finalized')
+            self.result(request(), 409)
+            renderer.assert_called_once()
+        artifact = RenderHistory.objects.get(issue_id=draft.issue_id, payload__revisionId=identifier)
+        self.assertEqual(artifact.payload['sha256'], __import__('hashlib').sha256(rendered).hexdigest())
+        self.assertEqual(artifact.payload['snapshot']['signatureProvenance']['apprentice']['sourceRevision'], 1)
+
+    def test_render_failure_and_changed_draft_never_publish_a_candidate(self):
+        from django.core import signing
+        from . import pdf_artifacts as pdf
+
+        doc, _ = self.original()
+        identifier = self.save_revision(self.draft(doc))['revision']['id']
+        draft = Revision.objects.get(pk=identifier)
+        draft.data['documentPresentationTheme'] = pdf.BRAND
+        draft.save(update_fields=['data'])
+        token = signing.dumps([str(draft.pk), draft.edit_version, draft.checksum], salt=views.SALT)
+
+        def request():
+            return self.request(views.finalize_revision, 'POST', {'previewToken': token},
+                                pk=self.learner.pk, identifier=identifier)
+
+        with patch.object(pdf, 'render', side_effect=DatabaseError('Synthetic render failure')):
+            self.result(request(), 503)
+        self.assertEqual(Revision.objects.get(pk=identifier).state, 'draft')
+
+        def change_draft(_value):
+            Revision.objects.filter(pk=identifier).update(edit_version=draft.edit_version + 1)
+            return b'%PDF-1.4\nStale\n%%EOF'
+
+        with patch.object(pdf, 'render', side_effect=change_draft):
+            self.result(request(), 409)
+        draft.refresh_from_db()
+        self.assertEqual((draft.state, draft.edit_version), ('draft', 3))
+        self.assertFalse(RenderHistory.objects.filter(issue_id=draft.issue_id, payload__revisionId=identifier).exists())
 
     def test_access_drafts_hidden_other_learners_denied_and_finalized_content_locked(self):
         doc, _ = self.original(); detail = self.draft(doc); identifier = detail['revision']['id']

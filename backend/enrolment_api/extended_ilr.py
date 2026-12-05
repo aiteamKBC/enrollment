@@ -25,6 +25,7 @@ from django.views.decorators.csrf import csrf_exempt
 from learner_api.models import CommercialUser, EnrolmentUser
 
 from .auth import enrolment_login_required
+from . import answer_revisions
 from .plr_uln import can_edit_uln, valid_uln, reserve_uln, UlnAssignmentError
 from .plr_record_changes import DELETED_KEY, SERVER_PLR_KEYS, RecordChangeError, apply_change
 from .models import ExtendedIlr, WizardIlrLearnerDetails
@@ -140,6 +141,20 @@ def _empty_payload(kind, learner_id, learner_name):
 
 
 def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False, learner=None):
+    if answer_revisions.mode() == 'off':
+        return _read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot, learner)
+    # Reads span several projections. Accept a token only if no participating
+    # writer committed between reading the token and assembling the payload.
+    for _ in range(2):
+        revision = answer_revisions.current(kind, learner_id)
+        payload = _read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot, learner)
+        if answer_revisions.current(kind, learner_id) == revision:
+            payload['meta']['answersRevision'] = revision
+            return payload
+    raise DatabaseError('Wizard answers changed while loading.')
+
+
+def _read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False, learner=None):
     """The GET payload, as a plain dict.
 
     Split out from the view so the wizard-bootstrap endpoint can compose this
@@ -244,6 +259,17 @@ def extended_ilr(request, kind, learner_id):
             return _error("Request body must be valid JSON.", 400)
         if not isinstance(body, dict):
             return _error("Request body must be a JSON object.", 400)
+        revision_mode = answer_revisions.mode()
+        operation = None
+        revision = None
+        if revision_mode != 'off':
+            try:
+                operation = answer_revisions.mutation(request, body)
+            except (AttributeError, ValueError):
+                return _error('Provide a valid answer revision and mutation ID from an authenticated session.', 400)
+            if revision_mode == 'required' and operation is None:
+                return JsonResponse({'error': 'Reload the wizard before saving. This version cannot verify your answers.',
+                                     'code': 'answers_revision_required'}, status=409)
         uln_update = body.get('ulnUpdate')
         record_change = body.get('plrRecordChange')
         if 'plrRecordChange' in body:
@@ -368,9 +394,19 @@ def extended_ilr(request, kind, learner_id):
                 plr_error = None
                 if uln_update is not None:
                     reserve_uln(uln_update['value'], int(learner_id))
-                if uln_update is not None or record_change is not None:
+                if uln_update is not None or record_change is not None or revision_mode != 'off':
                     # Serialize compare-and-update against the selected learner.
                     learner = model.objects.select_for_update().get(pk=learner_id)
+                if operation is not None:
+                    revision = answer_revisions.current(kind, learner_id)
+                    accepted = answer_revisions.receipt(kind, learner_id, operation)
+                    if accepted == (operation[3], int(revision), True):
+                        payload = read_extended_ilr(kind, learner_id, learner_name, learner_write, learner)
+                        payload['meta']['canEditUln'] = can_edit_uln(request)
+                        return JsonResponse(payload)
+                    if accepted is not None or revision != operation[0]:
+                        return JsonResponse({'error': 'Answers changed elsewhere. Reload before saving again.',
+                                             'code': 'answers_revision_conflict', 'answersRevision': revision}, status=409)
                 plr_state = read_plr(kind, int(learner_id))
                 if plr_state.get('loadError'):
                     plr_error = plr_state['loadError']
@@ -396,7 +432,7 @@ def extended_ilr(request, kind, learner_id):
                 # Serialize *every* learner save with Sign + Next. An old tab
                 # cannot win a race after the signed snapshot is committed.
                 # Main's catalogue pinning also requires this lock for drafts.
-                if learner_write or draft is not None:
+                if revision_mode == 'off' and (learner_write or draft is not None):
                     learner = model.objects.select_for_update().get(pk=learner_id)
                 signed = signed_snapshot(int(learner_id)) if learner_write else None
                 legacy = bool(learner_write and not signed and legacy_review_required(learner, int(learner_id)))
@@ -565,6 +601,8 @@ def extended_ilr(request, kind, learner_id):
                             checkpoint=checkpoint,
                             submitted=submitted,
                         )
+                if revision_mode != 'off':
+                    revision = answer_revisions.advance(kind, learner_id, operation)
         except DatabaseError:
             return _error('Your answers could not be saved. Please try again.', 503)
         except RecordChangeError as exc:
@@ -577,6 +615,8 @@ def extended_ilr(request, kind, learner_id):
             return _error(str(exc), 409)
 
         response = _payload(row)
+        if revision is not None:
+            response['meta']['answersRevision'] = revision
         response['meta']['canEditUln'] = can_edit_uln(request)
         if 'meta' in response and learner_write:
             response['meta']['ilrFinalisedAt'] = (snapshot['finalisedAt'] if finalise

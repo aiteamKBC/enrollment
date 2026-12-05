@@ -7,8 +7,8 @@ import { readLearnerJson } from './learnerRead';
 // wizard's IlrForm as-is and the server derives the signature/completion flags.
 // ============================================================================
 import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/users/types';
-import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
-import { createCachedResource } from './cachedRequest';
+import { captureKsbProfile, primeKsbProfile, type KsbProfileResponse } from './curriculum';
+import { createCachedResource, currentCacheAccountGeneration, staleCacheResponse } from './cachedRequest';
 import type { LearnerKind } from './learnerDetail';
 
 export type { LearnerKind } from './learnerDetail';
@@ -21,6 +21,7 @@ export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
 export type PlrRecordChange = { action: 'edit' | 'delete'; id: string; expected: PlrRecord; record?: PlrRecord };
 
 export interface ExtendedIlrMeta {
+  answersRevision?: string;
   canEditUln?: boolean;
   learnerKind: LearnerKind;
   learnerId: number;
@@ -33,6 +34,10 @@ export interface ExtendedIlrMeta {
   updatedAt: string;
   ilrFinalisedAt?: string;
   ilrLegacyReadOnly?: boolean;
+}
+
+export class WizardAnswerConflict extends Error {
+  name = 'WizardAnswerConflict';
 }
 
 export interface ExtendedIlrResponse {
@@ -61,12 +66,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }
   const text = await res.text();
-  let data: { error?: string } | null = null;
+  let data: { error?: string; code?: string } | null = null;
   if (text && res.headers.get('Content-Type')?.toLowerCase().includes('application/json')) {
-    try { data = JSON.parse(text) as { error?: string }; } catch { /* A malformed response is never shown to a learner. */ }
+    try { data = JSON.parse(text) as { error?: string; code?: string }; } catch { /* A malformed response is never shown to a learner. */ }
   }
   if (text && !data) throw new Error('The server returned an unexpected response. Please refresh and try again.');
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const message = data?.error || `Request failed (${res.status})`;
+    if (res.status === 409 && ['answers_revision_conflict', 'answers_revision_required'].includes(data?.code ?? '')) {
+      throw new WizardAnswerConflict(message);
+    }
+    throw new Error(message);
+  }
   return data as T;
 }
 
@@ -105,13 +116,21 @@ export async function fetchWizardBootstrap(
   options: { force?: boolean } = {},
 ): Promise<WizardBootstrapResponse> {
   const key = `${kind}/${learnerId}`;
-  const data = await bootstrapResource.read(key, options);
-  ilrResource.prime(key, data.ilr);
+  const ilrGeneration = ilrResource.capture(key);
+  const ksbGeneration = captureKsbProfile();
+  const pending = bootstrapResource.read(key, options);
+  const bootstrapGeneration = bootstrapResource.capture(key);
+  const data = await pending;
+  if (!bootstrapGeneration.current()) throw staleCacheResponse();
+  // Multiple consumers of the same deduplicated bootstrap can hydrate in
+  // successive microtasks. The first may already have primed this exact object.
+  if (!ilrGeneration.current() && ilrResource.peek(key) !== data.ilr) throw staleCacheResponse();
+  if (ilrGeneration.current()) ilrResource.prime(key, data.ilr, ilrGeneration);
   // Keyed on the programme, not the learner — that is how the curriculum cache
   // holds it (one profile serves every learner on a programme). This is what
   // lets the wizard's seeding resolve without a request of its own.
   const programme = data.board?.programme?.name;
-  if (programme && data.ksbProfile) primeKsbProfile(programme, data.ksbProfile);
+  if (programme && data.ksbProfile) primeKsbProfile(programme, data.ksbProfile, ksbGeneration);
   return data;
 }
 
@@ -171,9 +190,12 @@ export async function saveExtendedIlr(
   learnerId: string,
   answers: IlrForm,
   draft?: Partial<WizardDraftRest>,
-  versioning: { layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
+  versioning: { layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange; expectedAnswersRevision?: string; mutationId?: string } = {},
 ): Promise<ExtendedIlrResponse> {
   const key = `${kind}/${learnerId}`;
+  invalidateWizardCache(kind, learnerId);
+  const generation = ilrResource.capture(key);
+  const account = currentCacheAccountGeneration();
   const body = {
     ...(draft ? { answers, draft } : { answers }),
     ...versioning,
@@ -185,7 +207,13 @@ export async function saveExtendedIlr(
   // The server echoes the stored row, so the cache is updated from the response
   // rather than dropped — a save leaves the next read served from memory instead
   // of costing a refetch of what we just sent.
-  ilrResource.prime(key, saved);
+  if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
+  if (!ilrResource.prime(key, saved, generation)) {
+    // A read/write raced this save. The response cannot be authoritative, but
+    // the successful write also makes any intervening GET snapshot suspect.
+    invalidateWizardCache(kind, learnerId);
+    throw staleCacheResponse();
+  }
   // The bootstrap's copy of the ILR is now behind, and its board may be too
   // (the wizard patches learner fields on finish), so it is dropped outright.
   bootstrapResource.invalidate(key);

@@ -20,7 +20,7 @@ vi.mock('@/api/trainingPlanDocument', () => ({ fetchTrainingPlanDocument: async 
 vi.mock('@/api/writtenAgreement', () => ({ fetchWrittenAgreement: async () => ({ document: null }), issueWrittenAgreement: vi.fn(), signWrittenAgreement: vi.fn() }));
 vi.mock('@/api/reviewForm', async (original) => ({ ...(await original<typeof import('@/api/reviewForm')>()), fetchOnboardingReviewSlots: async () => ({ reviews: [] }) }));
 vi.mock('@/api/coach', () => ({ fetchLearnerCoach: async () => { throw new Error('No synthetic coach'); }, updateLearnerCoach: vi.fn() }));
-vi.mock('@/api/staffUsers', () => ({ fetchCoachOptions: async () => [] }));
+vi.mock('@/api/staffUsers', () => ({ fetchCoachOptions: async () => [], fetchCaseOwners: async () => [] }));
 // jsdom cannot render PDF iframes. Keep the real profile, revision client and editor.
 vi.mock('../DocumentPreview', () => ({ DocumentPreview: ({ value, onClose, onReady }: { value: PreviewResponse; onClose: () => void; onReady?: (value: PreviewResponse) => void }) => <div role="dialog" aria-label="Saved revision preview"><button onClick={() => { onReady?.(value); onClose(); }}>Reviewed PDF</button></div> }));
 import BoardPage from '@/pages/users/BoardPage';
@@ -48,13 +48,26 @@ beforeEach(() => {
   ready = false; drafts.clear(); history.clear(); fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock);
   vi.stubGlobal('AppIcon', ({ className }: { className?: string }) => <i className={className} />);
   const emptyFs = { assessments: [], exempt: false, evidence: [] };
-  api.fetchEnrolmentBoard.mockResolvedValue({ user: { id: '20', name: 'Historical Learner' }, contact: {}, activity: {}, programme: { name: 'Marketing Executive Level 4', status: 'Onboarding' }, subProgrammes: [], aims: [], previousProgrammes: [], functionalSkills: { english: emptyFs, maths: emptyFs, ict: emptyFs }, managedJobs: [], tracker: [], milestones: [], notes: [], courseProgress: [], contacts: [], activities: [], complianceDocuments: [], reviewDocuments: [], documents: [], competencies: [], subscription: {}, auditTrail: [], trainingPlan: [] });
+  api.fetchEnrolmentBoard.mockResolvedValue({
+    user: { id: '20', name: 'Historical Learner' }, contact: {}, activity: {},
+    employmentDetails: { organisation: null, employerRepresentative: null, lineManager: null },
+    learnerTeam: { caseOwner: null, skillsCoach: null },
+    programme: { name: 'Marketing Executive Level 4', status: 'Onboarding' },
+    subProgrammes: [], aims: [], previousProgrammes: [],
+    functionalSkills: { english: emptyFs, maths: emptyFs, ict: emptyFs },
+    managedJobs: [], tracker: [], milestones: [], notes: [], courseProgress: [], contacts: [],
+    activities: [], complianceDocuments: [], reviewDocuments: [], documents: [], competencies: [],
+    subscription: {}, auditTrail: [], trainingPlan: [],
+  });
   const aa = detail('apprenticeship-agreement'); const ilr = detail('ilr');
   for (const value of [aa, ilr]) history.set(value.revision.documentKey, [{ ...value.revision, id: `${value.revision.documentKey}-r1`, number: 1, state: 'original', signatureMethod: 'original', status: 'Signed', fullySigned: true }]);
   api.fetchAgreement.mockResolvedValue({ agreement: { id: 'issued-aa', ...aa.preview.data, particulars: aa.preview.data.particulars, fullySigned: true } });
   api.fetchIlrDocument.mockResolvedValue({ document: { id: 'signed-ilr', ...ilr.preview.data, fullySigned: true } });
   fetchMock.mockImplementation(async (url: string, options: RequestInit = {}) => {
     if (url.includes('enrollment-csrf')) return result({ csrfToken: 'synthetic-csrf' });
+    if (url.includes('/contracts/admin/?learnerId=')) return result({ results: [] });
+    if (url.includes('/contracts/') && url.endsWith('/external-documents/')) return result({ documents: [] });
+    if (url.endsWith('/suitability-rpl/issued/')) return result({ documents: [] });
     if (url.includes('/document-templates/fields/')) return result({ results: [] });
     const key = (url.includes('/ilr/') || url.includes('/ilr-r2/')) ? 'ilr' : 'apprenticeship-agreement';
     if (url.endsWith('/history/')) return result(ready ? { results: history.get(key) || [], setupRequired: false } : { results: [], setupRequired: true, setup });
@@ -137,7 +150,8 @@ describe('Edit on the actual learner profile Documents tab', () => {
     const original = await within(card).findByRole('article');
     fireEvent.click(within(original).getByRole('button', { name: 'Edit' }));
     let editor = await screen.findByRole('dialog', { name: 'Learner document revision editor' });
-    expect(editor).toHaveTextContent('Template V1.0 / Revision R2'); expect(editor).toHaveTextContent('Original frozen learner wording');
+    expect(editor).toHaveTextContent('Template V1.0 / Revision R2');
+    await waitFor(() => expect(editor).toHaveTextContent('Original frozen learner wording'));
     fireEvent.click(within(editor).getByRole('button', { name: 'Keep Existing Signatures' }));
     fireEvent.change(within(editor).getByLabelText('Reason for change (required)'), { target: { value: 'Learner-specific correction' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save revision draft' }));

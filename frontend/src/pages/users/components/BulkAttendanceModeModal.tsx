@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 // Explicit, not auto-imported: vitest.config.ts leaves unplugin-auto-import out.
 import { AppIcon } from '@/components/feature/AppIcon';
 import { fetchAttendanceModes, updateAttendanceMode, type AttendanceMode, type SavedAttendanceMode } from '@/api/attendanceLectures';
+import { currentCacheAccountGeneration } from '@/api/cachedRequest';
+import { publishDirectoryChange } from '@/api/directoryInvalidation';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
 import { Pagination, inputClass, btnPrimary, btnSecondary } from './ui';
@@ -140,6 +142,8 @@ export function BulkAttendanceModeModal({ rows, onClose }: { rows: UserListRow[]
   };
 
   const apply = async () => {
+    const account = currentCacheAccountGeneration();
+    let applied = false;
     setConfirming(false);
     setRunning(true);
     const queue = [...selectedRows];
@@ -149,11 +153,12 @@ export function BulkAttendanceModeModal({ rows, onClose }: { rows: UserListRow[]
       return next;
     });
     const worker = async () => {
-      for (let row = queue.shift(); row; row = queue.shift()) {
+      for (let row = queue.shift(); row && account === currentCacheAccountGeneration(); row = queue.shift()) {
         let outcome: Outcome;
         try {
           const result = await updateAttendanceMode(kindOf(row), row.id, mode, { direct: true });
           outcome = describeOutcome(mode, result);
+          applied ||= outcome.tone === 'ok';
           // Keep the column in step with what the server saved.
           setModes((prev) => (prev ? { ...prev, [row.id]: { mode: result.mode, requestedMode: result.requestedMode } } : prev));
         } catch (e) {
@@ -166,6 +171,7 @@ export function BulkAttendanceModeModal({ rows, onClose }: { rows: UserListRow[]
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
+    if (applied && account === currentCacheAccountGeneration()) publishDirectoryChange();
     setRunning(false);
   };
 

@@ -66,7 +66,7 @@ it('preserves gateway status so finalisation can reconcile a committed write', a
 it('uses the canonical server PDF endpoint for draft preview data', async () => {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => url.includes('enrollment-csrf')
     ? json({ csrfToken: 'synthetic-csrf' })
-    : new Response('%PDF-1.7\ncanonical', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
+    : new Response('%PDF-1.7\ncanonical\n%%EOF\n', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
   vi.stubGlobal('fetch', fetcher);
   const payload = {
     relevantPriorLearning: false, reductionJustified: false, assessorEvidenceReview: '', noReductionReason: '',

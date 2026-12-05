@@ -1,9 +1,11 @@
 import { readLearnerJson } from './learnerRead';
+import { clearCachedResourcesContaining } from './cachedRequest';
+import { invalidateDirectoryAfter } from './directoryInvalidation';
 // ============================================================================
 // Enrolment users API client
 // Talks to the Django backend at /learner_api (proxied to :8000 by Vite in dev).
 // ============================================================================
-import type { UserListRow, EnrolmentBoard } from '@/pages/users/types';
+import type { UserListRow, EnrolmentBoard, UsersFilter } from '@/pages/users/types';
 import { invalidateWizardCacheById } from './extendedIlr';
 import { invalidateLearnerDetailCache } from './learnerDetail';
 
@@ -201,15 +203,52 @@ async function request<T>(url: string, init?: Parameters<typeof fetch>[1]): Prom
  * List learners from the single learner table. Both kinds are returned unless
  * `learnerType` narrows it — each row carries its own `learnerType`/`source`.
  */
-export async function fetchEnrolmentUsers(learnerType?: LearnerType): Promise<UserListRow[]> {
+export async function fetchEnrolmentUsers(learnerType?: LearnerType, signal?: AbortSignal): Promise<UserListRow[]> {
   const qs = learnerType ? `?learnerType=${encodeURIComponent(learnerType)}` : '';
-  const data = await request<{ count: number; results: UserListRow[] }>(`${BASE}/${qs}`);
+  const data = await request<{ count: number; results: UserListRow[] }>(`${BASE}/${qs}`, { signal });
   return data.results;
 }
 
+export interface UserDirectoryPage {
+  results: (UserListRow & { attendanceMode?: 'live' | 'lazy' | null })[];
+  page: number;
+  pageSize: number;
+  total: number;
+  attendanceAvailable: boolean;
+}
+
+export interface UserDirectoryFacets {
+  learners: number;
+  active: number;
+  caseOwners: string[];
+  types: string[];
+  placements: [programme: string, cohort: string, group: string][];
+}
+
+export function fetchUserDirectoryPage(query: { page: number; pageSize: number; search: string; summary: string; filters: UsersFilter }, signal?: AbortSignal) {
+  const { page, pageSize, search, summary, filters } = query;
+  const params = new URLSearchParams({ directory: 'users', page: String(page), pageSize: String(pageSize) });
+  for (const [key, value] of Object.entries({ search, summary, name: filters.userName, email: filters.email,
+    type: filters.type, programme: filters.programme, cohort: filters.cohort, programmeStatus: filters.programmeStatus,
+    caseOwner: filters.caseOwner, attendanceMode: filters.attendanceMode })) {
+    if (value) params.set(key, value);
+  }
+  for (const group of filters.groups ?? []) params.append('groups', group);
+  for (const status of filters.statuses ?? []) params.append('statuses', status);
+  return request<UserDirectoryPage>(`${BASE}/?${params}`, { signal });
+}
+
+export function fetchUserDirectoryFacets(signal?: AbortSignal) {
+  return request<UserDirectoryFacets>(`${BASE}/?directory=facets`, { signal });
+}
+
 /** Full read-only board for a single user. */
-export function fetchEnrolmentBoard(id: string): Promise<EnrolmentBoard> {
-  return request<EnrolmentBoard>(`${BASE}/${id}/`);
+export function fetchEnrolmentBoard(id: string, signal?: AbortSignal): Promise<EnrolmentBoard> {
+  return request<EnrolmentBoard>(`${BASE}/${id}/`, { signal });
+}
+
+export function invalidateEnrolmentBoard(id: string): void {
+  clearCachedResourcesContaining(`${BASE}/${id}/`);
 }
 
 /**
@@ -226,12 +265,12 @@ export function fetchEnrolmentUserFields(id: string): Promise<EnrolmentUserField
 
 /** Create a user; returns the new list row. */
 export function createEnrolmentUser(input: CreateEnrolmentUserInput): Promise<UserListRow> {
-  return request<UserListRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+  return invalidateDirectoryAfter(request<UserListRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) }));
 }
 
 /** Update flat fields on a user (e.g. wizard save-back); returns the board. */
 export async function updateEnrolmentUser(id: string, patch: Partial<CreateEnrolmentUserInput> & Record<string, unknown>): Promise<EnrolmentBoard> {
-  const board = await request<EnrolmentBoard>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  const board = await invalidateDirectoryAfter(request<EnrolmentBoard>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) }));
   // This row is half of the cached wizard bootstrap, so a stale copy would show
   // the learner their pre-edit details on the next open.
   invalidateWizardCacheById(id);
@@ -241,7 +280,7 @@ export async function updateEnrolmentUser(id: string, patch: Partial<CreateEnrol
 
 /** Permanently delete the enrolment record and its linked sign-in account. */
 export async function deleteEnrolmentUser(id: string): Promise<void> {
-  await request<{ deleted: boolean }>(`${BASE}/${id}/`, { method: 'DELETE' });
+  await invalidateDirectoryAfter(request<{ deleted: boolean }>(`${BASE}/${id}/`, { method: 'DELETE' }));
   invalidateWizardCacheById(id);
   invalidateLearnerDetailCache();
 }
@@ -252,7 +291,7 @@ export async function deleteEnrolmentUser(id: string): Promise<void> {
  * their programme start date has arrived.
  */
 export async function finishEnrolment(id: string): Promise<EnrolmentBoard> {
-  const board = await request<EnrolmentBoard>(`${BASE}/${id}/finish/`, { method: 'POST' });
+  const board = await invalidateDirectoryAfter(request<EnrolmentBoard>(`${BASE}/${id}/finish/`, { method: 'POST' }));
   // Activation changes programme status, which decides the learner's whole
   // navigation — a stale board here would keep them on the onboarding menu.
   invalidateWizardCacheById(id);

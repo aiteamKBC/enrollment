@@ -101,16 +101,14 @@ class RequestObservabilityMiddleware:
             response["X-Request-ID"] = request.request_id
             elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
             account = getattr(request, "login_account", None)
-            coach = getattr(request, "coach_staff", None)
+            match = getattr(request, 'resolver_match', None)
             metric_event(
                 "http_request",
                 method=request.method,
-                path=request.path,
+                path=getattr(match, 'route', None) or '(unresolved)',
                 status_code=response.status_code,
                 latency_ms=elapsed_ms,
-                account_id=str(getattr(account, "id", "") or ""),
                 subject_type=str(getattr(account, "subject_type", "") or ""),
-                coach_id=str(getattr(coach, "uuid", "") or getattr(coach, "id", "") or ""),
             )
             return response
         finally:

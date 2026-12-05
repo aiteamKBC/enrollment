@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, Info, Loader2, MapPin, RotateCcw, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { FormSkeleton, LoadingPlaceholder, SkeletonBlock } from '@/components/feature/Skeletons';
 import { RichText } from '@/pages/users/wizard/layout/RichText';
 import {
   ApplicationSubmitError,
@@ -231,7 +232,12 @@ export default function ApprenticeshipApplicationPage() {
               </button>
             </div>
           ) : (
-            <p className={styles.loading}><Loader2 className={styles.spin} aria-hidden="true" /> Loading the application form…</p>
+            <LoadingPlaceholder label="Loading the application form…">
+              <div className="space-y-5">
+                <SkeletonBlock className="h-6 w-48 max-w-full" />
+                <FormSkeleton />
+              </div>
+            </LoadingPlaceholder>
           )}
         </section>
       </Frame>

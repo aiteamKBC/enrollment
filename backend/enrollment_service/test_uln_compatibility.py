@@ -14,7 +14,7 @@ class UlnHandoffCompatibilityTests(SimpleTestCase):
                        'Email': 'synthetic@example.invalid'}
             plr = {'Learner_kind': 'apprenticeship', 'Learner_id': 7, 'ULN': extra.get('ULN')}
             cursor = MagicMock()
-            def execute(query, params):
+            def execute(query, params=None):
                 if '"Created_users"' in query:
                     result = [user.copy()]
                 elif '"Login_accounts"' in query:
@@ -30,6 +30,8 @@ class UlnHandoffCompatibilityTests(SimpleTestCase):
             with patch('enrollment_service.handoff.transaction.atomic'), \
                  patch('enrollment_service.handoff.connections', {'enrolment': connection}):
                 payload = snapshot(7)
+            self.assertEqual(cursor.execute.call_args_list[0].args,
+                             ('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',))
             self.assertEqual(payload['version'], 1)
             self.assertNotIn('ULN', payload['rows']['enrolment.Created_users'][0])
             self.assertEqual(payload['rows']['enrolment.Wizard_Plr'][0], plr)

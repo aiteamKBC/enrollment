@@ -201,14 +201,16 @@ def employer_signing_party_error(request, party):
     return None
 
 
-def enrolment_login_required(view):
+def enrolment_login_required(view=None, *, force=False):
     """Reject unauthenticated callers with 401, and out-of-scope ones with 404."""
+    if view is None:
+        return functools.partial(enrolment_login_required, force=force)
 
     @functools.wraps(view)
     def wrapped(request, *args, **kwargs):
         # The toggle bypasses the whole gate, scoping included: it exists for
         # sessionless dev and test runs, where there is no account to scope by.
-        if not auth_required():
+        if not force and not auth_required():
             return view(request, *args, **kwargs)
 
         if not is_authenticated(request):

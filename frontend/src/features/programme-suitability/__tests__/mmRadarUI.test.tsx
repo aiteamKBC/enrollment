@@ -78,6 +78,7 @@ it('restores existing flat-layout ratings/notes/evidence/action plans under Comm
   const answer: KsbAssessment = { ksbId: 'st0612-v1-0-S14', level: 'expert', note: 'Previous flat-layout note', evidenceFiles: ['old-mm.pdf'], actionPlan: { text: 'Keep plan' } };
   render(<Harness saved={{ [answer.ksbId]: answer, historical: { ...answer, ksbId: 'historical' } }} />);
   expect(within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getByText('Commercial Intelligence')).toBeVisible();
+  await userEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(screen.getByText('S14 Construct a robust buness case in support of marketing activities/plans')).toBeVisible();
   expect(screen.getByText('1 of 42')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Edit S14' }));

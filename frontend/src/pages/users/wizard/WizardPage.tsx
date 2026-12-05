@@ -10,7 +10,7 @@ import type { EnrolmentBoard } from '../types';
 import { btnSecondary } from '../components/ui';
 import { WizardProvider } from './WizardContext';
 import { useWizard } from "./WizardContext.helpers";
-import { WizardShell } from './WizardShell';
+import { WizardLoadingSkeleton, WizardShell } from './WizardShell';
 import { DEFAULT_LAYOUT, visibleSteps } from './layout/resolve';
 
 const DEFAULT_STEPS = visibleSteps(DEFAULT_LAYOUT);
@@ -130,14 +130,14 @@ function WizardPageContent() {
   // Neither ILR step applies to commercial delivery.
   const resolvedStepSlug = isCommercial && (stepSlug === 'ilr' || stepSlug === 'ilr-details') ? 'plr' : stepSlug;
 
-  if (loading || loadError || !board) {
+  if (loading) return <WizardLoadingSkeleton mode="staff" label="Loading enrolment…" introduction={resolvedStepSlug === 'introduction'} />;
+  if (loadError || !board) {
     return (
       <div className="min-h-full bg-background-200 flex items-center justify-center p-6">
         <div className="text-center">
-          {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line animate-spin mr-2" />Loading enrolment…</p>}
-          {!loading && loadError && (
+          {loadError && (
             <>
-              <p className="text-red-600 text-[13px] mb-3"><AppIcon className="ri-error-warning-line mr-1.5" />{loadError}</p>
+              <p role="alert" className="text-red-600 text-[13px] mb-3"><AppIcon className="ri-error-warning-line mr-1.5" />{loadError}</p>
               <div className="flex items-center justify-center gap-3">
                 <button className={btnSecondary} onClick={reload}><AppIcon className="ri-refresh-line" />Retry</button>
                 <button className={btnSecondary} onClick={() => navigate(`/users/${userId}${suffix}`)}><AppIcon className="ri-close-line" />Back to profile</button>

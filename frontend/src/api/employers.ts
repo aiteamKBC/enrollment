@@ -10,6 +10,7 @@
 // ============================================================================
 
 import type { InvitationOutcome } from '@/pages/users/types';
+import { invalidateDirectoryAfter } from './directoryInvalidation';
 
 const ORGS = '/learner_api/organisations';
 const EMPLOYERS = '/learner_api/employers';
@@ -153,15 +154,15 @@ export function listEmployers(opts: { search?: string; organisation?: string } =
   if (opts.search) qs.set('search', opts.search);
   if (opts.organisation) qs.set('organisation', opts.organisation);
   const suffix = qs.toString() ? `?${qs}` : '';
-  return request<{ count: number; results: EmployerRow[] }>(`${EMPLOYERS}/${suffix}`);
+  return request<{ count: number; results: EmployerRow[] }>(`${EMPLOYERS}/${suffix}`, { cache: 'no-store' });
 }
 
 export function createEmployer(input: EmployerInput): Promise<EmployerRow> {
-  return request<EmployerRow>(`${EMPLOYERS}/`, { method: 'POST', body: JSON.stringify(input) });
+  return invalidateDirectoryAfter(request<EmployerRow>(`${EMPLOYERS}/`, { method: 'POST', body: JSON.stringify(input) }));
 }
 
 export function updateEmployer(id: string, patch: EmployerInput): Promise<EmployerRow> {
-  return request<EmployerRow>(`${EMPLOYERS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  return invalidateDirectoryAfter(request<EmployerRow>(`${EMPLOYERS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) }));
 }
 
 export function fetchEmployerOptions(): Promise<EmployerOptions> {

@@ -58,6 +58,26 @@ class ReportContextConflict(ReportInputError):
     pass
 
 
+class ReportProviderUnavailable(ReportInputError):
+    pass
+
+
+def _ai_completion(api_key, base_url, request):
+    try:
+        from openai import APIError, OpenAI
+    except ImportError as exc:
+        raise ReportInputError('The approved AI client is unavailable.') from exc
+
+    client = OpenAI(api_key=api_key, base_url=base_url, timeout=60.0, max_retries=0)
+    try:
+        return client.chat.completions.create(**request)
+    except APIError as exc:
+        logger.warning('RPL provider request failed (%s).', type(exc).__name__)
+        raise ReportProviderUnavailable('The AI service is temporarily unavailable. Please try again.') from exc
+    finally:
+        client.close()
+
+
 REPORT_DOCUMENT_KEY = 'suitability-rpl-report'
 REPORT_SIGNATURE_ROLES = ['admin', 'learner', 'employer']
 SIGNATURE_MAX_CHARS = 400_000
@@ -1917,10 +1937,6 @@ def generate_rpl_evidence_analysis(report):
     api_key = getattr(settings, 'SUITABILITY_RPL_AI_API_KEY', '') or getattr(settings, 'OPENAI_API_KEY', '')
     if not api_key:
         raise ReportInputError('The approved AI service is not configured.')
-    try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise ReportInputError('The approved AI client is unavailable.') from exc
     payload = _rpl_analysis_payload(report)
     system = (
         'Analyse the supplied apprenticeship RPL evidence independently before an assessor records a decision. '
@@ -1964,7 +1980,7 @@ def generate_rpl_evidence_analysis(report):
     }
     if request['model'].lower().startswith('gpt-5'):
         request['reasoning_effort'] = 'minimal'
-    response = OpenAI(api_key=api_key, base_url=getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None).chat.completions.create(**request)
+    response = _ai_completion(api_key, getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None, request)
     choice = response.choices[0] if response.choices else None
     finish_reason = getattr(choice, 'finish_reason', None) if choice else None
     usage = response.usage.model_dump() if getattr(response, 'usage', None) else None
@@ -2033,10 +2049,6 @@ def generate_ai_justification(report, draft_type):
         raise ReportInputError('The approved AI service is not configured.')
     if draft_type == 'rpl' and (report.relevant_prior_learning is None or report.reduction_justified is None):
         raise ReportInputError('Save the assessor prior-learning decision before generating the RPL draft.')
-    try:
-        from openai import OpenAI
-    except ImportError as exc:
-        raise ReportInputError('The approved AI client is unavailable.') from exc
     payload = _ai_input(report, draft_type)
     if draft_type == 'suitability':
         system = (
@@ -2103,7 +2115,7 @@ def generate_ai_justification(report, draft_type):
     }
     if model.lower().startswith('gpt-5'):
         request['reasoning_effort'] = 'minimal'
-    response = OpenAI(api_key=api_key, base_url=base_url).chat.completions.create(**request)
+    response = _ai_completion(api_key, base_url, request)
     finish_reason = getattr(response.choices[0], 'finish_reason', None) if response.choices else None
     usage = response.usage.model_dump() if getattr(response, 'usage', None) else None
     if finish_reason not in (None, 'stop'):
@@ -2149,25 +2161,46 @@ def suitability_rpl_ai(request, kind, learner_id, draft_type):
         return JsonResponse({'error': 'Learner not found.'}, status=404)
     context = _context(learner, kind, _programme_assessment(learner_id))
     try:
+        report = _reports_for_context(kind, learner_id, context).prefetch_related('reductions').filter(
+            status=SuitabilityRplReport.STATUS_DRAFT,
+        ).first()
+        if report is None:
+            raise ReportInputError('Save the report draft before generating an AI justification.')
+        revision, updated_at = report.revision, report.updated_at
+        justification, metadata = generate_ai_justification(report, draft_type)
+        current_learner = _learner(kind, learner_id)
+        if current_learner is None or _context(current_learner, kind, _programme_assessment(learner_id)) != context:
+            raise ReportContextConflict('The enrolment changed during generation. Reload the report and try again.')
+
+        # Generation and evidence extraction can take seconds. Hold the report
+        # lock only while validating the source version and applying the result.
         with transaction.atomic():
-            report = _reports_for_context(kind, learner_id, context).select_for_update().prefetch_related('reductions').filter(
-                status=SuitabilityRplReport.STATUS_DRAFT,
-            ).first()
-            if report is None:
-                raise ReportInputError('Save the report draft before generating an AI justification.')
-            justification, metadata = generate_ai_justification(report, draft_type)
-            setattr(report, f'{draft_type}_justification', justification)
-            setattr(report, f'{draft_type}_ai_metadata', metadata)
-            setattr(report, f'{draft_type}_reviewed_by', None)
-            setattr(report, f'{draft_type}_reviewed_by_name', '')
-            setattr(report, f'{draft_type}_reviewed_at', None)
-            report.updated_by = _actor_id(request)
-            report.revision += 1
-            report.save()
+            current = SuitabilityRplReport.objects.select_for_update().filter(pk=report.pk).first()
+            if (current is None or current.status != SuitabilityRplReport.STATUS_DRAFT
+                    or current.revision != revision or current.updated_at != updated_at):
+                raise ReportContextConflict('The report changed during generation. Reload it before generating again.')
+            updates = {
+                f'{draft_type}_justification': justification,
+                f'{draft_type}_ai_metadata': metadata,
+                f'{draft_type}_reviewed_by': None,
+                f'{draft_type}_reviewed_by_name': '',
+                f'{draft_type}_reviewed_at': None,
+                'updated_by': _actor_id(request),
+                'revision': revision + 1,
+            }
+            if draft_type == 'rpl':
+                for field in ('cv_source_document_id', 'cv_source_container', 'cv_source_blob_name',
+                              'cv_source_blob_hash', 'cv_extractor_version'):
+                    updates[field] = getattr(report, field)
+            for field, value in updates.items():
+                setattr(current, field, value)
+            current.save(update_fields=[*updates, 'updated_at'])
         report = SuitabilityRplReport.objects.prefetch_related('reductions').get(pk=report.pk)
         return JsonResponse({'report': _report_json(report)})
     except ReportContextConflict as exc:
         return JsonResponse({'error': str(exc)}, status=409)
+    except ReportProviderUnavailable as exc:
+        return JsonResponse({'error': str(exc)}, status=503)
     except ReportInputError as exc:
         return JsonResponse({'error': str(exc)}, status=503 if 'disabled' in str(exc) or 'configured' in str(exc) else 400)
     except DatabaseError:
@@ -2194,6 +2227,8 @@ def suitability_rpl_analysis(request, kind, learner_id):
         return JsonResponse({'recommendation': recommendation, 'metadata': metadata})
     except ReportContextConflict as exc:
         return JsonResponse({'error': str(exc)}, status=409)
+    except ReportProviderUnavailable as exc:
+        return JsonResponse({'error': str(exc)}, status=503)
     except ReportInputError as exc:
         return JsonResponse({'error': str(exc)}, status=503 if 'disabled' in str(exc) or 'configured' in str(exc) else 400)
     except DatabaseError:

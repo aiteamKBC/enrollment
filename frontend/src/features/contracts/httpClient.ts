@@ -2,6 +2,7 @@ import { ContractAccessError } from './types';
 import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, Correction } from './types';
 
 const root = '/enrolment_api/contracts';
+const requestTimeoutMs = 45_000;
 
 function csrfToken(): string {
   const entry = document.cookie.split('; ').find(part => part.startsWith('enrollment_csrftoken='));
@@ -10,15 +11,21 @@ function csrfToken(): string {
 
 export async function contractRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const method = options.method || 'GET';
+  const deadline = AbortSignal.timeout(requestTimeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   if (method !== 'GET' && !csrfToken()) {
-    const ready = await fetch(`${root}/external/csrf/`, { credentials: 'same-origin', cache: 'no-store' });
+    const ready = await fetch(`${root}/external/csrf/`, { credentials: 'same-origin', cache: 'no-store', signal });
     if (!ready.ok) throw new Error('The contract service is unavailable.');
   }
   const response = await fetch(`${root}${path}`, {
-    credentials: 'same-origin', cache: 'no-store', ...options,
+    credentials: 'same-origin', cache: 'no-store', ...options, signal,
     headers: { ...(method !== 'GET' ? { 'X-CSRFToken': csrfToken(), 'Content-Type': 'application/json' } : {}), ...options.headers },
   });
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch(error => {
+    signal.throwIfAborted();
+    if (response.ok) throw error;
+    return {};
+  });
   if (!response.ok) {
     const message = typeof payload.error === 'string' ? payload.error : 'The contract request failed.';
     if (response.status === 401) throw new ContractAccessError('session_expired', message);

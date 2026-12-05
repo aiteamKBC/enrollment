@@ -12,7 +12,10 @@ vi.mock('@/api/savedSignature', () => api);
 const auth = vi.hoisted(() => ({
   value: { user: { fullName: 'Sam Staff' }, account: { role: 'staff', subjectType: 'staff', subjectId: 7 } } as Record<string, unknown>,
 }));
-vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ auth: auth.value }) }));
+vi.mock('@/hooks/useAuth.helpers', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/hooks/useAuth.helpers')>(),
+  useAuth: () => ({ auth: auth.value }),
+}));
 
 import { SignaturePad } from '../steps/SignaturePad';
 

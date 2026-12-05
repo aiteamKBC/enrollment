@@ -3,10 +3,12 @@ import inspect
 import io
 import json
 import os
+import requests
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.http import JsonResponse
 from django.urls import Resolver404, resolve
 from learner_api import calendar
 from .handoff_contract import Conflict, authenticated, encode, signature, validate
@@ -21,6 +23,37 @@ def payload():
 
 
 class HandoffContractTests(SimpleTestCase):
+    @override_settings(LMS_URL='https://study.example.invalid')
+    def test_sender_keeps_recovery_explicit_and_requires_receiver_confirmation(self):
+        from . import handoff
+
+        view = inspect.unwrap(handoff.handoff)
+        identity = SimpleNamespace(role='learner', subject_id=101)
+        learner = SimpleNamespace(pk=101, learner_type='apprenticeship')
+        responses = [requests.Timeout(), Mock(status_code=429), Mock(status_code=409),
+                     Mock(status_code=200, **{'json.return_value': {'status': 'unknown'}}),
+                     Mock(status_code=200, **{'json.return_value': {'status': 'already-accepted'}})]
+        secret = 's' * 40
+        with (
+            patch.dict(os.environ, {'LMS_HANDOFF_URL': 'https://study.example.invalid/handoff', 'LMS_HANDOFF_SECRET': secret}),
+            patch('learner_api.models.EnrolmentUser.all_learners.filter', **{'return_value.first.return_value': learner}),
+            patch.object(handoff, 'learner_first_session', return_value=JsonResponse({'access': 'open'})),
+            patch.object(handoff, 'snapshot', return_value=payload()),
+            patch.object(handoff.requests, 'post', side_effect=responses) as send,
+        ):
+            for attempt, expected in enumerate([503, 503, 409, 503, 200], start=1):
+                request = RequestFactory().post('/learner_api/lms-handoff/')
+                request.login_account = identity
+                response = view(request)
+                self.assertEqual(response.status_code, expected)
+                self.assertEqual(send.call_count, attempt)
+                self.assertEqual('url' in json.loads(response.content), expected == 200)
+                envelope = send.call_args.kwargs
+                self.assertFalse(envelope['allow_redirects'])
+                self.assertEqual(envelope['timeout'], (5, 90))
+                timestamp = envelope['headers']['X-Enrollment-Time']
+                self.assertEqual(envelope['headers']['X-Enrollment-Signature'], signature(secret, timestamp, envelope['data']))
+
     def test_signature_rejects_modified_expired_and_missing_credentials(self):
         secret, body = 's' * 40, encode(payload())
         signed = signature(secret, '1234', body)

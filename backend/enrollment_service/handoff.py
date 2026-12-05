@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlparse
 
 import requests
-from django.db import connections, transaction
+from django.db import DatabaseError, connections, transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_protect
 from login.permissions import require_role
@@ -16,12 +16,17 @@ from .handoff_contract import DOCUMENTS, EVENT_TYPES, PLAN_TABLES, encode, signa
 
 def snapshot(learner_id, existing_staff=None):
     rows = {}
-    with transaction.atomic(using='enrolment'), connections['enrolment'].cursor() as cur:
+    # All mirrored tables must describe the same committed moment. Isolation
+    # is set before the first SELECT in a transaction owned by this exporter.
+    with transaction.atomic(using='enrolment', durable=True), connections['enrolment'].cursor() as cur:
+        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         def select(table, column, values):
             # Identifiers are fixed code constants, never request values.
             schema, name = table.split('.')
             cur.execute(f'SELECT row_to_json(t) FROM "{schema}"."{name}" t WHERE "{column}" = ANY(%s)', [list(values)])
-            rows[table] = [item[0] for item in cur.fetchall()]
+            # Django's PostgreSQL JSON loader may leave raw cursor JSON as text.
+            rows[table] = [json.loads(value) if isinstance(value, str) else value
+                           for (value,) in cur.fetchall()]
             return rows[table]
         users = select('enrolment.Created_users', 'id', [learner_id])
         if len(users) != 1:
@@ -86,7 +91,10 @@ def handoff(request):
         return readiness
     if json.loads(readiness.content).get('access') != 'open':
         return JsonResponse({'error': 'Complete enrolment and your first-session access requirements first.'}, status=409)
-    body = encode(snapshot(learner.pk, staff_identity))
+    try:
+        body = encode(snapshot(learner.pk, staff_identity))
+    except (DatabaseError, ValueError):
+        return JsonResponse({'error': 'The enrolment transfer could not be prepared. Please retry.'}, status=503)
     if len(body) > MAX_BODY:
         return JsonResponse({'error': 'This enrolment needs assistance from your enrolment team.'}, status=413)
     timestamp = str(int(time.time()))

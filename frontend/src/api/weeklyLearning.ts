@@ -50,13 +50,20 @@ export function peekWeeklyLearningWeek(kind: LearnerKind, id: string, moduleId: 
   return weekResource.peek(detailKey(kind, id, moduleId, weekId), staleForMs);
 }
 
-export function primeWeeklyLearningWeek(kind: LearnerKind, id: string, data: WeeklyLearningDetail) {
+export const captureWeeklyLearningWeek = (kind: LearnerKind, id: string, moduleId: string, weekId: string) => {
+  const key = detailKey(kind, id, moduleId, weekId);
+  // Register before the async hydration starts so scoped invalidation can find
+  // it even when neither a cached entry nor a direct week GET exists yet.
+  weekKeys.add(key);
+  return weekResource.capture(key);
+};
+export function primeWeeklyLearningWeek(kind: LearnerKind, id: string, data: WeeklyLearningDetail, generation: ReturnType<typeof captureWeeklyLearningWeek>) {
   const navigation = selectedNavigation(data);
   if (!navigation) return;
   const weekId = studentWeekId(navigation);
   const key = detailKey(kind, id, navigation.moduleId, weekId);
   weekKeys.add(key);
-  weekResource.prime(key, { ...data, weekId, moduleId: navigation.moduleId });
+  weekResource.prime(key, { ...data, weekId, moduleId: navigation.moduleId }, generation);
 }
 
 const initialKeys = new Set<string>();

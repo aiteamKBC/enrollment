@@ -44,25 +44,28 @@ function ApplicationsList() {
   const { state, setValues, reset } = useListQueryState(DEFAULTS);
   const { search } = useLocation();
   const [draft, setDraft] = useState(String(state.search));
-  const [data, setData] = useState<ApplicationsPage | null>(null);
+  const [loaded, setLoaded] = useState<{ data: ApplicationsPage; search: string; status: string; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const appliedSearch = String(state.search), status = String(state.status), page = Number(state.page);
+  const requestKey = JSON.stringify([appliedSearch, status, page, attempt]);
+  const data = loaded?.data;
+  const pending = loading || (!error && loaded?.key !== requestKey);
   useEffect(() => { setDraft(appliedSearch); }, [appliedSearch]);
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError(null); setData(null);
+    setLoading(true); setError(null);
     fetchEligibilityApplications({ search: appliedSearch, status, page })
-      .then(result => { if (!cancelled) setData(result); })
+      .then(result => { if (!cancelled) setLoaded({ data: result, search: appliedSearch, status, key: requestKey }); })
       .catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load applications.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [appliedSearch, status, page, attempt]);
+  }, [appliedSearch, status, page, requestKey]);
   const submitSearch = (event: FormEvent) => { event.preventDefault(); setValues({ search: draft.trim() }, { resetPage: true }); };
   return <>
     <EligibilityHero />
-    <EligibilityStatistics data={data} search={appliedSearch} status={status} />
+    <EligibilityStatistics data={error ? null : data ?? null} search={loaded?.search ?? appliedSearch} status={loaded?.status ?? status} />
     <form onSubmit={submitSearch} className="ea-search">
       <div className="ea-search-field"><label htmlFor="application-search">Search applications</label>
         <div className="ea-search-input"><Search size={21} aria-hidden="true" /><input id="application-search" className={inputClass} value={draft} maxLength={200} onChange={e => setDraft(e.target.value)} placeholder="Name, email, employer or postcode" /></div></div>
@@ -74,7 +77,9 @@ function ApplicationsList() {
         </select></div>
       <button type="submit" className={`${btnPrimary} ea-search-submit`}><Search size={21} aria-hidden="true" />Search</button>
     </form>
-    <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)}>
+    {pending && data && <p role="status" className="text-sm text-foreground-600">Updating applications…</p>}
+    <DataPanel loading={pending && !data} loadingLabel="Loading applications…" error={error} onRetry={() => setAttempt(value => value + 1)}>
+      <div aria-busy={pending} inert={pending || undefined}>
       {data?.applications.length === 0 ? <EligibilityEmptyState onClear={() => { setDraft(''); reset(); }} /> : data && <><p className="mb-3 text-sm text-foreground-500" aria-live="polite">{data.total} application{data.total === 1 ? '' : 's'}</p>
         <div className="overflow-x-auto rounded-xl border border-foreground-200 bg-background-50"><table className="w-full text-left text-sm">
           <caption className="sr-only">Eligibility applications</caption>
@@ -88,6 +93,7 @@ function ApplicationsList() {
         </table></div>
         <Pagination page={data.page} totalPages={Math.max(1, Math.ceil(data.total / data.pageSize))} onChange={next => setValues({ page: next })} />
       </>}
+      </div>
     </DataPanel>
   </>;
 }

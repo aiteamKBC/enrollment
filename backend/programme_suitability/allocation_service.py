@@ -14,7 +14,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from learner_api.models import EnrolmentUser, LearnerProfile
-from .catalog_models import CatalogCohort, CatalogDelivery, CatalogGroup
+from .catalog_models import CatalogCohort, CatalogDelivery, CatalogGroup, CatalogProgramme
 from .models import Assessment, CohortGroupAllocation, CohortGroupAllocationEvent, CohortGroupPool
 from .enrolment_catalogue import cohort_for, programme_for
 from .programme_assignment import assignment_database
@@ -38,6 +38,9 @@ def _group_key(group, pool):
 
 
 def _pool(cohort, *, using='default'):
+    # Membership verification also takes the cohort lock before the pool.
+    # A group query must not try to acquire that cohort lock after the pool.
+    CatalogCohort.objects.using(using).select_for_update().only('id').get(pk=cohort.pk)
     programme = cohort.programme
     legacy = None
     if programme.external_id and cohort.external_id:
@@ -56,7 +59,7 @@ def _pool(cohort, *, using='default'):
 def _groups(cohort, *, using='default'):
     return list(CatalogGroup.objects.using(using).filter(
         cohort=cohort, archived_at__isnull=True,
-    ).select_related('cohort').order_by('id'))
+    ).select_related('cohort__programme').order_by('id'))
 
 
 def _roster(pool, groups):
@@ -379,9 +382,9 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
     groups = _groups(cohort, using=using)
     # Lock every candidate in a stable order, including settings edits. Manual
     # and automatic writers use the same order and the same connection.
-    locked = list(CatalogGroup.objects.using(using).select_for_update().filter(
+    locked = list(CatalogGroup.objects.using(using).select_for_update(of=('self',)).filter(
         pk__in=[g.pk for g in groups],
-    ).select_related('cohort').order_by('pk'))
+    ).select_related('cohort__programme').order_by('pk'))
     groups = sorted(locked, key=_priority)
     roster = _roster(pool, groups)
     candidates = [g for g in groups if (not auto or g.allocation_enabled and g.accept_new_learners)
@@ -392,6 +395,8 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
         candidates = [g for g in candidates if g.pk == requested_group.pk]
         if not candidates:
             _fail('group_ineligible', 'Verify the selected group before assigning a new learner.')
+    from .approved_plan import capacity_load, guest_reservations
+    reservations = None
     any_schedule = False
     for group in candidates:
         offerings = _offerings(group, using=using)
@@ -418,8 +423,9 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
                                       reason='Existing membership is protected.', using=using)
             _review(row, 'review_required', cohort, using=using, reason='existing_membership')
             return allocation
-        from .approved_plan import capacity_load
-        if capacity_load(group, members, using) >= group.maximum_capacity:
+        if reservations is None:
+            reservations = guest_reservations([candidate.pk for candidate in candidates], using)
+        if capacity_load(group, members, using, reservations=reservations) >= group.maximum_capacity:
             continue
         seat = next(i for i in range(1, group.maximum_capacity + 1) if i not in taken)
         allocation = _write_state(row, source, pool, 'assigned', group, seat, offerings,
@@ -628,7 +634,15 @@ def manual_change(learner_id, cohort_id, group_id, *, actor, reason):
 
 @transaction.atomic(using='default')
 def release(learner_id, *, actor, reason):
+    row = Assessment.objects.using('default').select_for_update().filter(learner_id=learner_id).first()
     source = EnrolmentUser.all_learners.using('default').select_for_update().get(pk=learner_id)
+    return _release_locked(row, source, actor=actor, reason=reason)
+
+
+def _release_locked(row, source, *, actor, reason):
+    # Allocation and approval already start with Assessment then learner.
+    # Use the locked Assessment for review changes, never a late snapshot.
+    learner_id = source.pk
     if str(source.programme_status or '').casefold() != 'withdrawn':
         _fail('withdrawal_required', 'Withdraw the learner before releasing their group seat.')
     allocation = CohortGroupAllocation.objects.using('default').select_for_update().filter(learner_id=learner_id).first()
@@ -638,7 +652,6 @@ def release(learner_id, *, actor, reason):
     if len(profiles) > 1:
         _fail('profile_ambiguous', 'Multiple learner profiles need administrator review.')
     if allocation.status != 'withdrawn':
-        row = Assessment.objects.using('default').filter(learner_id=learner_id).first()
         allocation = _write_state(row, source, allocation.pool, 'withdrawn',
                                   actor=actor, reason=reason)
         if row and (row.review or {}).get('trainingPlanApproval'):
@@ -660,11 +673,12 @@ def release(learner_id, *, actor, reason):
 def withdraw(learner_id, *, actor, reason):
     if not reason or not reason.strip():
         _fail('reason_required', 'A withdrawal reason is required.')
+    row = Assessment.objects.using('default').select_for_update().filter(learner_id=learner_id).first()
     source = EnrolmentUser.all_learners.using('default').select_for_update().get(pk=learner_id)
     if str(source.programme_status or '').casefold() != 'withdrawn':
         source.programme_status = 'Withdrawn'
         source.save(using='default', update_fields=['programme_status'])
-    return release(learner_id, actor=actor, reason=reason)
+    return _release_locked(row, source, actor=actor, reason=reason)
 
 
 def allocation_payload(learner_id, *, using='default'):
@@ -812,7 +826,10 @@ def has_active_assignments(group, *, using='default'):
 
 @transaction.atomic(using='default')
 def configure_group(group_id, *, maximum_capacity, accept_new_learners):
-    group = CatalogGroup.objects.using('default').select_related('cohort__programme').select_for_update().get(pk=group_id)
+    groups = CatalogGroup.objects.using('default')
+    cohort_id = groups.values_list('cohort_id', flat=True).get(pk=group_id)
+    _lock_catalogue_cohort(cohort_id)
+    group = groups.select_related('cohort__programme').select_for_update(of=('self',)).get(pk=group_id, cohort_id=cohort_id)
     if type(maximum_capacity) is not int or maximum_capacity < 1:
         _fail('invalid_capacity', 'Maximum capacity must be a positive whole number.')
     if type(accept_new_learners) is not bool:
@@ -837,10 +854,17 @@ def configure_group(group_id, *, maximum_capacity, accept_new_learners):
     return group_availability(group)
 
 
+def _lock_catalogue_cohort(cohort_id):
+    cohorts = CatalogCohort.objects.using('default')
+    programme_id = cohorts.values_list('programme_id', flat=True).get(pk=cohort_id)
+    CatalogProgramme.objects.using('default').select_for_update().only('id').get(pk=programme_id)
+    return cohorts.select_related('programme').select_for_update(of=('self',)).get(pk=cohort_id, programme_id=programme_id)
+
+
 @transaction.atomic(using='default')
 def verify_memberships(cohort_id, members_by_group, *, actor, evidence):
     """Verify only selected groups; never backfill historical allocation rows."""
-    cohort = CatalogCohort.objects.using('default').select_related('programme').select_for_update().get(pk=cohort_id)
+    cohort = _lock_catalogue_cohort(cohort_id)
     pool = _pool(cohort)
     groups = _groups(cohort)
     if not evidence or not evidence.strip():

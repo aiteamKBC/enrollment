@@ -6,13 +6,14 @@ import hashlib
 import json
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import DatabaseError
 from django.http import HttpResponse
 from .models import RenderHistory
-from .registry import digest
+from .registry import TemplateError, digest
 
 BRAND = 'kbc-dfe-purple-v4'
 RPL_PDF_BINDING = ('reportId', 'reportVersion', 'reportRevision')
@@ -72,6 +73,10 @@ def store(issue, data, *, revision_id=None, actor='Document PDF renderer'):
     saved = artifact(issue, data, revision_id)
     if saved: return saved
     pdf = render({'template': data['template'], 'data': data})
+    return _store_rendered(issue, data, pdf, revision_id, actor)
+
+
+def _store_rendered(issue, data, pdf, revision_id, actor):
     encoded = base64.b64encode(pdf).decode()
     saved, _ = RenderHistory.objects.get_or_create(issue=issue, fingerprint=fingerprint(data, revision_id),
         defaults={'recorded_by': actor, 'payload': {'kind': 'branded-issued-pdf-v3', 'pdf': encoded,
@@ -96,6 +101,39 @@ def store_source(issue, source, learner, *, original=False, actor='Document PDF 
 def store_revision(revision):
     from .revisions import payload
     return store(revision.issue, payload(revision), revision_id=revision.pk, actor=revision.updated_by)
+
+
+@dataclass(frozen=True)
+class RevisionPdfCandidate:
+    fingerprint: str
+    pdf: bytes | None
+
+
+def prepare_revision_pdf(revision):
+    """Reuse the preview or render the pinned draft before taking write locks."""
+    from .revisions import payload
+    data = payload(revision)
+    key = fingerprint(data, revision.pk)
+    pdf = None
+    if branded(data) and not artifact(revision.issue, data, revision.pk):
+        pdf = render({'template': data['template'], 'data': data})
+    return RevisionPdfCandidate(key, pdf)
+
+
+def commit_revision_pdf(revision, candidate):
+    """File prepared bytes only when the finalized snapshot still matches."""
+    from .revisions import payload
+    data = payload(revision)
+    if fingerprint(data, revision.pk) != candidate.fingerprint:
+        raise TemplateError('This revision changed elsewhere. Save and preview it again.')
+    if not branded(data):
+        return None
+    if candidate.pdf is not None:
+        return _store_rendered(revision.issue, data, candidate.pdf, revision.pk, revision.updated_by)
+    saved = artifact(revision.issue, data, revision.pk)
+    if saved is None:
+        raise DatabaseError('The prepared PDF is unavailable. Preview the revision again.')
+    return saved
 
 
 def issued_url(pk, issue_id, render_id=None):

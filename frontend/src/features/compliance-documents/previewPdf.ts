@@ -1,5 +1,4 @@
 import type { PreviewResponse } from './types';
-import { renderManagedDocument } from './render';
 import { isBrandedPresentation } from './brandedPurpleTheme';
 
 /** Dispatch to the existing document generators, without issuing or signing. */
@@ -17,6 +16,7 @@ export async function previewPdf(value: PreviewResponse): Promise<Blob> {
   // renderer as the purple editor and the working compliance documents.
   if (isBrandedPresentation(value.template.presentationTheme) ||
       ['lavender-v1', 'purple-reference-v2'].includes(value.template.content.designTheme || '')) {
+    const { renderManagedDocument } = await import('./render');
     const managed = renderManagedDocument(value.template, data);
     if (managed) return managed.output('blob');
   }

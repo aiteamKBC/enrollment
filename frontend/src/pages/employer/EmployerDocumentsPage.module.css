@@ -644,36 +644,6 @@
 
 .listFooter strong { color: #4e3b61; font-weight: 750; }
 
-.loadingState {
-  display: flex;
-  min-height: 310px;
-  align-items: center;
-  justify-content: center;
-  gap: 13px;
-  border: 1px dashed #dfd3ef;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.62);
-  color: var(--documents-purple);
-}
-
-.loadingIcon {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  place-items: center;
-  border-radius: 50%;
-  background: #f1e9fb;
-}
-
-.spinningIcon {
-  width: 24px;
-  height: 24px;
-  animation: spin 850ms linear infinite;
-}
-
-.loadingState p { margin: 0; font-size: 0.82rem; font-weight: 750; }
-.loadingState div > span { display: block; margin-top: 3px; color: #82748f; font-size: 0.69rem; }
-
 .errorState,
 .emptyState {
   display: flex;
@@ -809,6 +779,5 @@
   .showButton { transition: none; }
   .summaryCard:hover,
   .signButton:hover { transform: none; }
-  .spinningIcon,
   .buttonSpinner { animation-duration: 1.6s; }
 }

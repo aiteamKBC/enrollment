@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { useLocation } from 'react-router-dom';
 import { hasOwnEnrolment } from '@/lib/enrollmentAccess';
@@ -6,32 +6,56 @@ import { hasOwnEnrolment } from '@/lib/enrollmentAccess';
 export default function ContinueInLms() {
   const { auth } = useAuth();
   const { search } = useLocation();
+  const account = auth.account;
+  const isLearner = account?.role === 'learner' || Boolean(account && hasOwnEnrolment(account) && new URLSearchParams(search).get('self') === '1');
+  return <LmsHandoff key={JSON.stringify([account?.id, account?.subjectId, account?.role, isLearner])} isLearner={isLearner} />;
+}
+
+function LmsHandoff({ isLearner }: { isLearner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
   const raw = import.meta.env.VITE_LMS_URL || '';
   let url = '';
   try {
     const parsed = new URL(raw);
     if (['http:', 'https:'].includes(parsed.protocol) && parsed.origin !== window.location.origin) url = parsed.href;
   } catch { /* The missing destination is displayed below. */ }
-  const isLearner = auth.account?.role === 'learner' || Boolean(auth.account && hasOwnEnrolment(auth.account) && new URLSearchParams(search).get('self') === '1');
   async function prepare() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const timer = setTimeout(() => controller.abort(), 105_000);
     setBusy(true);
     setError('');
     try {
-      const csrfResponse = await fetch('/learner_api/enrollment-csrf/', { credentials: 'include' });
+      const csrfResponse = await fetch('/learner_api/enrollment-csrf/', { credentials: 'include', cache: 'no-store', signal: controller.signal });
       const csrf = await csrfResponse.json() as { csrfToken?: string };
       if (!csrfResponse.ok || !csrf.csrfToken) throw new Error('Your session could not be verified. Please sign in again.');
       const response = await fetch('/learner_api/lms-handoff/', {
-        method: 'POST', credentials: 'include', headers: { 'X-CSRFToken': csrf.csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+        method: 'POST', credentials: 'include', signal: controller.signal,
+        headers: { 'X-CSRFToken': csrf.csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
       });
       const result = await response.json() as { status?: string; error?: string };
       if (!response.ok || result.status !== 'accepted') throw new Error(result.error || 'The LMS has not confirmed your transfer. Please retry.');
-      setConfirmed(true);
+      if (pending.current === controller && !controller.signal.aborted) setConfirmed(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'The LMS could not be reached. Please retry.');
-    } finally { setBusy(false); }
+      if (pending.current === controller) {
+        setError(controller.signal.aborted ? 'The LMS transfer has not been confirmed yet. Please retry.'
+          : reason instanceof Error ? reason.message : 'The LMS could not be reached. Please retry.');
+      }
+    } finally {
+      clearTimeout(timer);
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
+    }
   }
   return <main className="mx-auto max-w-xl p-8 space-y-4">
     <h1 className="font-heading text-2xl font-semibold">Continue your learning</h1>

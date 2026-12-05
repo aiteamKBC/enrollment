@@ -23,6 +23,7 @@ import logging
 from django.db import DatabaseError, transaction, connections
 from django.http import JsonResponse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
 
@@ -44,7 +45,7 @@ from .identity import learner_profile_for_source
 from .account_deletion import delete_learner_account
 from .learner_dates import save_enrolment_fields
 from .coach_assignment import case_owner_coach, current_coach, resolve_case_owner_assignment, resolve_coach_assignment
-from .directory import learner_directory_queryset
+from .directory import directory_facets, directory_page, learner_directory_queryset, users_directory_page
 from .learner_progression import ACTIVE_STATUS, advance_learner
 from login.services import sync_account
 
@@ -743,6 +744,7 @@ def learner_coach(request, pk):
 
 
 @csrf_exempt
+@never_cache
 @staff_only()  # A4: the learner directory (PII) — staff/admin only, reads too.
 def enrolment_users(request):
     """The single learner collection — both kinds live in one table.
@@ -762,7 +764,14 @@ def enrolment_users(request):
             # Use the shared projection and its mapper annotation together.
             # A duplicate query with a different annotation name made the
             # mapper fetch the deferred plan documents again for every learner.
-            learners = list(learner_directory_queryset(wanted))
+            queryset = learner_directory_queryset(wanted)
+            directory = request.GET.get('directory')
+            if directory == 'facets':
+                return JsonResponse(directory_facets(queryset))
+            if directory == 'users':
+                learners, pagination = users_directory_page(queryset, request.GET)
+            else:
+                learners, pagination = directory_page(queryset, request.GET)
             # Keep this collection read bounded: advancing every learner here
             # performs up to four compliance-document queries per row and can
             # exceed the database statement timeout on a directory-sized list.
@@ -770,14 +779,19 @@ def enrolment_users(request):
             # and the scheduled ``advance_learner_statuses`` sweep handles
             # date-driven transitions between reads.
             rows = [to_list_row(u) for u in learners]
+            if directory == 'users':
+                for row, learner in zip(rows, learners):
+                    row['attendanceMode'] = getattr(learner, '_directory_mode', None)
             # Whether each person already has a sign-in account, so the
             # directory can offer "Send invitation" only where it applies.
             # Batched deliberately: asking per row would be one query per
             # learner across the whole directory.
             _annotate_account_state(rows, "learner")
+        except ValueError as exc:
+            return _error(str(exc), 400)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
-        return JsonResponse({"count": len(rows), "results": rows})
+        return JsonResponse({"count": len(rows), "results": rows, **(pagination or {})})
 
     if request.method == "POST":
         try:
@@ -1336,6 +1350,7 @@ def commercial_users(request):
 
 
 @csrf_exempt
+@never_cache
 @staff_only()  # A4: staff directory leaks access grants — staff/admin only, reads too.
 def staff_users(request):
     """Staff/admin accounts — enrolment."Staff_users".

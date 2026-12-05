@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import logging
 import os
 
 import sys
@@ -53,7 +54,8 @@ def load_env_file(path):
             os.environ.setdefault(key, value)
 
 
-load_env_file(BASE_DIR / '.env')
+if os.environ.get('ENROLMENT_SKIP_LOCAL_ENV') != '1':
+    load_env_file(BASE_DIR / '.env')
 
 # New LMS mobile pilot: explicit default-off release gates.
 KBC_MOBILE_API_ENABLED = os.environ.get("KBC_MOBILE_API_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"}
@@ -468,6 +470,9 @@ MIDDLEWARE = [
 ]
 
 PERFORMANCE_DIAGNOSTICS = os.environ.get('PERFORMANCE_DIAGNOSTICS', 'false').lower() == 'true'
+ENROLMENT_ANSWER_REVISION_MODE = os.environ.get('ENROLMENT_ANSWER_REVISION_MODE', 'off')
+if ENROLMENT_ANSWER_REVISION_MODE not in {'off', 'compatible', 'required'}:
+    raise ImproperlyConfigured('Invalid enrolment answer revision mode.')
 SLOW_REQUEST_THRESHOLD_MS = int(os.environ.get('SLOW_REQUEST_THRESHOLD_MS', '750'))
 PERFORMANCE_DIAGNOSTIC_ACCOUNT_IDS = frozenset(
     value.strip()
@@ -579,51 +584,19 @@ READ_MODEL_WORKER_LEASE_SECONDS = int(os.environ.get('READ_MODEL_WORKER_LEASE_SE
 READ_MODEL_OUTBOX_RETENTION_DAYS = int(os.environ.get('READ_MODEL_OUTBOX_RETENTION_DAYS', '7'))
 
 
-# Share expensive curriculum payloads between Django workers in production.
-# The backend subclasses Django's built-in Redis cache, which uses the
-# already-installed ``redis`` package, so no additional cache dependency is
-# required. It degrades to a process-local cache while Redis is unreachable --
-# a developer machine with no Redis running behaves like the branch below
-# instead of raising on every read. Development and tests retain a
-# process-local cache when no Redis URL is configured.
-CACHE_URL = os.environ.get('CACHE_URL') or os.environ.get('REDIS_URL')
-if CACHE_URL:
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    # Redis is an accelerator, never a dependency for serving a page. Bound
-    # connection/read waits so an unavailable cache falls through to the latest
-    # valid Postgres projection inside the API latency budget.
-    CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS = float(
-        os.environ.get('CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS', '0.2')
+# The optional Redis backend referenced a module absent from this repository.
+# Keep the existing process-local cache as the supported enrolment configuration.
+if os.environ.get('CACHE_URL') or os.environ.get('REDIS_URL'):
+    logging.getLogger(__name__).warning(
+        'Redis cache configuration is inactive for enrolment. Using the process-local cache.'
     )
-    CACHE_SOCKET_TIMEOUT_SECONDS = float(
-        os.environ.get('CACHE_SOCKET_TIMEOUT_SECONDS', '0.2')
-    )
-    CACHES = {
-        'default': {
-            'BACKEND': 'config.cache_backends.ResilientRedisCache',
-            'LOCATION': CACHE_URL,
-            'KEY_PREFIX': os.environ.get('CACHE_KEY_PREFIX', 'kbc-lms'),
-            'TIMEOUT': int(os.environ.get('CACHE_DEFAULT_TIMEOUT', '300')),
-            'OPTIONS': {
-                'socket_connect_timeout': CACHE_SOCKET_CONNECT_TIMEOUT_SECONDS,
-                'socket_timeout': CACHE_SOCKET_TIMEOUT_SECONDS,
-                # A cache miss/failure must immediately fall through to the
-                # durable Postgres projection; retrying Redis belongs outside
-                # an end-user request.
-                'retry': Retry(NoBackoff(), 0),
-            },
-        }
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'kbc-lms-local-cache',
+        'TIMEOUT': 300,
     }
-else:
-    CACHES = {
-        'default': {
-            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-            'LOCATION': 'kbc-lms-local-cache',
-            'TIMEOUT': 300,
-        }
-    }
+}
 
 
 # Database
@@ -1015,6 +988,7 @@ AZURE_ENROLMENT_DOCS_CONTAINER = (
     or os.environ.get("AZURE_Enrolment_Docs_CONTAINER")
     or "enrolment-docs"
 )
+ENROLMENT_IMMUTABLE_DOCUMENT_ISSUANCE = os.environ.get('ENROLMENT_IMMUTABLE_DOCUMENT_ISSUANCE') == '1'
 
 # Generated Progress Review PPTX decks — see progress_reviews_api/storage.py.
 # Platform-generated like the enrolment documents above: no quarantine/scan step.

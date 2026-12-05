@@ -1,3 +1,4 @@
+import { FormWorkspaceSkeleton, LoadingPlaceholder, PanelSkeleton, RowsSkeleton } from '@/components/feature/Skeletons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Filter, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminPage, StatusBadge } from '@/pages/admin/_shared/AdminPage';
@@ -46,21 +47,27 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [templates, setTemplates] = useState<TemplateOverview | null>(previewData?.templates ?? null);
   const [selectedId, setSelectedId] = useState<string | null>(previewData?.detail.id ?? initialContractId);
   const [loading, setLoading] = useState(!preview);
+  const [hasLoaded, setHasLoaded] = useState(preview);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
   const [content, setContent] = useState<Record<string, unknown> | null>(null);
   const loadedDraftKey = useRef('');
+  const readSequence = useRef(0);
 
   useEffect(() => { const timer = window.setTimeout(() => setSearch(query.trim()), 300); return () => window.clearTimeout(timer); }, [query]);
   useEffect(() => { setPage(1); }, [search, status, needsReview]);
 
   const reload = useCallback(async () => {
     if (preview) return;
+    const read = ++readSequence.current;
     setLoading(true); setError('');
     try {
       if (templateOnly) {
-        setTemplates(await contractRequest<TemplateOverview>('/admin/templates/'));
+        const templateState = await contractRequest<TemplateOverview>('/admin/templates/');
+        if (read !== readSequence.current) return;
+        setTemplates(templateState);
+        setHasLoaded(true);
         return;
       }
       const params = new URLSearchParams({ page: String(page), pageSize: '25' });
@@ -70,16 +77,22 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       const [contracts, templateState] = await Promise.all([
         contractRequest<{ results: Summary[]; summary: typeof summary; count: number; pages: number; statuses: string[] }>(`/admin/?${params}`), contractRequest<TemplateOverview>('/admin/templates/'),
       ]);
+      if (read !== readSequence.current) return;
       setRows(contracts.results); setTemplates(templateState);
       setSummary(contracts.summary ?? { total: contracts.results.length, needsReview: contracts.results.filter(row => row.status === 'correction_pending').length, completed: contracts.results.filter(row => row.status === 'completed').length });
       setCount(contracts.count ?? contracts.results.length); setPages(Math.max(1, contracts.pages ?? 1));
       setStatuses(contracts.statuses ?? Array.from(new Set(contracts.results.map(row => row.status))));
+      setHasLoaded(true);
       if (selectedId) {
         const [contract, files] = await Promise.all([contractRequest<Detail>(`/admin/${selectedId}/`), contractRequest<{ documents: typeof documents }>(`/admin/${selectedId}/documents/`)]);
+        if (read !== readSequence.current) return;
         setDetail(contract); setDocuments(files.documents);
       }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contracts.'); }
-    finally { setLoading(false); }
+    } catch (cause) {
+      if (read === readSequence.current) setError(cause instanceof Error ? cause.message : 'Could not load contracts.');
+    } finally {
+      if (read === readSequence.current) setLoading(false);
+    }
   }, [preview, templateOnly, selectedId, page, search, status, needsReview]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
@@ -132,19 +145,24 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     </div>}
     {error ? <div className="cos-admin-alert error" role="alert">{error}</div> : null}
     {notice ? <div className="cos-admin-alert" role="status">{notice}</div> : null}
-    {loading ? <div className="cos-admin-card">{templateOnly ? 'Loading contract template…' : 'Loading contracts…'}</div> : null}
+    {loading && !(tab === 'builder' ? templates : hasLoaded) && <LoadingPlaceholder label={tab === 'builder' ? 'Loading contract template…' : 'Loading contracts…'}>
+      {tab === 'builder' ? <FormWorkspaceSkeleton /> : <div className="cos-admin-grid">
+        <div className="cos-admin-card"><RowsSkeleton rows={6} avatar={false} /></div><PanelSkeleton />
+      </div>}
+    </LoadingPlaceholder>}
+    {loading && hasLoaded && tab === 'contracts' && <p role="status" className="text-sm text-foreground-600">Updating contracts…</p>}
     {templateOnly && error ? <button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Retry contract template</button> : null}
-    {!loading && tab === 'contracts' ? <div className="cos-admin-grid">
+    {(hasLoaded || (!loading && !error)) && tab === 'contracts' ? <div className="cos-admin-grid">
       <section className="cos-admin-card"><div className="cos-admin-card-head"><h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span></div>
         <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} />
         <div className="cos-admin-filters"><label><Search size={15} /><input aria-label="Search contracts" placeholder="Search learner, organisation, programme or contract ID" value={query} onChange={event => setQuery(event.target.value)} /></label><label><Filter size={15} /><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{(preview ? Array.from(new Set(rows.map(row => row.status))) : statuses).map(value => <option key={value} value={value}>{human(value)}</option>)}</select></label></div>
         <label className="cos-admin-check cos-admin-quick-filter"><input type="checkbox" checked={needsReview} onChange={event => setNeedsReview(event.target.checked)} /> Needs My Review</label>
-        {filtered.length ? <div className="cos-admin-list"><table className="cos-admin-table"><thead><tr><th>Learner</th><th>Organisation</th><th>Programme</th><th>Contract Status</th><th>Last Updated</th></tr></thead><tbody>{filtered.map(row => <tr key={row.id} className={selectedId === row.id ? 'selected' : ''}><td><button type="button" onClick={() => void choose(row.id)}><strong>{row.learner.name}</strong><small>Ref {row.id.slice(0, 8).toUpperCase()}</small></button></td><td>{row.organisation.name}</td><td>{row.programmeName || row.programmeRef || 'Programme pending'}</td><td><StatusBadge status={human(row.status)} tone={tone(row.status)} /></td><td>{fmt(row.updatedAt)}</td></tr>)}</tbody></table></div> : <p className="cos-admin-empty">No contracts match the search.</p>}
+        {filtered.length ? <div className="cos-admin-list" inert={loading || undefined}><table className="cos-admin-table" aria-busy={loading}><thead><tr><th>Learner</th><th>Organisation</th><th>Programme</th><th>Contract Status</th><th>Last Updated</th></tr></thead><tbody>{filtered.map(row => <tr key={row.id} className={selectedId === row.id ? 'selected' : ''}><td><button type="button" onClick={() => void choose(row.id)}><strong>{row.learner.name}</strong><small>Ref {row.id.slice(0, 8).toUpperCase()}</small></button></td><td>{row.organisation.name}</td><td>{row.programmeName || row.programmeRef || 'Programme pending'}</td><td><StatusBadge status={human(row.status)} tone={tone(row.status)} /></td><td>{fmt(row.updatedAt)}</td></tr>)}</tbody></table></div> : !loading && !error && <p className="cos-admin-empty">No contracts match the search.</p>}
         {!preview && pages > 1 ? <nav className="cos-admin-pagination" aria-label="Contracts pages"><button type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => setPage(value => value + 1)}>Next</button></nav> : null}
       </section>
-      <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">{selected ? <ContractDetailPanel detail={selected} documents={documents} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}</section>
+      <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail" aria-busy={loading} inert={loading || undefined}>{selected ? <ContractDetailPanel detail={selected} documents={documents} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}</section>
     </div> : null}
-    {!loading && tab === 'builder' ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={action} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
+    {tab === 'builder' && (templates || !loading) ? <div aria-busy={loading} inert={loading || undefined}><ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={action} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /></div> : null}
     {pdfUrl ? <div className="cos-admin-pdf-overlay" role="dialog" aria-modal="true" aria-label={`${pdfLabel} preview`}><div className="cos-admin-pdf-viewer" id="cos-admin-pdf-viewer"><div className="cos-admin-pdf-toolbar"><strong>{pdfLabel}</strong><button type="button" onClick={() => setPdfPage(value => Math.max(1, value - 1))}>Previous page</button><span>Page {pdfPage}</span><button type="button" onClick={() => setPdfPage(value => value + 1)}>Next page</button><button type="button" onClick={() => setPdfZoom(value => Math.max(50, value - 25))}>−</button><span>{pdfZoom}%</span><button type="button" onClick={() => setPdfZoom(value => Math.min(200, value + 25))}>+</button><button type="button" onClick={() => void document.getElementById('cos-admin-pdf-viewer')?.requestFullscreen()}>Full screen</button><a href={pdfUrl} download="contract.pdf">Download</a><button type="button" onClick={() => setPdfUrl('')}>Close</button></div><iframe title={pdfLabel} src={`${pdfUrl}#page=${pdfPage}&zoom=${pdfZoom}`} /></div></div> : null}
   </div>;
   return preview || templateOnly ? frame : <AdminPage title="Contracts" subtitle="Contract of Services" icon="ri-file-text-line" heroTitle="Contract management" heroBlurb="Drafts, correction review and approved template versions in one place." compact>{frame}</AdminPage>;

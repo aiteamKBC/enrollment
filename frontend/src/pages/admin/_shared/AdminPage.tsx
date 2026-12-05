@@ -11,7 +11,7 @@ import { type ReactNode } from 'react';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
 import { useAuth } from "@/hooks/useAuth.helpers";
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { LoadingPlaceholder, RowsSkeleton } from '@/components/feature/Skeletons';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { WorkspaceHeroBanner } from '@/components/feature/WorkspaceHeroBanner';
 
@@ -77,7 +77,7 @@ export function AdminPageHeader({ title, description, icon, stats, actions, eyeb
 
 /** Panel that resolves loading / error / empty before rendering its children. */
 export function DataPanel({
-  loading, error, empty, emptyMessage, emptyIcon = 'ri-inbox-line', onRetry, children, className = '', skeleton,
+  loading, error, empty, emptyMessage, emptyIcon = 'ri-inbox-line', onRetry, children, className = '', skeleton, loadingLabel = 'Loading results…',
 }: {
   loading: boolean;
   error: string | null;
@@ -89,6 +89,7 @@ export function DataPanel({
   className?: string;
   /** Override the placeholder when the panel holds something other than rows. */
   skeleton?: ReactNode;
+  loadingLabel?: string;
 }) {
   if (loading) {
     // Skeleton rather than a spinner: this panel is the body of every admin
@@ -96,7 +97,7 @@ export function DataPanel({
     // page keeps its height instead of collapsing and jumping back.
     return (
       <div className={`rounded-2xl border border-[var(--kbc-border)] bg-[var(--kbc-surface)] p-5 ${className}`}>
-        {skeleton ?? <RowsSkeleton rows={5} />}
+        <LoadingPlaceholder label={loadingLabel}>{skeleton ?? <RowsSkeleton rows={5} />}</LoadingPlaceholder>
       </div>
     );
   }

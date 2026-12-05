@@ -75,6 +75,9 @@ def import_report(report, kind, learner_id, entered_uln=''):
         raise PlrError(canonical['loadError'], 'plr_unavailable', 503)
     stored.wizard_draft = {**draft, 'plr': canonical}
     stored.save(update_fields=['wizard_draft', 'updated_at'])
+    from . import answer_revisions
+    if answer_revisions.mode() != 'off':
+        answer_revisions.advance(kind, learner_id)
     return {'imported': True, 'plr': canonical, 'added': added, 'skipped': skipped,
             'message': f'PLR import complete. {added} records imported and {skipped} records skipped.'}
 

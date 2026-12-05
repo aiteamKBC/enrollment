@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { FormWorkspaceSkeleton, LoadingPlaceholder, SkeletonBlock, SkeletonText } from '@/components/feature/Skeletons';
 import { useToast } from "@/hooks/useToast.helpers";
 import { WIZARD_STEPS } from '../types';
 import { btnDestructive, btnPrimary, btnSuccess, btnSecondary } from '../components/ui';
@@ -85,6 +86,56 @@ function LayoutStepBody({ slug, label, custom }: { slug: string; label: string; 
   );
 }
 
+function AnswerConflictReview() {
+  const { ilrConflict, reviewIlrConflict, ilrRecovery, closeIlrRecovery } = useWizard();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const review = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await reviewIlrConflict?.();
+    } catch {
+      setError('Could not load the saved answers. Your local edits are still in the form.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <>
+    {ilrConflict && (
+      <section className="mb-4 rounded-xl border border-primary-200 bg-primary-50 p-4">
+        <p role="alert">{ilrConflict} Your unsaved edits are still visible in the form.</p>
+        {error && <p role="alert" className="mt-2">{error}</p>}
+        {reviewIlrConflict && (
+          <button type="button" className={`${btnSecondary} mt-3`} disabled={loading} onClick={() => void review()}>
+            {loading ? 'Loading saved answers…' : 'Load saved answers and review local edits'}
+          </button>
+        )}
+      </section>
+    )}
+    {ilrRecovery && (
+      <section aria-label="Local edits" className="mb-4 rounded-xl border border-primary-200 bg-primary-50 p-4">
+        <p>The form now shows the latest saved answers. Review your earlier edits below and re-enter the changes you want to keep.</p>
+        {ilrRecovery.length > 0 && (
+          <div className="mt-3 max-h-60 overflow-auto" tabIndex={0}>
+            <table className="w-full text-left text-sm">
+              <thead><tr><th scope="col">Field</th><th scope="col">Your edit</th><th scope="col">Saved value</th></tr></thead>
+              <tbody>{ilrRecovery.map(({ field, local, saved }) => (
+                <tr key={field} className="border-t border-primary-200 align-top">
+                  <th scope="row" className="p-2 font-medium">{field.replace(/([a-z])([A-Z])/g, '$1 $2')}</th>
+                  <td className="whitespace-pre-wrap break-all p-2">{local}</td>
+                  <td className="whitespace-pre-wrap break-all p-2">{saved}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        <button type="button" className={`${btnSecondary} mt-3`} onClick={closeIlrRecovery}>Close review</button>
+      </section>
+    )}
+  </>;
+}
+
 /**
  * Shared wizard chrome: step tabs, progress, body, prev/next and finish.
  *
@@ -95,6 +146,26 @@ function LayoutStepBody({ slug, label, custom }: { slug: string; label: string; 
  * Both modes drive the same WizardContext, so both write the same Extended ILR
  * row — the learner's answers are what staff later review and countersign.
  */
+export function WizardLoadingSkeleton({ mode, header, label, introduction = false }: {
+  mode: 'staff' | 'learner';
+  header?: ReactNode;
+  label: string;
+  introduction?: boolean;
+}) {
+  return (
+    <div className={mode === 'staff' ? 'mx-auto max-w-6xl px-6 py-6' : enrolmentStyles.wizard}>
+      {header}
+      <LoadingPlaceholder label={label}>
+        {mode === 'staff' && !header && <div className="mb-4 flex items-center gap-3 rounded-2xl bg-primary-800 px-6 py-5">
+          <SkeletonBlock className="size-11 shrink-0 rounded-xl" /><SkeletonBlock className="h-6 w-48 max-w-full" />
+          <SkeletonBlock className="ml-auto h-9 w-24 shrink-0 rounded-lg" />
+        </div>}
+        <FormWorkspaceSkeleton>{introduction ? <SkeletonText lines={6} /> : undefined}</FormWorkspaceSkeleton>
+      </LoadingPlaceholder>
+    </div>
+  );
+}
+
 export function WizardShell({
   currentIndex,
   mode,
@@ -359,11 +430,7 @@ export function WizardShell({
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.
-  if (layoutReady === false) return (
-    <div role="status" className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5 text-sm text-foreground-500">
-      Loading enrolment layout…
-    </div>
-  );
+  if (layoutReady === false) return <WizardLoadingSkeleton mode={mode} header={header} label="Loading enrolment layout…" introduction={currentStep?.slug === 'introduction'} />;
 
   if (mode === 'learner' && assessmentIndex >= 0 && currentIndex > assessmentIndex && (assessmentMissing || modulesMissing)) return (
     <div role="alert" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
@@ -376,6 +443,7 @@ export function WizardShell({
     <div className={mode === 'staff' ? 'min-h-full bg-background-200' : enrolmentStyles.wizard}>
       <div className={mode === 'staff' ? 'max-w-6xl mx-auto px-6 py-6' : ''}>
         {header}
+        <AnswerConflictReview />
 
         {/* Rail | body | optional staff sidebar. The rail is a real column rather
             than a scrolling tab strip: eight steps never fitted across the top,

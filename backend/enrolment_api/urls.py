@@ -4,7 +4,7 @@ from .pending_signatures import pending_signatures
 from .plr_pdf_preview import plr_pdf_preview
 from .plr_pdf_import import plr_pdf_import
 from . import eligibility_applications, eligibility_exception, programme_catalog, programme_structure_views
-from . import bksb, cv_job_documents, documents, eligibility_form, eligibility_layout, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
+from . import bksb, cv_job_documents, document_issues, documents, eligibility_form, eligibility_layout, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
 
 urlpatterns = [
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-import/', plr_pdf_import, name='plr-pdf-import'),
@@ -99,6 +99,9 @@ urlpatterns = [
     path('document-types/', documents.document_types, name='document-types'),
     path('policy-documents/<slug:doc_id>/', policy_documents.open_policy_document, name='policy-document-open'),
     path('documents/<str:kind>/<int:learner_id>/', documents.documents, name='enrolment-documents'),
+    path('documents/<str:kind>/<int:learner_id>/issues/', document_issues.issue_collection, name='enrolment-issues'),
+    path('documents/<str:kind>/<int:learner_id>/issues/<uuid:doc_id>/', document_issues.issued_document, name='enrolment-issued-document'),
+    path('documents/<str:kind>/<int:learner_id>/issues/<uuid:doc_id>/artifact/', document_issues.issued_artifact, name='enrolment-issue-artifact'),
     path('documents/<str:kind>/<int:learner_id>/<uuid:doc_id>/download/', documents.download_document, name='enrolment-document-download'),
     path('documents/<str:kind>/<int:learner_id>/<uuid:doc_id>/sign/', documents.sign_document, name='enrolment-document-sign'),
     # Replaces the stored PDF in place, so a document rebuilt with a new

@@ -1,3 +1,4 @@
+import { LoadingPlaceholder, PanelSkeleton, RowsSkeleton, SkeletonBlock } from '@/components/feature/Skeletons';
 import { useAdminDocumentPreview } from '@/features/compliance-documents/useAdminDocumentPreview';
 import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTab';
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
@@ -5,18 +6,17 @@ import { LmsAssignedModules } from '@/features/programme-suitability/modules/Lms
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
-import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
 import { REVIEW_DOCUMENT_KEYS } from '@/features/compliance-documents/revisionApi';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { useToast } from "@/hooks/useToast.helpers";
 import { roleNavMap } from '@/mocks/navigation';
-import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS, updateFunctionalSkillsStatus, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
+import { fetchEnrolmentBoard, invalidateEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS, updateFunctionalSkillsStatus, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
 import { fetchCommercialBoard } from '@/api/commercialUsers';
 import { fetchEnrolmentDocuments, getEnrolmentDocumentUrl, uploadEnrolmentDocument, DOC_SIGNING_PARTIES, type EnrolmentDocument, type EnrolmentDocType } from '@/api/enrolmentDocuments';
 import { fetchAgreement, issueAgreement, type Agreement } from '@/api/apprenticeshipAgreement';
-import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgreementPdf';
+import { currentCacheAccountGeneration } from '@/api/cachedRequest';
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerHeaderDates } from './components/LearnerHeaderDates';
@@ -24,26 +24,25 @@ import { ContactFactIcon, EnrolmentProfileArtwork } from './components/Enrolment
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
 import { useAuth } from "@/hooks/useAuth.helpers";
-import { renderIlrPdf, ilrFilename } from '@/lib/ilrDocumentPdf';
 import {
   fetchTrainingPlanDocument,
   issueTrainingPlanDocument,
   type TrainingPlanDocument,
 } from '@/api/trainingPlanDocument';
-import { renderTrainingPlanPdf, trainingPlanFilename } from '@/lib/trainingPlanPdf';
 import {
   fetchWrittenAgreement,
   issueWrittenAgreement,
   type WrittenAgreementDocument,
 } from '@/api/writtenAgreement';
-import { renderWrittenAgreementPdf, writtenAgreementFilename } from '@/lib/writtenAgreementPdf';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
 import { fetchCaseOwners, fetchCoachOptions, type CoachOption } from '@/api/staffUsers';
 
 /** Render the Written Agreement from its record and save it. */
 async function downloadWrittenAgreement(document: WrittenAgreementDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderWrittenAgreementPdf, writtenAgreementFilename } = await import('@/lib/writtenAgreementPdf');
   renderWrittenAgreementPdf(document).save(
     writtenAgreementFilename(document.particulars.apprenticeName || ''),
   );
@@ -51,7 +50,9 @@ async function downloadWrittenAgreement(document: WrittenAgreementDocument, lear
 
 /** Render the Training Plan from its record and save it. */
 async function downloadTrainingPlan(document: TrainingPlanDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderTrainingPlanPdf, trainingPlanFilename } = await import('@/lib/trainingPlanPdf');
   renderTrainingPlanPdf(document).save(
     trainingPlanFilename(document.programme.apprenticeName || ''),
   );
@@ -59,19 +60,22 @@ async function downloadTrainingPlan(document: TrainingPlanDocument, learnerId: s
 
 /** Render the agreement from its record and save it. */
 async function downloadAgreement(agreement: Agreement, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, agreement)) return;
+  const { renderAgreementPdf, agreementFilename } = await import('@/lib/apprenticeshipAgreementPdf');
   renderAgreementPdf(agreement).save(agreementFilename(agreement.particulars.apprenticeName));
 }
 
 /** Likewise for the ILR. */
 async function downloadIlr(document: IlrDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderIlrPdf, ilrFilename } = await import('@/lib/ilrDocumentPdf');
   const { givenNames, familyName } = document.learnerDetails;
   renderIlrPdf(document).save(ilrFilename([givenNames, familyName].filter(Boolean).join(' ')));
 }
 import { fetchOnboardingReviewSlots, fetchReviewForm, issuedLabel, issueOnboardingReview, prepareOnboardingReview, cancelRplReviewDraft, type OnboardingReviewSlot, type ReviewFormResponse, type ReviewSignatures } from '@/api/reviewForm';
 import SignReviewModal from '@/pages/learner/onboarding/reviews/SignReviewModal';
-import { downloadReviewPdf } from '@/pages/learner/onboarding/reviews/reviewDocument';
 import { REVIEW_QUESTION_LABELS } from '@/pages/learner/onboarding/reviews/questions';
 import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigation';
 import type { LearnerKind } from '@/api/extendedIlr';
@@ -1045,7 +1049,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
       {adminPreview.dialog}
       <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
       {err && <p className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
-      {!loaded && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading documents…</p>}
+      {!loaded && !err && <LoadingPlaceholder label="Loading documents…"><RowsSkeleton rows={3} /></LoadingPlaceholder>}
       {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
       {/* Until the agreement is issued neither party can sign it, and it does
           not appear in the employer's portal — so offer it here. */}
@@ -1319,13 +1323,15 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
               <span className="text-[12px] text-foreground-700 inline-flex items-center gap-1.5 min-w-0">
                 <i className="ri-file-pdf-line text-red-500 shrink-0" />
                 <span className="truncate">{d.docLabel}</span>
-                {d.signed && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/50 px-2 py-0.5 rounded-full shrink-0">signed</span>}
+                {d.source === 'external-original'
+                  ? <span className="text-[10px] text-foreground-600" title="The original was supplied externally. Its signatures were filed without platform verification.">External PDF</span>
+                  : d.signed && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/50 px-2 py-0.5 rounded-full shrink-0">signed</span>}
               </span>
               <span className="flex items-center gap-3 shrink-0">
                 {/* Who has signed and who hasn't — the same read as the reviews
                     panel below, so a part-signed document is visible at a glance
                     instead of just looking unsigned. */}
-                <DocumentParties doc={d} />
+                {d.source !== 'external-original' && <DocumentParties doc={d} />}
                 <span className="text-[11px] text-foreground-400">{d.generatedAt ? new Date(d.generatedAt).toLocaleString('en-GB') : ''}</span>
                 <ActionLink label={opening === d.id ? 'Opening…' : 'Download'} icon="ri-download-line" onClick={() => open(d.id)} />
               </span>
@@ -1439,11 +1445,11 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
     return () => { cancelled = true; };
   }, [kind, learnerId, reload]);
 
-  const withReview = async (eventKey: string, action: (r: ReviewFormResponse) => void) => {
+  const withReview = async (eventKey: string, action: (r: ReviewFormResponse) => void | Promise<void>) => {
     setBusy(eventKey);
     setErr(null);
     try {
-      action(await fetchReviewForm(kind, learnerId, eventKey));
+      await action(await fetchReviewForm(kind, learnerId, eventKey));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not open the review.');
     } finally {
@@ -1506,7 +1512,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
       </div>)}
       {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}{issueRetry && <button type="button" className={`${btnSecondary} ml-2`} disabled={Boolean(busy)} onClick={() => { void issue(issueRetry); }}>Retry issuing document</button>}</p>}
       {cancelMessage && <p role="status" className="text-[12px] text-emerald-700 mb-2">{cancelMessage}</p>}
-      {reviews === null && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading reviews…</p>}
+      {reviews === null && !err && <LoadingPlaceholder label="Loading reviews…"><RowsSkeleton rows={2} /></LoadingPlaceholder>}
       {reviews !== null && reviews.length === 0 && <EmptyState text="No enrolment reviews for this learner" />}
       {reviews !== null && reviews.length > 0 && (
         <div className="space-y-2">
@@ -1556,7 +1562,10 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
                     <ActionLink
                       label="PDF"
                       icon="ri-file-pdf-line"
-                      onClick={() => withReview(r.eventKey!, (form) => downloadReviewPdf(form, REVIEW_QUESTION_LABELS))}
+                      onClick={() => withReview(r.eventKey!, async (form) => {
+                        const { downloadReviewPdf } = await import('@/pages/learner/onboarding/reviews/reviewDocument');
+                        downloadReviewPdf(form, REVIEW_QUESTION_LABELS);
+                      })}
                     />
                   </>
                 )}
@@ -1611,6 +1620,41 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
   );
 }
 
+function BoardSkeleton({ tab }: { tab: string | null }) {
+  return (
+    <LoadingPlaceholder label="Loading profile…" className="enrolment-details-page mx-auto min-w-0">
+      <div className="space-y-4">
+        <div className="ep-summary">
+          <div className="ep-page-heading">
+            <div className="space-y-2"><SkeletonBlock className="h-7 w-44" /><SkeletonBlock className="h-3 w-28" /></div>
+            <SkeletonBlock className="h-10 w-32 rounded-xl" />
+          </div>
+          <div className="ep-hero">
+            <div className="ep-identity"><SkeletonBlock className="ep-avatar" /><SkeletonBlock className="h-6 w-36 max-w-full" /></div>
+            <div className="ep-hero-facts">
+              {Array.from({ length: 3 }, (_, index) => <div key={index}><SkeletonBlock className="h-8 w-full rounded-lg" /></div>)}
+            </div>
+          </div>
+          <div className="ep-summary-strip">
+            {Array.from({ length: 4 }, (_, index) => <div key={index}><SkeletonBlock className="h-9 w-full" /></div>)}
+          </div>
+          <div className="ep-status-strip">
+            <SkeletonBlock className="h-9 w-full" /><SkeletonBlock className="h-9 w-full" />
+          </div>
+        </div>
+        <div className="ep-tabs h-11 items-center overflow-hidden px-3">
+          {Array.from({ length: 5 }, (_, index) => <SkeletonBlock key={index} className="mx-2 h-4 min-w-16 flex-1" />)}
+        </div>
+        {tab && tab !== 'overview' ? <PanelSkeleton /> : (
+          <div className="ep-overview-row grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <PanelSkeleton lines={6} /><PanelSkeleton lines={6} />
+          </div>
+        )}
+      </div>
+    </LoadingPlaceholder>
+  );
+}
+
 export default function BoardPage() {
   const { userId = '' } = useParams();
   const [search] = useSearchParams();
@@ -1621,17 +1665,35 @@ export default function BoardPage() {
   const [loaded, setLoaded] = useState<{ key: string; board: EnrolmentBoard } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const activeRead = useRef<AbortController | null>(null);
+  const activeKey = useRef<string | null>(null);
 
-  const load = () => {
+  const load = useCallback((refresh = false) => {
+    if (activeKey.current !== key) return;
+    activeRead.current?.abort();
+    if (refresh) invalidateEnrolmentBoard(userId);
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const account = currentCacheAccountGeneration();
+    const current = () => !controller.signal.aborted && account === currentCacheAccountGeneration();
     setLoading(true);
     setError(null);
-    (isCommercial ? fetchCommercialBoard(userId) : fetchEnrolmentBoard(userId))
-      .then((board) => setLoaded({ key, board }))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  };
+    const fetchBoard = isCommercial ? fetchCommercialBoard : fetchEnrolmentBoard;
+    void fetchBoard(userId, controller.signal)
+      .then(board => { if (current()) setLoaded({ key, board }); })
+      .catch((e: Error) => { if (current()) setError(e.message); })
+      .finally(() => { if (current()) setLoading(false); });
+  }, [userId, isCommercial, key]);
+  const reload = useCallback(() => load(true), [load]);
 
-  useEffect(load, [userId, isCommercial, key]);
+  useEffect(() => {
+    activeKey.current = key;
+    load();
+    return () => {
+      activeKey.current = null;
+      activeRead.current?.abort();
+    };
+  }, [key, load]);
 
   // Only this learner's board: another learner's never shows while theirs loads.
   const board = loaded?.key === key ? loaded.board : null;
@@ -1639,22 +1701,19 @@ export default function BoardPage() {
   if (!board) {
     return (
       <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Enrolment Details" pageSubtitle="" userName="Enrolment Officer" userRole="Enrolment Officer">
-        <div className="p-6 max-w-6xl mx-auto">
-          {loading && <div className="py-20 text-center text-[13px] text-foreground-400"><i className="ri-loader-4-line animate-spin mr-2" />Loading profile…</div>}
-          {!loading && error && (
-            <div className="py-20 text-center text-[13px]">
+        {loading || !error ? <BoardSkeleton key={key} tab={search.get('tab')} /> : (
+            <div className="mx-auto max-w-6xl px-6 py-20 text-center text-[13px]" role="alert">
               <p className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>
-              <button className={btnSecondary} onClick={load}><i className="ri-refresh-line" />Retry</button>
+              <button className={btnSecondary} onClick={reload}><i className="ri-refresh-line" />Retry</button>
             </div>
-          )}
-        </div>
+        )}
       </WorkspaceShell>
     );
   }
 
   // Reloads (after an upload, a withdrawal, …) keep the board on screen, and
   // with it the open tab, rather than dropping back to the loading state.
-  return <BoardView key={key} board={board} onReload={load} refreshing={loading} refreshError={error} />;
+  return <BoardView key={key} board={board} onReload={reload} refreshing={loading} refreshError={error} />;
 }
 
 // --------------------------------------------------------------------------- //
@@ -1882,6 +1941,7 @@ function BoardView({
       await uploadEnrolmentDocument(kind, userId, uploadType, file, file.name, {
         signed: true,
         learnerName: board.user.name,
+        source: 'external-original',
       });
       success('Document uploaded', `${file.name} was filed as ${DOC_TYPE_LABELS[uploadType]}.`);
       onReload();
@@ -1963,7 +2023,7 @@ function BoardView({
                 <button type="button" className="font-semibold underline cursor-pointer" onClick={onReload}>Try again</button>
               </>
             ) : (
-              <><i className="ri-loader-4-line mr-1 animate-spin" />Refreshing…</>
+              <><i className="ri-loader-4-line mr-1 motion-safe:animate-spin" />Refreshing…</>
             )}
           </p>
         )}

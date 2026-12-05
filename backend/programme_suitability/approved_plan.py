@@ -39,12 +39,13 @@ def defer(row, source, using='default'):
         row.save(using=using, update_fields=['review'])
 
 
-def guest_members(group_id, using='default'):
-    """Per-delivery reservations from immutable applied report evidence.
+def guest_reservations(group_ids, using='default'):
+    """Per-group and per-delivery reservations from approved report evidence.
 
     No second learner/group ledger: only non-home attendance consumes these
     reservations. Callers serialize on the existing Catalogue group lock.
     """
+    groups = {str(group_id) for group_id in group_ids}
     result = {}
     rows = Assessment.objects.using(using).filter(
         review__trainingPlanApproval__status='approved').values_list('learner_id', 'review')
@@ -52,20 +53,28 @@ def guest_members(group_id, using='default'):
     for learner_id, review in rows:
         marker = review[KEY]
         if not marker.get('reservationsReleasedAt'):
-            active[marker['reportId']] = learner_id
+            report_id = int(marker['reportId'])
+            active[report_id] = learner_id
             if marker.get('application'):
-                reconciled[marker['reportId']] = marker['application']
+                reconciled[report_id] = marker['application']
     for report_id, versions in SuitabilityRplReport.objects.using(using).filter(
             pk__in=active).values_list('pk', 'source_versions'):
         application = reconciled.get(report_id) or (versions or {}).get('planApplication') or {}
         for reservation in application.get('reservations', []):
-            if reservation['groupId'] == str(group_id):
-                result.setdefault(reservation['deliveryId'], set()).add(active[report_id])
+            group_id = reservation['groupId']
+            if group_id in groups:
+                deliveries = result.setdefault(group_id, {})
+                deliveries.setdefault(reservation['deliveryId'], set()).add(active[report_id])
     return result
 
 
-def capacity_load(group, members, using='default'):
-    return len(members) + max((len(ids - members) for ids in guest_members(group.pk, using).values()), default=0)
+def guest_members(group_id, using='default'):
+    return guest_reservations([group_id], using).get(str(group_id), {})
+
+
+def capacity_load(group, members, using='default', *, reservations=None):
+    guests = guest_members(group.pk, using) if reservations is None else reservations.get(str(group.pk), {})
+    return len(members) + max((len(ids - members) for ids in guests.values()), default=0)
 
 
 def profile_status(source):

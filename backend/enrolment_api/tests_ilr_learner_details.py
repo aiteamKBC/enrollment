@@ -45,6 +45,8 @@ PERSONAL = {"firstName": "Test", "lastName": "Learner"}
 
 class SeparationTests(SimpleTestCase):
     def setUp(self):
+        self.plr = {'uln': '', 'records': []}
+        self.enterContext(patch.object(extended_ilr, 'read_plr', return_value=self.plr))
         boundary = patch('enrolment_api.eligibility_prefill.verified_application', return_value=None)
         boundary.start()
         self.addCleanup(boundary.stop)
@@ -69,7 +71,7 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", side_effect=save_row), \
                 patch.object(extended_ilr, "project_draft") as project, \
                 patch.object(extended_ilr, "project_custom_fields"), \
-                patch.object(extended_ilr, "_payload", side_effect=lambda saved: {"draft": saved.wizard_draft}):
+                patch.object(extended_ilr, "_payload", side_effect=lambda saved: {"draft": saved.wizard_draft, "meta": {}}):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.content)["draft"]["personalDetails"], personal)
@@ -98,7 +100,7 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr.ExtendedIlr.objects, "filter") as existing, \
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", return_value=(row, True)) as upsert, \
                 patch.object(extended_ilr, "project_draft") as project, \
-                patch.object(extended_ilr, "_payload", return_value={"ok": True}):
+                patch.object(extended_ilr, "_payload", return_value={"ok": True, "meta": {}}):
             existing.return_value.first.return_value = None
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
 
@@ -112,14 +114,14 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr, "read_ilr_details", return_value=ILR_DETAILS):
             payload = extended_ilr.read_extended_ilr("apprenticeship", 41, "Test Learner")
 
-        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL, "ilrDetails": ILR_DETAILS})
+        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL, "ilrDetails": ILR_DETAILS, "plr": self.plr})
 
     def test_reading_without_a_saved_ilr_step_leaves_the_draft_alone(self):
         with patch.object(extended_ilr, "_read_extended_ilr_row", return_value={"draft": {"personalDetails": PERSONAL}}), \
                 patch.object(extended_ilr, "read_ilr_details", return_value=None):
             payload = extended_ilr.read_extended_ilr("apprenticeship", 41, "Test Learner")
 
-        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL})
+        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL, "plr": self.plr})
 
 
 class ProjectionTests(SimpleTestCase):
@@ -129,6 +131,7 @@ class ProjectionTests(SimpleTestCase):
                                    address="Historical address", date_of_birth=date(1991, 6, 12), age=35, sex="Female",
                                    signature="data:image/png;base64,PAPERWORK", signature_date=date(2020, 4, 3))
         with ExitStack() as stack:
+            stack.enter_context(patch.object(wizard_steps, 'read_plr', return_value={'uln': '', 'records': []}))
             for model in (wizard_steps.WizardPersonalDetails, wizard_steps.WizardIlrLearnerDetails, wizard_steps.WizardSkillsRadar,
                           wizard_steps.WizardKsbAssessment, wizard_steps.WizardPlr, wizard_steps.WizardPlrRecord,
                           wizard_steps.WizardCvJob, wizard_steps.WizardPolicyAck):
@@ -345,8 +348,9 @@ class NextOfKinColumnTests(SimpleTestCase):
         with patch.dict(os.environ, {"ENROLMENT_API_REQUIRE_AUTH": "0"}), \
                 patch.dict(extended_ilr.KINDS, {"apprenticeship": learner_model}), \
                 patch.object(extended_ilr.transaction, "atomic", lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []}), \
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", return_value=(MagicMock(), True)) as upsert, \
-                patch.object(extended_ilr, "_payload", return_value={"ok": True}):
+                patch.object(extended_ilr, "_payload", return_value={"ok": True, "meta": {}}):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
 
         self.assertEqual(response.status_code, 200, response.content)

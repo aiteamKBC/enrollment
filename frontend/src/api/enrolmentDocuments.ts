@@ -28,6 +28,8 @@ export interface EnrolmentDocument {
   /** True only once every party this doc type needs has signed. */
   signed: boolean;
   generatedAt: string | null;
+  source?: 'external-original';
+  signatureVerification?: 'unverified';
   /** Per-party sign-off, so a part-signed document reads correctly. */
   learner?: { name: string; signedAt: string | null; signed: boolean };
   employer?: { name: string; signedAt: string | null; signed: boolean };
@@ -52,7 +54,7 @@ export async function fetchEnrolmentDocuments(kind: LearnerKind, learnerId: stri
   const qs = docType ? `?doc_type=${encodeURIComponent(docType)}` : '';
   let res: Response;
   try {
-    res = await fetch(`${BASE}/documents/${kind}/${learnerId}/${qs}`, { credentials: 'include' });
+    res = await fetch(`${BASE}/documents/${kind}/${learnerId}/${qs}`, { credentials: 'include', cache: 'no-store' });
   } catch {
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }
@@ -70,13 +72,14 @@ export async function uploadEnrolmentDocument(
   docType: EnrolmentDocType,
   file: Blob,
   filename: string,
-  opts?: { signed?: boolean; learnerName?: string }
+  opts?: { signed?: boolean; learnerName?: string; source?: 'external-original' }
 ): Promise<EnrolmentDocument> {
   const body = new FormData();
   body.append('file', file, filename);
   body.append('doc_type', docType);
   if (opts?.signed) body.append('signed', 'true');
   if (opts?.learnerName) body.append('learner_name', opts.learnerName);
+  if (opts?.source) body.append('source', opts.source);
 
   let res: Response;
   try {
@@ -92,7 +95,7 @@ export async function uploadEnrolmentDocument(
 export async function getEnrolmentDocumentUrl(kind: LearnerKind, learnerId: string, docId: string): Promise<string> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}/documents/${kind}/${learnerId}/${docId}/download/`, { credentials: 'include' });
+    res = await fetch(`${BASE}/documents/${kind}/${learnerId}/${docId}/download/`, { credentials: 'include', cache: 'no-store' });
   } catch {
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }

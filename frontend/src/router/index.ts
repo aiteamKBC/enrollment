@@ -4,5 +4,5 @@ import { enrollmentRoutes } from './enrollmentRoutes';
 
 export function AppRoutes() {
   const element = useRoutes(enrollmentRoutes);
-  return createElement(Suspense, { fallback: createElement('p', { role: 'status', className: 'p-6' }, 'Loading enrolment…') }, element);
+  return createElement(Suspense, { fallback: createElement('p', { role: 'status', className: 'kbc-loading-placeholder p-6' }, 'Loading enrolment…') }, element);
 }

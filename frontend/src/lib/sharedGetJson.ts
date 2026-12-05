@@ -1,8 +1,11 @@
+import { currentCacheAccountGeneration, staleCacheResponse } from '@/api/cachedRequest';
+
 interface SharedGetJsonInit extends Omit<globalThis.RequestInit, 'body' | 'method' | 'signal'> {
   signal?: AbortSignal;
 }
 
 const inFlightGets = new Map<string, Promise<unknown>>();
+let sharedGeneration = currentCacheAccountGeneration();
 
 function abortError(): DOMException {
   return new DOMException('The operation was aborted.', 'AbortError');
@@ -54,10 +57,15 @@ export function clearSharedGetJsonState() {
 // Shares only in-flight GETs so React StrictMode remounts do not spam DevTools
 // with "(canceled)" rows for requests that the next render still needs.
 export function fetchSharedJsonGet<T>(url: string, init?: SharedGetJsonInit): Promise<T> {
+  const account = currentCacheAccountGeneration();
+  if (sharedGeneration !== account) { inFlightGets.clear(); sharedGeneration = account; }
   const { signal, ...fetchInit } = init || {};
-  const key = buildRequestKey(url, fetchInit);
+  const key = `${account}:${buildRequestKey(url, fetchInit)}`;
   const existing = inFlightGets.get(key) as Promise<T> | undefined;
-  const pending = existing || fetch(url, fetchInit).then(response => readJsonResponse<T>(response));
+  const pending = existing || fetch(url, fetchInit).then(response => readJsonResponse<T>(response)).then(data => {
+    if (account !== currentCacheAccountGeneration()) throw staleCacheResponse();
+    return data;
+  });
 
   if (!existing) {
     inFlightGets.set(key, pending as Promise<unknown>);

@@ -4,11 +4,11 @@ import {
   CheckCircle2,
   Clock3,
   FileText,
-  LoaderCircle,
   Paperclip,
   Search,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { LoadingPlaceholder, SkeletonBlock } from '@/components/feature/Skeletons';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { fetchEmployerDocuments, type EmployerDocuments } from '@/api/employerPortal';
 import { btnSecondary } from '@/pages/users/components/ui';
@@ -53,6 +53,10 @@ function SummaryCard({
 
 export default function EmployerDocumentsPage() {
   const { employerId = '' } = useParams();
+  return <EmployerDocuments key={employerId} employerId={employerId} />;
+}
+
+function EmployerDocuments({ employerId }: { employerId: string }) {
   const [data, setData] = useState<EmployerDocuments | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -108,15 +112,25 @@ export default function EmployerDocumentsPage() {
           </section>
 
           {loading && !data && (
-            <div role="status" aria-label="Loading documents" aria-live="polite" className={styles.loadingState}>
-              <span className={styles.loadingIcon}>
-                <LoaderCircle data-testid="documents-loading-spinner" aria-hidden className={`${styles.spinningIcon} animate-spin`} />
-              </span>
-              <div>
-                <p>Loading documents...</p>
-                <span>Preparing learner documents</span>
+            <LoadingPlaceholder label="Loading documents…">
+              <div className="space-y-5">
+                <div className={styles.summaryGrid}>
+                  {Array.from({ length: 3 }, (_, index) => <div className={styles.summaryCard} key={index}>
+                    <SkeletonBlock className={styles.summaryIcon} />
+                    <div className="space-y-2"><SkeletonBlock className="h-3 w-28 max-w-full" /><SkeletonBlock className="h-7 w-8" /></div>
+                  </div>)}
+                </div>
+                <div className={styles.documentsSection}>
+                  <div className={styles.documentList}>
+                    {Array.from({ length: 4 }, (_, index) => <div className={styles.documentRow} key={index}>
+                      <div className={styles.documentIdentity}><SkeletonBlock className="size-10 shrink-0" /><SkeletonBlock className="h-4 w-28 max-w-full" /></div>
+                      <SkeletonBlock className="h-3 w-16" /><SkeletonBlock className="h-6 w-24 rounded-full" />
+                      <SkeletonBlock className="h-5 w-20 rounded-full" /><SkeletonBlock className="h-8 w-16" />
+                    </div>)}
+                  </div>
+                </div>
               </div>
-            </div>
+            </LoadingPlaceholder>
           )}
 
           {!loading && error && (
