@@ -1966,7 +1966,6 @@ CREATE TABLE enrolment."Organisations" (
     id integer NOT NULL,
     "Status" text,
     "Name" text,
-    "Owner" text,
     "Category" text,
     "Group_type" text,
     "Parent_name" text,

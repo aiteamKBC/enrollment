@@ -47,7 +47,6 @@ interface SectionDef {
 interface FormState {
   status: string;
   name: string;
-  owner: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -81,7 +80,6 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'organisation name' },
-      { name: 'owner', label: 'Owner', type: 'select', lookup: 'owners' },
       {
         name: 'edrsErnNumber',
         label: 'EDRS/ERN number',
@@ -127,7 +125,7 @@ const SECTIONS: SectionDef[] = [
 ];
 
 const EMPTY: FormState = {
-  status: 'Confirmed', name: '', owner: '',
+  status: 'Confirmed', name: '',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: DEFAULT_COUNTRY, contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
@@ -150,8 +148,7 @@ export function CreateOrganisationModal({
   const [options, setOptions] = useState<EmployerOptions | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // The option lists (and the owner list) are server-owned so the form can't
-  // offer a value the API would reject.
+  // The option lists come from the same choices the API validates.
   useEffect(() => {
     let live = true;
     fetchEmployerOptions()

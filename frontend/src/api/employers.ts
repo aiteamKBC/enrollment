@@ -26,7 +26,6 @@ export interface OrganisationRow {
   mergedIntoOrganisationId?: string | null;
   status: string;
   name: string;
-  owner: string;
   category: string;
   /** Shown in the Employer Group picker's own columns. */
   groupType: string;
@@ -81,7 +80,6 @@ export interface EmployerOptions {
   groupType: string[];
   levyPayer: string[];
   healthAndSafety: string[];
-  owners: string[];
 }
 
 export type OrganisationInput = Partial<Omit<OrganisationRow, 'id'>>;

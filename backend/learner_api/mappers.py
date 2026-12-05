@@ -1387,7 +1387,6 @@ def to_learner_detail(source, learner_profile):
 ORGANISATION_WRITABLE_FIELDS = {
     "status": "status",
     "name": "name",
-    "owner": "owner",
     "category": "category",
     "groupType": "group_type",
     "parentName": "parent_name",
@@ -1448,7 +1447,6 @@ def to_organisation_row(o):
         "potentialMatchIds": o.potential_match_ids or [],
         "status": _s(o.status),
         "name": _s(o.name),
-        "owner": _s(o.owner),
         "category": _s(o.category),
         # The picker's own columns.
         "groupType": _s(o.group_type) or "Employer",

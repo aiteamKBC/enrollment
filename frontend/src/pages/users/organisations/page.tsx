@@ -177,7 +177,6 @@ export default function OrganisationsPage() {
                       <th scope="col" className="px-4 py-3">Postcode</th>
                       <th scope="col" className="px-4 py-3">Town/City</th>
                       <th scope="col" className="px-4 py-3">Contact</th>
-                      <th scope="col" className="px-4 py-3">Owner</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-foreground-100">
@@ -191,7 +190,6 @@ export default function OrganisationsPage() {
                           <span className="block">{organisation.contactName || '—'}</span>
                           {organisation.contactEmail && <span className="block text-[11px] text-foreground-500">{organisation.contactEmail}</span>}
                         </td>
-                        <td className="px-4 py-3 text-foreground-700">{organisation.owner || '—'}</td>
                       </tr>
                     ))}
                   </tbody>

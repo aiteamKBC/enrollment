@@ -40,7 +40,7 @@ from .mappers import (
 )
 from login.permissions import staff_only
 
-from .models import Employer, EnrolmentUser, Organisation, StaffUser
+from .models import Employer, EnrolmentUser, Organisation
 from .profile_email import (
     ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
 )
@@ -338,38 +338,15 @@ def employer_detail(request, pk):
     return _error("Method not allowed.", 405)
 
 
-@staff_only()  # A4: `owners` discloses every staff username — staff/admin only.
+@staff_only()
 def employer_options(request):
-    """Canonical dropdown lists for the organisation and employer forms.
-
-    Served from the same constants the API validates against, so the two can't
-    drift. `owners` is every staff account — an organisation is owned by a member
-    of staff, whatever their position, so this is deliberately unfiltered rather
-    than restricted to the Caseowner/Admin positions a learner's case owner is.
-
-    Staff/admin only: these are the console's organisation/employer authoring
-    forms (only staff create organisations), and `owners` leaks the full staff
-    username list, so an open GET is the same staff-directory disclosure class as
-    A4. Learner/employer callers get 403.
-    """
+    """Return the choices used to validate the organisation form."""
     if request.method != "GET":
         return _error("Method not allowed.", 405)
-
-    owners = []
-    try:
-        owners = [
-            (u.username or "").strip()
-            for u in StaffUser.objects.order_by("username")
-            if (u.username or "").strip()
-        ]
-    except DatabaseError:
-        # The forms are still usable with a free-text owner if this lookup fails.
-        pass
 
     return JsonResponse({
         "status": ORGANISATION_STATUS_CHOICES,
         "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
         "levyPayer": LEVY_PAYER_CHOICES,
         "healthAndSafety": HEALTH_SAFETY_CHOICES,
-        "owners": owners,
     })

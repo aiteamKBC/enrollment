@@ -924,8 +924,7 @@ def _create_enrolment_user(request, fields, *, require_account=False,
 @csrf_exempt
 # Intentionally ungated (reviewed 2026-09-05): pure static enum lists (status,
 # type, programmeStatus, position, learnerType choices), no DB read and no PII,
-# so any authenticated caller under the ANY prefix may read them. Contrast
-# employers/options/, which IS staff-gated because it discloses staff usernames.
+# so any authenticated caller under the ANY prefix may read them.
 def enrolment_user_options(request):
     if request.method != "GET":
         return _error("Method not allowed.", 405)
