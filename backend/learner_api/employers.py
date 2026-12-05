@@ -69,14 +69,15 @@ def _resolve_groups(ids):
 def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
-    GET supports ?search= (name, case-insensitive), ?postcode=, ?status=, and ?page= — the
-    employer form's Employer Group picker is a searchable paged table, and the
-    list screen reuses the same endpoint.
+    The directory and Employer Group picker share this paged endpoint. Filters
+    include search, postcode, status, contactName and contactEmail.
     """
     if request.method == "GET":
         search = (request.GET.get("search") or "").strip()
         postcode = (request.GET.get("postcode") or "").strip()
         status = (request.GET.get("status") or "").strip()
+        contact_name = (request.GET.get("contactName") or "").strip()
+        contact_email = (request.GET.get("contactEmail") or "").strip()
         try:
             qs = Organisation.objects.all()
             if request.GET.get("includeMerged") != "1":
@@ -87,6 +88,13 @@ def organisations(request):
                 qs = qs.filter(post_code__icontains=postcode)
             if status:
                 qs = qs.filter(status=status)
+            if contact_name or contact_email:
+                contacts = representative_contacts().filter(is_primary=True)
+                if contact_name:
+                    contacts = contacts.filter(contact_name__icontains=contact_name)
+                if contact_email:
+                    contacts = contacts.filter(contact_email__icontains=contact_email)
+                qs = qs.filter(pk__in=contacts.values("organisation_id"))
             qs = qs.order_by("name", "id")
             total = qs.count()
 

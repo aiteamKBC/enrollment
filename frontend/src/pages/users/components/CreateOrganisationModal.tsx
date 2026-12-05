@@ -66,8 +66,8 @@ const SECTIONS: SectionDef[] = [
     title: 'Organisation',
     icon: 'ri-building-line',
     fields: [
-      { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'organisation name' },
+      { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       {
         name: 'edrsErnNumber',
         label: 'EDRS/ERN number',

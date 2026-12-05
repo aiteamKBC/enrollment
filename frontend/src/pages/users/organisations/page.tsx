@@ -7,10 +7,12 @@ import { listOrganisations, type OrganisationPage } from '@/api/employers';
 import { CreateOrganisationModal } from '../components/CreateOrganisationModal';
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 
-type Filters = { postcode: string; status: string; includeMerged: boolean };
-const EMPTY_FILTERS: Filters = { postcode: '', status: '', includeMerged: false };
+type Filters = { postcode: string; status: string; contactName: string; contactEmail: string; includeMerged: boolean };
+const EMPTY_FILTERS: Filters = { postcode: '', status: '', contactName: '', contactEmail: '', includeMerged: false };
 const sameFilters = (left: Filters, right: Filters) =>
-  left.postcode === right.postcode && left.status === right.status && left.includeMerged === right.includeMerged;
+  left.postcode === right.postcode && left.status === right.status
+  && left.contactName === right.contactName && left.contactEmail === right.contactEmail
+  && left.includeMerged === right.includeMerged;
 
 export default function OrganisationsPage() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
@@ -41,9 +43,7 @@ export default function OrganisationsPage() {
     setError(null);
     listOrganisations({
       search: searchedName,
-      postcode: applied.postcode,
-      status: applied.status,
-      includeMerged: applied.includeMerged,
+      ...applied,
       page,
     }).then((data) => {
       if (current) setResult(data);
@@ -57,7 +57,12 @@ export default function OrganisationsPage() {
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const next = { ...draft, postcode: draft.postcode.trim() };
+    const next = {
+      ...draft,
+      postcode: draft.postcode.trim(),
+      contactName: draft.contactName.trim(),
+      contactEmail: draft.contactEmail.trim(),
+    };
     if (sameFilters(next, applied)) return;
     setPage(1);
     setApplied(next);
@@ -105,10 +110,10 @@ export default function OrganisationsPage() {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><AppIcon className="ri-filter-3-line" /></span>
             <div>
               <h2 className="text-[14px] font-semibold text-foreground-900">Filter organisations</h2>
-              <p className="mt-0.5 text-[11px] text-foreground-400">Narrow the list by postcode and status.</p>
+              <p className="mt-0.5 text-[11px] text-foreground-400">Narrow the list by postcode, status, or contact details.</p>
             </div>
           </div>
-          <div className="grid gap-4 p-4 sm:grid-cols-2 md:p-5">
+          <div className="grid gap-4 p-4 sm:grid-cols-2 md:p-5 lg:grid-cols-4">
             <label className="block text-[12px] font-semibold text-foreground-800">
               Postcode
               <input className={`${inputClass} mt-1`} value={draft.postcode} onChange={(event) => setDraft((value) => ({ ...value, postcode: event.target.value }))} placeholder="Search by postcode" />
@@ -121,6 +126,14 @@ export default function OrganisationsPage() {
                 <option value="Opportunity">Opportunity</option>
                 <option value="Archived">Archived</option>
               </select>
+            </label>
+            <label className="block text-[12px] font-semibold text-foreground-800">
+              Contact name
+              <input className={`${inputClass} mt-1`} type="search" value={draft.contactName} onChange={(event) => setDraft((value) => ({ ...value, contactName: event.target.value }))} placeholder="Search by contact name" />
+            </label>
+            <label className="block text-[12px] font-semibold text-foreground-800">
+              Contact email
+              <input className={`${inputClass} mt-1`} type="search" inputMode="email" value={draft.contactEmail} onChange={(event) => setDraft((value) => ({ ...value, contactEmail: event.target.value }))} placeholder="Search by contact email" />
             </label>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4 md:px-5 md:pb-5">

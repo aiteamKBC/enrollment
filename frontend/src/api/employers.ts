@@ -113,11 +113,21 @@ export interface OrganisationPage {
  * List organisations. `page` drives the Employer Group picker's pager; omitting
  * it returns every row, which the existing form pickers use.
  */
-export function listOrganisations(opts: { search?: string; postcode?: string; status?: string; includeMerged?: boolean; page?: number } = {}): Promise<OrganisationPage> {
+export function listOrganisations(opts: {
+  search?: string;
+  postcode?: string;
+  status?: string;
+  contactName?: string;
+  contactEmail?: string;
+  includeMerged?: boolean;
+  page?: number;
+} = {}): Promise<OrganisationPage> {
   const qs = new URLSearchParams();
   if (opts.search) qs.set('search', opts.search);
   if (opts.postcode) qs.set('postcode', opts.postcode);
   if (opts.status) qs.set('status', opts.status);
+  if (opts.contactName) qs.set('contactName', opts.contactName);
+  if (opts.contactEmail) qs.set('contactEmail', opts.contactEmail);
   if (opts.includeMerged) qs.set('includeMerged', '1');
   if (opts.page) qs.set('page', String(opts.page));
   const suffix = qs.toString() ? `?${qs}` : '';
