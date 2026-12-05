@@ -1622,9 +1622,8 @@ class Organisation(models.Model):
     status = models.TextField(db_column="Status", null=True, blank=True)
     name = models.TextField(db_column="Name", null=True, blank=True)
     category = models.TextField(db_column="Category", null=True, blank=True)
-    # Shown in the Employer Group picker's Group type / Parent name columns.
+    # Shown in the Employer Group picker.
     group_type = models.TextField(db_column="Group_type", null=True, blank=True)
-    parent_name = models.TextField(db_column="Parent_name", null=True, blank=True)
 
     edrs_ern_number = models.TextField(db_column="EDRS_ERN_number", null=True, blank=True)
     apprenticeship_agreement_id = models.TextField(

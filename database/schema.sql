@@ -1968,7 +1968,6 @@ CREATE TABLE enrolment."Organisations" (
     "Name" text,
     "Category" text,
     "Group_type" text,
-    "Parent_name" text,
     "EDRS_ERN_number" text,
     "Apprenticeship_agreement_id" text,
     "Post_code" text,

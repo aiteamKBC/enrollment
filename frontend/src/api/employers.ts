@@ -27,9 +27,8 @@ export interface OrganisationRow {
   status: string;
   name: string;
   category: string;
-  /** Shown in the Employer Group picker's own columns. */
+  /** Shown in the Employer Group picker. */
   groupType: string;
-  parentName: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;

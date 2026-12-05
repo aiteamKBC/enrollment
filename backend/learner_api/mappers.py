@@ -1389,7 +1389,6 @@ ORGANISATION_WRITABLE_FIELDS = {
     "name": "name",
     "category": "category",
     "groupType": "group_type",
-    "parentName": "parent_name",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
     "postCode": "post_code",
@@ -1448,9 +1447,7 @@ def to_organisation_row(o):
         "status": _s(o.status),
         "name": _s(o.name),
         "category": _s(o.category),
-        # The picker's own columns.
         "groupType": _s(o.group_type) or "Employer",
-        "parentName": _s(o.parent_name),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
         "postCode": _s(o.post_code),
