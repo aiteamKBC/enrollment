@@ -3787,7 +3787,6 @@ ALTER TABLE ONLY enrolment."Organisations"
 
 CREATE TABLE enrolment.organisation_contacts (
     id bigserial PRIMARY KEY,
-    legacy_organisation_id bigint,
     organisation_id integer REFERENCES enrolment."Organisations"(id) ON DELETE RESTRICT,
     contact_name text NOT NULL,
     contact_email text,
@@ -3799,8 +3798,6 @@ CREATE TABLE enrolment.organisation_contacts (
     updated_at timestamp with time zone DEFAULT now(),
     CONSTRAINT organisation_contacts_contact_type_check
         CHECK (contact_type IN ('LINE_MANAGER', 'EMPLOYER_REPRESENTATIVE')),
-    CONSTRAINT organisation_contacts_organisation_link_check
-        CHECK ((organisation_id IS NULL) <> (legacy_organisation_id IS NULL)),
     CONSTRAINT organisation_contacts_primary_type_check
         CHECK (NOT is_primary OR (organisation_id IS NOT NULL AND contact_type = 'EMPLOYER_REPRESENTATIVE'))
 );
