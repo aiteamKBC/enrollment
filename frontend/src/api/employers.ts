@@ -19,6 +19,7 @@ export interface OrganisationRow {
   mergedIntoOrganisationId?: string | null;
   status: string;
   name: string;
+  type: string;
   category: string;
   /** Shown in the Employer Group picker. */
   groupType: string;
@@ -65,6 +66,7 @@ export interface EmployerRow {
 /** Option lists for both forms, served from the constants the API validates against. */
 export interface EmployerOptions {
   status: string[];
+  type: string[];
   groupType: string[];
   levyStatus: string[];
 }
@@ -115,6 +117,7 @@ export interface OrganisationPage {
 
 interface OrganisationFilters {
   search?: string;
+  type?: string;
   postcode?: string;
   cityTown?: string;
   status?: string;
@@ -126,6 +129,7 @@ interface OrganisationFilters {
 function organisationQuery(opts: OrganisationFilters) {
   const qs = new URLSearchParams();
   if (opts.search) qs.set('search', opts.search);
+  if (opts.type) qs.set('type', opts.type);
   if (opts.postcode) qs.set('postcode', opts.postcode);
   if (opts.cityTown) qs.set('cityTown', opts.cityTown);
   if (opts.status) qs.set('status', opts.status);

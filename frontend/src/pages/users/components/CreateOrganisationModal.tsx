@@ -45,6 +45,7 @@ interface SectionDef {
 interface FormState {
   status: string;
   name: string;
+  type: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -69,6 +70,7 @@ const SECTIONS: SectionDef[] = [
     icon: 'ri-building-line',
     fields: [
       { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'organisation name' },
+      { name: 'type', label: 'Type', type: 'select', lookup: 'type', required: true },
       { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       {
         name: 'edrsErnNumber',
@@ -114,7 +116,7 @@ const SECTIONS: SectionDef[] = [
 ];
 
 const EMPTY: FormState = {
-  status: 'Confirmed', name: '',
+  status: 'Confirmed', name: '', type: 'Employer',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: DEFAULT_COUNTRY, contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
@@ -204,6 +206,7 @@ export function CreateOrganisationModal({
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
     const original = initial[field.name];
     const isLevyStatus = field.name === 'levyStatus';
+    const isOrganisationType = field.name === 'type';
     return (
       <div
         key={field.name}
@@ -224,7 +227,9 @@ export function CreateOrganisationModal({
               onChange={(e) => set(field.name, e.target.value)}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="" disabled={isLevyStatus} hidden={isLevyStatus}>{isLevyStatus ? 'Choose levy status' : '--Select--'}</option>
+              {!isOrganisationType && (
+                <option value="" disabled={isLevyStatus} hidden={isLevyStatus}>{isLevyStatus ? 'Choose levy status' : '--Select--'}</option>
+              )}
               {!isLevyStatus && original && !list.includes(original) && <option value={original}>{original}</option>}
               {list.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>

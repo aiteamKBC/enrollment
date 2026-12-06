@@ -28,6 +28,7 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
+    ORGANISATION_TYPE_CHOICES,
     LEVY_STATUS_CHOICES,
     organisation_levy_status,
 )
@@ -1387,6 +1388,7 @@ def to_learner_detail(source, learner_profile):
 ORGANISATION_WRITABLE_FIELDS = {
     "status": "status",
     "name": "name",
+    "type": "organisation_type",
     "category": "category",
     "groupType": "group_type",
     "edrsErnNumber": "edrs_ern_number",
@@ -1433,6 +1435,7 @@ def to_organisation_row(o, contact=None):
         "potentialMatchIds": o.potential_match_ids or [],
         "status": _s(o.status),
         "name": _s(o.name),
+        "type": o.organisation_type,
         "category": _s(o.category),
         "groupType": _s(o.group_type) or "Employer",
         "edrsErnNumber": _s(o.edrs_ern_number),
@@ -1463,6 +1466,8 @@ def write_organisation_fields(payload, *, require_create=False):
     # rather than left blank for the read path to paper over.
     if require_create and not _s(payload.get("groupType")):
         payload = {**payload, "groupType": "Employer"}
+    if "type" in payload and payload["type"] not in ORGANISATION_TYPE_CHOICES:
+        raise ValidationError(f"Invalid type. Allowed: {', '.join(ORGANISATION_TYPE_CHOICES)}")
     for key, allowed in (
         ("status", ORGANISATION_STATUS_CHOICES),
         ("groupType", ORGANISATION_GROUP_TYPE_CHOICES),

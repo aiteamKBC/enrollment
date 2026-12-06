@@ -11,6 +11,7 @@ import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 import './organisations.css';
 
 type Filters = {
+  type: string;
   postcode: string;
   cityTown: string;
   status: string;
@@ -19,10 +20,11 @@ type Filters = {
   includeMerged: boolean;
 };
 const EMPTY_FILTERS: Filters = {
-  postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
+  type: '', postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
 };
 const sameFilters = (left: Filters, right: Filters) =>
-  left.postcode === right.postcode && left.cityTown === right.cityTown && left.status === right.status
+  left.type === right.type && left.postcode === right.postcode
+  && left.cityTown === right.cityTown && left.status === right.status
   && left.contactName === right.contactName && left.contactEmail === right.contactEmail
   && left.includeMerged === right.includeMerged;
 
@@ -162,17 +164,17 @@ export default function OrganisationsPage() {
             <span className="od-panel-icon" aria-hidden="true"><AppIcon className="ri-filter-3-line" /></span>
             <div>
               <h2 id="organisations-filters-title">Filter organisations</h2>
-              <p>Narrow the list by location, status, or contact details.</p>
+              <p>Narrow the list by type, status, location, or contact details.</p>
             </div>
           </div>
-          <div className="od-filter-fields grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <div className="od-filter-fields grid sm:grid-cols-2 lg:grid-cols-4">
             <label className="od-field">
-              Postcode
-              <input className={`${inputClass} od-input`} value={draft.postcode} onChange={(event) => setDraft((value) => ({ ...value, postcode: event.target.value }))} placeholder="Search by postcode" />
-            </label>
-            <label className="od-field">
-              City/Town
-              <input className={`${inputClass} od-input`} type="search" value={draft.cityTown} onChange={(event) => setDraft((value) => ({ ...value, cityTown: event.target.value }))} placeholder="Search by city or town" />
+              <span id="organisations-type-label">Type</span>
+              <select aria-labelledby="organisations-type-label" className={`${inputClass} od-input`} value={draft.type} onChange={(event) => setDraft((value) => ({ ...value, type: event.target.value }))}>
+                <option value="">All types</option>
+                <option value="Employer">Employer</option>
+                <option value="Training Provider">Training Provider</option>
+              </select>
             </label>
             <label className="od-field">
               <span id="organisations-status-label">Status</span>
@@ -182,6 +184,14 @@ export default function OrganisationsPage() {
                 <option value="Opportunity">Opportunity</option>
                 <option value="Archived">Archived</option>
               </select>
+            </label>
+            <label className="od-field">
+              City/Town
+              <input className={`${inputClass} od-input`} type="search" value={draft.cityTown} onChange={(event) => setDraft((value) => ({ ...value, cityTown: event.target.value }))} placeholder="Search by city or town" />
+            </label>
+            <label className="od-field">
+              Postcode
+              <input className={`${inputClass} od-input`} value={draft.postcode} onChange={(event) => setDraft((value) => ({ ...value, postcode: event.target.value }))} placeholder="Search by postcode" />
             </label>
             <label className="od-field">
               Contact name
@@ -251,12 +261,13 @@ export default function OrganisationsPage() {
               <div className="relative overflow-x-auto">
                 <table id="organisations-directory-table" className="od-table">
                   <colgroup>
-                    <col className="od-name-column" /><col className="od-status-column" /><col />
+                    <col className="od-name-column" /><col className="od-type-column" /><col className="od-status-column" /><col />
                     <col className="od-postcode-column" /><col className="od-contact-column" /><col className="od-action-column" />
                   </colgroup>
                   <thead>
                     <tr>
                       <th scope="col">Organisation</th>
+                      <th scope="col">Type</th>
                       <th scope="col">Status</th>
                       <th scope="col">Full address</th>
                       <th scope="col">Postcode</th>
@@ -268,6 +279,7 @@ export default function OrganisationsPage() {
                     {result.results.map((organisation) => (
                       <tr key={organisation.id}>
                         <td className="od-org-name">{organisation.name}</td>
+                        <td>{organisation.type || '—'}</td>
                         <td className="od-status"><StatusBadge status={organisation.mergedIntoOrganisationId ? 'Merged' : organisation.status || 'Unknown'} tone={organisation.mergedIntoOrganisationId ? 'neutral' : organisation.status === 'Confirmed' ? 'ok' : organisation.status === 'Archived' ? 'neutral' : 'warn'} /></td>
                         <td>
                           {[

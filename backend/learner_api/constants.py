@@ -170,6 +170,7 @@ ORGANISATION_STATUS_CHOICES = [
     "Archived",
 ]
 
+ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider")
 LEVY_STATUS_CHOICES = ("Levy", "Non levy")
 
 

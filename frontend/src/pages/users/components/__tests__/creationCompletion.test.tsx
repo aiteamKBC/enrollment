@@ -1,18 +1,27 @@
 import * as React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateUserModal } from '../CreateUserModal';
 import { CreateEmployerModal } from '../CreateEmployerModal';
+import { CreateOrganisationModal } from '../CreateOrganisationModal';
 
-const mocks = vi.hoisted(() => ({ createLearner: vi.fn(), createEmployer: vi.fn(), success: vi.fn(), error: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  createLearner: vi.fn(), createEmployer: vi.fn(), createOrganisation: vi.fn(),
+  success: vi.fn(), error: vi.fn(),
+}));
 vi.mock('@/api/enrolmentUsers', async () => ({ ...await vi.importActual('@/api/enrolmentUsers'), createEnrolmentUser: mocks.createLearner }));
 vi.mock('@/api/curriculum', () => ({ fetchProgrammes: async () => [], fetchCohorts: async () => [], fetchGroups: async () => [] }));
 vi.mock('@/api/staffUsers', () => ({
   fetchCaseOwners: async () => ['Test Owner'],
   fetchCoachOptions: async () => [{ name: 'Learning Coach', email: 'coach@example.test' }],
 }));
-vi.mock('@/api/employers', () => ({ createEmployer: mocks.createEmployer, listEmployers: async () => ({ results: [] }),
-  listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation' }], count: 1 }) }));
+vi.mock('@/api/employers', () => ({
+  createEmployer: mocks.createEmployer,
+  createOrganisation: mocks.createOrganisation,
+  fetchEmployerOptions: async () => ({ type: ['Employer', 'Training Provider'], status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'] }),
+  listEmployers: async () => ({ results: [] }),
+  listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation' }], count: 1 }),
+}));
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }));
 vi.mock('../Modal', () => ({ Modal: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div> }));
 
@@ -20,6 +29,28 @@ beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('AppIcon', () => null);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('offers Type directly after the organisation name and saves the selected type', async () => {
+  mocks.createOrganisation.mockResolvedValue({ id: '1', name: 'Example Training', type: 'Training Provider' });
+  const onSaved = vi.fn();
+  render(<CreateOrganisationModal onSaved={onSaved} onClose={vi.fn()} />);
+
+  const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
+  const type = screen.getByRole('combobox', { name: /^Type/ });
+  const controls = Array.from(name.form?.elements ?? []);
+  expect(controls[controls.indexOf(name) + 1]).toBe(type);
+  await within(type).findByRole('option', { name: 'Training Provider' });
+  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Employer', 'Training Provider']);
+  expect(type).toHaveValue('Employer');
+
+  fireEvent.change(name, { target: { value: 'Example Training' } });
+  fireEvent.change(type, { target: { value: 'Training Provider' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+  await waitFor(() => expect(mocks.createOrganisation).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'Example Training', type: 'Training Provider' }),
+  ));
+  expect(onSaved).toHaveBeenCalledOnce();
+});
 
 describe('successful creation awaiting a manual invitation', () => {
   it('requires a Skilled coach before creating a learner', async () => {

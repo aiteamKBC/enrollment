@@ -69,11 +69,12 @@
 .od-checkbox input { accent-color: #7823bc; }
 
 /* Override the site-wide grey table chrome on this table only. */
-body .organisations-page .od-table { width: 100%; min-width: 760px; table-layout: fixed; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-align: left; }
-.od-name-column { width: 17%; }
+body .organisations-page .od-table { width: 100%; min-width: 820px; table-layout: fixed; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-align: left; }
+.od-name-column { width: 16%; }
+.od-type-column { width: 13%; }
 .od-status-column { width: 11%; }
-.od-postcode-column { width: 12%; }
-.od-contact-column { width: 19%; }
+.od-postcode-column { width: 10%; }
+.od-contact-column { width: 18%; }
 .od-action-column { width: 58px; }
 body .organisations-page .od-table thead th { height: 42px; padding: 9px 14px; background: #eadff6 !important; border-bottom-color: var(--od-border) !important; color: #351162 !important; font-size: var(--od-small); font-weight: 700; letter-spacing: 0; text-transform: uppercase; }
 body .organisations-page .od-table tbody tr { background: #fdfbff !important; }

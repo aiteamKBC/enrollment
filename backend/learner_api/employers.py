@@ -29,6 +29,7 @@ from django.http import HttpResponse, JsonResponse
 from .constants import (
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_GROUP_TYPE_CHOICES,
+    ORGANISATION_TYPE_CHOICES,
     LEVY_STATUS_CHOICES,
 )
 from .mappers import (
@@ -68,6 +69,7 @@ def _resolve_groups(ids):
 
 def _filtered_organisations(params):
     search = (params.get("search") or "").strip()
+    organisation_type = (params.get("type") or "").strip()
     postcode = (params.get("postcode") or "").strip()
     city_town = (params.get("cityTown") or "").strip()
     status = (params.get("status") or "").strip()
@@ -78,6 +80,8 @@ def _filtered_organisations(params):
         qs = qs.filter(merged_into_organisation_id__isnull=True)
     if search:
         qs = qs.filter(name__icontains=search)
+    if organisation_type:
+        qs = qs.filter(organisation_type=organisation_type)
     if postcode:
         qs = qs.filter(post_code__icontains=postcode)
     if city_town:
@@ -100,7 +104,7 @@ def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
     The directory and Employer Group picker share this paged endpoint. Filters
-    include search, postcode, cityTown, status, contactName and contactEmail.
+    include search, type, postcode, cityTown, status, contactName and contactEmail.
     """
     if request.method == "GET":
         try:
@@ -395,6 +399,7 @@ def employer_options(request):
 
     return JsonResponse({
         "status": ORGANISATION_STATUS_CHOICES,
+        "type": ORGANISATION_TYPE_CHOICES,
         "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
         "levyStatus": LEVY_STATUS_CHOICES,
     })

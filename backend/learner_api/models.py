@@ -1619,8 +1619,9 @@ class Organisation(models.Model):
     merged_by_account_id = models.BigIntegerField(db_column="Merged_by_account_id", null=True, blank=True)
     potential_match_ids = SafeJSONField(db_column="Potential_match_ids", default=list, blank=True)
 
-    status = models.TextField(db_column="Status", null=True, blank=True)
     name = models.TextField(db_column="Name", null=True, blank=True)
+    organisation_type = models.TextField(db_column="Type", default="Employer")
+    status = models.TextField(db_column="Status", null=True, blank=True)
     category = models.TextField(db_column="Category", null=True, blank=True)
     # Shown in the Employer Group picker.
     group_type = models.TextField(db_column="Group_type", null=True, blank=True)
