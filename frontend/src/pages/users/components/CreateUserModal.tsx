@@ -20,6 +20,7 @@ import type { UserListRow } from '../types';
 import { Modal } from './Modal';
 import { formatError } from "../wizard/steps/fields.helpers";
 import { inputClass, btnPrimary, btnSecondary } from './ui';
+import styles from './CreateUserModal.module.css';
 
 // ============================================================================
 // Create *and edit* a learner — the Aptem-shaped form opened from the Users list.
@@ -181,8 +182,8 @@ const SECTIONS: SectionDef[] = [
       // Required: the first session below is booked with this person, and a
       // learner cannot be enrolled without someone to hold it.
       { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true,
-        hint: 'Enrolment team member responsible for this learner\'s case, administration and follow-up.' },
-      { name: 'coachEmail', label: 'Skills coach', type: 'select', lookup: 'skillsCoach', required: true,
+        hint: 'Super Admin responsible for the learner’s case, administration and follow-up.' },
+      { name: 'coachEmail', label: 'Skills coach', type: 'select', lookup: 'skillsCoach',
         hint: 'Staff with Coach or Tutor access who support this learner’s training and progress.' },
     ],
   },
@@ -368,7 +369,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       waitingFor: '',
       // Case owners are staff accounts, so an empty list means none exist yet
       // rather than a bad selection upstream.
-      empty: 'No Enrolment case owners available',
+      empty: 'No Super Admins available',
     };
   };
 
@@ -577,12 +578,11 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
                   ? `${org.name} — ${org.postCode}` : org.name,
               }))}
-              placeholder={employerError ? 'Could not load organisations' : 'Select organisation…'}
+              placeholder={employerError ? 'Could not load organisations' : 'Select…'}
               searchable
               searchPlaceholder="Search organisations"
               emptyMessage="No organisations match your search"
-              size="sm"
-              triggerClassName="!h-[38px] [&>span:first-of-type]:!text-[13px]"
+              triggerClassName={styles.organisationPicker}
             />
           ) : field.lookup === 'employer' ? (
             /* Keyed on the manager record id; names can repeat. */
@@ -619,7 +619,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               }}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">{coachesLoading ? 'Loading skills coaches…' : 'Select a skills coach…'}</option>
+              <option value="">{coachesLoading ? 'Loading skills coaches…' : 'Select…'}</option>
               {(value || formData.coachName) && !coaches.some((coach) => coach.email === value) && (
                 <option value={value || '__saved_coach__'} disabled>
                   {formData.coachName || value} (current assignment)

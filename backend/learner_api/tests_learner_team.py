@@ -269,30 +269,30 @@ class CaseOwnerAssignmentValidationTests(SimpleTestCase):
         queryset.__getitem__.return_value = staff
         return queryset
 
-    def test_enrolment_access_or_super_admin_can_own_a_case(self):
-        for access, extra in [("enrolment", ""), ("coach", "enrolment"), ("super-admin", "")]:
+    def test_super_admin_can_own_a_case(self):
+        for access, extra in [("super-admin", ""), ("coach", "super-admin")]:
             with self.subTest(access=access, extra=extra):
                 staff = SimpleNamespace(username="Case Owner", access=access, access_extra=extra)
                 with patch.object(coach_assignment.StaffUser.objects, "filter",
                                   return_value=self._staff_query([staff])):
                     self.assertEqual(coach_assignment.resolve_case_owner_assignment(" case owner "), "Case Owner")
 
-    def test_coach_access_or_job_title_alone_does_not_allow_case_ownership(self):
-        for access in ["coach", "tutor", None]:
+    def test_other_access_and_admin_job_title_do_not_allow_case_ownership(self):
+        for access in ["enrolment", "coach", "tutor", None]:
             with self.subTest(access=access):
                 staff = SimpleNamespace(username="Admin", access=access, access_extra="")
                 with patch.object(coach_assignment.StaffUser.objects, "filter",
                                   return_value=self._staff_query([staff])):
-                    with self.assertRaisesRegex(ValidationError, "does not have Enrolment access"):
+                    with self.assertRaisesRegex(ValidationError, "must have Super Admin access"):
                         coach_assignment.resolve_case_owner_assignment("Admin")
 
     def test_unknown_or_ambiguous_case_owner_is_rejected(self):
-        staff = SimpleNamespace(username="Case Owner", access="enrolment", access_extra="")
+        staff = SimpleNamespace(username="Case Owner", access="super-admin", access_extra="")
         for matches in [[], [staff, staff]]:
             with self.subTest(matches=len(matches)):
                 with patch.object(coach_assignment.StaffUser.objects, "filter",
                                   return_value=self._staff_query(matches)):
-                    with self.assertRaisesRegex(ValidationError, "Choose one valid Enrolment staff account"):
+                    with self.assertRaisesRegex(ValidationError, "Choose one valid Super Admin"):
                         coach_assignment.resolve_case_owner_assignment("Case Owner")
 
     def test_unchanged_legacy_case_owner_does_not_block_other_edits(self):
@@ -337,16 +337,16 @@ class IndependentWriteTests(SimpleTestCase):
                 save.assert_called_once_with(source, {"case_owner": "Legacy Owner", "mentor": "New Mentor"})
                 self.assertEqual(source.coach_email, "legacy@example.test")
 
-    def test_profile_edit_rejects_new_owner_without_enrolment_access_before_writing(self):
+    def test_profile_edit_rejects_new_owner_without_super_admin_access_before_writing(self):
         source = SimpleNamespace(pk=3, case_owner="Old Owner")
         manager = MagicMock()
         manager.filter.return_value.first.return_value = source
         staff_query = MagicMock()
         staff_query.only.return_value.__getitem__.return_value = [
-            SimpleNamespace(username="Coach Only", access="coach", access_extra="")
+            SimpleNamespace(username="Enrolment Only", access="enrolment", access_extra="")
         ]
         request = RequestFactory().patch(
-            "/learner_api/enrolment-users/3/", json.dumps({"caseOwner": "Coach Only"}),
+            "/learner_api/enrolment-users/3/", json.dumps({"caseOwner": "Enrolment Only"}),
             content_type="application/json",
         )
         with patch.object(views, "EnrolmentUser", SimpleNamespace(all_learners=manager)), \
@@ -355,7 +355,7 @@ class IndependentWriteTests(SimpleTestCase):
              patch.object(views, "save_enrolment_fields") as save:
             response = unwrap(views.enrolment_user_detail)(request, 3)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("does not have Enrolment access", json.loads(response.content)["error"])
+        self.assertIn("must have Super Admin access", json.loads(response.content)["error"])
         save.assert_not_called()
         self.assertEqual(source.case_owner, "Old Owner")
 

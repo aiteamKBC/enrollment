@@ -371,7 +371,7 @@ function CaseOwnerEditor({ learnerId, initialOwner }: { learnerId: string; initi
       <div className="flex min-w-0 items-center gap-2">
         <select value={value} onChange={(event) => setValue(event.target.value)} aria-label="Case Owner" className="min-w-0 flex-1 rounded-lg border border-foreground-200 bg-background-50 px-2.5 py-1.5 text-[13px] font-medium text-foreground-800 outline-none hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500">
           <option value="">Not assigned</option>
-          {legacy && <option value={saved}>{saved}</option>}
+          {legacy && <option value={saved} disabled>{saved} (current assignment)</option>}
           {options.map((owner) => <option key={owner} value={owner}>{owner}</option>)}
         </select>
         {value !== saved && <button type="button" onClick={save} disabled={saving} className={btnSecondary}>{saving ? 'Saving...' : 'Save'}</button>}

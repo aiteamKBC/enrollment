@@ -1,5 +1,5 @@
 """Resolve independent case owner and skills coach assignments."""
-from .constants import ACCESS_COACH, ACCESS_TUTOR
+from .constants import ACCESS_COACH, ACCESS_SUPER_ADMIN, ACCESS_TUTOR
 from .models import StaffUser
 
 
@@ -98,13 +98,19 @@ def resolve_coach_assignment(name, email, source=None):
     return {"coach_name": resolved_name, "coach_email": resolved_email}
 
 
+def can_own_case(staff):
+    """A staff member must hold the Super Admin grant to take a new case."""
+    from login.identity import accesses_for_staff
+
+    return ACCESS_SUPER_ADMIN in accesses_for_staff(staff)
+
+
 def resolve_case_owner_assignment(name, source=None):
-    """Validate a new Enrolment case owner without changing the Skills Coach.
+    """Validate a new case owner without changing the skills coach.
 
     Unchanged legacy owners remain editable through unrelated profile saves.
-    A new selection must identify one staff member with Enrolment access.
+    A new selection must identify one staff member with Super Admin access.
     """
-    from login.identity import accesses_for_staff
     from .mappers import ValidationError
 
     clean_name = _text(name)
@@ -114,9 +120,9 @@ def resolve_case_owner_assignment(name, source=None):
     staff = list(StaffUser.objects.filter(username__iexact=clean_name)
                  .only("username", "access", "access_extra")[:2])
     if len(staff) != 1:
-        raise ValidationError("Choose one valid Enrolment staff account for the Case owner.")
-    if not accesses_for_staff(staff[0]).intersection({"enrolment", "super-admin"}):
-        raise ValidationError("The selected Case owner does not have Enrolment access.")
+        raise ValidationError("Choose one valid Super Admin for the case owner.")
+    if not can_own_case(staff[0]):
+        raise ValidationError("The selected case owner must have Super Admin access.")
     return _text(staff[0].username)
 
 

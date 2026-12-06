@@ -101,30 +101,30 @@ class CreateWritesOnceTests(SimpleTestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(writes), 1)
 
-    def test_case_owner_with_enrolment_access_is_saved_independently_of_coach(self):
+    def test_super_admin_case_owner_is_saved_independently_of_coach(self):
         staff_query = MagicMock()
         staff_query.only.return_value.__getitem__.return_value = [
-            SimpleNamespace(username="Enrolment Owner", access="enrolment", access_extra="")
+            SimpleNamespace(username="Admin Owner", access="super-admin", access_extra="")
         ]
         with patch.object(coach_assignment.StaffUser.objects, "filter", return_value=staff_query):
             response, writes = self.post({
-                "username": "A", "email": "a@example.test", "caseOwner": "enrolment owner",
+                "username": "A", "email": "a@example.test", "caseOwner": "admin owner",
                 "coachName": "Training Coach", "coachEmail": "coach@example.test",
             })
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(writes[0]["case_owner"], "Enrolment Owner")
+        self.assertEqual(writes[0]["case_owner"], "Admin Owner")
         self.assertEqual(writes[0]["coach_name"], "Training Coach")
         self.assertEqual(writes[0]["coach_email"], "coach@example.test")
 
-    def test_case_owner_without_enrolment_access_is_refused_before_creation(self):
+    def test_enrolment_only_case_owner_is_refused_before_creation(self):
         staff_query = MagicMock()
         staff_query.only.return_value.__getitem__.return_value = [
-            SimpleNamespace(username="Coach Only", access="coach", access_extra="")
+            SimpleNamespace(username="Enrolment Only", access="enrolment", access_extra="")
         ]
         with patch.object(coach_assignment.StaffUser.objects, "filter", return_value=staff_query):
             response, writes = self.post({
-                "username": "A", "email": "a@example.test", "caseOwner": "Coach Only",
+                "username": "A", "email": "a@example.test", "caseOwner": "Enrolment Only",
             })
         self.assertEqual(response.status_code, 400)
-        self.assertIn("does not have Enrolment access", body(response)["error"])
+        self.assertIn("must have Super Admin access", body(response)["error"])
         self.assertEqual(writes, [])

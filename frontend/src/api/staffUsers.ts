@@ -197,17 +197,10 @@ export async function fetchStaffUsers(positions?: string[]): Promise<StaffUserRo
   return data.results;
 }
 
-/**
- * Legacy case-owner position labels. Assignment eligibility follows access
- * grants rather than these job titles.
- */
-export const CASE_OWNER_POSITIONS = ['Caseowner', 'Admin'];
-
-/** Enrolment administrators eligible to follow up a learner's case. */
+/** Super Admins eligible to follow up a learner's case. */
 export async function fetchCaseOwners(): Promise<string[]> {
   const rows = await fetchStaffUsers();
-  return rows.filter((row) => row.name && (row.accesses ?? [row.access])
-    .some((access) => access === 'enrolment' || access === 'super-admin'))
+  return rows.filter((row) => row.name?.trim() && (row.accesses ?? [row.access]).includes('super-admin'))
     .map((row) => row.name);
 }
 

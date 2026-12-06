@@ -26,11 +26,13 @@ it('offers only staff with Coach or Tutor access and both contact fields', async
   ]);
 });
 
-it('offers Enrolment administrators as case owners independently of Coach access and job title', async () => {
+it('offers only Super Admins as case owners independently of job title', async () => {
   const rows = [
     { name: 'Enrolment Owner', position: 'Enrolment', access: 'enrolment' },
     { name: 'Shared Owner', position: 'Tutor', access: 'coach', accesses: ['coach', 'enrolment'] },
     { name: 'Super Admin', position: 'Admin', access: 'super-admin', accesses: ['super-admin'] },
+    { name: 'Additional Admin', position: 'Tutor', access: 'tutor', accesses: ['super-admin'] },
+    { name: 'Primary Admin', position: 'Caseowner', access: 'super-admin' },
     { name: 'Coach Only', position: 'Admin', access: 'coach', accesses: ['coach'] },
     { name: 'No Access', position: 'Caseowner', access: '', accesses: [] },
     { name: '', position: 'Admin', access: 'enrolment' },
@@ -38,5 +40,5 @@ it('offers Enrolment administrators as case owners independently of Coach access
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ count: rows.length, results: rows }), {
     status: 200, headers: { 'Content-Type': 'application/json' },
   })));
-  await expect(fetchCaseOwners()).resolves.toEqual(['Enrolment Owner', 'Shared Owner', 'Super Admin']);
+  await expect(fetchCaseOwners()).resolves.toEqual(['Super Admin', 'Additional Admin', 'Primary Admin']);
 });
