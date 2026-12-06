@@ -47,9 +47,9 @@ beforeEach(() => {
   });
   mocks.update.mockImplementation(async (_id: string, payload: Record<string, unknown>) => {
     // Match the server's validation boundary: explicitly submitting the old
-    // coach would require Coach access and reject the entire profile update.
+    // coach would require Coach or Tutor access and reject the entire profile update.
     if (payload.coachEmail === 'former@example.test') {
-      throw new Error('The selected staff member does not have Coach access.');
+      throw new Error('The selected skills coach must have Coach or Tutor access.');
     }
     return {};
   });
@@ -100,7 +100,7 @@ it.each([
   ['apprenticeship', '', ''],
   ['commercial', null, null],
   ['commercial', 'Former Coach', null],
-])('requires a Skilled coach before saving a %s learner with an incomplete assignment', async (learnerType, coachName, coachEmail) => {
+])('saves a %s learner with an empty or incomplete skills coach assignment', async (learnerType, coachName, coachEmail) => {
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType,
     caseOwner: 'Old Owner', coachName, coachEmail,
@@ -110,21 +110,22 @@ it.each([
   render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
     onClose={onClose} onCreated={vi.fn()} onSaved={onSaved} />);
   await screen.findByDisplayValue('Sample Learner');
-  expect(screen.getByLabelText(/^Skilled coach/)).toBeRequired();
+  expect(screen.getByLabelText(/^Skills coach/)).not.toBeRequired();
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  expect(mocks.error).toHaveBeenCalledWith('Missing details', 'Please complete: Skilled coach');
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(onSaved).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('coachName');
+  expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('coachEmail');
+  expect(mocks.error).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
-it('saves an explicitly selected Skilled coach independently of the case owner and manager', async () => {
+it('saves an explicitly selected Skills coach independently of the case owner and manager', async () => {
   const onSaved = vi.fn();
   render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
     onClose={vi.fn()} onCreated={vi.fn()} onSaved={onSaved} />);
   await screen.findByDisplayValue('Sample Learner');
   await screen.findByRole('option', { name: 'Assigned Coach' });
-  fireEvent.change(screen.getByLabelText(/^Skilled coach/), { target: { value: 'assigned@example.test' } });
+  fireEvent.change(screen.getByLabelText(/^Skills coach/), { target: { value: 'assigned@example.test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
@@ -134,23 +135,18 @@ it('saves an explicitly selected Skilled coach independently of the case owner a
   expect(mocks.error).not.toHaveBeenCalled();
 });
 
-it('requires a replacement coach after clearing the selection', async () => {
+it('saves a cleared skills coach without requiring a replacement', async () => {
   const onSaved = vi.fn();
   render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
     onClose={vi.fn()} onCreated={vi.fn()} onSaved={onSaved} />);
   await screen.findByDisplayValue('Sample Learner');
   await screen.findByRole('option', { name: 'Assigned Coach' });
-  expect(screen.getByLabelText(/^Skilled coach/)).toHaveValue('former@example.test');
-  fireEvent.change(screen.getByLabelText(/^Skilled coach/), { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  expect(mocks.error).toHaveBeenCalledWith('Missing details', 'Please complete: Skilled coach');
-  expect(mocks.update).not.toHaveBeenCalled();
-  expect(onSaved).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText(/^Skilled coach/), { target: { value: 'assigned@example.test' } });
+  expect(screen.getByLabelText(/^Skills coach/)).toHaveValue('former@example.test');
+  fireEvent.change(screen.getByLabelText(/^Skills coach/), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
-    coachName: 'Assigned Coach', coachEmail: 'assigned@example.test', caseOwner: 'Old Owner', employerId: 7,
+    coachName: '', coachEmail: '', caseOwner: 'Old Owner', employerId: 7,
   }));
 });
 
@@ -160,8 +156,8 @@ it('preserves the stored coach if loading coach options fails', async () => {
   render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
     onClose={vi.fn()} onCreated={vi.fn()} onSaved={onSaved} />);
   await screen.findByDisplayValue('Sample Learner');
-  await screen.findByText(/Could not load skilled coaches/);
-  expect(screen.getByLabelText(/^Skilled coach/)).toBeDisabled();
+  await screen.findByText(/Could not load skills coaches/);
+  expect(screen.getByLabelText(/^Skills coach/)).toBeDisabled();
   fireEvent.change(screen.getByLabelText(/^Case owner/), { target: { value: 'New Owner' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
@@ -181,7 +177,7 @@ it('keeps a legacy case owner visible and unchanged when assigning a coach', asy
   await screen.findByRole('option', { name: 'Assigned Coach' });
   expect(screen.getByLabelText(/^Case owner/)).toHaveValue('Legacy Owner');
   expect(screen.getByRole('option', { name: 'Legacy Owner (current assignment)' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText(/^Skilled coach/), { target: { value: 'assigned@example.test' } });
+  fireEvent.change(screen.getByLabelText(/^Skills coach/), { target: { value: 'assigned@example.test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({

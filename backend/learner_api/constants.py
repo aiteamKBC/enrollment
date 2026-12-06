@@ -170,31 +170,19 @@ ORGANISATION_STATUS_CHOICES = [
     "Archived",
 ]
 
-# Whether the organisation pays the apprenticeship levy. "Not selected" is the
-# form's own default and is stored as-is rather than as NULL, so an untouched
-# dropdown is distinguishable from a deliberate blank.
-LEVY_PAYER_CHOICES = [
-    "Not selected",
-    "Yes",
-    "No",
-]
+ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider")
+LEVY_STATUS_CHOICES = ("Levy", "Non levy")
 
-# The organisation's health & safety risk rating, not a pass/fail outcome.
-HEALTH_SAFETY_CHOICES = [
-    "Not known",
-    "Low",
-    "Medium",
-    "High",
-]
 
-# What kind of group an organisation is. The Employer Group picker shows this in
-# its own column; every row in the reference screenshots is an Employer.
-ORGANISATION_GROUP_TYPE_CHOICES = [
-    "Employer",
-    "Provider",
-    "Sub-contractor",
-    "Other",
-]
+def organisation_levy_status(value):
+    """Show historical levy values using the current labels."""
+    status = (value or "").strip().casefold()
+    if status in {"levy", "yes", "true", "levy paying", "levy payer"}:
+        return "Levy"
+    if status in {"non levy", "no", "false", "non-levy", "non levy paying"}:
+        return "Non levy"
+    return ""
+
 
 # The programme lifecycle, in the order a learner moves through it. Only these
 # values can be written; rows created before this list was trimmed may still

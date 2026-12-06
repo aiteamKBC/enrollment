@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.db import connections, router
 
 from learner_api.models import Employer, EnrolmentUser, Organisation
+from learner_api.organisation_contacts import primary_contacts
 from enrolment_api.eligibility_link import verified_application
 from programme_suitability.models import Assessment
 from programme_suitability.programme_identity import find_structure_programme
@@ -107,7 +108,7 @@ def _iso_date(value):
         return None
 
 
-def build_prefill(*, learner, organisation, eligibility=None, manager=None,
+def build_prefill(*, learner, organisation, eligibility=None, contact=None, manager=None,
                   manager_source=None, assessment=None, published=None,
                   published_version=None, catalogue_lookup=None, catalogue_cohort_lookup=None, at=None):
     """All arguments are read-only records; the caller verifies their relationships."""
@@ -160,12 +161,15 @@ def build_prefill(*, learner, organisation, eligibility=None, manager=None,
         ('city', 'city_town', 'employer_town_city'), ('county', 'county', 'employer_county'),
         ('postcode', 'post_code', 'employer_postcode')):
         put(f'organisation.{path}', org(org_field) + eligible(eligibility_field))
-    for path, org_field in (('size', 'approx_no_of_employees'), ('levy_status', 'levy_payer')):
+    for path, org_field in (('size', 'approx_no_of_employees'), ('levy_status', 'levy_status')):
         put(f'organisation.{path}', org(org_field))
-    put('funding.option', [c(_funding_from_levy(_value(organisation, 'levy_payer')),
-                             'organisation', 'levy_payer', org_id)])
-    org_rep_name = str(_value(organisation, 'contact_name') or '').strip()
-    org_rep_email = str(_value(organisation, 'contact_email') or '').strip()
+    put('funding.option', [c(_funding_from_levy(_value(organisation, 'levy_status')),
+                             'organisation', 'levy_status', org_id)])
+    def contact_source(key):
+        return [c(_value(contact, key), 'organisation_contact', key, _id(contact))] if contact else []
+
+    org_rep_name = str(_value(contact, 'contact_name') or '').strip()
+    org_rep_email = str(_value(contact, 'contact_email') or '').strip()
     eligible_rep_name = str(_value(eligibility, 'representative_name') or '').strip()
     eligible_rep_email = str(_value(eligibility, 'representative_email') or '').strip()
     name_matches = bool(eligible_rep_name and org_rep_name.casefold() == eligible_rep_name.casefold())
@@ -175,10 +179,10 @@ def build_prefill(*, learner, organisation, eligibility=None, manager=None,
     if eligibility_org_matches and ((not org_rep_name and not allow_name_fallback) or
                                     (not org_rep_email and not allow_email_fallback)):
         conflicts.append({'field': 'representative.identity', 'action': 'review_contact_identity'})
-    put('representative.name', org('contact_name') + (eligible('representative_name') if org_rep_name or allow_name_fallback else []))
-    put('representative.email', org('contact_email') + (eligible('representative_email') if org_rep_email or allow_email_fallback else []))
-    put('representative.phone', org('contact_telephone'))
-    put('representative.position', org('contact_role'))
+    put('representative.name', contact_source('contact_name') + (eligible('representative_name') if org_rep_name or allow_name_fallback else []))
+    put('representative.email', contact_source('contact_email') + (eligible('representative_email') if org_rep_email or allow_email_fallback else []))
+    put('representative.phone', contact_source('contact_phone'))
+    put('representative.position', contact_source('contact_role'))
 
     first, surname = _value(eligibility, 'first_name'), _value(eligibility, 'surname')
     eligibility_name = ' '.join(str(p).strip() for p in (first, surname) if _present(p))
@@ -312,6 +316,7 @@ def prepare_prefill(learner_id):
         raise ContractConflict('Learner has no linked organisation.')
     organisation = Organisation.objects.using(DB).get(pk=learner.organisation_id)
     eligibility = verified_application(learner_id)
+    contact = primary_contacts([organisation.pk]).get(organisation.pk)
     assessment = Assessment.objects.using(DB).filter(learner_id=learner_id, learner_kind='apprenticeship').first()
     assignment = ManagerAssignment.objects.using(DB).filter(learner_id=learner_id, organisation_id=organisation.pk,
         ended_at__isnull=True, membership__verification_status='verified', membership__ended_at__isnull=True).first()
@@ -322,7 +327,7 @@ def prepare_prefill(learner_id):
         if candidate and str(organisation.pk) in {str(value) for value in (candidate.employer_group_ids or [])}:
             manager, manager_source = candidate, 'linked_legacy_manager'
     published_version, published, _ = learner_published_layout('apprenticeship', learner_id)
-    return build_prefill(learner=learner, organisation=organisation, eligibility=eligibility,
+    return build_prefill(learner=learner, organisation=organisation, eligibility=eligibility, contact=contact,
         manager=manager, manager_source=manager_source, assessment=assessment,
         published=published, published_version=published_version,
         catalogue_lookup=_catalogue_programme, catalogue_cohort_lookup=_catalogue_cohort)

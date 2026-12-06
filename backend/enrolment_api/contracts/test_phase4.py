@@ -22,9 +22,9 @@ class Phase4Tests(SimpleTestCase):
             programme='Old Programme', cohort='Feb 2027')
         organisation = SimpleNamespace(pk=20, name='Example Ltd', address_1='1 Example Street',
             address_2='', city_town='London', county='', post_code='E1 1AA',
-            contact_name='Rita Rep', contact_email='rita@example.test',
-            contact_telephone='200', contact_role='Director', approx_no_of_employees=12,
-            levy_payer='Non Levy')
+            approx_no_of_employees=12, levy_status='Non Levy',
+            contact=SimpleNamespace(pk=31, contact_name='Rita Rep', contact_email='rita@example.test',
+                contact_phone='200', contact_role='Director'))
         eligibility = {'id': 'application-1', 'employer_name': 'Example Ltd',
             'first_name': 'Original', 'surname': 'Learner', 'work_email': 'old@example.test',
             'phone_number': '101', 'representative_name': 'Older Rep',
@@ -43,7 +43,7 @@ class Phase4Tests(SimpleTestCase):
         manager = SimpleNamespace(pk=30, first_name='Mina', surname='Manager',
             full_name='Mina Manager', email='mina@example.test', mobile='300')
         assessment = SimpleNamespace(pk=40, selected_programme='ME_L4', selection_confirmed_at='2026-10-01')
-        result = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility,
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility,
             manager=manager, manager_source='active_manager_assignment', assessment=assessment,
             published=published, published_version=7)
         answers, source = result['answers'], result['source']
@@ -72,7 +72,7 @@ class Phase4Tests(SimpleTestCase):
         price = SimpleNamespace(pk=91, code='ME_L4', total_cost='6250.00', duration_months=18)
         assessment = SimpleNamespace(pk=40, selected_programme='ME_L4',
             selection_confirmed_at='2026-10-01', review={})
-        result = build_prefill(learner=learner, organisation=organisation,
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published, published_version=7,
             catalogue_lookup=lambda code, definition: price if code == definition['id'] == 'ME_L4' else None)
         values = result['answers']
@@ -85,7 +85,7 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual(result['source']['fields']['programme.total_cost']['source_entity'], 'programme_catalogue')
         self.assertFalse(any(row['field'] == 'programme.total_cost' for row in result['source']['conflicts']))
 
-        without_price = build_prefill(learner=learner, organisation=organisation,
+        without_price = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published)
         self.assertNotIn('total_cost', without_price['answers']['programme'])
         self.assertTrue(any(row['field'] == 'programme.total_cost' and row['action'] == 'staff_review_missing_programme_detail'
@@ -118,7 +118,7 @@ class Phase4Tests(SimpleTestCase):
         price = SimpleNamespace(pk=91, code='ME_L4', total_cost='6250.00', duration_months=18)
         cohort = SimpleNamespace(pk=92, start_date=date(2027, 2, 1),
             apprenticeship_end_date=date(2028, 6, 1), apprenticeship_duration_months=16)
-        result = build_prefill(learner=learner, organisation=organisation,
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published,
             catalogue_lookup=lambda *_: price, catalogue_cohort_lookup=lambda *_: cohort)
         self.assertEqual(result['answers']['programme']['planned_start_date'], '2027-02-01')
@@ -127,7 +127,7 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual(result['source']['fields']['programme.planned_end_date']['source_entity'],
                          'programme_catalogue')
         assessment.review = {}
-        unresolved = build_prefill(learner=learner, organisation=organisation,
+        unresolved = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published,
             catalogue_lookup=lambda *_: price)
         self.assertNotIn('planned_start_date', unresolved['answers']['programme'])
@@ -140,7 +140,7 @@ class Phase4Tests(SimpleTestCase):
         cohort = SimpleNamespace(pk=92, start_date=date(2027, 2, 1),
             apprenticeship_end_date=date(2028, 7, 1), apprenticeship_duration_months=17)
         assessment = SimpleNamespace(pk=40, selected_programme='ME_L4', selection_confirmed_at='2026-10-01')
-        result = build_prefill(learner=learner, organisation=organisation,
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published,
             catalogue_lookup=lambda *_: price, catalogue_cohort_lookup=lambda *_: cohort)
         contract = SimpleNamespace(draft_source=result['source'])
@@ -150,8 +150,8 @@ class Phase4Tests(SimpleTestCase):
 
     def test_incomplete_prefill_keeps_missing_fields_empty(self):
         learner, organisation, _, _ = self.records()
-        organisation.contact_name = organisation.contact_email = organisation.address_1 = None
-        result = build_prefill(learner=learner, organisation=organisation)
+        organisation.contact.contact_name = organisation.contact.contact_email = organisation.address_1 = None
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
         self.assertNotIn('name', result['answers'].get('representative', {}))
         self.assertNotIn('address_1', result['answers']['organisation'])
         self.assertNotIn('representative.name', result['source']['fields'])
@@ -161,45 +161,45 @@ class Phase4Tests(SimpleTestCase):
     def test_unrelated_eligibility_company_is_not_used_for_representative_or_address(self):
         learner, organisation, eligibility, _ = self.records()
         eligibility['employer_name'] = 'Another Employer'
-        organisation.contact_email = None
+        organisation.contact.contact_email = None
         organisation.address_1 = None
-        result = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility)
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)
         self.assertNotIn('email', result['answers']['representative'])
         self.assertNotIn('address_1', result['answers']['organisation'])
         self.assertEqual(result['source']['conflicts'][0]['action'], 'review_company_identity')
 
     def test_partial_organisation_contact_never_combines_two_people(self):
         learner, organisation, eligibility, _ = self.records()
-        organisation.contact_email = None
-        result = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility)
+        organisation.contact.contact_email = None
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)
         self.assertEqual(result['answers']['representative']['name'], 'Rita Rep')
         self.assertNotIn('email', result['answers']['representative'])
         self.assertTrue(any(row['field'] == 'representative.identity' for row in result['source']['conflicts']))
         self.assertTrue(services._source_identity_review_required(SimpleNamespace(draft_source=result['source'])))
         eligibility['representative_name'] = 'Rita Rep'
-        matching = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility)
+        matching = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)
         self.assertEqual(matching['answers']['representative']['email'], 'older@example.test')
 
     def test_eligibility_programme_precedes_unconfirmed_assessment_and_profile(self):
         learner, organisation, eligibility, published = self.records()
         eligibility['programme'] = 'Marketing Manager Level 6'
         assessment = SimpleNamespace(pk=40, selected_programme='PCP_L6', selection_confirmed_at=None)
-        result = build_prefill(learner=learner, organisation=organisation,
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published)
         self.assertEqual(result['answers']['programme']['programme_ref'], 'MM_L6')
         self.assertNotIn('schedule', result['answers']['programme'])
         eligibility['programme'] = 'Unknown programme'
         learner.target_programme = learner.programme = ''
-        missing = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility)
+        missing = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)
         self.assertNotIn('programme', missing['answers'])
 
     def test_existing_and_new_manager_and_self_nomination_rules(self):
         learner, organisation, _, _ = self.records()
         manager = SimpleNamespace(pk=30, first_name='Mina', surname='Manager',
             full_name='Mina Manager', email='mina@example.test', mobile='300')
-        result = build_prefill(learner=learner, organisation=organisation, manager=manager)
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, manager=manager)
         self.assertEqual(result['source']['existing_manager']['id'], '30')
-        new = build_prefill(learner=learner, organisation=organisation)
+        new = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
         self.assertIsNone(new['source']['existing_manager'])
         complete = {'representative': {'name': 'Rita Rep', 'email': 'rita@example.test', 'phone': '200', 'authority_declared': True},
             'organisation': {'name': 'Example Ltd', 'address_1': '1 Example Street', 'city': 'London',
@@ -262,7 +262,7 @@ class Phase4Tests(SimpleTestCase):
 
     def test_draft_persistence_locks_all_sourced_master_values_but_accepts_missing_fields(self):
         learner, organisation, _, _ = self.records()
-        prepared = build_prefill(learner=learner, organisation=organisation)
+        prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
         contract = SimpleNamespace(status='draft', revision=1, draft_answers=prepared['answers'],
             draft_source=prepared['source'], save=Mock())
         manager = Mock()
@@ -283,11 +283,11 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual(result.revision, 2)
         self.assertEqual(result.draft_answers['organisation']['address_2'], 'Suite 2')
         self.assertNotIn('organisation.address_2', result.draft_source['fields'])
-        self.assertEqual(organisation.contact_telephone, '200')
+        self.assertEqual(organisation.contact.contact_phone, '200')
 
     def test_section_confirmation_is_single_revisioned_action(self):
         learner, organisation, _, _ = self.records()
-        prepared = build_prefill(learner=learner, organisation=organisation)
+        prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
         contract = SimpleNamespace(status='draft', revision=1, draft_answers=prepared['answers'],
             draft_source=prepared['source'], save=Mock())
         manager = Mock()
@@ -305,7 +305,7 @@ class Phase4Tests(SimpleTestCase):
 
     def test_issuance_requires_relevant_sections_without_field_level_confirmations(self):
         learner, organisation, _, _ = self.records()
-        prepared = build_prefill(learner=learner, organisation=organisation)
+        prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
         contract = SimpleNamespace(draft_source=prepared['source'])
         self.assertEqual(services._missing_section_confirmations(contract),
             ['employer_section_confirmation', 'learner_section_confirmation', 'programme_section_confirmation'])

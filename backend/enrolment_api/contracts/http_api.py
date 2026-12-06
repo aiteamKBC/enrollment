@@ -765,6 +765,8 @@ def external_correction(request):
             entity = source.get('source_entity')
             if entity == 'eligibility_application':
                 target_id = f'application:{source.get("source_record_id")}'
+            elif entity == 'organisation_contact':
+                target_id = f'contact:{source.get("source_record_id")}'
             elif entity == 'organisation':
                 target_id = f'organisation:{contract.organisation_id}'
             else:

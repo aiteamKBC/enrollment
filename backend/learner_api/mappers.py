@@ -27,9 +27,9 @@ from .constants import (
     LEARNER_TYPE_CHOICES,
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
-    ORGANISATION_GROUP_TYPE_CHOICES,
-    LEVY_PAYER_CHOICES,
-    HEALTH_SAFETY_CHOICES,
+    ORGANISATION_TYPE_CHOICES,
+    LEVY_STATUS_CHOICES,
+    organisation_levy_status,
 )
 
 logger = logging.getLogger(__name__)
@@ -1387,10 +1387,8 @@ def to_learner_detail(source, learner_profile):
 ORGANISATION_WRITABLE_FIELDS = {
     "status": "status",
     "name": "name",
-    "owner": "owner",
+    "type": "organisation_type",
     "category": "category",
-    "groupType": "group_type",
-    "parentName": "parent_name",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
     "postCode": "post_code",
@@ -1399,14 +1397,9 @@ ORGANISATION_WRITABLE_FIELDS = {
     "cityTown": "city_town",
     "county": "county",
     "country": "country",
-    "contactName": "contact_name",
-    "contactEmail": "contact_email",
-    "contactTelephone": "contact_telephone",
-    "contactRole": "contact_role",
     "website": "website",
     "referenceNumber": "reference_number",
-    "levyPayer": "levy_payer",
-    "healthAndSafety": "health_and_safety",
+    "levyStatus": "levy_status",
     "logoUrl": "logo_url",
 }
 
@@ -1419,27 +1412,19 @@ EMPLOYER_WRITABLE_FIELDS = {
 }
 
 
-def _working_hours(value):
-    """Normalise the repeated {day, start, end} sessions to a clean list.
-
-    The form's "Add another session" control can leave a half-filled row behind,
-    so a session with no day and no times is dropped rather than stored as noise.
-    """
-    sessions = []
-    for item in _as_list(value):
-        if not isinstance(item, dict):
-            continue
-        session = {
-            "day": _s(item.get("day")),
-            "start": _s(item.get("start")),
-            "end": _s(item.get("end")),
-        }
-        if any(session.values()):
-            sessions.append(session)
-    return sessions
+ORGANISATION_CONTACT_FIELDS = {
+    "contactName": "contact_name",
+    "contactEmail": "contact_email",
+    "contactTelephone": "contact_phone",
+    "contactRole": "contact_role",
+}
 
 
-def to_organisation_row(o):
+def write_organisation_contact_fields(payload):
+    return {attr: _s(payload[key]) for key, attr in ORGANISATION_CONTACT_FIELDS.items() if key in payload}
+
+
+def to_organisation_row(o, contact=None):
     """An organisation, shaped for the list table and the Employer Group picker."""
     return {
         "id": str(o.id),
@@ -1448,11 +1433,8 @@ def to_organisation_row(o):
         "potentialMatchIds": o.potential_match_ids or [],
         "status": _s(o.status),
         "name": _s(o.name),
-        "owner": _s(o.owner),
+        "type": o.organisation_type,
         "category": _s(o.category),
-        # The picker's own columns.
-        "groupType": _s(o.group_type) or "Employer",
-        "parentName": _s(o.parent_name),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
         "postCode": _s(o.post_code),
@@ -1461,18 +1443,12 @@ def to_organisation_row(o):
         "cityTown": _s(o.city_town),
         "county": _s(o.county),
         "country": _s(o.country),
-        "workingHours": _working_hours(o.working_hours),
-        "contactName": _s(o.contact_name),
-        "contactEmail": _s(o.contact_email),
-        "contactTelephone": _s(o.contact_telephone),
-        "contactRole": _s(o.contact_role),
+        **{key: _s(getattr(contact, attr, None)) for key, attr in ORGANISATION_CONTACT_FIELDS.items()},
         "website": _s(o.website),
         "referenceNumber": _s(o.reference_number),
-        "levyPayer": _s(o.levy_payer),
+        "levyStatus": organisation_levy_status(o.levy_status),
         "approxNoOfEmployees": o.approx_no_of_employees,
-        "healthAndSafety": _s(o.health_and_safety),
         "logoUrl": _s(o.logo_url),
-        "sendHoursVerificationEmails": o.send_hours_verification_emails,
     }
 
 
@@ -1482,16 +1458,11 @@ def write_organisation_fields(payload, *, require_create=False):
         raise ValidationError("Request body must be a JSON object.")
     if require_create and not _s(payload.get("name")):
         raise ValidationError("name is required.")
-    # The organisation form no longer asks for a group type, but the Employer
-    # Group picker shows it as a column — so a new row is stored as an Employer
-    # rather than left blank for the read path to paper over.
-    if require_create and not _s(payload.get("groupType")):
-        payload = {**payload, "groupType": "Employer"}
+    if "type" in payload and payload["type"] not in ORGANISATION_TYPE_CHOICES:
+        raise ValidationError(f"Invalid type. Allowed: {', '.join(ORGANISATION_TYPE_CHOICES)}")
     for key, allowed in (
         ("status", ORGANISATION_STATUS_CHOICES),
-        ("groupType", ORGANISATION_GROUP_TYPE_CHOICES),
-        ("levyPayer", LEVY_PAYER_CHOICES),
-        ("healthAndSafety", HEALTH_SAFETY_CHOICES),
+        ("levyStatus", LEVY_STATUS_CHOICES),
     ):
         val = payload.get(key)
         if val not in (None, "") and val not in allowed:
@@ -1510,13 +1481,6 @@ def write_organisation_fields(payload, *, require_create=False):
         agreement = _s(payload.get("apprenticeshipAgreementId"))
         if agreement and not re.fullmatch(r"[A-Za-z0-9]{1,7}", agreement):
             raise ValidationError("Apprenticeship agreement id must be 1-7 alphanumeric characters.")
-    if "workingHours" in payload:
-        fields["working_hours"] = _working_hours(payload["workingHours"])
-    # A boolean, so it bypasses the string-coercing loop above.
-    if "sendHoursVerificationEmails" in payload:
-        fields["send_hours_verification_emails"] = _bool_or_none(
-            payload["sendHoursVerificationEmails"]
-        )
     if "approxNoOfEmployees" in payload:
         raw = payload["approxNoOfEmployees"]
         if raw in (None, ""):

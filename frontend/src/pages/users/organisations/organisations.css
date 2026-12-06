@@ -1,0 +1,118 @@
+/* Organisations uses the page and control measurements from eligibilityBuilder.css.
+   These selectors are scoped to this route so the approved builder stays independent. */
+.enrolment-admin-content:has(> .organisations-page) {
+  background: radial-gradient(ellipse at 70% 15%, #f0e7fc80, transparent 65%), #f7f2fc;
+}
+
+.enrolment-admin-content:has(> .organisations-page) > :first-child {
+  display: none;
+}
+
+.organisations-page {
+  --od-ink: #27104f;
+  --od-muted: #493760;
+  --od-border: #e2d3f0;
+  --od-divider: #efe6fa;
+  --od-label: 14px;
+  --od-description: 13px;
+  --od-small: 12px;
+  --od-control-height: 42px;
+  --od-panel-radius: 16px;
+  width: 100%;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding: 20px 32px 28px;
+  color: var(--od-ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.od-hero {
+  position: relative;
+  min-height: 142px;
+  margin-top: 12px;
+  border-radius: 20px;
+  background: linear-gradient(100deg, #f5ebfb, #f4eafb80);
+}
+
+.od-hero-wave { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.od-hero-copy { position: relative; display: flex; align-items: center; gap: 20px; min-height: 142px; width: min(62%, 960px); padding: 18px 28px; }
+.od-hero-icon { display: grid; place-items: center; flex: 0 0 72px; height: 72px; border-radius: 16px; color: white; font-size: 36px; background: linear-gradient(145deg, #dcadef, #62189c 80%); box-shadow: 0 5px 8px #57227d26; }
+.od-hero-copy > div { flex: 1; min-width: 0; max-width: 960px; border-left: 1px solid #ab6edf; padding-left: 22px; }
+.od-hero h1 { font: 700 28px/1.2 Georgia, 'Times New Roman', serif; margin-bottom: 8px; }
+.od-hero p { max-width: 800px; color: #342348; font-size: var(--od-description); line-height: 1.5; }
+.od-hero-image { position: absolute; width: clamp(260px, 17vw, 340px); height: auto; object-fit: contain; right: 3%; bottom: -10px; z-index: 1; pointer-events: none; }
+
+.od-create-row { display: flex; justify-content: flex-end; align-items: center; min-height: 40px; margin: 22px 0 12px; }
+.organisations-page .od-button { min-height: 40px; justify-content: center; border-radius: 22px; padding: 9px 16px; font-size: var(--od-description); line-height: 1.35; font-weight: 600; box-shadow: 0 3px 7px #63249a12; }
+.organisations-page .od-button-secondary { color: var(--od-ink); background: #f5edfc; border-color: #efe6fa; }
+.organisations-page .od-button-secondary:hover:not(:disabled) { background: #eee0fc; }
+.organisations-page .od-button:disabled { opacity: .5; }
+.organisations-page .od-button:focus-visible,
+.od-icon-button:focus-visible { outline: 2px solid #ab6edf; outline-offset: 2px; }
+
+.od-panel { overflow: hidden; border: 1px solid var(--od-border); border-radius: var(--od-panel-radius); background: #ffffffdf; box-shadow: 0 4px 12px #54237f12; }
+.od-directory { margin-top: 16px; }
+.od-panel-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--od-divider); }
+.od-panel-heading h2 { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
+.od-panel-heading p { color: var(--od-muted); font-size: var(--od-description); line-height: 1.45; }
+.od-panel-icon { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 1px solid #eadcf5; border-radius: 10px; color: #602195; background: #f2e8fc; font-size: 18px; }
+.od-filter-fields { gap: 12px 20px; padding: 14px 18px 12px; }
+.od-field { display: grid; gap: 5px; min-width: 0; color: #221337; font-size: var(--od-label); line-height: 1.45; font-weight: 600; }
+.organisations-page .od-input { height: var(--od-control-height); min-width: 0; border-color: #d9c6eb; background: #fdfbff; color: #221337; box-shadow: 0 1px 3px #5c298a0b; border-radius: 10px; padding: 9px 12px; font-size: var(--od-description); font-weight: 400; }
+.organisations-page .od-input::placeholder { color: #665876; }
+.organisations-page .od-input:focus { border-color: #ab6edf; box-shadow: 0 0 0 2px #ab6edf26; }
+.organisations-page .od-search-input { padding-inline: 36px; }
+.od-search-icon { color: #563878; }
+.od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 16px; }
+.od-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: #221337; font-size: var(--od-description); }
+.od-checkbox input { accent-color: #7823bc; }
+
+/* Override the site-wide grey table chrome on this table only. */
+body .organisations-page .od-table { width: 100%; min-width: 820px; table-layout: fixed; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-align: left; }
+.od-name-column { width: 16%; }
+.od-type-column { width: 13%; }
+.od-status-column { width: 11%; }
+.od-postcode-column { width: 10%; }
+.od-contact-column { width: 18%; }
+.od-action-column { width: 58px; }
+body .organisations-page .od-table thead th { height: 42px; padding: 9px 14px; background: #eadff6 !important; border-bottom-color: var(--od-border) !important; color: #351162 !important; font-size: var(--od-small); font-weight: 700; letter-spacing: 0; text-transform: uppercase; }
+body .organisations-page .od-table tbody tr { background: #fdfbff !important; }
+body .organisations-page .od-table tbody tr:nth-child(even) { background: #f8f3fd !important; }
+body .organisations-page .od-table tbody tr:hover,
+body .organisations-page .od-table tbody tr:focus-within { background: #f0e6fa !important; }
+body .organisations-page .od-table tbody td { border-bottom-color: var(--od-divider) !important; color: #221337; padding: 9px 14px; vertical-align: middle; overflow-wrap: anywhere; font-size: var(--od-description); }
+body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px; }
+.od-org-name, .od-contact-name { font-weight: 650; }
+.od-contact-name, .od-contact-email { display: block; }
+.od-contact-email { color: var(--od-muted); font-size: var(--od-small); }
+.od-status > span { font-size: var(--od-small); }
+.od-row-action { text-align: right; }
+.od-icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #602195; cursor: pointer; }
+.od-icon-button:hover { background: #eadcf7; }
+.od-empty { padding: 28px 18px; text-align: center; color: var(--od-muted); font-size: var(--od-description); }
+.od-pager > div { border-color: var(--od-divider); padding-inline: 18px; }
+.od-pager p, .od-pager span { color: var(--od-muted); font-size: var(--od-small); }
+
+@media (max-width: 1400px) {
+  .od-hero-image { right: 16px; bottom: -8px; width: clamp(220px, 22vw, 280px); }
+  .od-hero-copy { width: calc(100% - 330px); max-width: 760px; gap: 16px; padding-left: 22px; }
+  .od-hero p { max-width: min(100%, 430px); }
+}
+@media (max-width: 1023px) {
+  .organisations-page { padding-inline: 24px; }
+  .od-hero-copy { width: 65%; }
+  .od-hero-icon { flex-basis: 58px; height: 64px; font-size: 30px; }
+  .od-hero-image { width: 27%; right: 1%; height: 150px; }
+}
+@media (max-width: 640px) {
+  .organisations-page { padding: 16px; }
+  .od-hero { padding-top: 130px; }
+  .od-hero-image { top: 0; right: 10%; width: 80%; height: 140px; }
+  .od-hero-copy { width: 100%; padding: 16px; gap: 12px; }
+  .od-hero-copy > div { padding-left: 12px; }
+  .od-hero h1 { font-size: 23px; }
+  .organisations-page .od-button { padding: 8px 12px; }
+  .od-panel-heading, .od-filter-fields, .od-filter-actions { padding-inline: 14px; }
+  .od-filter-actions > div { margin-left: auto; }
+}

@@ -18,10 +18,10 @@ class Field:
 
 
 FIELDS = (
-    Field('representative', 'name', 'correction', required=True, sources=('organisation.contact_name', 'eligibility.representative_name')),
-    Field('representative', 'email', 'correction', 'email', True, sources=('organisation.contact_email', 'eligibility.representative_email')),
-    Field('representative', 'phone', 'correction', sources=('organisation.contact_telephone',)),
-    Field('representative', 'position', 'correction', sources=('organisation.contact_role',)),
+    Field('representative', 'name', 'correction', required=True, sources=('organisation_contact.contact_name', 'eligibility.representative_name')),
+    Field('representative', 'email', 'correction', 'email', True, sources=('organisation_contact.contact_email', 'eligibility.representative_email')),
+    Field('representative', 'phone', 'correction', sources=('organisation_contact.contact_phone',)),
+    Field('representative', 'position', 'correction', sources=('organisation_contact.contact_role',)),
     Field('representative', 'authority_declared', 'editable', 'bool', True),
     Field('organisation', 'name', 'correction', required=True, sources=('organisation.name',)),
     Field('organisation', 'address_1', 'correction', required=True, sources=('organisation.address_1', 'eligibility.employer_address_line1')),
@@ -31,7 +31,7 @@ FIELDS = (
     Field('organisation', 'postcode', 'correction', required=True, sources=('organisation.post_code', 'eligibility.employer_postcode')),
     Field('organisation', 'company_registration_number', 'correction', sources=()),
     Field('organisation', 'size', 'correction', 'integer', True, sources=('organisation.approx_no_of_employees',)),
-    Field('organisation', 'levy_status', 'correction', required=True, sources=('organisation.levy_payer',)),
+    Field('organisation', 'levy_status', 'correction', required=True, sources=('organisation.levy_status',)),
     Field('organisation', 'agreement_type', 'editable', required=True),
     Field('organisation', 'agreement_expires_at', 'editable', 'date', True, 'agreement_type_requires_expiry'),
     Field('learner', 'name', 'correction', required=True, sources=('learner.username', 'eligibility.first_name+surname')),
@@ -46,7 +46,7 @@ FIELDS = (
     Field('programme', 'duration_months', 'system', 'integer', sources=('published_structure.programme.durationMonths', 'programme_catalogue.duration_months')),
     Field('programme', 'total_cost', 'system', sources=('programme_catalogue.total_cost',)),
     Field('programme', 'delivery_model', 'editable'),
-    Field('funding', 'option', 'editable', 'select', sources=('organisation.levy_payer',)),
+    Field('funding', 'option', 'editable', 'select', sources=('organisation.levy_status',)),
     Field('functional_skills', 'english', 'editable', 'bool'),
     Field('functional_skills', 'maths', 'editable', 'bool'),
     Field('functional_skills', 'preferences', 'editable'),

@@ -1,4 +1,5 @@
-"""Resolve independent case-owner and Skills Coach staff assignments."""
+"""Resolve independent case owner and skills coach assignments."""
+from .constants import ACCESS_COACH, ACCESS_SUPER_ADMIN, ACCESS_TUTOR
 from .models import StaffUser
 
 
@@ -64,10 +65,10 @@ def source_coach(source):
 
 
 def resolve_coach_assignment(name, email, source=None):
-    """Return a canonical Skills Coach contact backed by Coach access.
+    """Return a canonical skills coach contact backed by Coach or Tutor access.
 
-    Assignment never grants access.  The selected staff account must already
-    hold the real ``coach`` grant (primary or additional), and name/email must
+    The selected staff account must already hold one of those grants
+    as primary or additional access, and name/email must
     identify the same unique account.  Blank values explicitly clear the
     assignment.
     """
@@ -86,24 +87,30 @@ def resolve_coach_assignment(name, email, source=None):
         queryset = queryset.filter(username__iexact=clean_name)
     staff = list(queryset.only("username", "email", "access", "access_extra")[:2])
     if len(staff) != 1:
-        raise ValidationError("Choose one valid staff account for the Skills Coach.")
+        raise ValidationError("Choose one valid staff account for the skills coach.")
     account = staff[0]
-    if "coach" not in accesses_for_staff(account):
-        raise ValidationError("The selected staff member does not have Coach access.")
+    if not accesses_for_staff(account).intersection({ACCESS_COACH, ACCESS_TUTOR}):
+        raise ValidationError("The selected skills coach must have Coach or Tutor access.")
     resolved_name = _text(account.username)
     resolved_email = _text(account.email)
     if not resolved_name or not resolved_email:
-        raise ValidationError("The selected Skills Coach must have a name and email address.")
+        raise ValidationError("The selected skills coach must have a name and email address.")
     return {"coach_name": resolved_name, "coach_email": resolved_email}
 
 
+def can_own_case(staff):
+    """A staff member must hold the Super Admin grant to take a new case."""
+    from login.identity import accesses_for_staff
+
+    return ACCESS_SUPER_ADMIN in accesses_for_staff(staff)
+
+
 def resolve_case_owner_assignment(name, source=None):
-    """Validate a new Enrolment case owner without changing the Skills Coach.
+    """Validate a new case owner without changing the skills coach.
 
     Unchanged legacy owners remain editable through unrelated profile saves.
-    A new selection must identify one staff member with Enrolment access.
+    A new selection must identify one staff member with Super Admin access.
     """
-    from login.identity import accesses_for_staff
     from .mappers import ValidationError
 
     clean_name = _text(name)
@@ -113,9 +120,9 @@ def resolve_case_owner_assignment(name, source=None):
     staff = list(StaffUser.objects.filter(username__iexact=clean_name)
                  .only("username", "access", "access_extra")[:2])
     if len(staff) != 1:
-        raise ValidationError("Choose one valid Enrolment staff account for the Case owner.")
-    if not accesses_for_staff(staff[0]).intersection({"enrolment", "super-admin"}):
-        raise ValidationError("The selected Case owner does not have Enrolment access.")
+        raise ValidationError("Choose one valid Super Admin for the case owner.")
+    if not can_own_case(staff[0]):
+        raise ValidationError("The selected case owner must have Super Admin access.")
     return _text(staff[0].username)
 
 

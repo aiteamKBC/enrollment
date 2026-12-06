@@ -9,7 +9,7 @@ For a future isolated rehearsal, export only learner id, `Organisation_id`,
 and Organisation id/merge target. Classify each row and count categories. Inspect
 duplicate Employer emails, conflicting active assignments, merged organisations,
 missing accounts, and Employers linked to multiple organisations. Do not infer a
-representative from `Organisations.Contact_email` or an employer group alone.
+representative from `organisation_contacts.contact_email` or an employer group alone.
 
 After staff approve individual candidates, an additive backfill can create
 verified memberships and assignments idempotently in small transactions using
