@@ -173,7 +173,7 @@ def register_enrolment_records():
         status='status',
         using='enrolment',
         columns=(
-            'id', 'status', 'name', 'category', 'group_type',
+            'id', 'status', 'name', 'category', 'organisation_type',
             'edrs_ern_number', 'apprenticeship_agreement_id',
             'city_town', 'county', 'country', 'website', 'reference_number',
             'levy_status', 'approx_no_of_employees', 'logo_url',

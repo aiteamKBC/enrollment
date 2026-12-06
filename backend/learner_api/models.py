@@ -1623,8 +1623,6 @@ class Organisation(models.Model):
     organisation_type = models.TextField(db_column="Type", default="Employer")
     status = models.TextField(db_column="Status", null=True, blank=True)
     category = models.TextField(db_column="Category", null=True, blank=True)
-    # Shown in the Employer Group picker.
-    group_type = models.TextField(db_column="Group_type", null=True, blank=True)
 
     edrs_ern_number = models.TextField(db_column="EDRS_ERN_number", null=True, blank=True)
     apprenticeship_agreement_id = models.TextField(

@@ -27,7 +27,6 @@ from .constants import (
     LEARNER_TYPE_CHOICES,
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
-    ORGANISATION_GROUP_TYPE_CHOICES,
     ORGANISATION_TYPE_CHOICES,
     LEVY_STATUS_CHOICES,
     organisation_levy_status,
@@ -1390,7 +1389,6 @@ ORGANISATION_WRITABLE_FIELDS = {
     "name": "name",
     "type": "organisation_type",
     "category": "category",
-    "groupType": "group_type",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
     "postCode": "post_code",
@@ -1437,7 +1435,6 @@ def to_organisation_row(o, contact=None):
         "name": _s(o.name),
         "type": o.organisation_type,
         "category": _s(o.category),
-        "groupType": _s(o.group_type) or "Employer",
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
         "postCode": _s(o.post_code),
@@ -1461,16 +1458,10 @@ def write_organisation_fields(payload, *, require_create=False):
         raise ValidationError("Request body must be a JSON object.")
     if require_create and not _s(payload.get("name")):
         raise ValidationError("name is required.")
-    # The organisation form no longer asks for a group type, but the Employer
-    # Group picker shows it as a column — so a new row is stored as an Employer
-    # rather than left blank for the read path to paper over.
-    if require_create and not _s(payload.get("groupType")):
-        payload = {**payload, "groupType": "Employer"}
     if "type" in payload and payload["type"] not in ORGANISATION_TYPE_CHOICES:
         raise ValidationError(f"Invalid type. Allowed: {', '.join(ORGANISATION_TYPE_CHOICES)}")
     for key, allowed in (
         ("status", ORGANISATION_STATUS_CHOICES),
-        ("groupType", ORGANISATION_GROUP_TYPE_CHOICES),
         ("levyStatus", LEVY_STATUS_CHOICES),
     ):
         val = payload.get(key)

@@ -20,7 +20,7 @@ vi.mock('@/api/employers', () => ({
   createOrganisation: mocks.createOrganisation,
   fetchEmployerOptions: async () => ({ type: ['Employer', 'Training Provider'], status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'] }),
   listEmployers: async () => ({ results: [] }),
-  listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation' }], count: 1 }),
+  listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
 }));
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }));
 vi.mock('../Modal', () => ({ Modal: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div> }));
@@ -80,7 +80,12 @@ describe('successful creation awaiting a manual invitation', () => {
     fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: 'New' } });
     fireEvent.change(screen.getByLabelText(/^Surname/), { target: { value: 'Person' } });
     fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'new@example.test' } });
-    if (kind === 'employer') fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Test organisation' }));
+    if (kind === 'employer') {
+      const organisation = await screen.findByRole('checkbox', { name: 'Select Test organisation' });
+      expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
+      expect(screen.getByRole('cell', { name: 'Training Provider' })).toBeInTheDocument();
+      fireEvent.click(organisation);
+    }
     if (kind === 'learner') {
       // A learner is now enrolled with a case owner and a booked first session,
       // so the form cannot be submitted without them.
@@ -101,6 +106,8 @@ describe('successful creation awaiting a manual invitation', () => {
       }));
       expect(screen.queryByLabelText(/^Mentor/)).not.toBeInTheDocument();
       expect(mocks.createLearner.mock.calls[0][0]).not.toHaveProperty('mentor');
+    } else {
+      expect(mocks.createEmployer).toHaveBeenCalledWith(expect.objectContaining({ employerGroupIds: ['1'] }));
     }
     expect(onClose).toHaveBeenCalledOnce();
     expect(mocks.error).not.toHaveBeenCalled();

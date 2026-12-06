@@ -28,7 +28,6 @@ from django.http import HttpResponse, JsonResponse
 
 from .constants import (
     ORGANISATION_STATUS_CHOICES,
-    ORGANISATION_GROUP_TYPE_CHOICES,
     ORGANISATION_TYPE_CHOICES,
     LEVY_STATUS_CHOICES,
 )
@@ -400,6 +399,5 @@ def employer_options(request):
     return JsonResponse({
         "status": ORGANISATION_STATUS_CHOICES,
         "type": ORGANISATION_TYPE_CHOICES,
-        "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
         "levyStatus": LEVY_STATUS_CHOICES,
     })

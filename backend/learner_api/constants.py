@@ -184,15 +184,6 @@ def organisation_levy_status(value):
     return ""
 
 
-# What kind of group an organisation is. The Employer Group picker shows this in
-# its own column; every row in the reference screenshots is an Employer.
-ORGANISATION_GROUP_TYPE_CHOICES = [
-    "Employer",
-    "Provider",
-    "Sub-contractor",
-    "Other",
-]
-
 # The programme lifecycle, in the order a learner moves through it. Only these
 # values can be written; rows created before this list was trimmed may still
 # hold older statuses, which display as-is but can no longer be selected.

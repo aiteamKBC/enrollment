@@ -21,8 +21,6 @@ export interface OrganisationRow {
   name: string;
   type: string;
   category: string;
-  /** Shown in the Employer Group picker. */
-  groupType: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -67,7 +65,6 @@ export interface EmployerRow {
 export interface EmployerOptions {
   status: string[];
   type: string[];
-  groupType: string[];
   levyStatus: string[];
 }
 

@@ -182,7 +182,7 @@ const SECTIONS: SectionDef[] = [
       // learner cannot be enrolled without someone to hold it.
       { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true,
         hint: 'Enrolment team member responsible for this learner\'s case, administration and follow-up.' },
-      { name: 'coachEmail', label: 'Skilled coach', type: 'select', lookup: 'skillsCoach', required: true,
+      { name: 'coachEmail', label: 'Skills coach', type: 'select', lookup: 'skillsCoach', required: true,
         hint: 'Assigned coach responsible for training, progress and learning support.' },
     ],
   },
@@ -233,7 +233,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [groups, setGroups] = useState<string[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupLookupError, setGroupLookupError] = useState<string | null>(null);
-  // Enrolment case owners and skilled coaches are independent staff assignments.
+  // Enrolment case owners and skills coaches are independent staff assignments.
   // Load their options once alongside programmes.
   const [caseOwners, setCaseOwners] = useState<string[]>([]);
   const [coaches, setCoaches] = useState<CoachOption[]>([]);
@@ -619,7 +619,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               }}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">{coachesLoading ? 'Loading coaches…' : 'Select a skilled coach…'}</option>
+              <option value="">{coachesLoading ? 'Loading coaches…' : 'Select a skills coach…'}</option>
               {(value || formData.coachName) && !coaches.some((coach) => coach.email === value) && (
                 <option value={value || '__saved_coach__'} disabled>
                   {formData.coachName || value} (current assignment)
@@ -777,7 +777,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               )}
               {section.title === 'Delivery & employer' && coachError && (
                 <p className="px-4 py-2 text-[11px] text-red-600 border-t border-foreground-100">
-                  Could not load skilled coaches: {coachError}. The existing assignment will be preserved.
+                  Could not load skills coaches: {coachError}. The existing assignment will be preserved.
                 </p>
               )}
               {section.title === 'Delivery & employer' && employerError && (
