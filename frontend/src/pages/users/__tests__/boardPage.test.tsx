@@ -245,16 +245,17 @@ describe('the enrolment board', () => {
     expect(screen.queryByText('The report evidence is unavailable.')).not.toBeInTheDocument();
   });
 
-  it('reports a blocked Review handover after saving the new Coach assignment', async () => {
+  it('reports a blocked Review handover after saving the new skills coach assignment', async () => {
     vi.mocked(fetchLearnerCoach).mockResolvedValueOnce({ coachName: 'Previous Coach', coachEmail: 'old@example.invalid' });
     vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ name: 'New Coach', email: 'new@example.invalid' }]);
     vi.mocked(updateLearnerCoach).mockResolvedValueOnce({ coachName: 'New Coach', coachEmail: 'new@example.invalid',
       reviewHandover: { transferred: [], unchanged: [], historical: [], uninitialized: [],
         blocked: [{ reviewId: 'imported-review:synthetic', code: 'booking_handover_required' }] } });
     renderBoard();
+    expect(await screen.findByRole('option', { name: 'Previous Coach (current assignment)' })).toBeDisabled();
     fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach' }), { target: { value: 'new@example.invalid' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/Coach assignment saved.*Existing meeting bookings need a separate handover/)).toBeVisible();
+    expect(await screen.findByText(/Skills coach assignment saved.*Existing meeting bookings need a separate handover/)).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Skills Coach' })).toHaveValue('new@example.invalid');
     expect(updateLearnerCoach).toHaveBeenCalledWith('20', {
       coachName: 'New Coach', coachEmail: 'new@example.invalid',

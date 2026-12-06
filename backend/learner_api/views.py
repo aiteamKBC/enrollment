@@ -704,7 +704,7 @@ def learner_coach(request, pk):
         # writes are refused here.
         account = getattr(request, "login_account", None)
         if account is not None and account.role == "learner":
-            return _error("Only staff can set a learner's coach.", 403)
+            return _error("Only staff can set a learner's skills coach.", 403)
         try:
             payload = _parse_body(request)
         except ValidationError as exc:

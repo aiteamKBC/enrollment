@@ -53,7 +53,7 @@ it('offers Type directly after the organisation name and saves the selected type
 });
 
 describe('successful creation awaiting a manual invitation', () => {
-  it('requires a Skilled coach before creating a learner', async () => {
+  it('requires a Skills coach before creating a learner', async () => {
     const onCreated = vi.fn(); const onClose = vi.fn();
     render(<CreateUserModal onCreated={onCreated} onClose={onClose} />);
     fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: 'New' } });
@@ -64,9 +64,9 @@ describe('successful creation awaiting a manual invitation', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
     fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));
-    expect(screen.getByLabelText(/^Skilled coach/)).toBeRequired();
+    expect(screen.getByLabelText(/^Skills coach/)).toBeRequired();
     fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
-    expect(mocks.error).toHaveBeenCalledWith('Missing details', 'Please complete: Skilled coach');
+    expect(mocks.error).toHaveBeenCalledWith('Missing details', 'Please complete: Skills coach');
     expect(mocks.createLearner).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ describe('successful creation awaiting a manual invitation', () => {
       // themselves after signing in. A case owner is still required, because
       // that is who they will book with.
       fireEvent.change(await screen.findByLabelText(/^Case owner/), { target: { value: 'Test Owner' } });
-      fireEvent.change(await screen.findByLabelText(/^Skilled coach/), { target: { value: 'coach@example.test' } });
+      fireEvent.change(await screen.findByLabelText(/^Skills coach/), { target: { value: 'coach@example.test' } });
       fireEvent.click(await screen.findByRole('combobox', { name: 'Organisation' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
       fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));

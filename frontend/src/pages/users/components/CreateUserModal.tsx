@@ -183,7 +183,7 @@ const SECTIONS: SectionDef[] = [
       { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true,
         hint: 'Enrolment team member responsible for this learner\'s case, administration and follow-up.' },
       { name: 'coachEmail', label: 'Skills coach', type: 'select', lookup: 'skillsCoach', required: true,
-        hint: 'Assigned coach responsible for training, progress and learning support.' },
+        hint: 'Staff with Coach or Tutor access who support this learner’s training and progress.' },
     ],
   },
 ];
@@ -481,7 +481,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           programmeStatus: (formData.programmeStatus ?? '') as UserListRow['programmeStatus'],
         });
         const handoverMessage = reviewHandoverMessage(updated.reviewHandover);
-        if (handoverMessage) warning('Coach assignment saved; handover incomplete', handoverMessage);
+        if (handoverMessage) warning('Skills coach assignment saved, handover incomplete', handoverMessage);
         else success('Learner updated', `${name}'s record was saved.`);
         onClose();
       } catch (err) {
@@ -619,7 +619,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               }}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">{coachesLoading ? 'Loading coaches…' : 'Select a skills coach…'}</option>
+              <option value="">{coachesLoading ? 'Loading skills coaches…' : 'Select a skills coach…'}</option>
               {(value || formData.coachName) && !coaches.some((coach) => coach.email === value) && (
                 <option value={value || '__saved_coach__'} disabled>
                   {formData.coachName || value} (current assignment)
