@@ -112,7 +112,7 @@ export class HttpContractApi implements ContractApi {
   saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress): Promise<ContractDraft> {
     return contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(progress ? { progress } : {}) }) });
   }
-  confirmSection(section: 'employer' | 'learner' | 'programme', revision: number): Promise<ContractDraft> {
+  confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
     return contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision }) });
   }
   requestCorrection(field: string, proposed: string, reason: string): Promise<Correction> {

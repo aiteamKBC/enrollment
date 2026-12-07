@@ -1,6 +1,8 @@
 import { contractRequest } from '@/features/contracts/httpClient';
 
-export type ContractOnboardingState = 'not_required' | 'legal_unavailable' | 'not_sent' | 'awaiting_employer'
+export type ContractOnboardingState = 'not_required' | 'organisation_missing' | 'organisation_incomplete'
+  | 'representative_missing' | 'learner_incomplete' | 'programme_missing' | 'cohort_incomplete'
+  | 'legal_unavailable' | 'not_sent' | 'awaiting_employer'
   | 'employer_completing' | 'correction_pending' | 'awaiting_employer_signature'
   | 'awaiting_provider_signature' | 'completed' | 'invitation_expired';
 
@@ -15,6 +17,9 @@ export interface ContractOnboardingStatus {
   assessmentLaunchAllowed?: boolean;
   prerequisiteReason?: string;
   contractId?: string;
+  canInvite?: boolean;
+  missingInformation?: string[];
+  legalAvailable?: boolean;
   organisationName?: string;
   representativeName?: string;
   representativeEmail?: string;
@@ -30,6 +35,16 @@ export interface ContractOnboardingStatus {
   updatedAt?: string;
   shareLink?: string;
   message?: string;
+  lifecycleStatus?: 'not_required' | 'setup_incomplete' | 'awaiting_legal_approval' | 'ready_to_send'
+    | 'awaiting_employer' | 'employer_completing' | 'correction_requested'
+    | 'awaiting_employer_signature' | 'employer_signed_awaiting_kbc' | 'fully_signed'
+    | 'expired' | 'cancelled';
+  readiness?: { key: string; complete: boolean; detail: string; source: string;
+    action: string | null; owner: 'administrator' | 'employer' }[];
+  invitationDelivery?: { invitation: string; delivery: string; expiresAt: string | null; note: string | null };
+  signatureProgress?: { employer: string; kbc: string };
+  assessmentStatus?: 'locked_contract_outstanding' | 'available_contract_not_required' | 'available_employer_requirements'
+    | 'available_admin_exception' | 'completed';
 }
 
 const base = (learnerId: string) => `/learner/apprenticeship/${encodeURIComponent(learnerId)}`;

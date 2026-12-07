@@ -211,6 +211,7 @@
 .cos-builder-form-preview-body h3 { margin: 4px 0; color: #4f2670; font-size: 14px; }
 .cos-builder-form-preview-body > p { margin: 0 0 11px; color: #627366; line-height: 1.4; }
 .cos-builder-preview-field { display: grid; gap: 4px; margin-bottom: 10px; }
+.cos-builder-preview-group-heading { margin: 15px 0 8px; padding-top: 10px; border-top: 1px solid #ebe5f0; color: #522a7e; font-size: 12px; }
 .cos-builder-preview-funding { display: grid; gap: 5px; }
 .cos-builder-preview-funding label { display: flex; gap: 6px; padding: 7px; border: 1px solid #d7e2d9; border-radius: 6px; background: #f8faf8; }
 .cos-builder-preview-funding label:has(input:checked) { border-color: #4c9b6d; background: #eef8f1; }
@@ -266,6 +267,25 @@
 .cos-builder-modal .cos-admin-card-head button, .cos-builder-modal > button { border: 1px solid #bad4c7; border-radius: 8px; padding: 7px 10px; background: #fff; color: #286448; cursor: pointer; }
 .cos-builder-compare { width: min(570px, calc(100vw - 50px)); }
 .cos-builder-compare li { margin: 6px 0; font-size: 13px; }
+.cos-builder-draft-history { margin-top: 18px; padding-top: 15px; border-top: 1px solid #e2e9e5; }
+.cos-builder-published-heading { margin: 14px 0 8px; color: #294c3c; font-size: 12px; }
+.cos-builder-draft-history h3 { margin: 0 0 10px; color: #294c3c; font-size: 14px; }
+.cos-builder-revision-list { display: grid; gap: 7px; max-height: 260px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.cos-builder-revision-list li { display: grid; gap: 2px; padding: 9px 10px; border: 1px solid #dce7e0; border-radius: 8px; background: #fbfdfb; }
+.cos-builder-revision-list li button { display: grid; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: #275d43; text-align: left; cursor: pointer; }
+.cos-builder-revision-list li button strong { font-size: 12px; }
+.cos-builder-revision-list li button small { overflow-wrap: anywhere; color: #61776a; font-size: 10px; }
+.cos-builder-revision-list li span { color: #687c70; font-size: 10px; }
+.cos-builder-revision-compare { display: grid; gap: 7px; margin-top: 13px; }
+.cos-builder-revision-compare label { display: grid; gap: 4px; color: #365549; font-size: 11px; }
+.cos-builder-revision-compare select { width: 100%; padding: 7px; border: 1px solid #bed5c6; border-radius: 7px; background: white; }
+.cos-builder-revision-compare button, .cos-builder-revision-actions button, .cos-admin-builder-versions .cos-admin-alert button { margin: 0 6px 6px 0; padding: 7px 10px; border: 1px solid #bad4c7; border-radius: 8px; background: white; color: #286448; cursor: pointer; }
+.cos-builder-revision-result { margin-top: 9px; padding: 9px; border-radius: 8px; background: #eef7f1; color: #244e37; font-size: 11px; overflow-wrap: anywhere; }
+.cos-builder-revision-result p { margin: 4px 0 0; }
+.cos-builder-revision-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.cos-builder-revision-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.cos-builder-conflict-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 700px) { .cos-builder-conflict-comparison { grid-template-columns: 1fr; } }
 .cos-admin-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 0; }
 .cos-admin-overview > div { padding: 13px; border-radius: 9px; background: #f7faf8; }
 .cos-admin-overview dt { color: #71857b; font-size: 11px; }
@@ -295,3 +315,14 @@
   .cos-admin-template-only .cos-admin-builder-grid > .cos-admin-card { height: auto; min-height: 0; }
   .cos-admin-template-only .cos-admin-builder-grid .cos-admin-builder-preview { height: 650px; }
 }
+.cos-builder-preview-modules { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cos-builder-preview-modules th,.cos-builder-preview-modules td { padding: 8px; text-align: left; border-bottom: 1px solid #e8e0ef; }
+.cos-builder-preview-modules thead { background: #f6f2fa; }
+.cos-builder-preview-review { border-top: 1px solid #eee8f4; padding: 10px 0; }
+.cos-builder-preview-review h4 { margin: 0 0 4px; }
+.cos-builder-preview-review dl { display: grid; gap: 4px; margin: 0; }
+.cos-builder-preview-review dl > div { display: grid; grid-template-columns: minmax(105px, 42%) 1fr; gap: 8px; font-size: 11px; }
+.cos-builder-preview-review dt { color: #70677e; }
+.cos-builder-preview-review dd { margin: 0; color: #302637; overflow-wrap: anywhere; }
+.cos-builder-preview-review p { margin: 0; color: #70677e; font-size: 12px; }
+.cos-builder-preview-field small { white-space: pre-line; }
