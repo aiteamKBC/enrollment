@@ -305,7 +305,7 @@ export function WizardProvider({
       const current = ++requestNumber;
       void fetchContractOnboarding(userId).then(status => {
         if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: !status.required || status.complete || status.assessmentAccess === true },
+          contractOfServices: { complete: !status.required || status.complete },
         }));
       }).catch(error => {
         if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,

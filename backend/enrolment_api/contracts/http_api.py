@@ -4,6 +4,7 @@ This module does not expose signing or account provisioning. The external
 representative has only a contract-scoped, email-verified cookie.
 """
 import json
+import logging
 import os
 from functools import wraps
 
@@ -17,16 +18,20 @@ from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.utils import timezone
 
 from learner_api.constants import ACCESS_ENROLMENT, ACCESS_SUPER_ADMIN
-from learner_api.models import EnrolmentUser, Organisation
+from learner_api.models import EnrolmentUser, Organisation, OrganisationContact
 from enrolment_api.auth import _accesses_of
-from enrolment_api.document_templates.models import TemplateVersion
+from enrolment_api.document_templates.models import TemplateDraft, TemplateDraftRevision, TemplateVersion
 from enrolment_api.document_templates.registry import PROGRAMMES
 from . import invitation_workflow as invitations, services, template_management as templates
 from .domain import ContractConflict, issuance_missing
-from .models import Contract, ContractCorrection, ContractEvent, ContractInvitation, ContractScope
+from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
+                     ContractScope, ContractSignature, ContractRequirement,
+                     EmployerMembership, ManagerAssignment)
 from .template import approved_terms
+from .pdf import PROVIDER
 
 DB = 'enrolment'
+logger = logging.getLogger(__name__)
 COOKIE = 'contract_verified_session'
 MARKER = 'contract-phase7-isolated-v1'
 SESSION_SECONDS = 15 * 60
@@ -83,17 +88,26 @@ def standard_database():
         return False
     if connections[DB].settings_dict.get('ENGINE') != 'django.db.backends.postgresql':
         return False
-    tables = (
-        'Contract_of_services', 'Contract_scopes',
-        'Employer_organisation_memberships', 'Learner_line_manager_assignments',
-        'Contract_invitations', 'Contract_corrections', 'Contract_signatures',
-        'Contract_onboarding_requirements', 'Contract_events',
-    )
+    models = (Contract, ContractScope, EmployerMembership, ManagerAssignment,
+              ContractInvitation, ContractCorrection, ContractSignature,
+              ContractRequirement, ContractEvent, Organisation, OrganisationContact,
+              TemplateDraft, TemplateDraftRevision, TemplateVersion)
+    table_names = [model._meta.db_table.rsplit('"', 1)[-1] for model in models]
     try:
         with connections[DB].cursor() as cursor:
-            cursor.execute('SELECT ' + ', '.join(['to_regclass(%s)'] * len(tables)),
-                           [f'enrolment."{name}"' for name in tables])
-            return all(cursor.fetchone())
+            cursor.execute('''SELECT c.relname, a.attname
+                              FROM pg_catalog.pg_class c
+                              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                              JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+                              WHERE n.nspname = %s AND c.relname = ANY(%s)
+                                AND a.attnum > 0 AND NOT a.attisdropped''',
+                           ['enrolment', table_names])
+            actual = {}
+            for table, column in cursor.fetchall():
+                actual.setdefault(table, set()).add(column)
+            return all({field.column for field in model._meta.concrete_fields}
+                       <= actual.get(model._meta.db_table.rsplit('"', 1)[-1], set())
+                       for model in models)
     except DatabaseError:
         return False
 
@@ -129,6 +143,7 @@ def guarded(*, admin=False):
             except (ObjectDoesNotExist, ValidationError) as exc:
                 return error('Not found.', 404)
             except DatabaseError:
+                logger.exception('Contract database operation failed')
                 return error('Contract data is temporarily unavailable.', 503)
         return wrapped
     return decorate
@@ -137,6 +152,12 @@ def guarded(*, admin=False):
 def method(request, *allowed):
     if request.method not in allowed:
         return error('Method not allowed.', 405)
+    return None
+
+
+def builder_write_gate():
+    if os.environ.get('CONTRACT_BUILDER_HISTORY_WRITES_ENABLED') != '1':
+        return error('Contract Builder editing is temporarily paused.', 503)
     return None
 
 
@@ -191,9 +212,11 @@ def _legal(contract):
     except ContractConflict:
         return {'status': 'incomplete', 'version': None, 'sections': []}
     return {'status': 'approved', 'version': approved['terms_version'],
+            'provider': [{'label': label, 'value': value} for label, value in PROVIDER],
             'sections': [{'number': part['number'], 'heading': part['heading'], 'body': part['body']}
                          for part in version.content['termsParts']],
             'declarations': version.content.get('contractDeclarations', []),
+            'privacyStatement': (version.content.get('sourceStatements') or {}).get('dataProcessing', ''),
             'formLayout': templates.validate_content(version.content)['formLayout'],
             'signatureRequirements': version.content.get('signatureRequirements', {})}
 
@@ -586,11 +609,61 @@ def admin_templates(request):
     actor = admin_account(request)
     if request.method == 'GET':
         return response(templates.overview())
+    if problem := builder_write_gate():
+        return problem
     if request.method == 'POST':
         return response({'draft': templates.create_draft(actor=actor.email)}, 201)
     data = body(request, max_bytes=524288)
     return response({'draft': templates.save_draft(data['content'], revision=data['revision'],
-        base_version=data['baseVersion'], actor=actor.email)})
+        base_version=data['baseVersion'], content_hash=data.get('contentHash'), actor=actor.email)})
+
+
+@guarded(admin=True)
+def admin_template_revisions(request):
+    if problem := method(request, 'GET'):
+        return problem
+    return response(templates.revision_history(
+        limit=int(request.GET.get('limit', '50')), offset=int(request.GET.get('offset', '0'))))
+
+
+@guarded(admin=True)
+def admin_template_revision(request, snapshot_id):
+    if problem := method(request, 'GET'):
+        return problem
+    return response(templates.revision_detail(snapshot_id))
+
+
+@guarded(admin=True)
+def admin_template_revision_compare(request):
+    if problem := method(request, 'GET'):
+        return problem
+    import uuid
+    return response(templates.compare_revisions(
+        uuid.UUID(request.GET['left']), uuid.UUID(request.GET['right'])))
+
+
+@guarded(admin=True)
+def admin_template_fork(request):
+    if problem := method(request, 'POST'):
+        return problem
+    if problem := builder_write_gate():
+        return problem
+    data = body(request)
+    return response({'draft': templates.fork_working_revision(
+        revision=data['revision'], content_hash=data.get('contentHash'),
+        actor=admin_account(request).email)}, 201)
+
+
+@guarded(admin=True)
+def admin_template_restore(request, snapshot_id):
+    if problem := method(request, 'POST'):
+        return problem
+    if problem := builder_write_gate():
+        return problem
+    data = body(request)
+    return response({'draft': templates.restore_revision(snapshot_id,
+        revision=data['revision'], content_hash=data.get('contentHash'),
+        actor=admin_account(request).email)}, 201)
 
 
 @guarded(admin=True)
@@ -628,6 +701,8 @@ def admin_template_pdf_preview(request):
 def admin_template_from_version(request, version_id):
     if problem := method(request, 'POST'):
         return problem
+    if problem := builder_write_gate():
+        return problem
     return response({'draft': templates.create_draft_from_version(version_id,
         actor=admin_account(request).email)}, 201)
 
@@ -636,11 +711,14 @@ def admin_template_from_version(request, version_id):
 def admin_template_publish(request):
     if problem := method(request, 'POST'):
         return problem
+    if problem := builder_write_gate():
+        return problem
     data = body(request)
     if data.get('legalReviewConfirmed') is not True:
         raise ValueError('Explicit legal review confirmation is required.')
     return response({'published': templates.publish_draft(revision=data['revision'],
-        approval_note=data['approvalNote'], actor=admin_account(request).email)}, 201)
+        content_hash=data.get('contentHash'), approval_note=data['approvalNote'],
+        actor=admin_account(request).email)}, 201)
 
 
 @guarded(admin=True)

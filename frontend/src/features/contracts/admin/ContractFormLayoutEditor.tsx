@@ -10,7 +10,7 @@ const protectedPath = (field: FormField) => {
   return Boolean(source && (source.required || source.mode === 'correction' || source.mode === 'system' ||
     ['functional_skills.opt_in', 'line_manager.same_as_representative', 'funding.option',
       'programme.delivery_model', 'declarations.data_processing_consent',
-      'declarations.employer', 'declarations.terms_accepted',
+      'declarations.employer', 'declarations.terms_accepted', 'declarations.marketing_consent',
       'representative.authority_declared'].includes(field.path)));
 };
 const inactivePath = (path: string) => ['declarations.terms_version', 'declarations.data_processing_consent',
@@ -85,7 +85,8 @@ export function ContractFormLayoutEditor({ layout, onChange }: {
   return <div className="cos-builder-form-sections">
     {layout.map(section => <section className={`cos-builder-section ${expanded === section.key ? 'open' : ''}`} key={section.key}
       onDragOver={event => { if (dragged && !dragged.path) event.preventDefault(); }} onDrop={() => dropSection(section.key)}>
-      <div className="cos-builder-section-bar"><button type="button" className="cos-builder-drag" draggable
+      <div className="cos-builder-section-bar"><button type="button" className="cos-builder-drag" draggable={layout[0]?.key !== 'agreement' || customSection(section.key)}
+        disabled={layout[0]?.key === 'agreement' && !customSection(section.key)}
         aria-label={`Drag ${section.title} section to reorder`} title="Drag section to reorder"
         onDragStart={() => setDragged({ section: section.key })} onDragEnd={() => setDragged(null)}><GripVertical size={16} /></button>
         <button type="button" className="cos-builder-section-title" aria-expanded={expanded === section.key}

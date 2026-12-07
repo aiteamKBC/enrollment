@@ -81,6 +81,7 @@ def fields(request, key):
 @gate
 def template(request, identifier):
     if request.method not in {'GET', 'PUT', 'DELETE'}: return error('Method not allowed.', 405)
+    if identifier == 'contract-of-services': return error('Template not found.', 404)
     current = published(identifier)
     draft = TemplateDraft.objects.filter(pk=identifier).first() if service.ready() else None
     if request.method == 'GET':
@@ -115,6 +116,7 @@ def template(request, identifier):
 @gate
 def preview(request, identifier):
     if request.method != 'POST': return error('Method not allowed.', 405)
+    if identifier == 'contract-of-services': return error('Template not found.', 404)
     data = body(request)
     current_design = data.get('previewMode') == 'current-design'
     preview_token = None
@@ -163,6 +165,7 @@ def preview(request, identifier):
 @gate
 def publish(request, identifier):
     if request.method != 'POST': return error('Method not allowed.', 405)
+    if identifier == 'contract-of-services': return error('Template not found.', 404)
     if not service.ready(): return error('Document template schema must be deployed before publication.', 503)
     data = body(request)
     if data.get('reviewConfirmed') is not True:
@@ -196,6 +199,7 @@ def publish(request, identifier):
 @gate
 def history(request, identifier):
     if request.method != 'GET': return error('Method not allowed.', 405)
+    if identifier == 'contract-of-services': return error('Template not found.', 404)
     versions = list(TemplateVersion.objects.filter(template_id=identifier).order_by('-number')) if service.ready() else []
     result = [service.reference(v.content, v) for v in versions]
     if identifier in seeds()['templates']: result.append(service.reference(seed(identifier)))

@@ -92,7 +92,7 @@ def _locked_contract(contract_id, learner_id, actor_account_id, *, require_invit
         raise ContractConflict('Representative work email is missing.')
     source = ((contract.draft_source or {}).get('fields') or {}).get('representative.email') or {}
     if (normalize_email(source.get('value')) != email
-            or source.get('source_entity') not in {'organisation', 'eligibility_application', 'approved_correction'}
+            or source.get('source_entity') not in {'organisation_contact', 'eligibility_application', 'approved_correction'}
             or (source.get('source_entity') == 'approved_correction' and source.get('correction_status') != 'applied')):
         raise ContractConflict('Representative email requires a reviewed source or correction.')
     return contract, scope, email

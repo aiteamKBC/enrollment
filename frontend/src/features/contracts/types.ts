@@ -45,7 +45,9 @@ export type LegalTemplate = {
   status: 'approved' | 'incomplete' | 'unapproved';
   version: string | null;
   sections: { number: number; heading: string; body: string }[];
-  declarations?: { key: 'authority' | 'employer' | 'terms' | 'logo'; text: string; required: boolean }[];
+  declarations?: { key: 'authority' | 'employer' | 'terms' | 'logo' | 'marketing'; text: string; required: boolean }[];
+  privacyStatement?: string;
+  provider?: { label: string; value: string }[];
   acceptanceStatement?: string;
   missingClauses?: string[];
   formLayout?: import('./formLayout').FormSection[];
@@ -83,6 +85,6 @@ export interface ContractApi {
   verifyResumeOtp(invitationId: string, code: string): Promise<void>;
   loadDraft(): Promise<ContractDraft>;
   saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress): Promise<ContractDraft>;
-  confirmSection(section: 'employer' | 'learner' | 'programme', expectedRevision: number): Promise<ContractDraft>;
+  confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft>;
   requestCorrection(field: string, proposed: string, reason: string): Promise<Correction>;
 }

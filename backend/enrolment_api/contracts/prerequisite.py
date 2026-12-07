@@ -75,6 +75,14 @@ def assessment_started(learner_id, learner=None):
     return False
 
 
+def assessment_completed(learner_id):
+    """Both required BKSB subjects must have completed evidence."""
+    completed = set(BksbInitialAssessment.objects.using(DB).filter(
+        learner_kind='apprenticeship', learner_id=learner_id,
+        subject__in=('english', 'maths'), status='completed').values_list('subject', flat=True))
+    return completed == {'english', 'maths'}
+
+
 def requirement_for(learner_id):
     """Persist a once-only rollout decision; missing covered records fail closed."""
     if not enabled():
@@ -189,9 +197,22 @@ def active_attempt(learner_id, subject):
 
 def bksb_denial(kind, learner_id, *, operation='status', subject=None):
     """Shared guard for status, direct launch and auto-login entry points."""
-    if kind != 'apprenticeship' or not enabled():
+    if kind != 'apprenticeship':
         return None
     from django.http import JsonResponse
+    if not enabled():
+        # An explicitly active rollout cannot turn a schema failure into an
+        # assessment bypass. Default-off installations retain legacy access.
+        standard_rollout = (os.environ.get('CONTRACT_STANDARD_RUNTIME_ENABLED') == '1'
+                            and os.environ.get('CONTRACT_STANDARD_SCHEMA_APPROVED') == '1'
+                            and os.environ.get('CONTRACT_STANDARD_ONBOARDING_ENABLED') == '1'
+                            and os.environ.get('CONTRACT_STANDARD_SIGNING_ENABLED') == '1')
+        isolated_rollout = (os.environ.get('CONTRACT_PHASE7_API_ENABLED') == '1'
+                            and os.environ.get('CONTRACT_PHASE9_ENABLED') == '1'
+                            and os.environ.get('CONTRACT_PHASE8_SIGNING_ENABLED') == '1')
+        if standard_rollout or isolated_rollout:
+            return JsonResponse({'error': 'Contract prerequisite is temporarily unavailable.'}, status=503)
+        return None
     try:
         allowed, _reason, _scope = check(learner_id)
     except Exception:
