@@ -4,11 +4,16 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 
 UK = ZoneInfo('Europe/London')
+SUPPORT_MEETING_MINUTES = 50
 
 
 def policy():
     configured = getattr(settings, 'PERSONAL_CALENDAR_POLICY', {})
-    result = {'coaching_minutes': 30, 'review_minutes': 60, 'slot_start': '09:00', 'slot_end': '17:00', 'slot_minutes': 30, **configured}
+    result = {'slot_start': '09:00', 'slot_end': '17:00', 'slot_minutes': 30, **configured}
+    # One duration for both meeting types, independent of the candidate-start
+    # interval. Older deployment settings must not restore 30/60 minute meetings.
+    result.update(meeting_minutes=SUPPORT_MEETING_MINUTES,
+                  coaching_minutes=SUPPORT_MEETING_MINUTES, review_minutes=SUPPORT_MEETING_MINUTES)
     if any(type(result[key]) is not int or not 5 <= result[key] <= 240 for key in ('coaching_minutes', 'review_minutes', 'slot_minutes')):
         raise ValueError('Invalid provisional support meeting durations.')
     return result

@@ -191,18 +191,21 @@ def load(kind, learner_id):
 
 def _archive_calendar(row, using, actor, receipt):
     from personal_calendar.models import LearningCalendar, LearningCalendarRevision
+    from personal_calendar import occurrences
     calendar = LearningCalendar.objects.using(using).select_for_update().filter(**_scope(row)).first()
     if calendar is None:
         return None
-    archive = serializable({'snapshot': calendar.academic_snapshot, 'preferences': calendar.preferences,
+    preferences = occurrences.read(calendar)
+    archive = serializable({'snapshot': calendar.academic_snapshot, 'preferences': preferences,
                             'monthlyDay': calendar.monthly_day, 'monthlyTime': calendar.monthly_time, 'revision': calendar.revision})
     calendar.revision += 1
-    LearningCalendarRevision.objects.using(using).create(calendar=calendar, number=calendar.revision,
-        academic_snapshot=calendar.academic_snapshot, preferences=calendar.preferences,
+    revision = LearningCalendarRevision.objects.using(using).create(calendar=calendar, number=calendar.revision,
+        academic_snapshot=calendar.academic_snapshot, preferences=preferences,
         summary={'event': 'PROGRAMME_CHANGE_ARCHIVE', **receipt, 'monthlyDay': calendar.monthly_day, 'monthlyTime': calendar.monthly_time}, actor=actor)
     calendar.academic_snapshot, calendar.academic_fingerprint, calendar.preferences = {}, '', {}
     calendar.monthly_day, calendar.monthly_time, calendar.revealed_at = None, '', None
     calendar.save(using=using)
+    occurrences.archive_programme_change(calendar, revision)
     return archive
 
 

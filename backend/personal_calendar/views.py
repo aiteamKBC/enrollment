@@ -12,16 +12,18 @@ from django.views.decorators.cache import never_cache
 from enrolment_api.auth import enrolment_login_required
 from programme_suitability.permissions import is_staff
 from programme_suitability.catalog_models import CatalogProgramme
-from .service import build, save, CalendarConflict
+from .service import build, save, preview, CalendarConflict
 from .sessions import sync
 from .session_source import SessionsUnavailable
+from . import occurrences
 
 logger = logging.getLogger(__name__)
 
 
 def ready():
     recorder = MigrationRecorder(connection)
-    return recorder.has_table() and recorder.migration_qs.filter(app='personal_calendar', name='0001_initial').exists()
+    migration = occurrences.SCHEMA_MIGRATION if occurrences.enabled() else '0002_occurrence_storage_version'
+    return recorder.has_table() and recorder.migration_qs.filter(app='personal_calendar', name=migration).exists()
 
 
 @never_cache
@@ -36,8 +38,16 @@ def learning_calendar(request, kind, learner_id):
             result = build(kind, learner_id)
         else:
             data = json.loads(request.body)
+            if isinstance(data, dict) and data.get('action') == 'preview_recurring':
+                if set(data) - {'action', 'recurring', 'revision', 'contextKey'}:
+                    raise ValueError('Provide only recurring preview fields.')
+                current = build(kind, learner_id)
+                if data.get('contextKey') != current.get('contextKey') or data.get('revision') != current.get('revision'):
+                    raise CalendarConflict('The schedule changed. Reload before calculating preferences.')
+                return JsonResponse(preview(current, data.get('recurring')))
             account = getattr(request, 'login_account', None)
             result = save(kind, learner_id, data, str(account.pk) if account else 'staff')
+        result.pop('_projectedPreferences', None)
         return JsonResponse(result)
     except LookupError:
         return JsonResponse({'error': 'Not found.'}, status=404)

@@ -1,5 +1,5 @@
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
-import type { CalendarData, PreferenceDraft } from './types';
+import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview } from './types';
 
 const base = '/enrolment_api/programme-suitability';
 async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -23,6 +23,9 @@ export const acknowledgeCalendarUpdate = (kind: string, id: string, data: Calend
   action: 'acknowledge_update', revision: data.revision, contextKey: data.contextKey,
 });
 export const savePreferences = (kind: string, id: string, draft: PreferenceDraft, revision: number, contextKey: string) => request<CalendarData>(url(kind, id), {
-  action: 'save', revision, contextKey, ...draft,
+  ...(draft.recurring ? { action: 'save_recurring', recurring: draft.recurring } : { action: 'save', ...draft }), revision, contextKey,
+});
+export const previewRecurring = (kind: string, id: string, recurring: RecurringPreferences, revision: number, contextKey: string) => request<RecurringPreview>(url(kind, id), {
+  action: 'preview_recurring', recurring, revision, contextKey,
 });
 export const syncSessions = (programmeId: string) => request<{ count: number }>(`${base}/calendar/programmes/${encodeURIComponent(programmeId)}/sync-sessions/`, {});

@@ -9,7 +9,7 @@ def options(requirement, teaching, original, preferences, *, provider=None, now=
     now = now or datetime.now(UK)
     last_time = policy()['slot_end']
     result = {}
-    other = [event for key, event in preferences.items() if key != requirement['id'] and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling')]
+    other = [event for key, event in preferences.items() if key != requirement['id'] and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling', 'cancelled')]
     for day in requirement['dates']:
         choices = []
         first = (datetime.fromisoformat(day) - timedelta(days=1)).date().isoformat()
@@ -51,8 +51,23 @@ def reconcile(previous, requirements, teaching, *, now=None, provider=None, coac
     now = now or datetime.now(UK)
     result = {key: dict(value) for key, value in previous.items()}
     current = {item['id']: item for item in requirements}
+    # Project every future, unconfirmed interval to the current duration before
+    # checking overlaps. Otherwise a preceding 30-minute preference could conceal
+    # a newly introduced conflict. Past records and real bookings stay untouched.
+    for key, saved in result.items():
+        if (key in current and saved.get('start') and datetime.fromisoformat(saved['start']) > now
+                and not saved.get('externalEventId') and saved.get('status') != 'confirmed'):
+            try:
+                start, end = local_interval(saved['date'], saved['time'], current[key]['minutes'])
+                saved.update(start=start.isoformat(), end=end.isoformat(), requirement=dict(current[key]))
+            except (ValueError, TypeError, KeyError):
+                pass  # assess_preference will flag the invalid preference.
     preserved, affected, superseded = [], [], []
     for key, saved in result.items():
+        # Calendar preferences never cancel, move or relabel real bookings.
+        if saved.get('externalEventId') or saved.get('status') in ('confirmed','cancelled','historical'):
+            preserved.append(key)
+            continue
         if key.startswith('coaching:') and coaching_scope is not None and (not coaching_scope
                 or not coaching_scope['start'] <= (saved.get('date') or '') <= coaching_scope['end']):
             saved['status'] = 'superseded'; superseded.append(key)
@@ -64,7 +79,9 @@ def reconcile(previous, requirements, teaching, *, now=None, provider=None, coac
         if requirement is None:
             saved['status'] = 'superseded'; superseded.append(key)
             continue
-        other = [event for k, event in result.items() if k != key and k in current and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling')]
+        other = [event for k, event in result.items() if k != key
+                 and (k in current or event.get('externalEventId') or event.get('status') == 'confirmed')
+                 and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling', 'cancelled')]
         status = assess_preference(requirement, saved, teaching, other, provider=provider, now=now)
         saved['status'] = status
         if status == 'needs_rescheduling':

@@ -12,6 +12,8 @@ from .policy import UK, local_interval, policy, draft_times
 from .requirements import requirements, coaching_period
 from .scheduling import reconcile, options, monthly_options
 from .notifications import schedule_notification
+from . import recurring
+from . import occurrences
 
 
 class CalendarConflict(ValueError):
@@ -27,16 +29,48 @@ def build(kind, learner_id, *, now=None, provider=None):
     if any(issue.get('code') in {'proposal_pending', 'proposal_incomplete', 'delivery_changed'} for issue in resolved.get('issues', [])):
         session_issues.append({'code': 'academic_schedule_incomplete', 'message': 'Some proposed module delivery choices are pending. Teaching conflict checks are incomplete until the existing selections are resolved.'})
     scope = coaching_period(resolved)
-    snapshot = {**resolved, 'sessionFingerprint': session_fingerprint, 'teaching': teaching, 'coachingPeriod': scope}
+    programme_rules = recurring.rules(resolved)
+    snapshot = {**resolved, 'sessionFingerprint': session_fingerprint, 'teaching': teaching, 'coachingPeriod': scope,
+                'schedulingRules': programme_rules}
     academic_key = digest(snapshot)
     saved = LearningCalendar.objects.filter(learner_kind=kind, learner_id=learner_id).first()
     required, contingent, issues = requirements(resolved, now.date())
-    preferences, summary = reconcile(saved.preferences if saved else {}, required, teaching, now=now, provider=provider, coaching_scope=scope or {})
+    persisted_preferences = occurrences.read(saved)
+    preferences, summary = reconcile(persisted_preferences, required, teaching, now=now, provider=provider, coaching_scope=scope or {})
+    recurrence = deepcopy(saved.academic_snapshot.get('_recurringPreferences', {}) if saved else {})
+    snapshot['_recurringPreferences'] = recurrence
+    # Candidate times are learner eligibility only. Mutual support-meeting
+    # conflicts are evaluated together by the recurrence engine.
+    recurring_availability = {item['id']: options(item, teaching, original if resolved['status'] != 'approved' else [], {}, now=now)
+                              for item in required}
+    recurrence_issues = []
+    if recurrence:
+        try:
+            normal = recurring.normalize(recurrence, programme_rules['category'])
+            # Stale exceptions stay in the saved JSON/history, but do not bind
+            # meetings that are no longer academically required.
+            pending = [r for r in required if r['id'] not in preferences or preferences[r['id']].get('status') == 'needs_rescheduling']
+            for kind, spec in normal.items():
+                spec['exceptions'] = {k: v for k, v in spec['exceptions'].items() if k in {r['id'] for r in pending if r['type'] == kind}}
+            candidates = recurring.generate(pending, recurring_availability, preferences, normal, programme_rules['category'])
+            recurrence_issues = candidates['issues'] + [{'id': r['id'], 'title': r['title'], 'reason': 'A saved preference no longer fits the current schedule. Review and explicitly save an updated recurrence.', 'alternativeTimes': []}
+                for r in pending if r['id'] in summary['affected'] and r['id'] not in {i['id'] for i in candidates['issues']}]
+            for key in summary['added']:
+                if key in candidates['preferences'] and key not in preferences:
+                    candidate = candidates['preferences'][key]
+                    # Never let a newly introduced preference collide with a
+                    # preserved historical/confirmed/individually saved choice.
+                    from .availability import overlaps
+                    if not overlaps(datetime.fromisoformat(candidate['start']), datetime.fromisoformat(candidate['end']),
+                                    [v for k, v in preferences.items() if k != key and v.get('status') not in ('superseded', 'needs_rescheduling', 'cancelled')]):
+                        preferences[key] = candidate
+        except ValueError as error:
+            recurrence_issues = [{'id': 'recurring', 'title': 'Recurring schedule', 'reason': str(error), 'alternativeTimes': []}]
     availability = {item['id']: options(item, teaching, original if resolved['status'] != 'approved' else [], preferences, now=now, provider=provider) for item in required}
     needed = []
     for item in required:
         preference = preferences.get(item['id']) or {}
-        if not preference or preference.get('status') in ('needs_rescheduling', 'superseded'):
+        if not preference or preference.get('status') in ('needs_rescheduling', 'superseded', 'cancelled'):
             needed.append(item['id'])
         if not item.get('organiser', {}).get('email'):
             issues.append({'code': 'organiser_missing', 'requirementId': item['id'], 'message': 'The assigned Skills Coach is not available. These are unverified preferences for staff review.'})
@@ -44,13 +78,20 @@ def build(kind, learner_id, *, now=None, provider=None):
             issues.append({'code': 'review_template_unavailable', 'requirementId': item['id'], 'message': 'The applicable programme review template is not uniquely available. Staff review is required.'})
     by_id = {item['id']: item for item in required}
     support_events = []
-    for key, value in preferences.items():
-        if value.get('status') == 'superseded' or not value.get('start'):
+    # Once adopted, only persisted occurrences are rendered as saved meetings.
+    # Academic recalculation remains a candidate until the reconcile POST commits.
+    display_preferences = persisted_preferences if occurrences.adopted(saved) else preferences
+    for key, value in display_preferences.items():
+        if value.get('status') in ('superseded','cancelled') or not value.get('start'):
             continue
         requirement = by_id.get(key) or value.get('requirement') or {}
         support_events.append({'id': key, 'title': requirement.get('title', key), 'type': requirement.get('type', 'progress'),
             'start': value['start'], 'end': value['end'], 'status': value['status'], 'organiser': requirement.get('organiser'),
             'moduleId': requirement.get('moduleId'), 'deliveryId': requirement.get('deliveryId'), 'provisional': True, 'booked': False})
+        support_events[-1].update(month=requirement.get('month'), participants=requirement.get('participants', recurring.participants(requirement.get('type'))),
+                                  occurrenceId=value.get('occurrenceId'),
+                                  booked=bool(value.get('externalEventId') or value.get('status') == 'confirmed'),
+                                  provisional=not bool(value.get('externalEventId') or value.get('status') == 'confirmed'))
     previous_modules = {item['academicModuleId'] for item in (saved.academic_snapshot.get('deliveries', []) if saved else [])}
     current_modules = {item['academicModuleId'] for item in resolved['deliveries']}
     old_deliveries = {item['academicModuleId']: item['id'] for item in (saved.academic_snapshot.get('deliveries', []) if saved else [])}
@@ -69,25 +110,45 @@ def build(kind, learner_id, *, now=None, provider=None):
                     slot['verified'] = False
                     slot['compatibleWithOriginal'] = False
     return {'status': 'ready', 'revision': saved.revision if saved else 0,
-            'contextKey': digest({'academic': academic_key, 'policy': policy(), 'date': now.date().isoformat()}),
+            'contextKey': digest({'academic': academic_key, 'policy': policy(), 'date': now.date().isoformat(), 'rulesVersion': recurring.VERSION}),
             'academicFingerprint': academic_key, 'academic': resolved, 'snapshot': snapshot, 'coachingPeriod': scope,
             'integration': 'not_connected', 'availability': 'unverified', 'timezone': 'Europe/London', 'policy': policy(),
             'events': teaching + support_events, 'requirements': [{**item, 'options': availability[item['id']]} for item in required],
             'contingentRequirements': contingent, 'monthlyDays': monthly_options(required, availability),
-            'preferences': preferences, 'monthlyDay': saved.monthly_day if saved else None, 'monthlyTime': saved.monthly_time if saved else '',
+            'preferences': display_preferences, '_projectedPreferences': preferences,
+            'occurrenceStorage': 'normalized' if occurrences.adopted(saved) else 'legacy_pending_backfill' if occurrences.enabled() and saved else 'pending',
+            'occurrences': occurrences.describe(saved) if occurrences.adopted(saved) else [],
+            'monthlyDay': saved.monthly_day if saved else None, 'monthlyTime': saved.monthly_time if saved else '',
+            'schedulingRules': programme_rules, 'recurringPreferences': recurrence, 'recurringIssues': recurrence_issues,
+            'recurringOptions': recurring.recurring_options(required, recurring_availability, preferences, programme_rules['category']),
             'issues': issues + session_issues, 'sessionCoverageComplete': not session_issues,
             'pendingRequirementIds': needed, 'preferencesComplete': not needed,
             'calendarRevealed': bool(saved and saved.revealed_at) or not needed,
-            'reconciliationRequired': not saved or bool(saved.academic_fingerprint != academic_key or saved.preferences != preferences
+            'reconciliationRequired': not saved or bool(occurrences.enabled() and not occurrences.adopted(saved) or saved.academic_fingerprint != academic_key or persisted_preferences != preferences
                 or saved.academic_snapshot.get('_scheduleNotification') != notification),
             'changeSummary': summary, 'scheduleNotification': notification,
             'scheduleUpdated': bool(notification and not notification.get('acknowledged'))}
 
 
+def preview(current, raw):
+    if current['status'] != 'ready':
+        raise ValueError('The academic schedule is not ready for meeting preferences.')
+    category = current['schedulingRules']['category']
+    normal = recurring.normalize(raw, category)
+    required = [item for item in current['requirements'] if not (current['preferences'].get(item['id'], {}).get('externalEventId')
+                or current['preferences'].get(item['id'], {}).get('status') == 'confirmed')]
+    confirmed_ids = {item['id'] for item in current['requirements']} - {item['id'] for item in required}
+    for spec in normal.values():
+        spec['exceptions'] = {k: v for k, v in spec['exceptions'].items() if k not in confirmed_ids}
+    # Use a fresh eligibility projection, without old same-type preferences.
+    availability = {item['id']: options(item, current['snapshot']['teaching'], [], {}, now=timezone.now().astimezone(UK)) for item in required}
+    return recurring.generate(required, availability, current['preferences'], normal, category)
+
+
 def save(kind, learner_id, body, actor):
-    if not isinstance(body, dict) or set(body) - {'revision', 'contextKey', 'action', 'preferences', 'monthlyDay', 'monthlyTime'}:
+    if not isinstance(body, dict) or set(body) - {'revision', 'contextKey', 'action', 'preferences', 'monthlyDay', 'monthlyTime', 'recurring'}:
         raise ValueError('Provide only calendar preference fields.')
-    if type(body.get('revision')) is not int or body.get('action') not in ('save', 'reconcile', 'acknowledge_update'):
+    if type(body.get('revision')) is not int or body.get('action') not in ('save', 'save_recurring', 'reconcile', 'acknowledge_update'):
         raise ValueError('Reload the learning calendar before saving.')
     with transaction.atomic():
         stored = LearningCalendar.objects.select_for_update().filter(learner_kind=kind, learner_id=learner_id).first()
@@ -98,11 +159,25 @@ def save(kind, learner_id, body, actor):
             if body['action'] == 'reconcile' and not current['reconciliationRequired']:
                 return current
             raise CalendarConflict('Another preference change was saved. Reload before trying again.')
-        preferences = deepcopy(current['preferences'])
+        preferences = deepcopy(current['_projectedPreferences'])
         if body['action'] == 'acknowledge_update' and current['snapshot'].get('_scheduleNotification'):
             current['snapshot']['_scheduleNotification']['acknowledged'] = True
         day, clock = current['monthlyDay'], current['monthlyTime']
+        if body['action'] == 'save_recurring':
+            if not body.get('recurring'):
+                raise ValueError('Choose a recurring MCM or Progress Review preference.')
+            plan = preview(current, body['recurring'])
+            if not plan['complete']:
+                raise ValueError('A complete eligible recurring schedule could not be calculated. ' + ' '.join(f"{i['title']}: {i['reason']}" for i in plan['issues']))
+            preferences.update(plan['preferences'])
+            current['snapshot']['_recurringPreferences'].update(plan['recurring'])
+            mcm = plan['recurring'].get('coaching')
+            if mcm:
+                day = int(mcm['key']) if current['schedulingRules']['category'] == 'marketing' else None
+                clock = mcm['time']
         if body['action'] == 'save':
+            if current['recurringPreferences']:
+                raise ValueError('Use the recurring scheduling controls to update an adopted recurring preference.')
             raw = body.get('preferences')
             required = {item['id']: item for item in current['requirements']}
             if not isinstance(raw, dict) or set(raw) - set(required):
@@ -114,6 +189,8 @@ def save(kind, learner_id, body, actor):
                 raise ValueError('Enter a valid preferred UK time.')
             for key, value in raw.items():
                 requirement = required[key]
+                if preferences.get(key, {}).get('externalEventId') or preferences.get(key, {}).get('status') == 'confirmed':
+                    raise ValueError('Confirmed meetings cannot be changed through provisional preferences.')
                 if not isinstance(value, dict) or set(value) != {'date', 'time'}:
                     raise ValueError('Each preference needs an explicit date and time.')
                 if not all(isinstance(value[field], str) for field in ('date', 'time')):
@@ -122,19 +199,20 @@ def save(kind, learner_id, body, actor):
                     raise ValueError('Monthly preferences must use the explicitly selected recurring day.')
                 # Validate against teaching independently of OLD preferences;
                 # check the whole newly submitted set together below.
-                allowed = options(requirement, current['snapshot']['teaching'], [], {})
+                allowed = options(requirement, current['snapshot']['teaching'], [], {}, now=timezone.now().astimezone(UK))
                 if not any(slot['time'] == value['time'] for slot in allowed.get(value['date'], [])):
                     raise ValueError('A selected appointment is outside its window, in the past, or conflicts with a known activity.')
                 start, end = local_interval(value['date'], value['time'], requirement['minutes'])
                 preferences[key] = {**value, 'start': start.isoformat(), 'end': end.isoformat(), 'status': 'unverified_preference',
                                     'requirement': {k: v for k, v in requirement.items() if k != 'options'}, 'externalEventId': None}
             for key in required.keys() - raw.keys():
-                if key in preferences:
+                if key in preferences and not (preferences[key].get('externalEventId') or preferences[key].get('status') == 'confirmed'):
                     preferences[key]['status'] = 'needs_rescheduling'
             # Validate the full newly submitted set, rather than allowing two new
             # preferences to pass by checking only their old database values.
             from .availability import overlaps
-            active = [(key, pref) for key, pref in preferences.items() if key in required and pref.get('status') == 'unverified_preference']
+            active = [(key, pref) for key, pref in preferences.items() if pref.get('start') and
+                      (key in required and pref.get('status') == 'unverified_preference' or pref.get('externalEventId') or pref.get('status') == 'confirmed')]
             for i, (key, pref) in enumerate(active):
                 start, end = datetime.fromisoformat(pref['start']), datetime.fromisoformat(pref['end'])
                 if overlaps(start, end, [value for _, value in active[i + 1:]]):
@@ -142,19 +220,25 @@ def save(kind, learner_id, body, actor):
         notice = current['snapshot'].get('_scheduleNotification')
         if notice:
             notice['rescheduling'] = [item for item in notice['rescheduling'] if preferences.get(item['id'], {}).get('status') == 'needs_rescheduling']
-        if stored and stored.academic_fingerprint == current['academicFingerprint'] and stored.preferences == preferences and stored.monthly_day == day and stored.monthly_time == clock and stored.academic_snapshot.get('_scheduleNotification') == current['snapshot'].get('_scheduleNotification'):
+        if stored and (not occurrences.enabled() or occurrences.adopted(stored)) and stored.academic_fingerprint == current['academicFingerprint'] and occurrences.canonical(occurrences.read(stored)) == occurrences.canonical(preferences) and stored.monthly_day == day and stored.monthly_time == clock and stored.academic_snapshot.get('_scheduleNotification') == current['snapshot'].get('_scheduleNotification') and stored.academic_snapshot.get('_recurringPreferences', {}) == current['snapshot'].get('_recurringPreferences', {}):
             return current
         if stored is None:
             stored = LearningCalendar(learner_kind=kind, learner_id=learner_id)
         else:
+            if occurrences.enabled() and not occurrences.adopted(stored):
+                LearningCalendarRevision.objects.get_or_create(calendar=stored,number=stored.revision,defaults={
+                    'academic_snapshot':deepcopy(stored.academic_snapshot),'preferences':deepcopy(stored.preferences),
+                    'summary':{'event':'LEGACY_JSON_BASELINE'},'actor':actor})
             stored.revision += 1
         stored.academic_snapshot, stored.academic_fingerprint = current['snapshot'], current['academicFingerprint']
         stored.preferences, stored.monthly_day, stored.monthly_time = preferences, day, clock
         if stored.revealed_at is None and all(key in preferences and preferences[key].get('status') == 'unverified_preference' for key in (item['id'] for item in current['requirements'])):
             stored.revealed_at = timezone.now()
         stored.save()
-        LearningCalendarRevision.objects.create(calendar=stored, number=stored.revision, academic_snapshot=current['snapshot'],
+        revision = LearningCalendarRevision.objects.create(calendar=stored, number=stored.revision, academic_snapshot=current['snapshot'],
                                                preferences=preferences, summary=current['changeSummary'], actor=actor)
+        if occurrences.enabled():
+            occurrences.persist(stored, preferences, current['requirements'], current['contingentRequirements'], current['academic'], revision)
         # Detect an academic change concurrent with this calendar-only write.
         if academic.resolve(kind, learner_id).get('fingerprint') != current['academic'].get('fingerprint'):
             raise CalendarConflict('The authoritative academic decision changed during this save. Reload and retry.')

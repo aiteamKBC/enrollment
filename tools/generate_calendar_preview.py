@@ -17,9 +17,10 @@ os.environ['ENGLAND_HOLIDAY_AUTO_SYNC'] = '0'
 import django
 django.setup()
 
-from personal_calendar.policy import UK
+from personal_calendar.policy import UK, local_interval, policy
 from personal_calendar.requirements import requirements
 from personal_calendar.scheduling import options, monthly_options
+from personal_calendar.recurring import rules, recurring_options
 
 now = datetime(2027, 1, 1, 8, tzinfo=UK)
 modules = [
@@ -35,7 +36,7 @@ for index, (key, title, assigned) in enumerate([
     ('reduced', 'Relevant prior learning · approved full exemption', [modules[0], modules[2]]),
     ('rescheduling', 'Applied amended decision · preferences need attention', modules),
 ]):
-    academic = {'status': 'provisional' if index == 0 else 'approved', 'programmeId': 'synthetic-programme',
+    academic = {'status': 'provisional' if index == 0 else 'approved', 'programmeId': 'synthetic-programme', 'confirmedProgrammeId': 'ME_L4',
         'programmeName': 'Marketing Executive Level 4 — synthetic learner', 'period': {'start': home['start'], 'end': home['end']},
         'homeCohort': home, 'deliveries': assigned, 'contingentDeliveries': [modules[1]] if index == 0 else [],
         'coach': {'name': 'Synthetic Skills Coach', 'email': 'coach@example.invalid'},
@@ -54,11 +55,13 @@ for index, (key, title, assigned) in enumerate([
     availability = {r['id']: options(r, events, [], {}, now=now) for r in required}
     preferences = {}
     if key == 'rescheduling':
-        preference = {'date': '2027-02-20', 'time': '10:00', 'start': '2027-02-20T10:00:00+00:00', 'end': '2027-02-20T10:30:00+00:00', 'status': 'needs_rescheduling'}
+        start, end = local_interval('2027-02-20', '10:00', policy()['meeting_minutes'])
+        preference = {'date': '2027-02-20', 'time': '10:00', 'start': start.isoformat(), 'end': end.isoformat(), 'status': 'needs_rescheduling'}
         preferences['coaching:2027-02'] = preference
         events.append({'id': 'coaching:2027-02', 'title': 'Monthly Coaching Meeting — needs rescheduling', 'type': 'coaching',
                        **preference, 'organiser': academic['coach'], 'booked': False})
     scenarios[key] = {'status': 'ready', 'revision': index + 1, 'contextKey': key, 'academic': academic, 'events': events,
+        'schedulingRules': rules(academic), 'recurringPreferences': {}, 'recurringOptions': recurring_options(required, availability, preferences, 'marketing'),
         'requirements': [{**r, 'options': availability[r['id']]} for r in required], 'contingentRequirements': contingent,
         'preferences': preferences, 'monthlyDays': monthly_options(required, availability), 'monthlyDay': 20 if preferences else None,
         'monthlyTime': '10:00' if preferences else '', 'pendingRequirementIds': [r['id'] for r in required],

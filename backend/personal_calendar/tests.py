@@ -19,7 +19,7 @@ NOW = datetime(2027, 1, 1, 8, tzinfo=UK)
 
 
 def schedule():
-    return {'status': 'provisional', 'programmeId': 'synthetic', 'programmeName': 'Synthetic programme',
+    return {'status': 'provisional', 'programmeId': 'synthetic', 'confirmedProgrammeId': 'ME_L4', 'programmeName': 'Synthetic programme',
         'period': {'start': '2027-01-15', 'end': '2027-04-30'}, 'coach': {'name': 'Test Coach', 'email': 'coach@example.invalid'},
         'templates': {'coaching': {'id': 'real-coaching-template'}, 'progress': {'id': 'real-progress-template'}},
         'deliveries': [{'id': 'delivery-a', 'academicModuleId': 'a', 'name': 'Test module', 'start': '2027-01-15', 'end': '2027-05-30'}],
@@ -64,7 +64,7 @@ class RulesTests(SimpleTestCase):
         value['deliveries'].append({**value['deliveries'][0], 'id': 'earlier', 'academicModuleId': 'b', 'start': '2027-03-29'})
         rows = [row for row in requirements(value, NOW.date())[0] if row['type'] == 'coaching']
         self.assertEqual(rows[0]['dates'], ['2027-03-29', '2027-03-30', '2027-03-31'])
-        self.assertEqual(rows[-1]['dates'], [f'2027-05-{day}' for day in range(20, 26)])
+        self.assertEqual(rows[-1]['dates'], ['2027-05-25'])
         self.assertEqual(coaching_period(value)['start'], '2027-03-29')
 
     def test_fixed_and_unverified_alternative_reviews_use_actual_calendar_months(self):
@@ -92,7 +92,7 @@ class RulesTests(SimpleTestCase):
         availability = {r['id']: options(r, [], [], {}, now=NOW) for r in required}
         days = {r['day']: r for r in monthly_options(required, availability)}
         self.assertTrue(days[31]['disabled']); self.assertTrue(days[29]['disabled'])
-        self.assertEqual(days[20]['status'], 'unverified')
+        self.assertEqual(days[25]['status'], 'unverified')
 
     def test_partial_end_month_is_exception_not_silently_skipped(self):
         value = schedule(); value['period']['end'] = '2027-04-10'
@@ -122,19 +122,19 @@ class RulesTests(SimpleTestCase):
 
     def test_different_verified_times_and_common_verified_time_are_distinct(self):
         required = [r for r in requirements(schedule(), NOW.date())[0] if r['type'] == 'coaching'][:2]
-        availability = {r['id']: {r['dates'][0]: [{'time': '09:00' if i == 0 else '10:00', 'verified': True, 'compatibleWithOriginal': True}]}
+        availability = {r['id']: {next(d for d in r['dates'] if d.endswith('-25')): [{'time': '09:00' if i == 0 else '10:00', 'verified': True, 'compatibleWithOriginal': True}]}
                         for i, r in enumerate(required)}
-        self.assertEqual(monthly_options(required, availability)[0]['status'], 'amber')
+        self.assertEqual(next(d for d in monthly_options(required, availability) if d['day'] == 25)['status'], 'amber')
         for row in availability.values():
             row[next(iter(row))][0]['time'] = '09:00'
-        self.assertEqual(monthly_options(required, availability)[0]['status'], 'green')
+        self.assertEqual(next(d for d in monthly_options(required, availability) if d['day'] == 25)['status'], 'green')
 
     def test_full_interval_conflicts_and_original_proposed_compatibility(self):
         item = requirements(schedule(), NOW.date())[0][0]
-        teaching = [{'start': '2027-01-20T09:15:00+00:00', 'end': '2027-01-20T09:45:00+00:00'}]
-        choices = options(item, teaching, [], {}, now=NOW)['2027-01-20']
+        teaching = [{'start': '2027-01-25T09:15:00+00:00', 'end': '2027-01-25T09:45:00+00:00'}]
+        choices = options(item, teaching, [], {}, now=NOW)['2027-01-25']
         self.assertNotIn('09:00', [c['time'] for c in choices]); self.assertNotIn('09:30', [c['time'] for c in choices])
-        alternative = options(item, [], teaching, {}, now=NOW)['2027-01-20']
+        alternative = options(item, [], teaching, {}, now=NOW)['2027-01-25']
         self.assertFalse(next(c for c in alternative if c['time'] == '09:00')['compatibleWithOriginal'])
         self.assertTrue(overlaps(datetime.fromisoformat(teaching[0]['start']), datetime.fromisoformat(teaching[0]['end']), teaching))
 
@@ -157,9 +157,9 @@ class RulesTests(SimpleTestCase):
         def pref(day, clock='10:00'):
             start, end = local_interval(day, clock, 30)
             return {'date': day, 'time': clock, 'start': start.isoformat(), 'end': end.isoformat(), 'status': 'unverified_preference'}
-        previous = {'coaching:2027-01': pref('2027-01-20'), 'coaching:2027-02': pref('2027-02-20'),
-                    'removed-future': pref('2027-03-20'), 'past': pref('2026-12-20')}
-        teaching = [{'start': '2027-01-20T10:15:00+00:00', 'end': '2027-01-20T11:15:00+00:00'}]
+        previous = {'coaching:2027-01': pref('2027-01-25'), 'coaching:2027-02': pref('2027-02-25'),
+                    'removed-future': pref('2027-03-25'), 'past': pref('2026-12-20')}
+        teaching = [{'start': '2027-01-25T10:15:00+00:00', 'end': '2027-01-25T11:15:00+00:00'}]
         updated, summary = reconcile(previous, required, teaching, now=NOW)
         self.assertEqual(updated['coaching:2027-01']['status'], 'needs_rescheduling')
         self.assertEqual(updated['coaching:2027-02']['time'], previous['coaching:2027-02']['time'])
@@ -181,9 +181,9 @@ class StorageTests(TestCase):
 
     def payload(self, data, preferences=None):
         if preferences is None:
-            preferences = {'coaching:2027-01': {'date': '2027-01-20', 'time': '10:00'}}
+            preferences = {'coaching:2027-01': {'date': '2027-01-25', 'time': '10:00'}}
         return {'revision': data['revision'], 'contextKey': data['contextKey'], 'action': 'save',
-                'monthlyDay': 20, 'monthlyTime': '10:00', 'preferences': preferences}
+                'monthlyDay': 25, 'monthlyTime': '10:00', 'preferences': preferences}
 
     def test_save_only_calendar_rows_idempotence_history_and_stale_guard(self):
         initial = service.build('apprenticeship', 5)
@@ -269,7 +269,7 @@ class StorageTests(TestCase):
         reconciled = service.save('apprenticeship', 5, {'action': 'reconcile', 'revision': changed['revision'], 'contextKey': changed['contextKey']}, '5')
         self.assertTrue(reconciled['scheduleUpdated'])
         self.assertEqual(service.build('apprenticeship', 5)['scheduleNotification']['id'], notice_id)
-        choices = {item['id']: {'date': next(day for day in item['dates'] if day.endswith('-20')) if item['type'] == 'coaching' else item['dates'][0], 'time': '13:00'} for item in reconciled['requirements']}
+        choices = {item['id']: {'date': next(day for day in item['dates'] if day.endswith('-25')) if item['type'] == 'coaching' else item['dates'][0], 'time': '13:00'} for item in reconciled['requirements']}
         completed = service.save('apprenticeship', 5, self.payload(reconciled, choices), '5')
         self.assertTrue(completed['preferencesComplete'])
         self.assertTrue(completed['scheduleUpdated'])
@@ -284,7 +284,7 @@ class StorageTests(TestCase):
     def test_changed_delivery_revalidates_review_and_keeps_unaffected_monthly_preference(self):
         self.value['period']['end'] = '2027-12-31'
         initial = service.build('apprenticeship', 5)
-        choices = {'coaching:2027-03': {'date': '2027-03-20', 'time': '13:00'},
+        choices = {'coaching:2027-03': {'date': '2027-03-25', 'time': '13:00'},
                    'progress:a:1': {'date': '2027-02-01', 'time': '13:00'}}
         saved = service.save('apprenticeship', 5, self.payload(initial, choices), '5')
         self.value['deliveries'][0].update(id='new-delivery', start='2027-02-10', end='2027-07-01')
@@ -542,14 +542,14 @@ class AcademicTests(TestCase):
             initial = request()
             monthly = next(item for item in initial['requirements'] if item['type'] == 'coaching')
             review = next(item for item in initial['requirements'] if item['type'] == 'progress' and item['dates'])
-            choices = {monthly['id']: {'date': next(day for day in monthly['dates'] if day.endswith('-20')), 'time': '13:00'},
+            choices = {monthly['id']: {'date': next(day for day in monthly['dates'] if day.endswith('-25')), 'time': '13:00'},
                        review['id']: {'date': review['dates'][0], 'time': '13:00'}}
             body = {'action': 'save', 'revision': initial['revision'], 'contextKey': initial['contextKey'],
-                    'monthlyDay': 20, 'monthlyTime': '13:00', 'preferences': choices}
+                    'monthlyDay': 25, 'monthlyTime': '13:00', 'preferences': choices}
             saved = request(body)
             reloaded = request()
             self.assertEqual(saved['preferences'], reloaded['preferences'])
-            self.assertEqual(reloaded['monthlyDay'], 20)
+            self.assertEqual(reloaded['monthlyDay'], 25)
             self.assertEqual(reloaded['monthlyTime'], '13:00')
             self.assertTrue(all(reloaded['preferences'][key]['status'] == 'unverified_preference' for key in choices))
             self.assertTrue(all(not event.get('booked') for event in reloaded['events']))
@@ -602,9 +602,9 @@ class AcademicTests(TestCase):
         with patch('personal_calendar.service.timezone.now', return_value=NOW):
             initial = service.build('apprenticeship', self.source.pk)
             requirement = next(item for item in initial['requirements'] if item['type'] == 'coaching')
-            chosen = next(day for day in requirement['dates'] if day.endswith('-20'))
+            chosen = next(day for day in requirement['dates'] if day.endswith('-25'))
             service.save('apprenticeship', self.source.pk, {'action': 'save', 'revision': 0, 'contextKey': initial['contextKey'],
-                'monthlyDay': 20, 'monthlyTime': '13:00', 'preferences': {requirement['id']: {'date': chosen, 'time': '13:00'}}}, 'test-learner')
+                'monthlyDay': 25, 'monthlyTime': '13:00', 'preferences': {requirement['id']: {'date': chosen, 'time': '13:00'}}}, 'test-learner')
             # Only the EXISTING workflow applies the report and module assignments.
             self.finalise([self.reduction()])
             self.source.refresh_from_db()
@@ -654,9 +654,9 @@ class AcademicTests(TestCase):
         monthly = next(row for row in initial['requirements'] if row['type'] == 'coaching')
         chosen_reviews = [row for row in reviews if row['id'].endswith(':1')]
         choices = {row['id']: {'date': row['dates'][0], 'time': '13:00'} for row in chosen_reviews}
-        choices[monthly['id']] = {'date': next(day for day in monthly['dates'] if day.endswith('-20')), 'time': '13:00'}
+        choices[monthly['id']] = {'date': next(day for day in monthly['dates'] if day.endswith('-25')), 'time': '13:00'}
         saved = service.save('apprenticeship', self.source.pk, {'action': 'save', 'revision': initial['revision'], 'contextKey': initial['contextKey'],
-            'monthlyDay': 20, 'monthlyTime': '13:00', 'preferences': choices}, 'isolated-learner')
+            'monthlyDay': 25, 'monthlyTime': '13:00', 'preferences': choices}, 'isolated-learner')
         return saved, monthly['id'], alt_reviews[0]['id']
 
     def test_standard_outcome_restores_original_teaching_reviews_and_persistent_notice(self):
@@ -728,15 +728,15 @@ class AcademicTests(TestCase):
             _, home, _ = self._marketing_calendar_fixture()
             home_session = DeliverySession.objects.get(delivery__module=home)
             # This isolated source session is inside the home delivery and UK BST.
-            home_session.delivery_date = date(2027, 10, 20)
-            home_session.start_at = datetime(2027, 10, 20, 12, 15, tzinfo=tz.utc)
-            home_session.end_at = datetime(2027, 10, 20, 13, 15, tzinfo=tz.utc)
+            home_session.delivery_date = date(2027, 10, 25)
+            home_session.start_at = datetime(2027, 10, 25, 12, 15, tzinfo=tz.utc)
+            home_session.end_at = datetime(2027, 10, 25, 13, 15, tzinfo=tz.utc)
             home_session.save()
             saved, untouched_monthly, _ = self._save_marketing_preferences(home.pk)
             choices = {key: {'date': pref['date'], 'time': pref['time']} for key, pref in saved['preferences'].items()}
-            choices['coaching:2027-10'] = {'date': '2027-10-20', 'time': '13:00'}
+            choices['coaching:2027-10'] = {'date': '2027-10-25', 'time': '13:00'}
             service.save('apprenticeship', self.source.pk, {'action': 'save', 'revision': saved['revision'], 'contextKey': saved['contextKey'],
-                'monthlyDay': 20, 'monthlyTime': '13:00', 'preferences': choices}, 'isolated-learner')
+                'monthlyDay': 25, 'monthlyTime': '13:00', 'preferences': choices}, 'isolated-learner')
             self.finalise()
             changed = service.build('apprenticeship', self.source.pk)
             self.assertEqual(changed['preferences']['coaching:2027-10']['status'], 'needs_rescheduling')

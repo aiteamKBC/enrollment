@@ -1,0 +1,42 @@
+erDiagram
+    %% Only MonthlyCoachingMeeting and ProgressReview are in curriculum.
+    %% Created_users stays in enrolment; all other entities stay in public.
+    Created_users ||--o{ MonthlyCoachingMeeting : learner_id
+    Created_users ||--o{ ProgressReview : learner_id
+    LearningCalendar ||--o{ LearningCalendarRevision : calendar_id
+    LearningCalendar ||--o{ MonthlyCoachingMeeting : calendar_id
+    LearningCalendar ||--o{ ProgressReview : calendar_id
+    LearningCalendarRevision |o--o{ MonthlyCoachingMeeting : preference_revision_id
+    LearningCalendarRevision |o--o{ ProgressReview : preference_revision_id
+    CatalogProgramme |o--o{ MonthlyCoachingMeeting : programme_id
+    CatalogProgramme |o--o{ ProgressReview : programme_id
+    CatalogCohort |o--o{ MonthlyCoachingMeeting : cohort_id
+    CatalogCohort |o--o{ ProgressReview : cohort_id
+    CatalogModule |o--o{ ProgressReview : academic_module_id
+    CatalogDelivery |o--o{ ProgressReview : module_delivery_id
+    MonthlyCoachingMeeting {
+        uuid id PK
+        int learner_id FK
+        bigint calendar_id FK
+        string requirement_id
+        date coaching_month
+        date actual_date
+        timestamptz start_at
+        timestamptz end_at
+        int duration_minutes
+        string status
+    }
+    ProgressReview {
+        uuid id PK
+        int learner_id FK
+        bigint calendar_id FK
+        string requirement_id
+        uuid academic_module_id FK
+        uuid module_delivery_id FK
+        int review_number
+        date window_start
+        date window_end
+        timestamptz start_at
+        timestamptz end_at
+        string status
+    }

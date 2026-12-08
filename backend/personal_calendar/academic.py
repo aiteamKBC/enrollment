@@ -91,6 +91,7 @@ def resolve(kind, learner_id, today=None):
         return result
     home_deliveries = project(original)
     result = {'status': 'provisional', 'programmeId': data['programmeId'], 'programmeName': data.get('programmeName'),
+              'confirmedProgrammeId': row.selected_programme,
               'period': {'start': data['homeCohort']['start'], 'end': data['homeCohort']['end']}, 'homeCohort': data['homeCohort'],
               'coach': {'name': source.coach_name or '', 'email': source.coach_email or ''},
               'deliveries': project(selected), 'originalDeliveries': home_deliveries,

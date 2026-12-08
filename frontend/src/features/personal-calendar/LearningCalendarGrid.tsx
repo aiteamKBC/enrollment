@@ -58,7 +58,7 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
           }} aria-label={`${event.title}, ${eventTime(event)}, ${longDate(date)}`}>
             <strong>{eventTime(event)}</strong><span>{event.title}</span>
             {event.status === 'needs_rescheduling' && <span>Needs rescheduling</span>}
-            {event.type !== 'teaching' && event.status !== 'needs_rescheduling' && <span>Unverified preference</span>}
+            {event.type !== 'teaching' && event.status !== 'needs_rescheduling' && <span>{event.booked ? 'Existing confirmed meeting' : 'Unverified preference'}</span>}
           </button>)}</div>
         </div>;
       })}
@@ -68,7 +68,9 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
       {selected && <><h3>{selected.title}</h3><dl>
         <dt>Date</dt><dd>{longDate(eventDate(selected))}</dd><dt>UK time</dt><dd>{eventTime(selected)}</dd>
         {selected.timeVerified === false && <><dt>Time verification</dt><dd>Date only — no verified appointment times. Teaching conflict checks are incomplete.</dd></>}
-        <dt>Status</dt><dd>{selected.status.replaceAll('_', ' ')}{selected.type !== 'teaching' && ' — not booked'}</dd>
+        <dt>Status</dt><dd>{selected.status.replaceAll('_', ' ')}{selected.type !== 'teaching' && !selected.booked && ' — not booked'}</dd>
+        {selected.month && <><dt>Coaching month</dt><dd>{selected.month}</dd></>}
+        {selected.participants && <><dt>Required attendees</dt><dd>{selected.participants.join(', ')} — availability unverified</dd></>}
         {selected.moduleName && <><dt>Module</dt><dd>{selected.moduleName}</dd></>}
         {selected.cohortName && <><dt>Cohort</dt><dd>{selected.cohortName}</dd></>}
         {selected.groupName && <><dt>Group</dt><dd>{selected.groupName}</dd></>}

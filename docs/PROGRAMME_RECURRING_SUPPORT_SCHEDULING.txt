@@ -1,0 +1,212 @@
+Programme-based MCM and recurring Progress Review scheduling
+Implemented 8 December 2026
+
+Scope and resulting behaviour
+
+This phase extends personal_calendar. It does not integrate Microsoft Graph,
+assign coaches/tutors, create calendar bookings or send invitations. Scheduling
+eligibility is based on academic boundaries and known learner commitments only.
+Every new meeting remains an unverified provisional preference.
+
+Rules are selected from Assessment.selected_programme, after programme selection
+has been confirmed. The read-only academic projection now exposes that stable
+ID as confirmedProgrammeId. Recommendations and display names are not used.
+
+ME_L4 / MM_L6:
+- MCM: final seven calendar days, calculated for each actual month length.
+- Select one calendar day and UK time for all future required coaching months.
+- Nonexistent days are not clamped or moved. Days incompatible with any month
+  or the learning boundary are disabled.
+- PR: original eligible weekdays retained (the previous calendar permitted all
+  seven weekdays); the learner now chooses one weekday and preferred time.
+
+PCP_L6 / APM_L4:
+- MCM: Tuesday/Wednesday/Thursday during the final seven days of the coaching
+  month or first seven days of the next month; six recurring pattern choices.
+- Requirement coaching:2027-02 remains February's requirement even when its
+  actual preference is 3 March. Dates and stable requirement IDs stay separate.
+- PR: Tuesday/Wednesday/Thursday only, enforced on the backend.
+
+All programmes:
+- MCM is exactly 50 minutes, from the first actual selected module delivery month
+  through the official programme end. PR is exactly 50 minutes, two reviews per
+  applicable module, days 1-14 of delivery months two and four.
+- Actual delivery dates and existing academic decisions determine requirements.
+  Contingent reviews, alternative delivery identities and academic boundaries
+  are unchanged. No module/cohort/RPL/Training Plan decision is made here.
+- The recurring engine evaluates meetings together, reserves distinct intervals,
+  checks known teaching and other saved/confirmed learner meetings, and chooses
+  eligible dates without changing the selected day/time. A constrained search
+  prevents a flexible review taking the only date another review can use.
+- If a complete plan is impossible, the affected requirements are listed. Any
+  alternate time requires an explicit per-requirement exception. Exceptions stay
+  on the selected weekday and are revalidated when calculated/saved.
+- Missing teaching times retain the existing incomplete-validation warning.
+  Unobserved times are never invented. The existing provisional preference
+  time range is not represented as coach working hours or live availability.
+- Participants are separate role requirements: MCM learner + Skills Coach; PR
+  learner + Skills Coach + Manager. Assignment, availability and acceptance are
+  expressly pending, and saving requires neither a coach nor Graph access.
+
+Storage and API
+
+No database model changes or migration are needed. The existing LearningCalendar
+academic_snapshot JSON stores _recurringPreferences with independent coaching
+and progress specifications: key, time, exceptions keyed by requirement ID.
+Individual generated preferences continue using the existing preference JSON
+and LearningCalendarRevision history, with actual dates/start/end and stable
+requirement IDs. UK wall times become explicit Europe/London offset timestamps.
+
+The existing calendar endpoint adds preview_recurring and save_recurring actions.
+Preview calculates without writing. Save recalculates eligibility on the backend,
+checks revision/context, rejects incomplete plans, and persists atomically using
+the existing service and history. No academic endpoint is written.
+
+Legacy individual preferences are not used to infer a recurrence. The previous
+save action remains compatible for pre-adoption clients, with the new academic
+windows enforced. Once recurrence is adopted it must be updated through the
+recurring action. Confirmed/external-event preferences are protected in both
+save paths and reconciliation, including mutual conflict checks.
+
+Existing valid preferences remain at their saved dates/times. Invalid entries
+are marked for review, without silently moving them or discarding history.
+New academic requirements may inherit an already approved recurring preference
+when they fit; unaffected meetings remain reserved. Changed invalid meetings
+require explicit learner review. Existing schedule-update notifications include
+programme-rule changes and retain acknowledgement behaviour.
+
+The existing Personal Learning Calendar consumes saved dates and keeps teaching
+purple, MCM blue and PR gold. Month/week navigation and filters are retained.
+Cross-month coaching identity and required participant roles appear in details.
+Existing confirmed entries are distinguished from unbooked preferences.
+Module Timeline code and source teaching-session data were not changed.
+
+Boundary behaviour to expect
+
+A next-month pattern is ineligible if the final required coaching month's date
+would be after the official programme end. If every pattern fails, the learner
+must request review of the scheduling boundaries, rather than extend the period
+or silently move that meeting. Marketing days 22-24 can be ineligible when the
+required period includes 31-day months. This is the requested every-occurrence
+validation, not a fallback to the old day-20 window.
+
+Verification
+
+Backend: 132 passing tests using isolated in-memory SQLite with external network
+connections blocked. Includes 71 personal_calendar tests (16 new recurring tests and 5 duration-correction tests),
+delivery-session, Your Modules proposal, approved-plan and wizard-progress checks.
+Coverage includes all four programmes, leap February, month/year boundaries,
+cross-month requirement identity, programme end, first selected delivery, actual
+review windows, weekday restrictions, overlapping reviews, teaching conflicts,
+explicit exceptions, DST, missing times, persistence, old history, confirmed
+meetings, programme changes and existing academic reconciliation.
+
+Frontend: 149 passing tests in 9 focused suites: calendar (15), programme change,
+pathway navigation, cohort pathways, Your Modules navigation, wizard progress,
+BoardPage, Functional Skills exemption and Initial Assessments. Calendar tests
+were rerun successfully after the final effect dependency update.
+
+TypeScript: npm run type-check passed.
+Production build: npm run build passed; existing Vite plugin timing warning only.
+Targeted ESLint: no errors. Two existing PersonalLearningCalendar effect warnings
+remain; the new SupportPreferences dependency warning was addressed.
+
+Broader backend limitations, reproduced against exported committed HEAD:
+- 48 pathway/cohort-pathway tests fail in setup because their confirmed-programme
+  fixtures lack a unique active catalogue mapping. The current working tree
+  produces the same 48 setup errors. The passing 132-test set is reported
+  separately, not as a fully green wider suite.
+- The Safe Programme Change runner fails while creating SQLite protection
+  fixtures, with OperationalError near '.'. This also occurs in committed HEAD
+  before any test runs. No production academic code or unrelated test fixtures
+  were changed to hide either problem.
+
+Browser: all four programmes passed actual UI calculation, save, reload,
+known teaching conflict selecting the second Tuesday, persisted calendar events,
+month/week views and programme-specific selectors. No browser JavaScript errors.
+Thirteen screenshots include desktop and mobile. Sources at the academic and
+teaching boundaries are explicitly synthetic. Real build/preview/save services
+and isolated SQLite persist preferences; this is not a live learner test.
+
+Reproduce browser checks:
+  backend/.venv/Scripts/python.exe tools/verify_recurring_calendar_server.py
+  (frontend) npm run dev -- --host 127.0.0.1 --port 3011 --strictPort
+  node tools/verify_recurring_calendar_browser.mjs
+
+Evidence: private/recurring-calendar-verification/browser-results.json and PNGs:
+  ME_L4-mcm.png / MM_L6-mcm.png
+  PCP_L6-mcm.png / APM_L4-mcm.png
+  PCP_L6-recurring-pr.png (plus all other programmes)
+  PCP_L6-calendar.png (plus all other programmes)
+  APM_L4-mobile.png
+
+Modified/new files
+
+backend/personal_calendar/academic.py
+backend/personal_calendar/notifications.py
+backend/personal_calendar/requirements.py
+backend/personal_calendar/policy.py
+backend/personal_calendar/scheduling.py
+backend/personal_calendar/service.py
+backend/personal_calendar/views.py
+backend/personal_calendar/recurring.py (new)
+backend/personal_calendar/tests.py
+backend/personal_calendar/test_recurring.py (new)
+backend/personal_calendar/test_duration.py (new)
+frontend/src/features/personal-calendar/LearningCalendarGrid.tsx
+frontend/src/features/personal-calendar/PersonalLearningCalendar.tsx
+frontend/src/features/personal-calendar/SupportPreferences.tsx
+frontend/src/features/personal-calendar/api.ts
+frontend/src/features/personal-calendar/types.ts
+frontend/src/features/personal-calendar/__tests__/calendar.test.tsx
+frontend/src/features/personal-calendar/__preview__/PreviewPage.tsx
+frontend/src/features/personal-calendar/__preview__/scenarios.json (regenerated synthetic data)
+tools/generate_calendar_preview.py
+tools/verify_recurring_calendar_browser.mjs (new)
+tools/verify_recurring_calendar_server.py (new)
+docs/PROGRAMME_RECURRING_SUPPORT_SCHEDULING.txt (this report)
+
+Activation and safeguards
+
+Deploy backend and frontend together. Existing personal_calendar 0001 storage is
+reused; no new migration or configuration publication is required. Existing
+learners with invalid older preferences must review them; no bulk live conversion
+was run. Actual learner verification was intentionally not performed because it
+would persist their scheduling preferences through the existing reconcile flow.
+
+No live Microsoft Graph calls, calendar events, Teams meetings or invitations.
+No .env/permission changes. No live database writes/migrations, LMS mutations,
+formal RPL workflow changes, assignment changes, Training Plan changes, cohort
+allocation changes, pathway/credits/KSB changes, document edits, commits or pushes.
+
+Duration correction - 8 December 2026
+
+Both MCM and PR now use exactly 50 minutes across all four programmes.
+SUPPORT_MEETING_MINUTES in personal_calendar/policy.py is the single duration
+authority. Both legacy duration keys and the new meeting_minutes API field derive
+from it; old deployment duration overrides cannot restore 30/60 minute meetings.
+The existing 30-minute interval between candidate START times is unchanged and
+is independent of meeting length. An 11:00 preference ends at 11:50.
+
+Requirements, recurrence generation, previews, backend validation and calendar
+events all consume this duration. Future unconfirmed saved intervals are projected
+to 50 minutes before mutual conflict checks. Known conflicts in the additional
+20 minutes of a former MCM cause an explicit review flag, without changing its
+date/time. Confirmed/external meetings and past records retain their original
+start/end values and durations. Earlier revision evidence is preserved. The
+existing notification explains the duration correction. No bulk live conversion
+was run; existing calendar reconciliation persists eligible provisional updates.
+
+The UI reads durations from the API and shows a historical/confirmed row's actual
+original duration. Synthetic preview data and all four programmes' browser
+screenshots were regenerated. Browser assertions check every new saved/previewed
+MCM and PR and each support calendar event is exactly 50 minutes.
+
+Five new backend tests cover central configuration, all four programmes, the
+11:00-11:50 interval, end-boundary adjacency, tail teaching conflicts, mutual
+meeting conflicts, confirmed meetings outside current requirements, reload
+persistence and original history protection. A frontend regression verifies
+50-minute provisional displays alongside an unchanged older confirmed meeting.
+
+No migrations, live data changes, Graph calls, assignment changes, real bookings,
+Teams meetings, invitations, commits or pushes were introduced by the correction.

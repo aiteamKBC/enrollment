@@ -3,13 +3,15 @@ import { CalendarContent } from '../PersonalLearningCalendar';
 import { EnrolmentHero } from '@/features/learner-enrolment/EnrolmentVisuals';
 import { ModuleTimeline } from '@/features/programme-suitability/your-modules/ModuleTimeline';
 import type { YourModulesData } from '@/features/programme-suitability/your-modules/model';
-import type { CalendarData } from '../types';
+import type { CalendarData, RecurringPreview } from '../types';
 
 export default function PreviewPage() {
   const [scenarios, setScenarios] = useState<Record<string, CalendarData>>();
   const [key, setKey] = useState('provisional');
   const [saved, setSaved] = useState('');
-  useEffect(() => { void fetch(new URL('./scenarios.json', import.meta.url)).then(response => response.json()).then(setScenarios); }, []);
+  const recurringVerification = new URLSearchParams(window.location.search).has('recurring');
+  useEffect(() => { void fetch(recurringVerification ? '/__calendar-verification/scenarios' : new URL('./scenarios.json', import.meta.url))
+    .then(response => response.json()).then(value => { setScenarios(value); if (recurringVerification) setKey('ME_L4'); }); }, [recurringVerification]);
   if (!scenarios) return <p>Loading synthetic calendar preview…</p>;
   const data = scenarios[key];
   const academic = data.academic;
@@ -37,8 +39,17 @@ export default function PreviewPage() {
           <table style={{ width: '100%', marginTop: 16, textAlign: 'left' }}><thead><tr><th>Academic module</th><th>Delivery dates</th></tr></thead>
             <tbody>{modules.map((module, i) => <tr key={module.id} style={{ borderTop: '1px solid #eee3fb' }}><td style={{ padding: 12 }}>{module.name}</td><td>{academic.deliveries![i].start} – {academic.deliveries![i].end}</td></tr>)}</tbody></table>
           <ModuleTimeline data={timeline} modules={modules} results={new Map(modules.map(m => [m.id, 'none']))} />
-          <CalendarContent key={key} data={data} onSave={async draft => { setSaved('Synthetic preferences saved in preview memory only.');
-            setScenarios(current => ({ ...current!, [key]: { ...data, ...draft, revision: data.revision + 1 } })); }} />
+          <CalendarContent key={key} data={data} onPreview={recurringVerification ? async (recurring, revision, contextKey) => {
+            const response = await fetch(`/__calendar-verification/preview/${key}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({recurring,revision,contextKey}) });
+            const value = await response.json(); if (!response.ok) throw new Error(value.error); return value as RecurringPreview;
+          } : undefined} onSave={async (draft, revision, contextKey) => {
+            if (recurringVerification) {
+              const response = await fetch(`/__calendar-verification/save/${key}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({recurring:draft.recurring,revision,contextKey}) });
+              const value = await response.json(); if (!response.ok) throw new Error(value.error);
+              setScenarios(current => ({ ...current!, [key]: value }));
+            } else setScenarios(current => ({ ...current!, [key]: { ...data, ...draft, revision: data.revision + 1 } }));
+            setSaved('Synthetic preferences saved in preview memory only.');
+          }} />
           {saved && <p role="status">{saved}</p>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 24 }}><button type="button">Back</button><button type="button">Next</button></div>
         </section>

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCalendar, reconcileCalendar, savePreferences, syncSessions, acknowledgeCalendarUpdate } from './api';
+import { getCalendar, reconcileCalendar, savePreferences, syncSessions, acknowledgeCalendarUpdate, previewRecurring } from './api';
 import { LearningCalendarGrid } from './LearningCalendarGrid';
 import { SupportPreferences } from './SupportPreferences';
 import type { CalendarData } from './types';
 import './personalCalendar.css';
 
-export function CalendarContent({ data, readOnly = false, busy = false, error = '', onSave, onAcknowledge }: {
+export function CalendarContent({ data, readOnly = false, busy = false, error = '', onSave, onPreview, onAcknowledge }: {
   data: CalendarData; readOnly?: boolean; busy?: boolean; error?: string;
   onSave: Parameters<typeof SupportPreferences>[0]['onSave'];
+  onPreview?: Parameters<typeof SupportPreferences>[0]['onPreview'];
   onAcknowledge?: () => Promise<void>;
 }) {
   if (data.status !== 'ready') return <section className="plc-notice" aria-label="Personal Learning Calendar"><h3>Your Personal Learning Calendar</h3>
@@ -24,7 +25,7 @@ export function CalendarContent({ data, readOnly = false, busy = false, error = 
     {data.issues.length > 0 && <details className="plc-notice"><summary>Schedule information and pending checks ({data.issues.length})</summary>
       <ul>{data.issues.map((issue, i) => <li key={`${issue.code}-${i}`}>{issue.message}</li>)}</ul></details>}
     {data.academic.period && <LearningCalendarGrid events={data.events} period={data.coachingPeriod ?? data.academic.period} />}
-    <SupportPreferences data={data} readOnly={readOnly} busy={busy} onSave={onSave} onAcknowledge={onAcknowledge} error={error} />
+    <SupportPreferences data={data} readOnly={readOnly} busy={busy} onSave={onSave} onPreview={onPreview} onAcknowledge={onAcknowledge} error={error} />
   </div>;
 }
 
@@ -74,7 +75,8 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
         finally { setBusy(false); }
       }}>Refresh actual teaching sessions</button>
     </div>}
-    <CalendarContent data={data} readOnly={readOnly || paused} busy={busy} error={error} onAcknowledge={async () => {
+    <CalendarContent data={data} readOnly={readOnly || paused} busy={busy} error={error}
+      onPreview={(recurring, revision, contextKey) => previewRecurring(kind, learnerId, recurring, revision, contextKey)} onAcknowledge={async () => {
       ++sequence.current; setBusy(true); setError('');
       try { setData(await acknowledgeCalendarUpdate(kind, learnerId, data)); }
       catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not mark the update as reviewed.'); }

@@ -1,61 +1,95 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { CalendarData, PreferenceDraft, Requirement } from './types';
-import { longDate } from './dates';
+import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview, RecurringSpec } from './types';
+import { longDate, ukTime } from './dates';
 
-const draftFrom = (data: CalendarData): PreferenceDraft => ({ monthlyDay: data.monthlyDay, monthlyTime: data.monthlyTime,
-  preferences: Object.fromEntries(Object.entries(data.preferences).filter(([, value]) => !['superseded', 'historical'].includes(value.status ?? '')).map(([id, value]) => [id, { date: value.date, time: value.time }])) });
-export function SupportPreferences({ data, readOnly, busy, onSave, onAcknowledge, error }: {
+export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, onAcknowledge, error }: {
   data: CalendarData; readOnly: boolean; busy: boolean; error: string;
   onSave: (draft: PreferenceDraft, revision: number, contextKey: string) => Promise<void>;
+  onPreview?: (recurring: RecurringPreferences, revision: number, contextKey: string) => Promise<RecurringPreview>;
   onAcknowledge?: () => Promise<void>;
 }) {
   const id = useId();
   const support = useRef<HTMLElement>(null);
-  const [draft, setDraft] = useState(() => draftFrom(data));
+  const requestNumber = useRef(0);
+  const [recurring, setRecurring] = useState<RecurringPreferences>(() => data.recurringPreferences ?? {});
   const [base, setBase] = useState({ revision: data.revision, contextKey: data.contextKey });
   const [dirty, setDirty] = useState(false);
   const [outstandingOnly, setOutstandingOnly] = useState(false);
+  const [preview, setPreview] = useState<RecurringPreview>();
+  const [calculating, setCalculating] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const [saved, setSaved] = useState(false);
   const stale = base.contextKey !== data.contextKey || base.revision !== data.revision;
   useEffect(() => {
-    if (!dirty) { setDraft(draftFrom(data)); setBase({ revision: data.revision, contextKey: data.contextKey }); }
-  }, [data.revision, data.contextKey, dirty]);
+    ++requestNumber.current; setCalculating(false); setPreview(undefined);
+    if (!dirty) { setRecurring(data.recurringPreferences ?? {}); setBase({ revision: data.revision, contextKey: data.contextKey }); }
+  }, [data.revision, data.contextKey, data.recurringPreferences, dirty]);
   const monthly = data.requirements.filter(item => item.type === 'coaching');
   const reviews = data.requirements.filter(item => item.type === 'progress');
-  const selectedDay = data.monthlyDays.find(day => day.day === draft.monthlyDay);
-  function recurring(day: number | null, clock: string) {
-    setDraft(current => {
-      const preferences = { ...current.preferences };
-      for (const item of monthly) {
-        const date = item.dates.find(date => Number(date.slice(-2)) === day) ?? '';
-        const available = item.options[date] ?? [];
-        preferences[item.id] = { date, time: available.some(slot => slot.time === clock) ? clock : '' };
-      }
-      return { monthlyDay: day, monthlyTime: clock, preferences };
-    }); setDirty(true);
-  }
-  function choose(item: Requirement, field: 'date' | 'time', value: string) {
-    setDraft(current => {
-      const previous = current.preferences[item.id] ?? { date: item.type === 'coaching'
-        ? item.dates.find(day => Number(day.slice(-2)) === current.monthlyDay) ?? '' : '', time: '' };
-      const preference = { ...previous, [field]: value };
-      if (field === 'date' && !item.options[value]?.some(option => option.time === preference.time)) preference.time = '';
-      return { ...current, preferences: { ...current.preferences, [item.id]: preference } };
-    }); setDirty(true);
-  }
-  const timeSelect = (item: Requirement, date: string, label: string) => <label className="plc-label">{label}<select value={draft.preferences[item.id]?.time ?? ''}
-    disabled={!date || !item.options[date]?.length} onChange={event => choose(item, 'time', event.target.value)}>
-    <option value="">Choose time</option>{(item.options[date] ?? []).map(slot => <option key={slot.time} value={slot.time}>{slot.time} UK — {slot.verified ? 'verified in preview' : 'unverified'}{!slot.compatibleWithOriginal && ' · may need adjustment after RPL'}</option>)}
-  </select></label>;
-  const exceptions = monthly.filter(item => {
-    const date = item.dates.find(date => Number(date.slice(-2)) === draft.monthlyDay) ?? '';
-    return draft.monthlyTime && date && !item.options[date]?.some(slot => slot.time === draft.monthlyTime);
-  });
   const notice = data.scheduleNotification;
+  const category = data.schedulingRules?.category;
   const visibleReviews = reviews.filter(item => !outstandingOnly || data.pendingRequirementIds.includes(item.id));
+  function update(kind: 'coaching' | 'progress', changes: Partial<RecurringSpec>) {
+    ++requestNumber.current; setCalculating(false);
+    setRecurring(current => ({ ...current, [kind]: { key: '', time: '', exceptions: {}, ...current[kind], ...changes } }));
+    setPreview(undefined); setDirty(true); setSaved(false); setLocalError('');
+  }
+  const selected = Object.fromEntries(Object.entries(recurring).filter(([, spec]) => spec?.key && spec.time)) as RecurringPreferences;
+  const incomplete = Object.values(recurring).some(spec => spec && (!spec.key || !spec.time));
+  async function calculate() {
+    if (!onPreview) return;
+    const seq = ++requestNumber.current;
+    setCalculating(true); setLocalError('');
+    try { const result = await onPreview(selected, base.revision, base.contextKey); if (seq === requestNumber.current) setPreview(result); }
+    catch (reason) { if (seq === requestNumber.current) setLocalError(reason instanceof Error ? reason.message : 'Could not calculate the recurring schedule.'); }
+    finally { if (seq === requestNumber.current) setCalculating(false); }
+  }
+  function controls(kind: 'coaching' | 'progress') {
+    const spec = recurring[kind];
+    const choices = data.recurringOptions?.[kind] ?? [];
+    const chosen = choices.find(option => option.key === spec?.key);
+    const label = kind === 'progress' ? 'Preferred review weekday' : category === 'project' ? 'Preferred recurring weekday pattern' : 'Preferred recurring day';
+    return <div className="plc-two-columns">
+      <label className="plc-label">{label}<select value={spec?.key ?? ''} onChange={event => update(kind, { key: event.target.value, exceptions: {} })}>
+        <option value="">Choose {kind === 'progress' ? 'weekday' : 'day pattern'}</option>
+        {spec?.key && !chosen && <option value={spec.key}>Previous preference - review required</option>}
+        {choices.map(option => <option key={option.key} value={option.key} disabled={option.disabled}>{option.label}{option.disabled ? ' - not eligible for every meeting' : ' - provisional'}</option>)}
+      </select></label>
+      <label className="plc-label">{kind === 'progress' ? 'Preferred review time (UK)' : 'Preferred MCM time (UK)'}<select value={spec?.time ?? ''} disabled={!chosen || chosen.disabled}
+        onChange={event => update(kind, { time: event.target.value, exceptions: {} })}>
+        <option value="">Choose time</option>{spec?.time && !chosen?.times.some(t => t.time === spec.time) && <option value={spec.time}>{spec.time} - previous preference</option>}
+        {chosen?.times.filter(t => t.coverage > 0).map(t => <option key={t.time} value={t.time}>{t.time} UK - {t.coverage}/{t.total} windows eligible - unverified</option>)}
+      </select></label>
+    </div>;
+  }
+  function entries(kind: 'coaching' | 'progress') {
+    return (kind === 'coaching' ? monthly : visibleReviews).map(item => {
+      const pref = preview?.preferences[item.id] ?? data.preferences[item.id];
+      const issue = preview?.issues.find(i => i.id === item.id);
+      const minutes = pref?.start && pref.end ? Math.round((Date.parse(pref.end) - Date.parse(pref.start)) / 60000) : item.minutes;
+      return <div key={item.id} data-requirement-id={item.id} className={`plc-review-row ${issue || pref?.status === 'needs_rescheduling' ? 'plc-needs-attention' : ''}`}>
+        <strong>{item.title}</strong>
+        {item.month && <p>Coaching month: {item.month}</p>}
+        {item.windowStart && item.windowEnd && <p>Review window: {longDate(item.windowStart)} - {longDate(item.windowEnd)}</p>}
+        <p>{pref?.date ? longDate(pref.date) : 'Date pending'} - {pref?.time || 'Time pending'}{pref?.end ? `-${ukTime(pref.end)}` : ''} UK - {minutes} minutes</p>
+        <p>{pref?.status === 'confirmed' || pref?.externalEventId ? 'Existing confirmed meeting - unchanged.' : pref?.status === 'historical' ? 'Historical preference - unchanged.' : pref?.status === 'needs_rescheduling' ? 'Previous preference needs review; its history is retained.' : preview?.preferences[item.id] ? 'Eligible provisional preference - not saved or booked.' : 'Unverified preference - not booked.'}</p>
+        {item.equivalencePending && <p>Provisional review - academic equivalence pending assessor review. Not booked.</p>}
+        {!preview && pref && pref.status !== 'needs_rescheduling' && <p>Saved preference retained.</p>}
+        {recurring[kind]?.exceptions[item.id] && <p>Explicit time exception: {recurring[kind]!.exceptions[item.id]} UK</p>}
+        {issue && <div className="plc-exception"><p role="alert">{issue.reason}</p>
+          {issue.alternativeTimes.length > 0 ? <label className="plc-label">{item.title}: approve an alternative time on the same weekday<select
+            value={recurring[kind]?.exceptions[item.id] ?? ''} onChange={event => update(kind, { exceptions: { ...recurring[kind]?.exceptions, [item.id]: event.target.value } })}>
+            <option value="">Choose an explicit time exception</option>{issue.alternativeTimes.map(clock => <option key={clock} value={clock}>{clock} UK - unverified</option>)}
+          </select></label> : <p>Choose a different recurring preference or ask the enrolment team to review the scheduling boundaries.</p>}
+        </div>}
+      </div>;
+    });
+  }
   return <section ref={support} className="plc-support" aria-label="Schedule your support meetings">
     <h3>Schedule your support meetings</h3>
-    <p className="plc-notice">Live calendar availability is not connected. You can save unverified preferences; no calendar slots, bookings, invitations or Teams links are created.</p>
+    <p className="plc-notice">Live calendar availability is not connected. You can save unverified preferences; no calendar slots, bookings, invitations or Teams links are created. Coach and Manager availability has not been verified.</p>
     {data.scheduleUpdated && <div className="plc-update" role="status" aria-label="Learning schedule update"><strong>Your learning schedule has been updated</strong>
+      {notice?.durationChanged && <p>MCM and Progress Review preferences now use {data.policy?.meeting_minutes} minutes. Future provisional times have been rechecked; historical records and confirmed meetings are unchanged. Review any affected preferences below.</p>}
       <p>{data.academic.status === 'approved' ? 'The calendar reflects the final assignments applied by the existing academic workflow.' : 'Your proposed delivery schedule has changed. Academic approval is still pending.'}</p>
       {notice?.changedModules.map(module => <p key={module.moduleId}>{module.name}: {module.kind === 'restored' ? 'added or restored' : module.kind === 'removed' ? 'removed from this schedule' : 'delivery changed'}</p>)}
       <p>Additional reviews: {notice?.additionalReviews.length ?? 0} · Appointments requiring rescheduling: {notice?.rescheduling.length ?? data.changeSummary.affected.length} · Preserved preferences: {data.changeSummary.preserved.length}</p>
@@ -77,44 +111,26 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onAcknowledge
       {!readOnly && onAcknowledge && <button type="button" disabled={busy || dirty || stale} onClick={() => void onAcknowledge()}>Mark update reviewed</button>}
     </div>}
     {stale && dirty && <div role="alert" className="plc-notice">The schedule changed while you were editing. Your draft is retained.
-      <button type="button" onClick={() => { setDirty(false); setDraft(draftFrom(data)); setBase({ revision: data.revision, contextKey: data.contextKey }); }}>Reload latest schedule</button>
+      <button type="button" onClick={() => { setDirty(false); setRecurring(data.recurringPreferences ?? {}); setBase({ revision: data.revision, contextKey: data.contextKey }); setPreview(undefined); }}>Reload latest schedule</button>
     </div>}
-    <fieldset disabled={busy || readOnly} className="plc-support-fields">
+    {!!data.recurringIssues?.length && <div className="plc-notice">Your recurring schedule needs review.<ul>{data.recurringIssues.map(issue => <li key={issue.id}>{issue.title}: {issue.reason}</li>)}</ul></div>}
+    {Object.keys(data.preferences).length > 0 && !Object.keys(data.recurringPreferences ?? {}).length && <p className="plc-notice">Your individually saved preferences are retained. Choose a recurring schedule to adopt the new rules; no day or time has been inferred from your history.</p>}
+    <fieldset disabled={busy || readOnly || calculating} className="plc-support-fields">
       <section className="plc-card plc-coaching-card"><h4>Monthly Coaching Meetings</h4>
-        <p>{monthly.length} applicable future months · provisional duration {monthly[0]?.minutes ?? data.policy?.coaching_minutes ?? 30} minutes</p>
-        <div className="plc-two-columns">
-          <label className="plc-label">Day of each month<select value={draft.monthlyDay ?? ''} onChange={event => recurring(event.target.value ? Number(event.target.value) : null, draft.monthlyTime)}>
-            <option value="">Choose day</option>{data.monthlyDays.map(day => <option key={day.day} value={day.day} disabled={day.disabled}>
-              Day {day.day} — {day.disabled ? 'unavailable' : day.status === 'green' ? 'common verified time' : day.status === 'amber' ? 'different verified times' : 'unverified'}
-            </option>)}
-          </select></label>
-          <label className="plc-label">Preferred time (UK)<select value={draft.monthlyTime} disabled={!selectedDay || selectedDay.disabled} onChange={event => recurring(draft.monthlyDay, event.target.value)}>
-            <option value="">Choose time</option>{selectedDay?.times.filter(time => time.coverage > 0).map(time => <option value={time.time} key={time.time}>
-              {time.time} — {time.coverage} of {selectedDay.months} months compatible · unverified{!time.compatibleWithBoth && ' · may need adjustment after RPL'}
-            </option>)}
-          </select></label>
-        </div>
-        {exceptions.map(item => <div className="plc-exception" key={item.id}>{timeSelect(item, draft.preferences[item.id]?.date || item.dates.find(day => Number(day.slice(-2)) === draft.monthlyDay) || '', `${item.month}: choose an alternative time`)}</div>)}
+        <p>{monthly.length} applicable future months · provisional duration {data.policy?.meeting_minutes ?? monthly[0]?.minutes ?? data.policy?.coaching_minutes} minutes</p>
+        <p>{category === 'project' ? 'Tuesday, Wednesday or Thursday in the final seven days of the coaching month or the first seven days of the next month. The original coaching month is retained.' : 'Choose one calendar day in the final seven days of every month. Shorter months and the programme end date may make a day ineligible; dates are never moved automatically.'}</p>
+        <p>Required attendees: Learner and Skills Coach. Assignment and availability are pending.</p>
+        {controls('coaching')}
         {!monthly.length && <p>No future monthly meeting requirements are available in the authoritative learning period.</p>}
-        <details><summary>Preview all monthly preferences</summary><ul>{monthly.map(item => <li key={item.id}>{item.month}: {draft.preferences[item.id]?.date || 'Date pending'} · {draft.preferences[item.id]?.time || 'Time pending'} UK</li>)}</ul></details>
+        <details open={!!preview}><summary>Preview all monthly preferences</summary>{entries('coaching')}</details>
       </section>
-      <section className="plc-card plc-progress-card" id={`${id}-reviews`}><h4>Progress Reviews</h4>
+      <section className="plc-card plc-progress-card" id={`${id}-reviews`}><h4>Your Progress Review Schedule</h4>
         <p role="status">{reviews.length} {data.academic.status === 'approved' ? 'required' : 'provisional'} Progress Reviews · Showing {visibleReviews.length} of {reviews.length}</p>
         <p>Days 1–14 of module months 2 and 4, within the actual delivery and learning period. Meeting preferences remain unverified.</p>
+        <p>Required attendees: Learner, Skills Coach and Manager. Manager availability and acceptance are unverified.</p>
+        {controls('progress')}
         <label className="plc-inline"><input type="checkbox" checked={outstandingOnly} onChange={event => setOutstandingOnly(event.target.checked)} />Show outstanding preferences only</label>
-        {visibleReviews.map(item => {
-          const date = draft.preferences[item.id]?.date ?? '';
-          return <div key={item.id} data-requirement-id={item.id} className={`plc-review-row ${data.pendingRequirementIds.includes(item.id) ? 'plc-needs-attention' : ''}`}>
-            <div><strong>{item.title}</strong><p>{item.minutes} minutes · {item.organiser?.name || item.organiser?.email || 'Organiser pending'}{item.template?.name && ` · ${item.template.name}`}</p></div>
-            {item.windowStart && item.windowEnd && <p>Review window: {longDate(item.windowStart)} – {longDate(item.windowEnd)}</p>}
-            <p>{item.equivalencePending ? 'Provisional review — academic equivalence pending assessor review. Not booked.' : data.academic.status !== 'approved' ? 'Provisional review — academic decision pending. Not booked.' : 'Unverified preference — not booked.'}</p>
-            {!data.pendingRequirementIds.includes(item.id) && <p>Saved preference retained.</p>}
-            <div className="plc-two-columns"><label className="plc-label">Date for {item.title}<select value={date} onChange={event => choose(item, 'date', event.target.value)}>
-              <option value="">Choose date</option>{item.dates.map(day => <option key={day} value={day} disabled={!item.options[day]?.length}>{longDate(day)}</option>)}
-            </select></label>{timeSelect(item, date, `Time for ${item.title} (UK)`)}</div>
-            {!item.dates.length && <p>There is no valid future review window. Staff review is required.</p>}
-          </div>;
-        })}
+        {entries('progress')}
         {outstandingOnly && !visibleReviews.length && <p>No outstanding Progress Review preferences. Clear the filter to see your saved reviews.</p>}
         {data.contingentRequirements.length > 0 && <details><summary>Contingent reviews for provisionally omitted modules ({data.contingentRequirements.length})</summary>
           <p>These are not mandatory preferences in the proposed schedule. The existing academic workflow decides whether the modules remain required.</p>
@@ -122,11 +138,16 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onAcknowledge
         </details>}
       </section>
     </fieldset>
-    {error && <p role="alert" className="plc-error">{error}</p>}
-    {!readOnly && <button type="button" className="plc-primary" disabled={busy || !dirty || stale} onClick={() => {
-      const preferences = Object.fromEntries(Object.entries(draft.preferences).filter(([, value]) => value.date && value.time));
-      void onSave({ ...draft, preferences }, base.revision, base.contextKey).then(() => setDirty(false)).catch(() => {});
-    }}>{busy ? 'Saving preferences…' : 'Save meeting preferences'}</button>}
+    {(error || localError) && <p role="alert" className="plc-error">{error || localError}</p>}
+    {!readOnly && <div className="plc-controls">
+      <button type="button" disabled={busy || calculating || stale || incomplete || !Object.keys(selected).length || !onPreview} onClick={() => void calculate()}>{calculating ? 'Calculating...' : 'Calculate recurring schedule'}</button>
+      <button type="button" className="plc-primary" disabled={busy || calculating || !dirty || stale || !preview?.complete} onClick={() => {
+        void onSave({ monthlyDay: data.monthlyDay, monthlyTime: data.monthlyTime, preferences: {}, recurring: selected }, base.revision, base.contextKey)
+          .then(() => { setDirty(false); setSaved(true); setPreview(undefined); }).catch(() => {});
+      }}>{busy ? 'Saving preferences...' : 'Save meeting preferences'}</button>
+    </div>}
+    {saved && <p role="status">Your preferred meeting schedule has been saved. Coach availability has not yet been verified.</p>}
+    {preview && !preview.complete && <p role="alert">A complete eligible schedule could not be calculated. Review the affected meetings and explicitly select exceptions or change the recurring preference.</p>}
     <p>{data.pendingRequirementIds.length} support preferences pending. Unverified meeting preferences never block the enrolment wizard.</p>
   </section>;
 }
