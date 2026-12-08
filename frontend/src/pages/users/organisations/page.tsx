@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Building2, Download, Pencil } from 'lucide-react';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { AppIcon } from '@/components/feature/AppIcon';
@@ -12,6 +12,7 @@ import './organisations.css';
 
 type Filters = {
   type: string;
+  search: string;
   postcode: string;
   cityTown: string;
   status: string;
@@ -20,10 +21,10 @@ type Filters = {
   includeMerged: boolean;
 };
 const EMPTY_FILTERS: Filters = {
-  type: '', postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
+  type: '', search: '', postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
 };
 const sameFilters = (left: Filters, right: Filters) =>
-  left.type === right.type && left.postcode === right.postcode
+  left.type === right.type && left.search === right.search && left.postcode === right.postcode
   && left.cityTown === right.cityTown && left.status === right.status
   && left.contactName === right.contactName && left.contactEmail === right.contactEmail
   && left.includeMerged === right.includeMerged;
@@ -32,9 +33,6 @@ export default function OrganisationsPage() {
   const { error: showError } = useToast();
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  const [nameSearch, setNameSearch] = useState('');
-  const [searchedName, setSearchedName] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
   const [result, setResult] = useState<OrganisationPage | null>(null);
@@ -43,22 +41,11 @@ export default function OrganisationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<'create' | OrganisationRow | null>(null);
 
-  // Search the full paged directory, not just the currently loaded page.
-  // A short debounce avoids a request for every keystroke.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setPage(1);
-      setSearchedName(nameSearch.trim());
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, [nameSearch]);
-
   useEffect(() => {
     let current = true;
     setLoading(true);
     setError(null);
     listOrganisations({
-      search: searchedName,
       ...applied,
       page,
     }).then((data) => {
@@ -75,12 +62,13 @@ export default function OrganisationsPage() {
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [applied, searchedName, page, reload]);
+  }, [applied, page, reload]);
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const next = {
       ...draft,
+      search: draft.search.trim(),
       postcode: draft.postcode.trim(),
       cityTown: draft.cityTown.trim(),
       contactName: draft.contactName.trim(),
@@ -100,8 +88,6 @@ export default function OrganisationsPage() {
 
   const afterSave = () => {
     if (editor === 'create') {
-      setNameSearch('');
-      setSearchedName('');
       setDraft(EMPTY_FILTERS);
       setApplied(EMPTY_FILTERS);
       setPage(1);
@@ -112,7 +98,7 @@ export default function OrganisationsPage() {
   const downloadExport = async () => {
     setExporting(true);
     try {
-      const workbook = await exportOrganisations({ search: searchedName, ...applied });
+      const workbook = await exportOrganisations(applied);
       const url = URL.createObjectURL(workbook);
       const link = document.createElement('a');
       link.href = url;
@@ -164,10 +150,14 @@ export default function OrganisationsPage() {
             <span className="od-panel-icon" aria-hidden="true"><AppIcon className="ri-filter-3-line" /></span>
             <div>
               <h2 id="organisations-filters-title">Filter organisations</h2>
-              <p>Narrow the list by type, status, location, or contact details.</p>
+              <p>Narrow the list by name, type, status, location, or contact details.</p>
             </div>
           </div>
           <div className="od-filter-fields grid sm:grid-cols-2 lg:grid-cols-4">
+            <label className="od-field">
+              Organisation name
+              <input className={`${inputClass} od-input`} type="search" value={draft.search} onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))} placeholder="Search organisation names…" />
+            </label>
             <label className="od-field">
               <span id="organisations-type-label">Type</span>
               <select aria-labelledby="organisations-type-label" className={`${inputClass} od-input`} value={draft.type} onChange={(event) => setDraft((value) => ({ ...value, type: event.target.value }))}>
@@ -220,41 +210,15 @@ export default function OrganisationsPage() {
               <span className="od-panel-icon" aria-hidden="true"><Building2 size={19} strokeWidth={1.7} /></span>
               <h2 id="organisations-directory-title">Organisations ({result?.count ?? 0})</h2>
             </div>
-            <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-              <button
-                type="button"
-                className={`${btnSecondary} od-button od-button-secondary shrink-0 whitespace-nowrap`}
-                onClick={downloadExport}
-                disabled={exporting || loading || Boolean(error) || !result?.count || nameSearch.trim() !== searchedName}
-              >
-                <Download size={16} aria-hidden="true" />
-                {exporting ? 'Exporting…' : 'Export'}
-              </button>
-              <div role="search" aria-label="Organisation directory" className="relative min-w-0 flex-1 sm:w-80 sm:flex-none">
-                <label htmlFor="organisations-search" className="sr-only">Search organisation names</label>
-                <AppIcon className="od-search-icon ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  ref={searchInputRef}
-                  id="organisations-search"
-                  type="search"
-                  value={nameSearch}
-                  onChange={(event) => setNameSearch(event.target.value)}
-                  placeholder="Search organisation names..."
-                  aria-controls="organisations-directory-table"
-                  className={`${inputClass} od-input od-search-input [&::-webkit-search-cancel-button]:appearance-none`}
-                />
-                {nameSearch && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => { setNameSearch(''); searchInputRef.current?.focus(); }}
-                    className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-100 hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-400"
-                  >
-                    <AppIcon className="ri-close-line" />
-                  </button>
-                )}
-              </div>
-            </div>
+            <button
+              type="button"
+              className={`${btnSecondary} od-button od-button-secondary ml-auto shrink-0 whitespace-nowrap`}
+              onClick={downloadExport}
+              disabled={exporting || loading || Boolean(error) || !result?.count}
+            >
+              <Download size={16} aria-hidden="true" />
+              {exporting ? 'Exporting…' : 'Export'}
+            </button>
           </div>
           <DataPanel loading={loading} error={error} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none">
             {result?.results.length ? (
