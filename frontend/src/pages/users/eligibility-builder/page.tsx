@@ -268,7 +268,7 @@ export default function EligibilityBuilderPage() {
         {!loading && !loadError && layout && (
           <>
             <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-foreground-200 bg-background-50 p-4">
-              <div className="flex min-w-[16rem] flex-1 flex-col gap-1 text-[12px] font-medium text-foreground-700">
+              <div className="eb-version-control flex min-w-[16rem] flex-1 flex-col gap-1 text-[12px] font-medium text-foreground-700">
                 <span id="eligibility-copy-version-label">Copy from an earlier published version</span>
                 <SelectMenu
                   value={sourceVersion?.toString() ?? ''}
@@ -287,7 +287,7 @@ export default function EligibilityBuilderPage() {
               <button type="button" className={btnSecondary} disabled={sourceVersion === null || publishing || draftId !== null} onClick={copyVersion}>
                 <AppIcon className="ri-file-copy-line" />Copy to editor
               </button>
-              <p className="w-full text-[12px] text-foreground-500">
+              <p className="eb-version-note w-full text-[12px] text-foreground-500">
                 {draftId !== null
                   ? copiedFromVersion !== null
                     ? `Editing a saved draft copied from v${copiedFromVersion}. Archive the draft to return to the current published form before copying another version.`

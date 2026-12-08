@@ -143,16 +143,15 @@ function EmployerGroupPicker({
             <tr className="bg-background-100/60 border-b border-foreground-200/60">
               <th className="w-10 py-2 px-2" />
               <th className="text-left py-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-foreground-500">Name</th>
-              <th className="text-left py-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-foreground-500">Parent name</th>
-              <th className="text-left py-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-foreground-500">Group type</th>
+              <th className="text-left py-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-foreground-500">Type</th>
             </tr>
           </thead>
           <tbody>
             {loading && !selectedOnly && (
-              <tr><td colSpan={4} className="py-6 text-center text-foreground-400"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading organisations…</td></tr>
+              <tr><td colSpan={3} className="py-6 text-center text-foreground-400"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading organisations…</td></tr>
             )}
             {!loading && err && (
-              <tr><td colSpan={4} className="py-6 text-center">
+              <tr><td colSpan={3} className="py-6 text-center">
                 <p className="text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>
                 <button type="button" className={btnSecondary} onClick={load}><i className="ri-refresh-line" />Retry</button>
               </td></tr>
@@ -169,12 +168,11 @@ function EmployerGroupPicker({
                   />
                 </td>
                 <td className="py-1.5 px-2 text-primary-700 font-medium">{o.name}</td>
-                <td className="py-1.5 px-2 text-foreground-600">{o.parentName}</td>
-                <td className="py-1.5 px-2 text-foreground-600">{o.groupType}</td>
+                <td className="py-1.5 px-2 text-foreground-600">{o.type}</td>
               </tr>
             ))}
             {!err && !loading && visible.length === 0 && (
-              <tr><td colSpan={4} className="py-6 text-center text-foreground-400">
+              <tr><td colSpan={3} className="py-6 text-center text-foreground-400">
                 {selectedOnly
                   ? 'No organisations selected yet.'
                   : applied

@@ -1964,12 +1964,10 @@ CREATE TABLE enrolment."ILR_Documents" (
 
 CREATE TABLE enrolment."Organisations" (
     id integer NOT NULL,
-    "Status" text,
     "Name" text,
-    "Owner" text,
+    "Status" text,
     "Category" text,
     "Group_type" text,
-    "Parent_name" text,
     "EDRS_ERN_number" text,
     "Apprenticeship_agreement_id" text,
     "Post_code" text,
@@ -1978,20 +1976,13 @@ CREATE TABLE enrolment."Organisations" (
     "City_Town" text,
     "County" text,
     "Country" text,
-    "Working_hours" jsonb DEFAULT '[]'::jsonb NOT NULL,
-    "Contact_name" text,
-    "Contact_email" text,
-    "Contact_telephone" text,
-    "Contact_role" text,
     "Website" text,
     "Reference_number" text,
-    "Levy_payer" text,
+    "Levy_status" text,
     "Approx_no_of_employees" integer,
-    "Health_and_safety" text,
     "Logo_url" text,
     "Created_at" timestamp with time zone DEFAULT now() NOT NULL,
-    "Updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-    "Send_hours_verification_emails" boolean
+    "Updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -3793,6 +3784,28 @@ ALTER TABLE ONLY enrolment."ILR_Documents"
 
 ALTER TABLE ONLY enrolment."Organisations"
     ADD CONSTRAINT "Organisations_pkey" PRIMARY KEY (id);
+
+CREATE TABLE enrolment.organisation_contacts (
+    id bigserial PRIMARY KEY,
+    organisation_id integer REFERENCES enrolment."Organisations"(id) ON DELETE RESTRICT,
+    contact_name text NOT NULL,
+    contact_email text,
+    contact_phone text,
+    contact_role text,
+    contact_type text NOT NULL,
+    is_primary boolean NOT NULL DEFAULT false,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT organisation_contacts_contact_type_check
+        CHECK (contact_type IN ('LINE_MANAGER', 'EMPLOYER_REPRESENTATIVE')),
+    CONSTRAINT organisation_contacts_primary_type_check
+        CHECK (NOT is_primary OR (organisation_id IS NOT NULL AND contact_type = 'EMPLOYER_REPRESENTATIVE'))
+);
+
+CREATE INDEX organisation_contacts_active_organisation_idx
+    ON enrolment.organisation_contacts (organisation_id) WHERE organisation_id IS NOT NULL;
+CREATE UNIQUE INDEX organisation_contacts_primary_organisation_idx
+    ON enrolment.organisation_contacts (organisation_id) WHERE is_primary;
 
 
 --

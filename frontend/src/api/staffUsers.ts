@@ -197,28 +197,21 @@ export async function fetchStaffUsers(positions?: string[]): Promise<StaffUserRo
   return data.results;
 }
 
-/**
- * Legacy case-owner position labels. Assignment eligibility follows access
- * grants rather than these job titles.
- */
-export const CASE_OWNER_POSITIONS = ['Caseowner', 'Admin'];
-
-/** Enrolment administrators eligible to follow up a learner's case. */
+/** Super Admins eligible to follow up a learner's case. */
 export async function fetchCaseOwners(): Promise<string[]> {
   const rows = await fetchStaffUsers();
-  return rows.filter((row) => row.name && (row.accesses ?? [row.access])
-    .some((access) => access === 'enrolment' || access === 'super-admin'))
+  return rows.filter((row) => row.name?.trim() && (row.accesses ?? [row.access]).includes('super-admin'))
     .map((row) => row.name);
 }
 
-/** A staff member who can be assigned as a learner's coach. */
+/** A staff member who can be assigned as a learner's skills coach. */
 export interface CoachOption {
   name: string;
   email: string;
 }
 
 /**
- * Staff with Coach access as {name, email} pairs. Coach assignments are
+ * Staff with Coach or Tutor access as {name, email} pairs. Skills coach assignments are
  * independent of the Enrolment case owner and the staff member's job title.
  *
  * Rows with no email are dropped: they cannot fill both columns, and a
@@ -227,7 +220,8 @@ export interface CoachOption {
 export async function fetchCoachOptions(): Promise<CoachOption[]> {
   const rows = await fetchStaffUsers();
   return rows
-    .filter((r) => r.name && r.email && (r.accesses ?? [r.access]).includes('coach'))
+    .filter((r) => r.name?.trim() && r.email?.trim() && (r.accesses ?? [r.access])
+      .some((access) => access === 'coach' || access === 'tutor'))
     .map((r) => ({ name: r.name, email: r.email }));
 }
 

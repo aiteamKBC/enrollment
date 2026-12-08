@@ -704,7 +704,7 @@ def learner_coach(request, pk):
         # writes are refused here.
         account = getattr(request, "login_account", None)
         if account is not None and account.role == "learner":
-            return _error("Only staff can set a learner's coach.", 403)
+            return _error("Only staff can set a learner's skills coach.", 403)
         try:
             payload = _parse_body(request)
         except ValidationError as exc:
@@ -924,8 +924,7 @@ def _create_enrolment_user(request, fields, *, require_account=False,
 @csrf_exempt
 # Intentionally ungated (reviewed 2026-09-05): pure static enum lists (status,
 # type, programmeStatus, position, learnerType choices), no DB read and no PII,
-# so any authenticated caller under the ANY prefix may read them. Contrast
-# employers/options/, which IS staff-gated because it discloses staff usernames.
+# so any authenticated caller under the ANY prefix may read them.
 def enrolment_user_options(request):
     if request.method != "GET":
         return _error("Method not allowed.", 405)
@@ -1340,8 +1339,7 @@ def commercial_users(request):
 def staff_users(request):
     """Staff/admin accounts — enrolment."Staff_users".
 
-    GET accepts a repeatable ?position= filter, used by the create-user form's
-    Case owner dropdown to list only the staff who can own a case.
+    GET accepts a repeatable ?position= filter for staff job titles.
     """
     if request.method == "GET":
         positions = [p for p in request.GET.getlist("position") if p.strip()]
@@ -1358,6 +1356,8 @@ def staff_users(request):
         try:
             payload = _parse_body(request)
             fields = write_staff_fields(payload, require_create=True)
+            if "case_owner" in fields:
+                fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"])
         except ValidationError as exc:
             return _error(str(exc), 400)
 
@@ -1409,6 +1409,8 @@ def staff_user_detail(request, pk):
         try:
             payload = _parse_body(request)
             fields = write_staff_fields(payload)
+            if "case_owner" in fields:
+                fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"], user)
         except ValidationError as exc:
             return _error(str(exc), 400)
 

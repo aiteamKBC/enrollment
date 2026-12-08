@@ -10,7 +10,7 @@ import './contractAdmin.css';
 export type Summary = { id: string; status: string; revision: number; learner: { id: number; name: string }; organisation: { id: number; name: string }; programmeRef: string | null; programmeName?: string | null; updatedAt: string };
 type Correction = { id: string; field: string; original: unknown; proposed: unknown; reason: string; status: string; sensitive: boolean; requestedAt: string; requestedBy: string; decisionNote: string | null; source: Record<string, unknown> };
 export type Detail = { id: string; status: string; revision: number; learner: { id: number; name: string; email: string }; organisation: { id: number; name: string }; programme: { ref: string | null; name?: string | null }; existingManager?: { id: string; source: string } | null; conflicts?: { field: string; action: string }[]; outstanding: string[]; sectionConfirmations: Record<string, boolean>; invitations: { id: string; email: string; status: string; createdAt: string; expiresAt: string; attempts?: number; delivery?: string; lastSentAt?: string | null }[]; corrections: Correction[]; audit: { id: number; type: string; at: string; actorEmail: string | null; details: Record<string, unknown> }[]; document?: { issueId: string; sha256: string; issuedAt: string; termsVersion: string }; signatures?: { party: string; name: string; verifiedEmail: string; signedAt: string; pdfSha256: string; termsVersion: string }[]; finalSha256?: string | null };
-export type TemplateOverview = { draft: { revision: number; baseVersion: string; content: Record<string, unknown>; updatedAt?: string; updatedBy?: string } | null; current: { id: string; number: number; termsVersion: string; publishedAt: string } | null; versions: { id: string; number: number; termsVersion: string; publishedAt: string; publishedBy?: string; superseded: boolean }[] };
+export type TemplateOverview = { draft: { revision: number; baseVersion: string; content: Record<string, unknown>; updatedAt?: string; updatedBy?: string; draftSeriesId?: string | null; snapshotId?: string | null; contentHash?: string; historyReady?: boolean } | null; current: { id: string; number: number; termsVersion: string; publishedAt: string } | null; versions: { id: string; number: number; termsVersion: string; publishedAt: string; publishedBy?: string; superseded: boolean }[] };
 const fmt = (date: string) => new Date(date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const tone = (status: string): 'ok' | 'warn' | 'bad' | 'neutral' => status === 'completed' || status === 'applied' || status === 'verified' ? 'ok' : status.includes('pending') || status === 'invited' || status === 'approved' ? 'warn' : status === 'revoked' || status === 'stale' || status === 'rejected' ? 'bad' : 'neutral';
 const human = (value: string) => ({ draft: 'Draft', invited: 'Awaiting Employer',
@@ -51,6 +51,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [link, setLink] = useState('');
   const [content, setContent] = useState<Record<string, unknown> | null>(null);
   const loadedDraftKey = useRef('');
+  const loadedDraftContent = useRef<Record<string, unknown> | null>(null);
 
   useEffect(() => { const timer = window.setTimeout(() => setSearch(query.trim()), 300); return () => window.clearTimeout(timer); }, [query]);
   useEffect(() => { setPage(1); }, [search, status, needsReview]);
@@ -83,10 +84,14 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   }, [preview, templateOnly, selectedId, page, search, status, needsReview]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
-    const key = templates?.draft ? `${templates.draft.baseVersion}:${templates.draft.revision}` : '';
+    const key = templates?.draft ? `${templates.draft.draftSeriesId || templates.draft.baseVersion}:${templates.draft.revision}` : '';
     if (key !== loadedDraftKey.current) {
-      setContent(templates?.draft?.content || null);
+      const serverContent = templates?.draft?.content || null;
+      setContent(current => current && loadedDraftContent.current && serverContent
+        && JSON.stringify(current) !== JSON.stringify(loadedDraftContent.current)
+        && JSON.stringify(current) !== JSON.stringify(serverContent) ? current : serverContent);
       loadedDraftKey.current = key;
+      loadedDraftContent.current = serverContent;
     }
   }, [templates?.draft]);
   const filtered = useMemo(() => preview ? rows.filter(row => (!status || row.status === status) &&
@@ -111,7 +116,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     try { const [contract, files] = await Promise.all([contractRequest<Detail>(`/admin/${id}/`), contractRequest<{ documents: typeof documents }>(`/admin/${id}/documents/`)]); setDetail(contract); setDocuments(files.documents); showDetail(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contract.'); }
   };
-  const action = async (path: string, payload: unknown, success: string, method = 'POST') => {
+  const action = async (path: string, payload: unknown, success: string, method = 'POST', rethrow = false) => {
     if (preview) return;
     setError(''); setNotice('');
     try {
@@ -121,7 +126,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       if (typeof result.replacementContractId === 'string') { setSelectedId(result.replacementContractId); setDetail(null); setTab('contracts'); }
       if (typeof result.amendmentContractId === 'string') { setSelectedId(result.amendmentContractId); setDetail(null); setTab('contracts'); }
       await reload();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); if (rethrow) throw cause; }
   };
   const frame = <div className={`cos-admin${templateOnly ? ' cos-admin-template-only' : ''}`}>
     {import.meta.env.DEV && preview ? <div className="cos-admin-preview"><ShieldCheck size={17} /> Fictional contract records · original incomplete Terms source · no database connection or actions</div> : null}
@@ -144,7 +149,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       </section>
       <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">{selected ? <ContractDetailPanel detail={selected} documents={documents} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}</section>
     </div> : null}
-    {!loading && tab === 'builder' ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={action} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
+    {!loading && tab === 'builder' ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={(path, payload, success, method) => action(path, payload, success, method, true)} onReload={reload} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
     {pdfUrl ? <div className="cos-admin-pdf-overlay" role="dialog" aria-modal="true" aria-label={`${pdfLabel} preview`}><div className="cos-admin-pdf-viewer" id="cos-admin-pdf-viewer"><div className="cos-admin-pdf-toolbar"><strong>{pdfLabel}</strong><button type="button" onClick={() => setPdfPage(value => Math.max(1, value - 1))}>Previous page</button><span>Page {pdfPage}</span><button type="button" onClick={() => setPdfPage(value => value + 1)}>Next page</button><button type="button" onClick={() => setPdfZoom(value => Math.max(50, value - 25))}>−</button><span>{pdfZoom}%</span><button type="button" onClick={() => setPdfZoom(value => Math.min(200, value + 25))}>+</button><button type="button" onClick={() => void document.getElementById('cos-admin-pdf-viewer')?.requestFullscreen()}>Full screen</button><a href={pdfUrl} download="contract.pdf">Download</a><button type="button" onClick={() => setPdfUrl('')}>Close</button></div><iframe title={pdfLabel} src={`${pdfUrl}#page=${pdfPage}&zoom=${pdfZoom}`} /></div></div> : null}
   </div>;
   return preview || templateOnly ? frame : <AdminPage title="Contracts" subtitle="Contract of Services" icon="ri-file-text-line" heroTitle="Contract management" heroBlurb="Drafts, correction review and approved template versions in one place." compact>{frame}</AdminPage>;

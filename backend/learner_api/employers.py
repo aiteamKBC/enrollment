@@ -23,24 +23,27 @@ is exempted because these are JSON endpoints; cross-site protection is the
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
+from django.views.decorators.http import require_GET
+from django.http import HttpResponse, JsonResponse
 
 from .constants import (
     ORGANISATION_STATUS_CHOICES,
-    ORGANISATION_GROUP_TYPE_CHOICES,
-    LEVY_PAYER_CHOICES,
-    HEALTH_SAFETY_CHOICES,
+    ORGANISATION_TYPE_CHOICES,
+    LEVY_STATUS_CHOICES,
 )
 from .mappers import (
     ValidationError,
     to_employer_row,
     to_organisation_row,
     write_employer_fields,
+    write_organisation_contact_fields,
     write_organisation_fields,
 )
 from login.permissions import staff_only
 
-from .models import Employer, EnrolmentUser, Organisation, StaffUser
+from .models import Employer, EnrolmentUser, Organisation
+from .organisation_contacts import primary_contacts, representative_contacts
+from .organisation_export import organisations_workbook
 from .profile_email import (
     ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
 )
@@ -63,30 +66,48 @@ def _resolve_groups(ids):
     return {pk: (name or "").strip() for pk, name in rows}
 
 
+def _filtered_organisations(params):
+    search = (params.get("search") or "").strip()
+    organisation_type = (params.get("type") or "").strip()
+    postcode = (params.get("postcode") or "").strip()
+    city_town = (params.get("cityTown") or "").strip()
+    status = (params.get("status") or "").strip()
+    contact_name = (params.get("contactName") or "").strip()
+    contact_email = (params.get("contactEmail") or "").strip()
+    qs = Organisation.objects.all()
+    if params.get("includeMerged") != "1":
+        qs = qs.filter(merged_into_organisation_id__isnull=True)
+    if search:
+        qs = qs.filter(name__icontains=search)
+    if organisation_type:
+        qs = qs.filter(organisation_type=organisation_type)
+    if postcode:
+        qs = qs.filter(post_code__icontains=postcode)
+    if city_town:
+        qs = qs.filter(city_town__icontains=city_town)
+    if status:
+        qs = qs.filter(status=status)
+    if contact_name or contact_email:
+        contacts = representative_contacts().filter(is_primary=True)
+        if contact_name:
+            contacts = contacts.filter(contact_name__icontains=contact_name)
+        if contact_email:
+            contacts = contacts.filter(contact_email__icontains=contact_email)
+        qs = qs.filter(pk__in=contacts.values("organisation_id"))
+    return qs.order_by("name", "id")
+
+
 @csrf_exempt
 @staff_only()  # A4: organisation directory — staff/admin only, reads too.
 def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
-    GET supports ?search= (name, case-insensitive), ?postcode=, ?status=, and ?page= — the
-    employer form's Employer Group picker is a searchable paged table, and the
-    list screen reuses the same endpoint.
+    The directory and Employer Group picker share this paged endpoint. Filters
+    include search, type, postcode, cityTown, status, contactName and contactEmail.
     """
     if request.method == "GET":
-        search = (request.GET.get("search") or "").strip()
-        postcode = (request.GET.get("postcode") or "").strip()
-        status = (request.GET.get("status") or "").strip()
         try:
-            qs = Organisation.objects.all()
-            if request.GET.get("includeMerged") != "1":
-                qs = qs.filter(merged_into_organisation_id__isnull=True)
-            if search:
-                qs = qs.filter(name__icontains=search)
-            if postcode:
-                qs = qs.filter(post_code__icontains=postcode)
-            if status:
-                qs = qs.filter(status=status)
-            qs = qs.order_by("name", "id")
+            qs = _filtered_organisations(request.GET)
             total = qs.count()
 
             # ?page= is optional: without it the whole list is returned, which is
@@ -102,7 +123,9 @@ def organisations(request):
             else:
                 page_no = 1
 
-            rows = [to_organisation_row(o) for o in qs]
+            organisations_page = list(qs)
+            contacts = primary_contacts([org.pk for org in organisations_page])
+            rows = [to_organisation_row(org, contacts.get(org.pk)) for org in organisations_page]
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         return JsonResponse({
@@ -116,51 +139,79 @@ def organisations(request):
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload, require_create=True)
+            contact_fields = write_organisation_contact_fields(payload)
         except ValidationError as exc:
             return _error(str(exc), 400)
         try:
-            org = Organisation.objects.create(**fields)
+            with transaction.atomic(using="enrolment"):
+                org = Organisation.objects.create(**fields)
+                contact = None
+                if any(contact_fields.values()):
+                    contact = representative_contacts().create(organisation_id=org.pk, is_primary=True, **contact_fields)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
-        return JsonResponse(to_organisation_row(org), status=201)
+        return JsonResponse(to_organisation_row(org, contact), status=201)
 
     return _error("Method not allowed.", 405)
+
+
+@require_GET
+@staff_only()
+def export_organisations(request):
+    try:
+        content = organisations_workbook(_filtered_organisations(request.GET))
+    except DatabaseError:
+        return _error("Could not load the organisations for export.", 503)
+    response = HttpResponse(content, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = 'attachment; filename="organisations.xlsx"'
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @csrf_exempt
 @staff_only()  # A4: organisation detail — staff/admin only, reads too.
 def organisation_detail(request, pk):
-    try:
-        org = Organisation.objects.get(pk=pk)
-    except Organisation.DoesNotExist:
-        return _error("Organisation not found.", 404)
-    except DatabaseError as exc:
-        return _error(f"Database error: {exc}", 502)
-
     if request.method == "GET":
-        return JsonResponse(to_organisation_row(org))
+        try:
+            org = Organisation.objects.get(pk=pk)
+            return JsonResponse(to_organisation_row(org, primary_contacts([pk]).get(pk)))
+        except Organisation.DoesNotExist:
+            return _error("Organisation not found.", 404)
+        except DatabaseError as exc:
+            return _error(f"Database error: {exc}", 502)
 
     if request.method in ("PATCH", "PUT"):
-        if org.merged_into_organisation_id is not None:
-            return _error("This organisation was merged. Edit its active target.", 409)
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload)
+            contact_fields = write_organisation_contact_fields(payload)
         except ValidationError as exc:
             return _error(str(exc), 400)
-        if fields:
-            for attr, value in fields.items():
-                setattr(org, attr, value)
-            try:
-                # auto_now on Updated_at only fires when it's in update_fields.
-                org.save(update_fields=[*fields.keys(), "updated_at"])
-            except DatabaseError as exc:
-                return _error(f"Database error: {exc}", 502)
-            # A renamed organisation would otherwise leave stale names on the
-            # employers pointing at it, since those are denormalised.
-            if "name" in fields:
-                _resync_group_names(org)
-        return JsonResponse(to_organisation_row(org))
+        try:
+            with transaction.atomic(using="enrolment"):
+                org = Organisation.objects.select_for_update().get(pk=pk)
+                if org.merged_into_organisation_id is not None:
+                    return _error("This organisation was merged. Edit its active target.", 409)
+                contacts = representative_contacts().filter(organisation_id=pk)
+                contact = contacts.filter(is_primary=True).select_for_update().first()
+                if contact_fields and contact:
+                    for attr, value in contact_fields.items():
+                        setattr(contact, attr, value)
+                    contact.save(update_fields=[*contact_fields, "updated_at"])
+                elif any(contact_fields.values()):
+                    contact = contacts.create(organisation_id=pk, is_primary=True, **contact_fields)
+                for attr, value in fields.items():
+                    setattr(org, attr, value)
+                if fields or contact_fields:
+                    org.save(update_fields=[*fields, "updated_at"])
+                row = to_organisation_row(org, contact)
+        except Organisation.DoesNotExist:
+            return _error("Organisation not found.", 404)
+        except DatabaseError as exc:
+            return _error(f"Database error: {exc}", 502)
+        if "name" in fields:
+            _resync_group_names(org)
+        return JsonResponse(row)
 
     return _error("Method not allowed.", 405)
 
@@ -208,8 +259,9 @@ def merge_organisation(request, pk):
             source.merged_at = timezone.now()
             source.merged_by_account_id = actor.pk
             source.save(update_fields=["merged_into_organisation_id", "merged_at", "merged_by_account_id", "updated_at"])
-        return JsonResponse({"source": to_organisation_row(source),
-                             "target": to_organisation_row(target), "learnersReassigned": reassigned})
+            contacts = primary_contacts([source.pk, target.pk])
+        return JsonResponse({"source": to_organisation_row(source, contacts.get(source.pk)),
+                             "target": to_organisation_row(target, contacts.get(target.pk)), "learnersReassigned": reassigned})
     except DatabaseError as exc:
         return _error(f"Database error: {exc}", 502)
 
@@ -338,38 +390,14 @@ def employer_detail(request, pk):
     return _error("Method not allowed.", 405)
 
 
-@staff_only()  # A4: `owners` discloses every staff username — staff/admin only.
+@staff_only()
 def employer_options(request):
-    """Canonical dropdown lists for the organisation and employer forms.
-
-    Served from the same constants the API validates against, so the two can't
-    drift. `owners` is every staff account — an organisation is owned by a member
-    of staff, whatever their position, so this is deliberately unfiltered rather
-    than restricted to the Caseowner/Admin positions a learner's case owner is.
-
-    Staff/admin only: these are the console's organisation/employer authoring
-    forms (only staff create organisations), and `owners` leaks the full staff
-    username list, so an open GET is the same staff-directory disclosure class as
-    A4. Learner/employer callers get 403.
-    """
+    """Return the choices used to validate the organisation form."""
     if request.method != "GET":
         return _error("Method not allowed.", 405)
 
-    owners = []
-    try:
-        owners = [
-            (u.username or "").strip()
-            for u in StaffUser.objects.order_by("username")
-            if (u.username or "").strip()
-        ]
-    except DatabaseError:
-        # The forms are still usable with a free-text owner if this lookup fails.
-        pass
-
     return JsonResponse({
         "status": ORGANISATION_STATUS_CHOICES,
-        "groupType": ORGANISATION_GROUP_TYPE_CHOICES,
-        "levyPayer": LEVY_PAYER_CHOICES,
-        "healthAndSafety": HEALTH_SAFETY_CHOICES,
-        "owners": owners,
+        "type": ORGANISATION_TYPE_CHOICES,
+        "levyStatus": LEVY_STATUS_CHOICES,
     })

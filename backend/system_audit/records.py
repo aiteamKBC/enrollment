@@ -46,7 +46,7 @@ ROW_TIMESTAMPS = ('created_at', 'updated_at')
 def register_enrolment_records():
     """Learner, staff, employer and organisation records on the enrolment DB."""
     try:
-        from learner_api.models import Employer, EnrolmentUser, Organisation, StaffUser
+        from learner_api.models import Employer, EnrolmentUser, Organisation, OrganisationContact, StaffUser
     except Exception:
         logger.warning('Enrolment records could not be registered for audit.', exc_info=True)
         return
@@ -169,21 +169,33 @@ def register_enrolment_records():
         href='/users',
         key='id',
         title='name',
-        context=('parent_name', 'city_town', 'country'),
-        parent='parent_name',
+        context=('city_town', 'country'),
         status='status',
         using='enrolment',
         columns=(
-            'id', 'status', 'name', 'owner', 'category', 'group_type', 'parent_name',
+            'id', 'status', 'name', 'category', 'organisation_type',
             'edrs_ern_number', 'apprenticeship_agreement_id',
             'city_town', 'county', 'country', 'website', 'reference_number',
-            'levy_payer', 'approx_no_of_employees', 'health_and_safety',
-            'send_hours_verification_emails', 'logo_url',
-            'contact_name', 'contact_role',
+            'levy_status', 'approx_no_of_employees', 'logo_url',
             'created_at', 'updated_at',
-            'post_code', 'contact_email', 'contact_telephone',
+            'post_code',
         ),
-        redact=('post_code', 'contact_email', 'contact_telephone'),
+        redact=('post_code',),
+    )
+
+    register_model(
+        OrganisationContact,
+        workspace='employer',
+        entity_type='organisation_contact',
+        label='Organisation contact',
+        href='/users/organisations',
+        key='id',
+        title='contact_name',
+        parent='organisation_id',
+        using='enrolment',
+        columns=('id', 'organisation_id', 'contact_name', 'contact_type', 'contact_role',
+                 'contact_email', 'contact_phone', 'is_primary'),
+        redact=('contact_email', 'contact_phone'),
     )
 
     # Bulk writes, which no signal sees. `EnrolmentUser.all_learners` is the

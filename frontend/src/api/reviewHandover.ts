@@ -14,5 +14,5 @@ export function reviewHandoverMessage(result?: ReviewHandover): string | null {
     : reasons.has('booking_handover_required')
       ? 'Existing meeting bookings need a separate handover. Their links, organizers and Review ownership were retained.'
       : 'Some Reviews need a manual handover because their ownership, lifecycle or signed evidence could not be safely transferred.';
-  return `Coach assignment saved. ${result.transferred.length} Review(s) transferred. ${detail}`;
+  return `Skills coach assignment saved. ${result.transferred.length} Review(s) transferred. ${detail}`;
 }

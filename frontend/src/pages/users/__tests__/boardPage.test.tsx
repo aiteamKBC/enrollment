@@ -11,6 +11,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { EnrolmentBoard, FsBlock } from '../types';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { fetchCoachOptions } from '@/api/staffUsers';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 const toast = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), error: vi.fn() }));
@@ -26,12 +27,16 @@ const api = vi.hoisted(() => ({
   updateEnrolmentUser: vi.fn(),
   deleteEnrolmentUser: vi.fn(),
   finishEnrolment: vi.fn(),
-  updateFunctionalSkillsStatus: vi.fn(),
   uploadEnrolmentDocument: vi.fn(),
-  fetchEvidence: vi.fn(async (_kind?: unknown, _id?: unknown, _opts?: { sectionRef?: string }) => []),
-  uploadEvidence: vi.fn(),
-  getEvidenceDownloadUrl: vi.fn(),
-  deleteEvidence: vi.fn(),
+  fetchInitialAssessments: vi.fn(),
+  fetchFunctionalSkillsExemptions: vi.fn(),
+  fetchEvidence: vi.fn(),
+}));
+vi.mock('@/api/bksb', async (original) => ({
+  ...(await original<typeof import('@/api/bksb')>()), fetchInitialAssessments: api.fetchInitialAssessments,
+}));
+vi.mock('@/api/evidence', async (original) => ({
+  ...(await original<typeof import('@/api/evidence')>()), fetchEvidence: api.fetchEvidence,
 }));
 vi.mock('@/api/enrolmentUsers', async (original) => ({
   ...(await original<typeof import('@/api/enrolmentUsers')>()),
@@ -39,16 +44,9 @@ vi.mock('@/api/enrolmentUsers', async (original) => ({
   updateEnrolmentUser: api.updateEnrolmentUser,
   deleteEnrolmentUser: api.deleteEnrolmentUser,
   finishEnrolment: api.finishEnrolment,
-  updateFunctionalSkillsStatus: api.updateFunctionalSkillsStatus,
+  fetchFunctionalSkillsExemptions: api.fetchFunctionalSkillsExemptions,
 }));
 vi.mock('@/api/commercialUsers', () => ({ fetchCommercialBoard: api.fetchCommercialBoard }));
-vi.mock('@/api/evidence', async (original) => ({
-  ...(await original<typeof import('@/api/evidence')>()),
-  fetchEvidence: api.fetchEvidence,
-  uploadEvidence: api.uploadEvidence,
-  getEvidenceDownloadUrl: api.getEvidenceDownloadUrl,
-  deleteEvidence: api.deleteEvidence,
-}));
 vi.mock('@/api/enrolmentDocuments', async (original) => ({
   ...(await original<typeof import('@/api/enrolmentDocuments')>()),
   fetchEnrolmentDocuments: vi.fn(async () => []),
@@ -131,6 +129,7 @@ function renderBoard(path = '/users/20') {
       <Routes>
         <Route path="/users/:userId" element={<><BoardPage /><Where /></>} />
         <Route path="/users/:userId/reviews/:eventKey" element={<Where />} />
+        <Route path="/users/:userId/wizard/:stepSlug" element={<Where />} />
         <Route path="/users" element={<p>Users directory</p>} />
       </Routes>
     </MemoryRouter>,
@@ -147,6 +146,10 @@ const SIGNATURES = { learner: unsigned, admin: unsigned, signable: false };
 const notIssued = (type: string, label: string) => ({ type, label, issued: false });
 
 beforeEach(() => {
+  clearAllCachedResources();
+  api.fetchInitialAssessments.mockResolvedValue({ enabled: true, assessments: [] });
+  api.fetchFunctionalSkillsExemptions.mockResolvedValue({ english: { status: 'NOT_EXEMPT' }, maths: { status: 'NOT_EXEMPT' } });
+  api.fetchEvidence.mockResolvedValue([]);
   authState.isAdmin = true;
   rplApi.fetch.mockResolvedValue({
     report: null,
@@ -168,14 +171,13 @@ beforeEach(() => {
   reviews.fetchOnboardingReviewSlots.mockResolvedValue({
     programme: 'Marketing Executive Level 4', allIssued: false, allCompleted: false,
     reviews: [
-      { type: 'eligibility-review', label: 'Eligibility Review & FS Discussion', issued: true, eventKey: 'review:apprenticeship:20:eligibility-review', started: true, completed: false, sectionsDone: 2, sectionsTotal: 6, signatures: SIGNATURES },
+      { type: 'eligibility-review', label: 'Eligibility Review & FS Discussion', issued: true, eventKey: 'review:apprenticeship:20:eligibility-review', started: true, completed: false, sectionsDone: 2, sectionsTotal: 4, signatures: SIGNATURES },
       { type: 'uln-privacy', label: 'ULN Privacy Notice & Learner Acknowledgement', issued: true, issuedAt: '2026-10-15T12:52:00Z', completedAt: '2026-10-15T13:05:00Z', eventKey: 'review:apprenticeship:20:uln-privacy', started: true, completed: true, sectionsDone: 2, sectionsTotal: 2, signatures: SIGNATURES },
       notIssued('workspace', 'RPL And Experience'),
     ],
   });
   api.fetchEnrolmentBoard.mockResolvedValue(makeBoard());
   api.fetchCommercialBoard.mockResolvedValue(makeBoard());
-  api.fetchEvidence.mockResolvedValue([]);
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -243,16 +245,17 @@ describe('the enrolment board', () => {
     expect(screen.queryByText('The report evidence is unavailable.')).not.toBeInTheDocument();
   });
 
-  it('reports a blocked Review handover after saving the new Coach assignment', async () => {
+  it('reports a blocked Review handover after saving the new skills coach assignment', async () => {
     vi.mocked(fetchLearnerCoach).mockResolvedValueOnce({ coachName: 'Previous Coach', coachEmail: 'old@example.invalid' });
     vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ name: 'New Coach', email: 'new@example.invalid' }]);
     vi.mocked(updateLearnerCoach).mockResolvedValueOnce({ coachName: 'New Coach', coachEmail: 'new@example.invalid',
       reviewHandover: { transferred: [], unchanged: [], historical: [], uninitialized: [],
         blocked: [{ reviewId: 'imported-review:synthetic', code: 'booking_handover_required' }] } });
     renderBoard();
+    expect(await screen.findByRole('option', { name: 'Previous Coach (current assignment)' })).toBeDisabled();
     fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach' }), { target: { value: 'new@example.invalid' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/Coach assignment saved.*Existing meeting bookings need a separate handover/)).toBeVisible();
+    expect(await screen.findByText(/Skills coach assignment saved.*Existing meeting bookings need a separate handover/)).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Skills Coach' })).toHaveValue('new@example.invalid');
     expect(updateLearnerCoach).toHaveBeenCalledWith('20', {
       coachName: 'New Coach', coachEmail: 'new@example.invalid',
@@ -279,9 +282,6 @@ describe('the enrolment board', () => {
     expect(within(employment).getByText('Robin Representative')).toBeInTheDocument();
     expect(within(employment).getByText('Pat Manager')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Contact details' })).queryByText('Employer')).not.toBeInTheDocument();
-    expect(screen.getByText('English')).toBeInTheDocument();
-    expect(screen.getByText('Maths')).toBeInTheDocument();
-    expect(screen.getAllByText('No assessments recorded')).toHaveLength(2);
     // Hard-coded, always-empty or dead: gone.
     for (const gone of [/Activity Summary/i, /Course progress/i, /Audit trail/i, /mandate/i, /add new note/i, /add contact/i, /Previous programmes/i, /Number of logins/i]) {
       expect(screen.queryByText(gone)).not.toBeInTheDocument();
@@ -351,20 +351,31 @@ describe('the enrolment board', () => {
     expect(api.updateEnrolmentUser.mock.calls[0][1]).not.toHaveProperty('coachName');
   });
 
-  it('renders saved BKSB result levels and assessment dates in the Overview', async () => {
-    api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({
-      functionalSkills: {
-        english: { assessments: [{ id: 'b1', name: 'English', level: 'Level 2', result: 'Pass', date: '2026-11-01', status: 'Completed' }], exempt: false, evidence: [] },
-        maths: { assessments: [{ id: 'b2', name: 'Maths', level: 'Level 2', result: 'Pass', date: '2026-11-01', status: 'Completed' }], exempt: false, evidence: [] },
-        ict: NO_FS,
-      },
-    }));
+  it('shows saved Functional Skills on the Overview and keeps the snapshot across tab changes', async () => {
+    api.fetchInitialAssessments.mockResolvedValueOnce({ enabled: true, assessments: [
+      { subject: 'english', status: 'completed', level: 'Level 2', assessmentDate: '2026-11-01' },
+      { subject: 'maths', status: 'completed', level: 'Level 1' },
+    ] });
+    api.fetchFunctionalSkillsExemptions.mockResolvedValueOnce({ english: { status: 'NOT_EXEMPT' }, maths: { status: 'OPT_OUT' } });
+    api.fetchEvidence.mockImplementation(async (_kind, _id, { sectionRef }) => sectionRef === 'functional-skills:maths'
+      ? [{ id: 'e1', filename: 'Maths certificate.pdf', status: 'approved' }] : []);
     renderBoard();
     const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    expect(within(fs).getAllByText(/Level 2/)).toHaveLength(2);
-    expect(within(fs).getAllByText(/01\/11\/2026/)).toHaveLength(2);
-    expect(within(fs).getAllByText(/Completed/)).toHaveLength(2);
-    expect(within(fs).queryByText(/2026-11-01/)).not.toBeInTheDocument();
+    const english = within(within(fs).getByRole('region', { name: 'English' }));
+    const maths = within(within(fs).getByRole('region', { name: 'Maths' }));
+    expect(await english.findByText('Level 2')).toBeVisible();
+    expect(english.getByText('1 Nov 2026')).toBeVisible();
+    expect(await maths.findByText('Opt out')).toBeVisible();
+    expect(await maths.findByRole('button', { name: 'View Maths certificate.pdf' })).toBeEnabled();
+    expect(within(fs).queryByRole('button', { name: 'Open Initial Assessments' })).not.toBeInTheDocument();
+
+    fireEvent.click(tab(/^Modules$/));
+    expect(screen.queryByRole('region', { name: 'Functional Skills' })).not.toBeInTheDocument();
+    fireEvent.click(tab(/^Overview$/));
+    expect(maths.getByText('Maths certificate.pdf')).toBeVisible();
+    expect(api.fetchInitialAssessments).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', { source: 'saved' });
+    expect(api.fetchFunctionalSkillsExemptions).toHaveBeenCalledTimes(1);
+    expect(api.fetchEvidence).toHaveBeenCalledTimes(2);
   });
 
   it('switches tabs from the keyboard and keeps the tab in the address', async () => {
@@ -430,61 +441,12 @@ describe('the enrolment board', () => {
   it('shows older imported data only for learners who have it', async () => {
     api.fetchEnrolmentBoard.mockResolvedValue(makeBoard({
       milestones: [{ id: 'm1', programme: 'Marketing', description: 'Gateway', date: '01/06/2027', empWksLeft: '4', alwWksLeft: '2', status: 'Due', claimed: 'No' }],
-      functionalSkills: { english: NO_FS, maths: { assessments: [], exempt: true, evidence: [] }, ict: NO_FS },
       subscription: { startDate: '01/09/2026', endDate: '01/09/2027', status: 'Active' },
     }));
     renderBoard('/users/20?tab=skills');
     expect(await screen.findByRole('region', { name: 'Milestones' })).toHaveTextContent('Gateway');
     fireEvent.click(tab(/Overview/));
-    const fs = screen.getByRole('region', { name: 'Functional Skills' });
-    expect(within(fs).getByText('Maths')).toBeInTheDocument();
-    expect(within(fs).getAllByText('Exempt').length).toBeGreaterThan(0);
-    expect(within(fs).getByText('English')).toBeInTheDocument();
-    expect(within(fs).getAllByRole('combobox', { name: 'Exemption status' })).toHaveLength(2);
     expect(screen.getByRole('region', { name: 'Subscription' })).toBeInTheDocument();
-  });
-
-  it('keeps status changes local until Save changes and restores them with Cancel', async () => {
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    await waitFor(() => expect(within(fs).queryByText('Loading evidence…')).not.toBeInTheDocument());
-    const statuses = within(fs).getAllByRole('combobox', { name: 'Exemption status' });
-    fireEvent.change(statuses[0], { target: { value: 'EXEMPT' } });
-    expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();
-    expect(within(fs).getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
-    fireEvent.click(within(fs).getByRole('button', { name: 'Cancel' }));
-    expect(statuses[0]).toHaveValue('NOT_EXEMPT');
-    expect(within(fs).queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
-  });
-
-  it('uploads draft evidence without automatically saving the selected status', async () => {
-    const evidence = { id: 'e6', filename: 'maths-certificate.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:english', uploadedAt: '2026-11-03T12:00:00Z', trainingPlanDetails: null };
-    let englishFetches = 0;
-    api.fetchEvidence.mockImplementation(async (_kind, _id, opts) => opts?.sectionRef === 'functional-skills:english' && englishFetches++ > 0 ? [evidence] : []);
-    api.uploadEvidence.mockResolvedValue({ id: 'e6', status: 'approved', scanResult: 'clean', filename: evidence.filename, sectionRef: evidence.sectionRef });
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    const status = within(fs).getAllByRole('combobox', { name: 'Exemption status' })[0];
-    fireEvent.change(status, { target: { value: 'EXEMPT' } });
-    const file = new File(['certificate'], evidence.filename, { type: 'application/pdf' });
-    fireEvent.change(within(fs).getByLabelText('Add file'), { target: { files: [file] } });
-    await waitFor(() => expect(api.uploadEvidence).toHaveBeenCalledWith('apprenticeship', '20', file, 'functional-skills:english'));
-    expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();
-    expect(await within(fs).findByText(evidence.filename)).toBeInTheDocument();
-    expect(within(fs).getByRole('button', { name: 'Save changes' })).toBeEnabled();
-  });
-
-  it('preserves the draft and keeps Save changes available when status saving fails', async () => {
-    api.updateFunctionalSkillsStatus.mockRejectedValue(new Error('Status service unavailable'));
-    api.fetchEnrolmentBoard.mockResolvedValueOnce(makeBoard({ functionalSkills: { english: { assessments: [], exempt: true, status: 'EXEMPT', evidence: [] }, maths: NO_FS, ict: NO_FS } }));
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    const status = within(fs).getAllByRole('combobox', { name: 'Exemption status' })[0];
-    fireEvent.change(status, { target: { value: 'NOT_EXEMPT' } });
-    fireEvent.click(within(fs).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(within(fs).getByText('Status service unavailable')).toBeInTheDocument());
-    expect(status).toHaveValue('NOT_EXEMPT');
-    expect(within(fs).getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
   it('has no Documents tab for a commercial learner', async () => {
@@ -529,7 +491,7 @@ describe('the enrolment board', () => {
     });
     renderBoard('/users/20?tab=documents');
     const panel = await screen.findByRole('region', { name: 'Review documents' });
-    expect(await within(panel).findByText('in progress 2/6')).toBeInTheDocument();
+    expect(await within(panel).findByText('in progress 2/4')).toBeInTheDocument();
     expect(within(panel).getByText('RPL And Experience not issued yet')).toBeInTheDocument();
     // A finished review shows when it was completed (UK time).
     expect(within(panel).getByText('Completed 15 Oct 2026, 14:05')).toBeInTheDocument();
@@ -545,7 +507,7 @@ describe('the enrolment board', () => {
   it.each(['Continue', 'View'])('keeps the learner identity when opening an issued review with %s', async label => {
     renderBoard('/users/20?tab=documents');
     const panel = await screen.findByRole('region', { name: 'Review documents' });
-    await within(panel).findByText('in progress 2/6');
+    await within(panel).findByText('in progress 2/4');
     fireEvent.click(within(panel).getByRole('button', { name: label }));
     const type = label === 'Continue' ? 'eligibility-review' : 'uln-privacy';
     expect(location).toBe(`/users/20/reviews/${encodeURIComponent(`review:apprenticeship:20:${type}`)}?admin=1`);
@@ -779,81 +741,4 @@ describe('the enrolment board', () => {
     expect(screen.queryByRole('button', { name: 'Delete user account' })).not.toBeInTheDocument();
   });
 
-  it('treats an empty Functional Skills evidence response as an empty state', async () => {
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    expect(await within(fs).findAllByText('No evidence uploaded')).toHaveLength(2);
-    expect(within(fs).queryByText('Could not load evidence.')).not.toBeInTheDocument();
-    expect(within(fs).queryByText('+ Add file')).not.toBeInTheDocument();
-  });
-
-  it('loads English and Maths evidence independently', async () => {
-    const english = { id: 'e3', filename: 'english.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:english', uploadedAt: '2026-11-01T12:00:00Z', trainingPlanDetails: null };
-    const maths = { id: 'e4', filename: 'maths.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:maths', uploadedAt: '2026-11-02T12:00:00Z', trainingPlanDetails: null };
-    api.fetchEvidence.mockImplementation(async (_kind, _id, opts) => opts?.sectionRef === 'functional-skills:english' ? [english] : [maths]);
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    expect(await within(fs).findByText('english.pdf')).toBeInTheDocument();
-    expect(await within(fs).findByText('maths.pdf')).toBeInTheDocument();
-    expect(api.fetchEvidence).toHaveBeenCalledWith('apprenticeship', '20', { sectionRef: 'functional-skills:english' });
-    expect(api.fetchEvidence).toHaveBeenCalledWith('apprenticeship', '20', { sectionRef: 'functional-skills:maths' });
-  });
-
-  it('keeps existing evidence visible when a status changes to Not Exempt', async () => {
-    const english = { id: 'e5', filename: 'certificate.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:english', uploadedAt: '2026-11-01T12:00:00Z', trainingPlanDetails: null };
-    api.fetchEvidence.mockImplementation(async (_kind, _id, opts) => opts?.sectionRef === 'functional-skills:english' ? [english] : []);
-    api.fetchEnrolmentBoard.mockResolvedValueOnce(makeBoard({ functionalSkills: { english: { assessments: [], exempt: true, status: 'EXEMPT', evidence: [] }, maths: NO_FS, ict: NO_FS } }));
-    api.updateFunctionalSkillsStatus.mockResolvedValue({});
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    await within(fs).findByText('certificate.pdf');
-    const statuses = within(fs).getAllByRole('combobox', { name: 'Exemption status' });
-    fireEvent.change(statuses[0], { target: { value: 'NOT_EXEMPT' } });
-    expect(api.updateFunctionalSkillsStatus).not.toHaveBeenCalled();
-    fireEvent.click(within(fs).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(api.updateFunctionalSkillsStatus).toHaveBeenCalledWith('20', 'english', 'NOT_EXEMPT', []));
-    expect(within(fs).getByText('certificate.pdf')).toBeInTheDocument();
-    expect(within(fs).getByText('No evidence uploaded')).toBeInTheDocument();
-    expect(within(fs).getByText('Status saved.')).toBeInTheDocument();
-    expect(api.fetchEnrolmentBoard).toHaveBeenCalledTimes(1);
-  });
-
-  it('confirms and refreshes after deleting evidence under Not Exempt', async () => {
-    const evidence = { id: 'e1', filename: 'maths.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:maths', uploadedAt: '2026-11-01T12:00:00Z', trainingPlanDetails: null };
-    let deleted = false;
-    api.fetchEvidence.mockImplementation(async (_kind, _id, opts) => opts?.sectionRef === 'functional-skills:maths' && !deleted ? [evidence] : []);
-    api.deleteEvidence.mockImplementation(async () => { deleted = true; });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    const del = (await within(fs).findAllByRole('button', { name: 'Delete maths.pdf' }))[0];
-    fireEvent.click(del);
-    await waitFor(() => expect(api.deleteEvidence).toHaveBeenCalledWith('apprenticeship', '20', 'e1'));
-    expect(window.confirm).toHaveBeenCalledWith('Delete maths.pdf?');
-    await waitFor(() => expect(within(fs).queryByText('maths.pdf')).not.toBeInTheDocument());
-  });
-
-  it('keeps the file visible when evidence deletion fails', async () => {
-    const evidence = { id: 'e7', filename: 'keep-me.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:maths', uploadedAt: '2026-11-01T12:00:00Z', trainingPlanDetails: null };
-    api.fetchEvidence.mockImplementation(async (_kind, _id, opts) => opts?.sectionRef === 'functional-skills:maths' ? [evidence] : []);
-    api.deleteEvidence.mockRejectedValue(new Error('Delete failed'));
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderBoard();
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    fireEvent.click((await within(fs).findAllByRole('button', { name: 'Delete keep-me.pdf' }))[0]);
-    await waitFor(() => expect(within(fs).getByText('Delete failed')).toBeInTheDocument());
-    expect(within(fs).getByText('keep-me.pdf')).toBeInTheDocument();
-  });
-
-  it('prevents deleting the last required evidence file', async () => {
-    const evidence = { id: 'e2', filename: 'english.pdf', contentType: 'application/pdf', sizeBytes: 10, status: 'approved', scanResult: 'clean', sectionRef: 'functional-skills:english', uploadedAt: '2026-11-01T12:00:00Z', trainingPlanDetails: null };
-    api.fetchEvidence.mockResolvedValue([evidence]);
-    api.fetchEnrolmentBoard.mockResolvedValueOnce(makeBoard({ functionalSkills: { english: { assessments: [], exempt: true, status: 'EXEMPT', evidence: [] }, maths: NO_FS, ict: NO_FS } }));
-    renderBoard('/users/20');
-    const fs = await screen.findByRole('region', { name: 'Functional Skills' });
-    const del = (await within(fs).findAllByRole('button', { name: 'Delete english.pdf' }))[0];
-    fireEvent.click(del);
-    expect(api.deleteEvidence).not.toHaveBeenCalled();
-    expect(within(fs).getByText(/Change the exemption status/)).toBeInTheDocument();
-  });
 });

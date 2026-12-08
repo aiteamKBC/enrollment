@@ -4,6 +4,7 @@ import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
 import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
+import { FunctionalSkillsSummary } from '@/features/learner-enrolment/FunctionalSkillsSummary';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
 import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
@@ -13,7 +14,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { useToast } from "@/hooks/useToast.helpers";
 import { roleNavMap } from '@/mocks/navigation';
-import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS, updateFunctionalSkillsStatus, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
+import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS } from '@/api/enrolmentUsers';
 import { fetchCommercialBoard } from '@/api/commercialUsers';
 import { fetchEnrolmentDocuments, getEnrolmentDocumentUrl, uploadEnrolmentDocument, DOC_SIGNING_PARTIES, type EnrolmentDocument, type EnrolmentDocType } from '@/api/enrolmentDocuments';
 import { fetchAgreement, issueAgreement, type Agreement } from '@/api/apprenticeshipAgreement';
@@ -80,14 +81,12 @@ import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportT
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
 import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
-import { fetchEvidence, uploadEvidence, getEvidenceDownloadUrl, deleteEvidence, type EvidenceRecord } from '@/api/evidence';
-import { formatSystemTimestamp } from '@/lib/format';
-import type { EnrolmentBoard, FsBlock } from './types';
+import type { EnrolmentBoard } from './types';
 import { competenceMeta } from '@/mocks/enrolment-console';
 import {
   Award, Briefcase, CalendarDays, Calculator, ClipboardList, Contact, CreditCard, Download, ExternalLink, FileCheck2, Flag,
   FolderOpen, GraduationCap, History, Layers, LayoutGrid, ListChecks, Network, PenLine, Search,
-  Check, Eye, FileText, Loader2, ShieldCheck, Target, Trash2, Upload, Users, Wand2, Wrench, X, type LucideIcon,
+  ShieldCheck, Target, Upload, Users, Wand2, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { Table, EmptyState, ActionLink, StatusBadge, Pagination, btnSecondary } from './components/ui';
 
@@ -318,7 +317,7 @@ function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; ini
           className="min-w-0 flex-1 px-2.5 py-1.5 text-[13px] font-medium bg-background-50 border border-foreground-200 rounded-lg text-foreground-800 outline-none cursor-pointer hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-smooth max-w-[220px] [&>option]:text-foreground-900 [&>option]:bg-background-50"
         >
           <option value="">— Unassigned —</option>
-          {unlisted && saved && <option value={saved}>{savedName || saved}</option>}
+          {unlisted && saved && <option value={saved} disabled>{savedName || saved} (current assignment)</option>}
           {unlisted && !saved && <option value="" disabled>{savedName} (no email on record)</option>}
           {options.map((o) => (
             <option key={o.email} value={o.email}>{o.name}</option>
@@ -373,7 +372,7 @@ function CaseOwnerEditor({ learnerId, initialOwner }: { learnerId: string; initi
       <div className="flex min-w-0 items-center gap-2">
         <select value={value} onChange={(event) => setValue(event.target.value)} aria-label="Case Owner" className="min-w-0 flex-1 rounded-lg border border-foreground-200 bg-background-50 px-2.5 py-1.5 text-[13px] font-medium text-foreground-800 outline-none hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500">
           <option value="">Not assigned</option>
-          {legacy && <option value={saved}>{saved}</option>}
+          {legacy && <option value={saved} disabled>{saved} (current assignment)</option>}
           {options.map((owner) => <option key={owner} value={owner}>{owner}</option>)}
         </select>
         {value !== saved && <button type="button" onClick={save} disabled={saving} className={btnSecondary}>{saving ? 'Saving...' : 'Save'}</button>}
@@ -574,146 +573,6 @@ function FinishEnrolment({ learnerId, status, onFinished }: { learnerId: string;
       )}
       {confirming && !err && <span className="text-[11px] text-foreground-500 max-w-[220px]">Activation happens automatically after all documents are signed and the start date arrives.</span>}
       {err && <span className="text-[11px] text-red-700 max-w-[220px]"><i className="ri-error-warning-line mr-1" />{err}</span>}
-    </div>
-  );
-}
-
-/** One Functional Skills subject: BKSB results, exemption status, and evidence. */
-function FunctionalSkill({ subject, block, learnerId, kind }: { subject: string; block: FsBlock; learnerId: string; kind: LearnerKind }) {
-  const persistedStatus = block.status || (block.exempt ? 'EXEMPT' : 'NOT_EXEMPT');
-  const [savedStatus, setSavedStatus] = useState<FunctionalSkillsStatus>(persistedStatus);
-  const [draftStatus, setDraftStatus] = useState<FunctionalSkillsStatus>(persistedStatus);
-  const [savingStatus, setSavingStatus] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [loadingFiles, setLoadingFiles] = useState(true);
-  const [files, setFiles] = useState<EvidenceRecord[]>([]);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-  const sectionRef = `functional-skills:${subject.toLowerCase()}`;
-  const statusRequiresEvidence = draftStatus === 'EXEMPT' || draftStatus === 'OPT_OUT';
-  const approvedFiles = files.filter((file) => file.status === 'approved');
-  const hasUnsavedStatus = draftStatus !== savedStatus;
-
-  useEffect(() => {
-    let active = true;
-    setLoadingFiles(true);
-    fetchEvidence(kind, learnerId, { sectionRef })
-      .then((next) => { if (active) setFiles(next); })
-      .catch(() => { if (active) setError('Could not load evidence.'); })
-      .finally(() => { if (active) setLoadingFiles(false); });
-    return () => { active = false; };
-  }, [kind, learnerId, sectionRef]);
-
-  useEffect(() => {
-    setSavedStatus(persistedStatus);
-    setDraftStatus(persistedStatus);
-    setError('');
-    setSuccess('');
-  }, [learnerId, subject, persistedStatus]);
-
-  const saveStatus = async () => {
-    setError('');
-    setSuccess('');
-    if (!hasUnsavedStatus) return;
-    if (statusRequiresEvidence && approvedFiles.length === 0) {
-      setError(files.length > 0
-        ? 'Evidence is still awaiting approval. Save this status after at least one file is approved.'
-        : 'Upload at least one approved evidence file before saving this status.');
-      return;
-    }
-    setSavingStatus(true);
-    try {
-      const evidenceIds = statusRequiresEvidence ? approvedFiles.map((file) => file.id) : [];
-      await updateFunctionalSkillsStatus(learnerId, subject.toLowerCase() as 'english' | 'maths', draftStatus, evidenceIds);
-      setSavedStatus(draftStatus);
-      setSuccess('Status saved.');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save exemption status.');
-    } finally {
-      setSavingStatus(false);
-    }
-  };
-  const onFile = async (file?: File) => {
-    if (!file) return;
-    setError('');
-    setSuccess('');
-    setUploading(true);
-    try {
-      await uploadEvidence(kind, learnerId, file, sectionRef);
-      setFiles(await fetchEvidence(kind, learnerId, { sectionRef }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed.');
-    } finally {
-      setUploading(false);
-    }
-  };
-  const onDelete = async (file: EvidenceRecord) => {
-    if ((savedStatus === 'EXEMPT' || savedStatus === 'OPT_OUT') && approvedFiles.length === 1 && file.status === 'approved') {
-      setError('Change the exemption status to Not Exempt or upload replacement evidence before deleting the last file.');
-      return;
-    }
-    if (!window.confirm(`Delete ${file.filename}?`)) return;
-    setError('');
-    setSuccess('');
-    setUploading(true);
-    try {
-      await deleteEvidence(kind, learnerId, file.id);
-      setFiles(await fetchEvidence(kind, learnerId, { sectionRef }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete evidence.');
-    } finally {
-      setUploading(false);
-    }
-  };
-  const formatDate = (value?: string | null) => value ? formatSystemTimestamp(value, { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
-  return (
-    <div className="rounded-xl border border-foreground-100 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-semibold text-foreground-800">{subject}</p>
-      </div>
-      {block.assessments.length === 0 ? (
-        <p className="mt-2 text-[12px] text-foreground-400">No assessments recorded</p>
-      ) : (
-        <div className="mt-2 space-y-2">
-          {block.assessments.map((a) => <div key={a.id} className="rounded-lg bg-background-100 px-3 py-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground-400">
-              {a.source === 'bksb' ? 'BKSB initial assessment level' : 'Assessment result'}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-[16px] font-semibold text-foreground-900">
-                {a.level || (a.source === 'bksb' ? '—' : a.result || '—')}
-              </span>
-              {a.status && (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${a.status === 'Completed'
-                  ? 'bg-emerald-50 text-emerald-700' : 'bg-background-200 text-foreground-700'}`}>{a.status}</span>
-              )}
-              <span className="text-[12px] text-foreground-500">Assessment date: {formatDate(a.date)}</span>
-            </div>
-          </div>)}
-        </div>
-      )}
-      <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Exemption status
-        <select aria-label="Exemption status" value={draftStatus} disabled={savingStatus} onChange={(e) => { setDraftStatus(e.target.value as FunctionalSkillsStatus); setError(''); setSuccess(''); }} className="mt-1 block rounded-lg border border-foreground-200 bg-background-50 px-2 py-1.5 text-[12px] normal-case tracking-normal text-foreground-800">
-          <option value="EXEMPT">Exempt</option><option value="NOT_EXEMPT">Not Exempt</option><option value="OPT_OUT">Opt out</option>
-        </select>
-      </label>
-      {hasUnsavedStatus && statusRequiresEvidence && approvedFiles.length === 0 && (
-        <p className="mt-2 text-[11px] text-amber-700">{files.length > 0 ? 'Evidence is awaiting approval before this status can be saved.' : 'Add approved evidence before saving this status.'}</p>
-      )}
-      <div className="mt-4 border-t border-foreground-100 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[12px] font-semibold text-foreground-800">Supporting evidence {files.length > 1 && <span className="font-normal text-foreground-500">({files.length} files)</span>}</p>
-          {(statusRequiresEvidence) && <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary-200 px-3 py-1.5 text-[12px] font-semibold text-primary-700"><Upload size={13} aria-hidden="true" />{uploading ? 'Uploading…' : 'Add file'}<input type="file" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.currentTarget.value = ''; }} disabled={uploading || savingStatus} /></label>}
-        </div>
-        {loadingFiles ? <p className="mt-2 text-[12px] text-foreground-400">Loading evidence…</p> : files.length === 0 ? <p className="mt-2 text-[12px] text-foreground-400">No evidence uploaded</p> : <ul className="mt-2 space-y-2">{files.map((file) => <li key={file.id} className="flex items-start gap-2 rounded-lg bg-background-100 px-2.5 py-2 text-[12px]">
-          <FileText size={16} className="mt-0.5 shrink-0 text-primary-600" aria-hidden="true" />
-          <div className="min-w-0 flex-1"><p className="break-words font-medium text-foreground-800">{file.filename}</p><p className="text-[11px] text-foreground-500">Uploaded {formatDate(file.uploadedAt)}</p></div>
-          <div className="flex shrink-0 items-center gap-1"><button type="button" title="View evidence" aria-label={`View ${file.filename}`} className="rounded p-1 text-primary-600 hover:bg-primary-50" onClick={async () => { const url = await getEvidenceDownloadUrl(kind, learnerId, file.id); window.open(url, '_blank', 'noopener,noreferrer'); }}><Eye size={14} /></button><button type="button" title="Download evidence" aria-label={`Download ${file.filename}`} className="rounded p-1 text-primary-600 hover:bg-primary-50" onClick={async () => { const url = await getEvidenceDownloadUrl(kind, learnerId, file.id); const link = document.createElement('a'); link.href = url; link.download = file.filename; link.click(); }}><Download size={14} /></button>{file.canDelete !== false && <button type="button" title="Delete evidence" aria-label={`Delete ${file.filename}`} disabled={uploading || savingStatus} className="rounded p-1 text-red-600 hover:bg-red-50 disabled:opacity-50" onClick={() => void onDelete(file)}><Trash2 size={14} /></button>}</div>
-        </li>)}</ul>}
-      </div>
-      {hasUnsavedStatus && <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void saveStatus()} disabled={savingStatus || (statusRequiresEvidence && approvedFiles.length === 0)}>{savingStatus ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}Save changes</button><button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-200 px-3 py-1.5 text-[12px] font-semibold text-foreground-600 hover:bg-background-100" onClick={() => { setDraftStatus(savedStatus); setError(''); setSuccess(''); }} disabled={savingStatus}><X size={13} aria-hidden="true" />Cancel</button></div>}
-      {success && <p className="mt-2 text-[11px] text-emerald-700">{success}</p>}
-      {error && <p className="mt-2 text-[11px] text-red-700">{error}</p>}
     </div>
   );
 }
@@ -1920,7 +1779,6 @@ function BoardView({
 
   const signature = board.contact.signatureUrl || board.contact.savedSignature;
   // Older imports' data: shown only for the learners who have some.
-  const fs = board.functionalSkills;
   const hasFunctionalSkills = true;
   const hasSubscription = Boolean(board.subscription.startDate || board.subscription.endDate);
   const hasProgress = board.competencies.length > 0 || board.tracker.length > 0 || board.aims.length > 0
@@ -2066,24 +1924,24 @@ function BoardView({
                 </Card>
               )}
 
-              <Card title="Functional Skills" icon={Calculator}>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <FunctionalSkill subject="English" block={fs.english} learnerId={userId} kind={kind} />
-                  <FunctionalSkill subject="Maths" block={fs.maths} learnerId={userId} kind={kind} />
-                </div>
-              </Card>
-
-              {hasSubscription && (
-                <Card title="Subscription" icon={CreditCard}>
-                  <Facts items={[
-                    { label: 'Start date', value: board.subscription.startDate },
-                    { label: 'End date', value: board.subscription.endDate },
-                    { label: 'Status', value: board.subscription.status },
-                  ]} />
-                </Card>
-              )}
-
             </>
+          )}
+
+          {/* Keep the snapshot for this profile visit when switching tabs. */}
+          <div hidden={tab !== 'overview'}>
+            <Card title="Functional Skills" icon={Calculator}>
+              <FunctionalSkillsSummary kind={kind} learnerId={userId} />
+            </Card>
+          </div>
+
+          {tab === 'overview' && hasSubscription && (
+            <Card title="Subscription" icon={CreditCard}>
+              <Facts items={[
+                { label: 'Start date', value: board.subscription.startDate },
+                { label: 'End date', value: board.subscription.endDate },
+                { label: 'Status', value: board.subscription.status },
+              ]} />
+            </Card>
           )}
 
           {tab === 'documents' && !isCommercial && (

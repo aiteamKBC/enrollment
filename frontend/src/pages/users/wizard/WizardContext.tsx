@@ -181,6 +181,7 @@ export function WizardProvider({
   isCommercial = false,
   board,
   readOnlyLearnerSteps = false,
+  onFunctionalSkillsStatusSaved,
   recoverSavedAssessment = false,
   layout: layoutOverride,
   children,
@@ -190,6 +191,7 @@ export function WizardProvider({
   board: EnrolmentBoard;
   /** Set on the staff wizard: learner-owned steps render read-only. */
   readOnlyLearnerSteps?: boolean;
+  onFunctionalSkillsStatusSaved?: WizardContextValue['onFunctionalSkillsStatusSaved'];
   /** Learner portal: recover the assessment snapshot if its layout is unavailable. */
   recoverSavedAssessment?: boolean;
   /** Render this layout instead of the published one (the builder's preview). */
@@ -314,7 +316,7 @@ export function WizardProvider({
       const current = ++requestNumber;
       void fetchContractOnboarding(userId).then(status => {
         if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: !status.required || status.complete || status.assessmentAccess === true },
+          contractOfServices: { complete: !status.required || status.complete },
         }));
       }).catch(error => {
         if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
@@ -642,6 +644,7 @@ export function WizardProvider({
       userId,
       isCommercial,
       board,
+      onFunctionalSkillsStatusSaved,
       draft: { ...draft,
         yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
         ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
@@ -838,7 +841,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
+    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

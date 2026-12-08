@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from django.core import signing
 from django.test import SimpleTestCase
 from django.utils import timezone
+from login import invitations as _login_invitations  # Load decorators before atomic is mocked.
 
 from .domain import ContractConflict
 from . import invitation_workflow as flow
@@ -19,7 +20,7 @@ class InvitationTests(SimpleTestCase):
             draft_answers={'representative': {'email': 'rep@example.test'}},
             draft_source={'representative': {'organisation_id': '20'},
                 'fields': {'representative.email': {'value': 'rep@example.test',
-                    'source_entity': 'organisation', 'source_record_id': '20'}}},
+                    'source_entity': 'organisation_contact', 'source_record_id': '31'}}},
             revision=1, save=Mock())
         self.scope = SimpleNamespace(pk='scope-1', learner_id=10)
         self.invitation = SimpleNamespace(pk='inv-1', contract=self.contract, contract_id='contract-1',

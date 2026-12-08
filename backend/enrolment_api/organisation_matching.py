@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 from django.db import connections
 
 from learner_api.models import Organisation
+from learner_api.organisation_contacts import save_application_contact
 
 
 def _clean(value):
@@ -57,14 +58,15 @@ def resolve_application_organisation(row):
     if len(exact) > 1:
         raise ValueError("Multiple exact organisation matches need staff review.")
     if exact:
-        return exact[0]
-    possible = [org.pk for org in active
-                if _postcode_area(org.post_code) == _postcode_area(postcode)
-                and SequenceMatcher(None, _key(org.name), _key(name)).ratio() >= 0.8]
-    return Organisation.objects.create(
-        name=name, post_code=postcode, country="United Kingdom",
-        **submitted,
-        contact_name=_clean(row.get("representative_name")),
-        contact_email=_clean(row.get("representative_email")),
-        potential_match_ids=possible,
-    )
+        organisation = exact[0]
+    else:
+        possible = [org.pk for org in active
+                    if _postcode_area(org.post_code) == _postcode_area(postcode)
+                    and SequenceMatcher(None, _key(org.name), _key(name)).ratio() >= 0.8]
+        organisation = Organisation.objects.create(
+            name=name, post_code=postcode, country="United Kingdom",
+            **submitted, potential_match_ids=possible,
+        )
+    save_application_contact(organisation.pk, name=_clean(row.get("representative_name")),
+                             email=_clean(row.get("representative_email")))
+    return organisation

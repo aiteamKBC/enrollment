@@ -36,14 +36,22 @@ class Phase7GuardTests(SimpleTestCase):
         connection = MagicMock()
         connection.settings_dict = {'ENGINE': 'django.db.backends.postgresql'}
         cursor = connection.cursor.return_value.__enter__.return_value
+        models = (http_api.Contract, http_api.ContractScope, http_api.EmployerMembership,
+                  http_api.ManagerAssignment, http_api.ContractInvitation,
+                  http_api.ContractCorrection, http_api.ContractSignature,
+                  http_api.ContractRequirement, http_api.ContractEvent,
+                  http_api.Organisation, http_api.OrganisationContact,
+                  http_api.TemplateDraft, http_api.TemplateDraftRevision, http_api.TemplateVersion)
+        columns = [(model._meta.db_table.rsplit('"', 1)[-1], field.column)
+                   for model in models for field in model._meta.concrete_fields]
         with patch.dict(os.environ, {
                 'CONTRACT_STANDARD_RUNTIME_ENABLED': '1',
                 'CONTRACT_STANDARD_SCHEMA_APPROVED': '1'}), \
              patch.object(http_api.settings, 'CONTRACT_PHASE7_ISOLATED', False, create=True), \
              patch.object(http_api, 'connections', {'enrolment': connection}):
-            cursor.fetchone.return_value = tuple([None] * 9)
+            cursor.fetchall.return_value = [row for row in columns if row != ('Organisations', 'Name')]
             self.assertFalse(http_api.standard_database())
-            cursor.fetchone.return_value = tuple(['present'] * 9)
+            cursor.fetchall.return_value = columns
             self.assertTrue(http_api.standard_database())
 
     def test_standard_rollout_follows_published_layout_and_automatic_cutoff(self):

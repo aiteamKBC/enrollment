@@ -2,10 +2,12 @@
 import hashlib
 import json
 import base64
+from copy import deepcopy
 from django.db import connections, transaction
 from django.utils import timezone
 
 from learner_api.models import Employer, EnrolmentUser, Organisation
+from learner_api.organisation_contacts import representative_contacts
 from login.identity import ensure_account, normalize_email
 from login.models import LoginAccount
 from .catalogue import BY_PATH
@@ -24,9 +26,24 @@ def _section_for_group(group):
     return next((section for section, groups in SECTION_GROUPS.items() if group in groups), None)
 
 
+def _contract_layout(contract):
+    """Read the bound version; synthetic, unissued contracts use the original layout."""
+    from .form_layout import default_layout
+    version_id = getattr(contract, 'template_version_id', None)
+    if version_id is None:
+        return default_layout()
+    from enrolment_api.document_templates.models import TemplateVersion
+    version = TemplateVersion.objects.using(DB).get(pk=version_id,
+        document_key='contract-of-services')
+    return validate_layout(version.content.get('formLayout'))
+
+
 def _missing_section_confirmations(contract):
-    sourced_sections = {_section_for_group(path.split('.', 1)[0])
-                        for path in ((contract.draft_source or {}).get('fields') or {})}
+    layout = _contract_layout(contract)
+    source_sections = {'employer', 'learner', 'programme'} if layout[0]['key'] != 'agreement' else {'agreement', 'programme'}
+    path_sections = {item['path']: section['key'] for section in layout for item in section['fields']}
+    sourced_sections = {path_sections.get(path) for path in ((contract.draft_source or {}).get('fields') or {})}
+    sourced_sections &= source_sections
     confirmations = (contract.draft_source or {}).get('section_confirmations') or {}
     return [f'{section}_section_confirmation' for section in sorted(sourced_sections - {None})
             if section not in confirmations]
@@ -94,6 +111,64 @@ def create_prefilled_draft(*, learner_id, template_version_id, provider_signatur
         prefill=prepared['answers'], source=source)
 
 
+def refresh_unissued_draft(contract_id, prepared):
+    """Refresh traceable master fields while retaining employer-entered answers.
+
+    An issued contract and its signed artifact are immutable. A changed source
+    invalidates an unissued invitation and its section confirmations.
+    """
+    with transaction.atomic(using=DB):
+        contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
+        if contract.current_issue_id or contract.status not in {
+                'draft', 'invited', 'correction_pending', 'ready_to_issue'}:
+            return contract
+        answers = deepcopy(contract.draft_answers or {})
+        source = deepcopy(contract.draft_source or {})
+        old_fields = source.setdefault('fields', {})
+        new_fields = prepared['source'].get('fields') or {}
+        changed_groups = set()
+        for path in set(old_fields) | set(new_fields):
+            group, key = path.split('.', 1)
+            previous = old_fields.get(path)
+            if previous and previous.get('source_entity') == 'approved_correction':
+                continue
+            incoming = new_fields.get(path)
+            current = answers.get(group, {}).get(key)
+            if not previous and current not in (None, ''):
+                continue  # an employer-entered draft field is not master data
+            value = incoming.get('value') if incoming else None
+            if current != value:
+                changed_groups.add(group)
+                if incoming:
+                    answers.setdefault(group, {})[key] = deepcopy(value)
+                else:
+                    answers.get(group, {}).pop(key, None)
+            if incoming:
+                old_fields[path] = deepcopy(incoming)
+            else:
+                old_fields.pop(path, None)
+        if not changed_groups:
+            return contract
+        for group in changed_groups:
+            section = _section_for_group(group)
+            if section:
+                source.setdefault('section_confirmations', {}).pop(section, None)
+        for key in ('learner', 'organisation', 'representative', 'programme', 'existing_manager', 'conflicts'):
+            source[key] = deepcopy(prepared['source'].get(key))
+        ContractInvitation.objects.using(DB).filter(
+            contract=contract, revoked_at__isnull=True, used_at__isnull=True
+        ).update(revoked_at=timezone.now(), otp_hash=None, otp_expires_at=None)
+        if contract.status in {'invited', 'ready_to_issue'}:
+            contract.status = 'draft'
+        contract.draft_answers = validated_answers(answers)
+        contract.draft_source = source
+        contract.revision += 1
+        contract.save(using=DB, update_fields=['status', 'draft_answers', 'draft_source', 'revision', 'updated_at'])
+        ContractEvent.objects.using(DB).create(contract=contract, event_type='draft_refreshed',
+                                                details={'source_groups': sorted(changed_groups)})
+        return contract
+
+
 def close_contract(contract_id, *, target, replacement_id=None, actor_account_id):
     """Cancel an unfinished contract or supersede a completed one; retain evidence."""
     if target not in {'cancelled', 'superseded'}:
@@ -120,16 +195,12 @@ def save_draft(contract_id, patch, *, expected_revision):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
         if contract.status not in {'draft', 'invited', 'correction_pending'} or contract.revision != expected_revision:
             raise ContractConflict('Contract draft has changed; reload before saving.')
-        custom = {}
-        selected_options = {}
-        if 'custom' in patch or 'funding' in patch:
-            from enrolment_api.document_templates.models import TemplateVersion
-            version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
-                document_key='contract-of-services')
-            layout = validate_layout(version.content.get('formLayout'))
-            custom = custom_fields(layout)
-            selected_options = {item['path']: item for section in layout for item in section['fields']
-                                if item['path'] == 'funding.option'}
+        from enrolment_api.document_templates.models import TemplateVersion
+        layout = _contract_layout(contract)
+        custom = custom_fields(layout)
+        selected_options = {item['path']: item for section in layout for item in section['fields']
+                            if item['path'] in {'funding.option', 'funding.transfer_subsidy'}}
+        path_sections = {item['path']: section['key'] for section in layout for item in section['fields']}
         for group, fields in patch.items():
             for key, value in fields.items():
                 if group == 'custom':
@@ -154,7 +225,7 @@ def save_draft(contract_id, patch, *, expected_revision):
                         try: validate_email(value)
                         except ValidationError as exc: raise ContractConflict('Invalid custom email.') from exc
                     continue
-                if group == 'funding':
+                if group == 'funding' and key in {'option', 'transfer_subsidy'}:
                     setting = selected_options.get(f'funding.{key}')
                     if not setting or not setting['visible'] or value not in (None, '', *[row['value'] for row in setting['options']]):
                         raise ContractConflict('Funding option is not available in this contract version.')
@@ -174,10 +245,11 @@ def save_draft(contract_id, patch, *, expected_revision):
                         and _sourced_master_value(contract, group, key)
                         and value != contract.draft_answers.get(group, {}).get(key)):
                     raise ContractConflict(f'{group}.{key} requires an approved correction.')
-        changed_sections = {_section_for_group(group) for group, fields in patch.items()
+        changed_sections = {path_sections.get(f'{group}.{key}') for group, fields in patch.items()
                             for key, value in fields.items()
             if (group, key) != ('representative', 'authority_declared')
                             if value != contract.draft_answers.get(group, {}).get(key)}
+        changed_sections &= {'employer', 'learner', 'programme', 'agreement'}
         contract.draft_answers = merge_answers(contract.draft_answers, patch)
         for section in changed_sections - {None}:
             contract.draft_source.setdefault('section_confirmations', {}).pop(section, None)
@@ -237,10 +309,14 @@ def save_representative_progress(contract_id, progress, *, expected_revision):
 
 def confirm_section(contract_id, section, *, expected_revision):
     """Confirm displayed information once per section; corrections remain independent."""
-    if section not in SECTION_GROUPS:
+    if section not in set(SECTION_GROUPS) | {'agreement'}:
         raise ValueError('Unknown contract section.')
     with transaction.atomic(using=DB):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
+        layout = _contract_layout(contract)
+        allowed = {'agreement', 'programme'} if layout[0]['key'] == 'agreement' else set(SECTION_GROUPS)
+        if section not in allowed:
+            raise ValueError('Unknown contract section for this version.')
         if contract.status not in {'draft', 'invited'} or contract.revision != expected_revision:
             raise ContractConflict('Contract draft changed before section confirmation.')
         contract.draft_source.setdefault('section_confirmations', {})[section] = {
@@ -266,6 +342,13 @@ def record_terms_acceptance(contract_id, *, invitation_id, expected_revision):
         version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
                                                          document_key='contract-of-services')
         approved = approved_terms(version)
+        layout = validate_layout(version.content.get('formLayout'))
+        required_parts = [number for number in range(1, 6) if any(
+            item['path'] == f'declarations.terms_part_{number}_accepted' and item['visible']
+            for section in layout for item in section['fields'])]
+        if any(contract.draft_answers.get('declarations', {}).get(
+                f'terms_part_{number}_accepted') is not True for number in required_parts):
+            raise ContractConflict('Each applicable Terms part must be accepted before continuing.')
         if version.content.get('signatureRequirements', {}).get('provider') is not contract.provider_signature_required:
             raise ContractConflict('Provider signing rule differs from the approved template.')
         contract.draft_answers.setdefault('declarations', {}).update(
@@ -274,7 +357,8 @@ def record_terms_acceptance(contract_id, *, invitation_id, expected_revision):
         contract.save(using=DB, update_fields=['draft_answers', 'revision', 'updated_at'])
         ContractEvent.objects.using(DB).create(contract=contract, event_type='terms_accepted',
             actor_email=normalize_email(rep_email), details={'terms_version': approved['terms_version'],
-                'terms_hash': approved['terms_hash'], 'template_version_id': approved['template_version_id']})
+                'terms_hash': approved['terms_hash'], 'template_version_id': approved['template_version_id'],
+                'accepted_parts': required_parts})
         return contract
 
 
@@ -309,6 +393,16 @@ def mark_ready_to_issue(contract_id, *, expected_revision, invitation_id):
                 details__terms_version=approved['terms_version'],
                 details__terms_hash=approved['terms_hash']).exists():
             missing.append('verified_terms_acceptance_missing')
+        required_parts = [number for number in range(1, 6) if any(
+            item['path'] == f'declarations.terms_part_{number}_accepted' and item['visible']
+            for section in validate_layout(version.content.get('formLayout')) for item in section['fields'])]
+        if required_parts and not ContractEvent.objects.using(DB).filter(
+                contract=contract, event_type='terms_accepted',
+                actor_email=normalize_email(contract.draft_answers.get('representative', {}).get('email')),
+                details__terms_version=approved['terms_version'],
+                details__terms_hash=approved['terms_hash'],
+                details__accepted_parts=required_parts).exists():
+            missing.append('verified_part_acceptance_missing')
         if _manager_change_required(contract) and not _manager_change_reviewed(contract):
             missing.append('existing_line_manager_change_requires_review')
         if _source_identity_review_required(contract) and not _source_identity_reviewed(contract):
@@ -386,7 +480,7 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
         raise ValueError('A reason and requester email are required.')
     if target_kind not in {'organisation', 'learner', 'representative', 'programme'}:
         raise ValueError('Unknown correction target.')
-    if target_kind == 'representative' and not str(target_id).startswith(('organisation:', 'application:')):
+    if target_kind == 'representative' and not str(target_id).startswith(('organisation:', 'application:', 'contact:')):
         raise ContractConflict('Representative correction must target the linked organisation contact or application.')
     with transaction.atomic(using=DB):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
@@ -403,6 +497,11 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
             raise ContractConflict('Representative contact belongs to another organisation.')
         path = f'{target_kind}.{field_key}'
         metadata = (contract.draft_source.get('fields') or {}).get(path)
+        if target_kind == 'representative' and str(target_id).startswith('contact:') and (
+            not metadata or metadata.get('source_entity') != 'organisation_contact'
+            or str(target_id) != f'contact:{metadata.get("source_record_id")}'
+        ):
+            raise ContractConflict('Representative contact was not used for this field.')
         definition = BY_PATH.get(path)
         if definition and definition.kind == 'integer' and path != 'programme.schedule_version' and isinstance(proposed_value, str):
             if not proposed_value.isdecimal():
@@ -457,17 +556,26 @@ def _current_master_value(correction):
         if not application or str(application['id']) != correction.target_id.removeprefix('application:'):
             raise ContractConflict('Eligibility source does not match this learner.')
         return application['representative_name' if correction.field_key == 'name' else 'representative_email']
-    if correction.target_kind == 'representative' and correction.target_id.startswith('organisation:'):
-        if correction.field_key not in {'name', 'email'}:
+    if correction.target_kind == 'representative' and correction.target_id.startswith(('organisation:', 'contact:')):
+        attr = {'name': 'contact_name', 'email': 'contact_email', 'phone': 'contact_phone',
+                'position': 'contact_role'}.get(correction.field_key)
+        if not attr:
             raise ContractConflict('Unsupported organisation contact correction.')
-        pk = int(correction.target_id.removeprefix('organisation:'))
-        column = 'Contact_name' if correction.field_key == 'name' else 'Contact_email'
-        with connections[DB].cursor() as cursor:
-            cursor.execute(f'SELECT "{column}" FROM enrolment."Organisations" WHERE id=%s FOR UPDATE', [pk])
-            row = cursor.fetchone()
-        if row is None:
+        target_type, raw_id = correction.target_id.split(':', 1)
+        try:
+            pk = int(raw_id)
+        except ValueError as exc:
+            raise ContractConflict('Invalid representative contact target.') from exc
+        contract = Contract.objects.using(DB).only('organisation_id').get(pk=correction.contract_id)
+        contacts = representative_contacts().select_for_update().filter(organisation_id=contract.organisation_id)
+        if target_type == 'contact':
+            contact = contacts.filter(pk=pk).first()
+        else:
+            # Existing drafts recorded the organisation ID before contacts moved.
+            contact = contacts.filter(is_primary=True).first() if pk == contract.organisation_id else None
+        if contact is None:
             raise ContractConflict('Representative contact no longer exists.')
-        return row[0]
+        return (getattr(contact, attr) or '').strip()
     if correction.target_kind == 'organisation' and correction.field_key == 'company_registration_number':
         # No reviewed canonical CRN column exists on Organisations yet. The
         # approved value is contract-only; never pretend to update master data.
@@ -492,6 +600,9 @@ def _current_master_value(correction):
         from .prefill import prepare_prefill
         scope = ContractScope.objects.using(DB).get(pk=correction.scope_id, contract=contract)
         latest = (prepare_prefill(scope.learner_id)['source'].get('fields') or {}).get(f'{correction.target_kind}.{correction.field_key}')
+        # A draft made before the column rename still points at the same value.
+        if special == ('organisation', 'levy_status') and source.get('source_field') == 'levy_payer':
+            source = {**source, 'source_field': 'levy_status'}
         if not latest or any(str(latest.get(key)) != str(source.get(key)) for key in
                              ('source_entity', 'source_field', 'source_record_id')):
             raise ContractConflict('The correction source changed; refresh the draft for review.')

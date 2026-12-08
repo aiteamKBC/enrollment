@@ -16,6 +16,19 @@ function Harness() {
 const saved = (): FormSection[] => JSON.parse(screen.getByTestId('form-layout').textContent || '[]');
 
 describe('versioned contract form layout editor', () => {
+  it('shows the employer responsibilities confirmation in its own section preview', () => {
+    const layout: FormSection[] = [{ key: 'responsibilities', title: 'Employer Responsibilities',
+      description: 'Review the employer commitments.', fields: [{
+        path: 'declarations.wage_compliance', label: 'I confirm wage and funding compliance',
+        description: 'The employer commitments are listed here.', kind: 'bool',
+        required: true, visible: true, options: [],
+      }] }];
+    render(<EmployerFormPreview content={{ formLayout: layout, termsParts: [], contractDeclarations: [] }} />);
+    expect(screen.getByText('Employer Responsibilities')).toBeTruthy();
+    expect(screen.getByText('The employer commitments are listed here.')).toBeTruthy();
+    expect(screen.getByText('I confirm wage and funding compliance', { selector: '.cos-builder-preview-check' })).toBeTruthy();
+  });
+
   it('shows actual Programme fields and reflects label, order and custom question in the employer preview', () => {
     render(<Harness />);
     const sectionButton = document.querySelector('.cos-builder-section.open .cos-builder-section-title') as HTMLElement;

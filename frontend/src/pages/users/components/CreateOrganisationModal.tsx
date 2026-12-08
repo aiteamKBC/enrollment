@@ -1,26 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   createOrganisation,
   fetchEmployerOptions,
+  updateOrganisation,
   type EmployerOptions,
+  type OrganisationInput,
   type OrganisationRow,
-  type WorkingHoursSession,
 } from '@/api/employers';
 import { COUNTRY_OPTIONS, DEFAULT_COUNTRY } from '@/lib/countries';
 import { Modal } from './Modal';
 import { inputClass, btnPrimary, btnSecondary } from './ui';
 
 // ============================================================================
-// Create organisation profile — the employing companies.
+// Create or edit an employing organisation profile.
 //
 // Aptem-shaped: label column on the left, control on the right, grouped into
 // sections, in the same order as the source screens. Writes to
 // enrolment."Organisations" — the table the employer form's "Employer Group"
 // picker reads, so an organisation created here is immediately selectable there.
-//
-// Working hours are a repeater ("Add another session"), not a fixed field, so
-// they're held as a list of {day, start, end} and stored as jsonb.
 // ============================================================================
 
 type FieldType = 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'textarea';
@@ -47,7 +45,7 @@ interface SectionDef {
 interface FormState {
   status: string;
   name: string;
-  owner: string;
+  type: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -62,26 +60,18 @@ interface FormState {
   contactRole: string;
   website: string;
   referenceNumber: string;
-  levyPayer: string;
+  levyStatus: string;
   approxNoOfEmployees: string;
-  healthAndSafety: string;
 }
-
-/**
- * Held outside FormState, whose values are all strings. Tri-state on purpose:
- * null means "never touched", which the column distinguishes from a chosen "No".
- */
-type HoursEmails = boolean | null;
-
 
 const SECTIONS: SectionDef[] = [
   {
     title: 'Organisation',
     icon: 'ri-building-line',
     fields: [
-      { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'organisation name' },
-      { name: 'owner', label: 'Owner', type: 'select', lookup: 'owners' },
+      { name: 'type', label: 'Type', type: 'select', lookup: 'type', required: true },
+      { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       {
         name: 'edrsErnNumber',
         label: 'EDRS/ERN number',
@@ -95,11 +85,11 @@ const SECTIONS: SectionDef[] = [
     title: 'Address',
     icon: 'ri-map-pin-line',
     fields: [
-      { name: 'postCode', label: 'Post code', type: 'text' },
       { name: 'address1', label: 'Address 1', type: 'text' },
       { name: 'address2', label: 'Address 2', type: 'text' },
-      { name: 'cityTown', label: 'City/Town', type: 'text' },
+      { name: 'cityTown', label: 'Town/City', type: 'text' },
       { name: 'county', label: 'County', type: 'text' },
+      { name: 'postCode', label: 'Postcode', type: 'text' },
       { name: 'country', label: 'Country', type: 'select', options: COUNTRY_OPTIONS },
     ],
   },
@@ -109,8 +99,8 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { name: 'contactName', label: 'Contact name', type: 'text', placeholder: 'unique contact name' },
       { name: 'contactEmail', label: 'Contact email', type: 'email', placeholder: 'you@youremail.com' },
-      { name: 'contactTelephone', label: 'Contact telephone', type: 'tel', placeholder: 'NNN NNNN NNNN or +NNN NNN NNN NNNN' },
-      { name: 'contactRole', label: 'Contact Role', type: 'text', placeholder: 'Select roles' },
+      { name: 'contactTelephone', label: 'Contact phone', type: 'tel', placeholder: 'NNN NNNN NNNN or +NNN NNN NNN NNNN' },
+      { name: 'contactRole', label: 'Contact role', type: 'text', placeholder: 'e.g. Director' },
       { name: 'website', label: 'Website', type: 'url' },
       { name: 'referenceNumber', label: 'Reference number', type: 'text' },
     ],
@@ -119,39 +109,45 @@ const SECTIONS: SectionDef[] = [
     title: 'Funding & compliance',
     icon: 'ri-shield-check-line',
     fields: [
-      { name: 'levyPayer', label: 'Levy payer', type: 'select', lookup: 'levyPayer' },
+      { name: 'levyStatus', label: 'Levy status', type: 'select', lookup: 'levyStatus' },
       { name: 'approxNoOfEmployees', label: 'Approx. no of employees', type: 'number', placeholder: 'integer value' },
-      { name: 'healthAndSafety', label: 'Health & Safety', type: 'select', lookup: 'healthAndSafety' },
     ],
   },
 ];
 
 const EMPTY: FormState = {
-  status: 'Confirmed', name: '', owner: '',
+  status: 'Confirmed', name: '', type: 'Employer',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: DEFAULT_COUNTRY, contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
-  levyPayer: 'Not selected', approxNoOfEmployees: '', healthAndSafety: 'Not known',
+  levyStatus: '', approxNoOfEmployees: '',
 };
 
-const DAY_OPTIONS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const FORM_FIELDS = Object.keys(EMPTY) as (keyof FormState)[];
 
 export function CreateOrganisationModal({
+  organisation,
   onClose,
-  onCreated,
+  onSaved,
 }: {
+  organisation?: OrganisationRow;
   onClose: () => void;
-  onCreated: (row: OrganisationRow) => void;
+  onSaved: () => void;
 }) {
   const { success, error } = useToast();
-  const [form, setForm] = useState<FormState>(EMPTY);
-  const [hoursEmails, setHoursEmails] = useState<HoursEmails>(null);
-  const [sessions, setSessions] = useState<WorkingHoursSession[]>([{ day: 'Monday', start: '09:00', end: '17:00' }]);
+  const formId = useId();
+  const [initial] = useState(() => {
+    const values = { ...EMPTY };
+    if (organisation) {
+      for (const field of FORM_FIELDS) values[field] = String(organisation[field] ?? '');
+    }
+    return values;
+  });
+  const [form, setForm] = useState(initial);
   const [options, setOptions] = useState<EmployerOptions | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // The option lists (and the owner list) are server-owned so the form can't
-  // offer a value the API would reject.
+  // The option lists come from the same choices the API validates.
   useEffect(() => {
     let live = true;
     fetchEmployerOptions()
@@ -162,33 +158,43 @@ export function CreateOrganisationModal({
 
   const set = (name: keyof FormState, value: string) => setForm((f) => ({ ...f, [name]: value }));
 
-  const setSession = (index: number, patch: Partial<WorkingHoursSession>) =>
-    setSessions((rows) => rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  const addSession = () => setSessions((rows) => [...rows, { day: '', start: '', end: '' }]);
-  const removeSession = (index: number) => setSessions((rows) => rows.filter((_, i) => i !== index));
-
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!form.name.trim()) {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+    if (!form.name.trim() && (!organisation || form.name !== initial.name)) {
       error('Missing details', 'Please enter the organisation name.');
+      return;
+    }
+    const payload: OrganisationInput = {};
+    for (const field of FORM_FIELDS) {
+      const value = form[field];
+      // An older saved value can be invalid under current rules. Validate and
+      // submit only the fields edited, so it cannot block unrelated changes.
+      if (organisation && value === initial[field]) continue;
+      if (organisation) {
+        const input = event.currentTarget.elements.namedItem(field);
+        if (input instanceof HTMLInputElement && !input.reportValidity()) return;
+      }
+      if (field === 'approxNoOfEmployees') {
+        payload[field] = value.trim() ? Number(value) : null;
+      } else {
+        payload[field] = value;
+      }
+    }
+    if (organisation && !Object.keys(payload).length) {
+      onClose();
       return;
     }
     setSubmitting(true);
     try {
-      const row = await createOrganisation({
-        ...form,
-        // Sent as a number-or-null; the API rejects anything non-numeric.
-        approxNoOfEmployees: form.approxNoOfEmployees.trim() ? Number(form.approxNoOfEmployees) : null,
-        // Half-filled repeater rows are dropped server-side too, but there's no
-        // reason to send them.
-        workingHours: sessions.filter((s) => s.day || s.start || s.end),
-        sendHoursVerificationEmails: hoursEmails,
-      });
-      success('Organisation created', `${row.name} was saved.`);
-      onCreated(row);
+      const row = organisation
+        ? await updateOrganisation(organisation.id, payload)
+        : await createOrganisation(payload);
+      success(organisation ? 'Organisation updated' : 'Organisation created', `${row.name} was saved.`);
+      onSaved();
       onClose();
     } catch (err) {
-      error('Could not create organisation', err instanceof Error ? err.message : 'Unexpected error');
+      error(organisation ? 'Could not update organisation' : 'Could not create organisation', err instanceof Error ? err.message : 'Unexpected error');
     } finally {
       setSubmitting(false);
     }
@@ -198,6 +204,9 @@ export function CreateOrganisationModal({
   const renderField = (field: FieldDef, index: number) => {
     const value = String(form[field.name] ?? '');
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
+    const original = initial[field.name];
+    const isLevyStatus = field.name === 'levyStatus';
+    const isOrganisationType = field.name === 'type';
     return (
       <div
         key={field.name}
@@ -213,16 +222,21 @@ export function CreateOrganisationModal({
           {field.type === 'select' ? (
             <select
               id={`co-${field.name}`}
+              name={field.name}
               value={value}
               onChange={(e) => set(field.name, e.target.value)}
               className={`${inputClass} cursor-pointer`}
             >
-              <option value="">--Select--</option>
+              {!isOrganisationType && (
+                <option value="" disabled={isLevyStatus} hidden={isLevyStatus}>{isLevyStatus ? 'Choose levy status' : '--Select--'}</option>
+              )}
+              {!isLevyStatus && original && !list.includes(original) && <option value={original}>{original}</option>}
               {list.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>
           ) : (
             <input
               id={`co-${field.name}`}
+              name={field.name}
               type={field.type}
               value={value}
               placeholder={field.placeholder}
@@ -238,19 +252,20 @@ export function CreateOrganisationModal({
 
   return (
     <Modal
-      title="Add organisation"
+      title={organisation ? 'Edit organisation' : 'Add organisation'}
       size="max-w-3xl"
       onClose={onClose}
+      dismissible={!submitting}
       footer={
         <>
           <button type="button" className={btnSecondary} onClick={onClose} disabled={submitting}>Close</button>
-          <button type="button" className={btnPrimary} onClick={() => handleSubmit()} disabled={submitting}>
-            {submitting ? <><i className="ri-loader-4-line animate-spin" />Saving…</> : <><i className="ri-building-line" />Create</>}
+          <button type="submit" form={formId} className={btnPrimary} disabled={submitting}>
+            {submitting ? <><i className="ri-loader-4-line animate-spin" />Saving…</> : organisation ? 'Save changes' : <><i className="ri-building-line" />Create</>}
           </button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form id={formId} onSubmit={handleSubmit} noValidate={Boolean(organisation)} className="space-y-5">
         {SECTIONS.map((section) => (
           <section key={section.title} className="rounded-xl border border-foreground-200/70 overflow-hidden">
             <header className="flex items-center gap-2 px-4 py-2.5 bg-background-100/70 border-b border-foreground-200/60">
@@ -259,93 +274,9 @@ export function CreateOrganisationModal({
             </header>
             <div className="divide-y divide-foreground-100">
               {section.fields.map(renderField)}
-              {/* Tri-state, and not a FormState string, so it's rendered here
-                  rather than through renderField — it belongs with Levy payer
-                  and Health & Safety, as in the source screen. */}
-              {section.title === 'Funding & compliance' && (
-                <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5 items-start bg-background-100/40">
-                  <span className="text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug">
-                    Send hours verification emails<span className="text-foreground-300 ml-1">(O)</span>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-4 sm:py-2">
-                    {[
-                      { label: 'Yes', value: true },
-                      { label: 'No', value: false },
-                    ].map((opt) => (
-                      <label key={opt.label} className="flex items-center gap-1.5 text-[13px] text-foreground-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="co-sendHoursVerificationEmails"
-                          checked={hoursEmails === opt.value}
-                          onChange={() => setHoursEmails(opt.value)}
-                          className="accent-primary-500"
-                        />
-                        {opt.label}
-                      </label>
-                    ))}
-                    {hoursEmails !== null && (
-                      <button
-                        type="button"
-                        onClick={() => setHoursEmails(null)}
-                        className="text-[11px] text-primary-600 hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
           </section>
         ))}
-
-        {/* Working hours — a repeater, so it gets its own section rather than a row. */}
-        <section className="rounded-xl border border-foreground-200/70 overflow-hidden">
-          <header className="flex items-center justify-between gap-2 px-4 py-2.5 bg-background-100/70 border-b border-foreground-200/60">
-            <span className="flex items-center gap-2">
-              <i className="ri-time-line text-primary-500" />
-              <h3 className="text-[12px] font-semibold uppercase tracking-wider text-foreground-600">Working hours</h3>
-            </span>
-            <button type="button" onClick={addSession} className="text-[12px] text-primary-600 hover:underline inline-flex items-center gap-1 cursor-pointer">
-              <i className="ri-add-line" />Add another session
-            </button>
-          </header>
-          <div className="p-4 space-y-2">
-            {sessions.length === 0 && <p className="text-[12px] text-foreground-400">No sessions added.</p>}
-            {sessions.map((s, i) => (
-              <div key={i} className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={s.day}
-                  onChange={(e) => setSession(i, { day: e.target.value })}
-                  className={`${inputClass} cursor-pointer max-w-[160px]`}
-                  aria-label={`Session ${i + 1} day`}
-                >
-                  <option value="">--Day--</option>
-                  {DAY_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
-                <input
-                  type="time" value={s.start} onChange={(e) => setSession(i, { start: e.target.value })}
-                  className={`${inputClass} max-w-[130px]`} aria-label={`Session ${i + 1} start`}
-                />
-                <span className="text-[12px] text-foreground-400">to</span>
-                <input
-                  type="time" value={s.end} onChange={(e) => setSession(i, { end: e.target.value })}
-                  className={`${inputClass} max-w-[130px]`} aria-label={`Session ${i + 1} end`}
-                />
-                <button
-                  type="button" onClick={() => removeSession(i)}
-                  className="text-foreground-400 hover:text-red-600 cursor-pointer p-1"
-                  aria-label={`Remove session ${i + 1}`}
-                >
-                  <i className="ri-delete-bin-line" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* allow Enter-to-submit without a visible duplicate button */}
-        <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
       </form>
     </Modal>
   );

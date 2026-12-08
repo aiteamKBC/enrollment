@@ -53,6 +53,7 @@ urlpatterns = [
     path('staff-users/<int:pk>/', views.staff_user_detail, name='staff-user-detail'),
     path('employers/options/', employers.employer_options, name='employer-options'),
     path('organisations/', employers.organisations, name='organisations'),
+    path('organisations/export/', employers.export_organisations, name='organisations-export'),
     path('organisations/<int:pk>/', employers.organisation_detail, name='organisation-detail'),
     path('organisations/<int:pk>/merge/', employers.merge_organisation, name='organisation-merge'),
     path('employers/', employers.employers, name='employers'),

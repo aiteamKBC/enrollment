@@ -31,7 +31,7 @@ The approval gate requires a `TemplateVersion` for `contract-of-services` with `
 | --- | --- |
 | `organisation.name` | Linked `Organisations.name` only. |
 | `organisation.address_1`, `address_2`, `city`, `county`, `postcode` | Linked `Organisations` fields, then accepted linked Eligibility employer address fields if the application's employer name matches the linked organisation. |
-| `organisation.size`, `levy_status` | Linked `Organisations.approx_no_of_employees`, `levy_payer` only. |
+| `organisation.size`, `levy_status` | Linked `Organisations.approx_no_of_employees`, `levy_status` only. |
 | `organisation.company_registration_number`, `agreement_type`, `agreement_expires_at` | No verified prefill; remain blank until reviewed or entered. |
 | `representative.name`, `email` | Linked organisation contact fields, then accepted linked Eligibility representative fields only when employer names match. |
 | `representative.phone`, `position` | Linked organisation contact telephone and role only. |
@@ -58,7 +58,7 @@ For each populated field, `draft_source.fields` stores field key, value, entity/
   },
   "source": {
     "fields": {
-      "representative.email": {"field_key": "representative.email", "value": "rita@example.test", "source_entity": "organisation", "source_field": "contact_email", "source_record_id": "20", "prefilled_at": "2026-11-29T12:00:00+00:00", "requirement": "correction", "confirmation_status": "not_applicable", "correction_required": true}
+      "representative.email": {"field_key": "representative.email", "value": "rita@example.test", "source_entity": "organisation_contact", "source_field": "contact_email", "source_record_id": "31", "prefilled_at": "2026-11-29T12:00:00+00:00", "requirement": "correction", "confirmation_status": "not_applicable", "correction_required": true}
     }
   }
 }

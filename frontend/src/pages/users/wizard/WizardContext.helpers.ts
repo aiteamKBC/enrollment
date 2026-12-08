@@ -61,6 +61,7 @@ export interface WizardContextValue {
   /** Which table this learner lives in — decides where wizard edits are saved. */
   isCommercial: boolean;
   board: EnrolmentBoard;
+  onFunctionalSkillsStatusSaved?: (subject: 'english' | 'maths', status: NonNullable<EnrolmentBoard['functionalSkills']['english']['status']>) => void;
   draft: WizardDraft;
   setSection: <K extends keyof WizardDraft>(key: K, value: WizardDraft[K]) => void;
   /** Answer one of the wizard builder's custom fields. */
