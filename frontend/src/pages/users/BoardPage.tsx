@@ -3,6 +3,7 @@ import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTa
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
+import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
 import { FunctionalSkillsSummary } from '@/features/learner-enrolment/FunctionalSkillsSummary';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
@@ -1840,7 +1841,10 @@ function BoardView({
             <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
 
-          {tab === 'modules' && (board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />)}
+          {tab === 'modules' && <>
+            {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}
+            <PersonalLearningCalendar kind={kind} learnerId={userId} readOnly staff />
+          </>}
 
           {tab === 'overview' && (
             <>

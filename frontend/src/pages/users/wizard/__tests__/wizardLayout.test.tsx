@@ -15,6 +15,7 @@ vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: (...args: unknown[]) => fetchExtendedIlr(...args),
   saveExtendedIlr: (...args: unknown[]) => saveExtendedIlr(...args),
   peekExtendedIlr: () => undefined,
+  confirmWizardStep: vi.fn(async () => ({})),
 }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/curriculum', () => ({
@@ -234,7 +235,7 @@ describe('the wizard with a published layout', () => {
     expect(await screen.findByText('Night allowance details', { selector: 'div' })).toBeInTheDocument();
     await userEvent.type(box('Night allowance details'), 'Paid at time and a half');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(onNavigateStep).toHaveBeenCalledWith(3);
+    await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(3));
 
     // The answers travel with the draft, for the server to put in their columns.
     await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalled());

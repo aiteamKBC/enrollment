@@ -648,8 +648,12 @@ export interface PoliciesState {
 }
 
 export interface WizardDraft {
+  /** Learner Next receipts. Display only; never substitutes for required validation. */
+  wizardStepProgress?: Record<string, { completedAt: string; programmeChangeRevision: number | null }>;
   /** Provisional learner choices; verified against Programme Structure at save and Finish. */
   yourModulesProposal?: import('@/features/programme-suitability/your-modules/model').YourModulesProposal | null;
+  programmeChangeRevision?: number;
+  yourModulesProgrammeReviewRequired?: boolean;
   /** Navigation hint from verified screening; Finish independently recomputes it. */
   yourModulesSelectionRequired?: boolean;
   /** Server-derived contract prerequisite, never persisted as a wizard answer. */

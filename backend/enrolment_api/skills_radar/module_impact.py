@@ -46,7 +46,9 @@ def selected_modules(assessment):
                  if m.get('isMandatory') or m.get('id') in selected]
     else:
         items = list(_leaves(programme.get('modules') or []))
-    return [{'id': m['id'], 'name': m['title']} for m in items]
+    return [{'id': m['id'], 'name': m['title'],
+             **({'catalogueBindings': m.get('catalogueBindings', [])} if programme.get('catalogueBindingsVersion') else {})}
+            for m in items]
 
 
 def _unavailable(items, reason, **scope):
@@ -120,7 +122,12 @@ def learner_module_impact(kind, learner_id):
         by_name.setdefault(module.name.strip().casefold(), []).append(delivery)
     chosen = {}
     for item in selected:
-        matches = by_name.get(item['name'].strip().casefold(), [])
+        if 'catalogueBindings' in item:
+            identities = {(ref['moduleId'], ref['revisionId']) for ref in item['catalogueBindings']}
+            matches = [delivery for values in by_name.values() for delivery in values
+                       if (str(delivery.module_id), str(delivery.module_revision_id)) in identities]
+        else:
+            matches = by_name.get(item['name'].strip().casefold(), [])
         if len(matches) == 1:
             chosen[item['id']] = matches[0]
     ksb_ids = {entry.get('id') for delivery in chosen.values()

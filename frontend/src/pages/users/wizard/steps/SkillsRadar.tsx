@@ -356,7 +356,7 @@ export default function SkillsRadar() {
           <i className="ri-error-warning-line mr-1.5" />{loadError}
         </p>
       )}
-      {grouping && !loading && !loadError && grouping.status !== 'ready' && (
+      {grouping && !loading && !loadError && (grouping.status !== 'ready' || grouping.message) && (
         <p role={grouping.status === 'loading' ? 'status' : 'alert'} className="my-4 text-sm text-foreground-700">{grouping.message}</p>
       )}
       {!moduleBased && !loading && !loadError && ksbs.length === 0 && (
@@ -375,7 +375,7 @@ export default function SkillsRadar() {
       </div>}
       {!readOnly && cohortReview?.status === 'pending' && !cohortReview.skillsRadarReviewed && (
         <div className="my-4 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
-          <p>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review your answers and module results for the new cohort.</p>
+          <p>{cohortReview.reason === 'pathway_changed' ? 'Your pathway or module choices changed. Review affected Skills Radar answers and module results. Your home cohort is unchanged.' : cohortReview.reason === 'programme_changed' ? 'Your programme has changed. Complete and review Skills Radar for your new programme.' : <>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review your answers and module results for the new cohort.</>}</p>
           <button type="button" className={`${btnPrimary} mt-3`} disabled={reviewBusy || !ksbs.length || answeredCount < ksbs.length || impact?.status !== 'ready' || impact.cohortId !== cohortReview.current?.cohortId}
             onClick={async () => {
               if (!cohortReview.current) return;

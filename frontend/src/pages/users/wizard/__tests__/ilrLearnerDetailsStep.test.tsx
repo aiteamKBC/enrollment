@@ -12,6 +12,9 @@ import { missingForStep } from '../validation';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
 
+// The existing ILR component distinguishes learner and staff identity.
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'learner' } } }) }));
+
 const RECORD = {
   familyName: 'Learner', givenNames: 'Test', dateOfBirth: '1991-06-12', currentPostcode: 'BR8 7EU',
   addressLine1: '1 Waterton', addressLine2: '', addressLine3: 'Swanley', addressLine4: 'Kent',

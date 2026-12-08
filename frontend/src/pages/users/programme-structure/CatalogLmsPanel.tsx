@@ -35,6 +35,7 @@ type Change = {
   fields: { field: string; before: unknown; after: unknown; impact?: 'hard_readiness' | 'source_audit_only' }[];
 };
 type UpdatePreview = {
+  session_scheduling?: { state: string; records?: number; message?: string; missing?: string[]; unmapped_deliveries?: string[] };
   scheduling_warnings?: string[];
   preview_fingerprint: string; has_changes: boolean; changes: Change[];
   record_counts?: Record<'new' | 'modified' | 'unchanged' | 'removed' | 'conflict', number>;
@@ -456,6 +457,13 @@ export function CatalogLmsPanel({ programme, onImported, onUpdated }: {
       </div>}
 
       {updates && <div className="space-y-4">
+        {updates.session_scheduling && <p role="status" className="rounded-lg bg-primary-50 px-3 py-2 text-sm text-primary-900">
+          {updates.session_scheduling.state === 'ready'
+            ? `Session delivery dates refreshed (${updates.session_scheduling.records ?? 0} records).`
+            : updates.session_scheduling.message || 'Session delivery dates are unavailable.'}
+          {Boolean(updates.session_scheduling.missing?.length) && ` Missing SELECT: ${updates.session_scheduling.missing!.join(', ')}.`}
+          {Boolean(updates.session_scheduling.unmapped_deliveries?.length) && ' Some scheduled modules could not be matched to their LMS delivery.'}
+        </p>}
         <MetricSummary metrics={updates.metrics} />
         {updates.record_counts && <dl className="flex flex-wrap gap-3 text-sm">{Object.entries(updates.record_counts).map(([state, count]) =>
           <div key={state} className="rounded-lg bg-background-100 px-3 py-2"><dt className="capitalize">{state}</dt><dd className="font-semibold tabular-nums">{count}</dd></div>)}</dl>}

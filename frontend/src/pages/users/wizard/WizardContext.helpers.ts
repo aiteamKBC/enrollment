@@ -49,6 +49,11 @@ export interface WizardContextValue {
   retryRadarImpact?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
+  /** Save complete PCP preferences before leaving Programme Suitability forwards. */
+  registerPathwayNavigation?: (handler: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) => () => void;
+  preparePathwayNavigation?: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>;
+  /** Persist the learner's Next receipt only after validation and answer saving. */
+  confirmStep?: (slug: string) => Promise<void>;
   moduleSaveQueue?: import('@/features/programme-suitability/modules/moduleSaveQueue').ModuleSaveQueue;
   modules?: import('@/features/programme-suitability/modules/useModulesConfiguration').ModulesController;
   suitability?: import('@/features/programme-suitability/useSuitability').SuitabilityController;

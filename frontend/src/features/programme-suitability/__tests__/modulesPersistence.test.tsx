@@ -22,7 +22,11 @@ vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: async () => ({ layout:
   ...(!mocks.olderPinnedLayout ? { programmeSuitability: configuration } : {}) }, version: 3 }), peekWizardLayout: () => undefined }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }));
-vi.mock('../api', () => ({ request: async () => ({ review: false, modules: [], offeringCount: 0 }), getAssessment: async () => ({ ...fresh(), pathway: 'project-controls',
+vi.mock('../api', () => ({ request: async (url: string) => url.endsWith('/pathway-choices/') ? {
+  configuration: publishedModules, configurationVersion: 3, selectionRevision: 0, programmeChangeRevision: 1,
+  savedSelection: null, selectionComplete: false, editable: false, available: false,
+  reasons: ['The updated pathway names are awaiting publication. Your saved choices are preserved.'],
+} : ({ review: false, modules: [], offeringCount: 0 }), getAssessment: async () => ({ ...fresh(), pathway: 'project-controls',
   result: { ...result, outcome: 'RECOMMENDED_PCP_L6', recommendedProgramme: 'PCP_L6' }, selectedProgramme: 'PCP_L6', completionStatus: 'SUBMITTED',
   confirmedAt: '2026-11-01T12:00:00Z', selectionStatus: 'SELECTION_CONFIRMED', selectionConfirmedAt: '2026-11-01T12:01:00Z', programmeSource: mocks.catalogue ? 'catalogue' : 'legacy' }),
   peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }) }));
@@ -116,10 +120,10 @@ function ModuleCompletion() {
   return <output data-testid="module-completion">{draft.programmeModulesCompletion?.complete ? 'complete' : 'incomplete'}</output>;
 }
 
-it('catalogue mode stops at programme/cohort and does not require or save PCP module choices', async () => {
+it('catalogue PCP requires published pathway choices and never falls back to legacy autosaving', async () => {
   mocks.catalogue = true;
   vi.mocked(getModules).mockResolvedValue({ source: 'programme_catalogue', configuration: publishedModules,
-    configurationVersion: 3, selectedProgramme: 'PCP_L6', selectionComplete: true,
+    configurationVersion: 3, selectedProgramme: 'PCP_L6', selectionComplete: false,
     catalogueProgramme: { id: 'PCP_L6', title: 'Catalogue PCP programme', pathways: [], modules: [
       { id: 'catalogue-module', title: 'Catalogue PCP module', description: '', order: 0, active: true },
     ] } });
@@ -128,9 +132,9 @@ it('catalogue mode stops at programme/cohort and does not require or save PCP mo
     return <output data-testid="module-required">{draft.programmeModulesCompletion?.required ? 'required' : 'not required'}</output>;
   }
   render(<WizardProvider userId="41" board={board} isCommercial={false}><ProgrammeSuitabilityStep /><Required /></WizardProvider>);
-  expect(await screen.findByText('Catalogue PCP module')).toBeVisible();
-  expect(screen.getByTestId('module-required')).toHaveTextContent('not required');
-  expect(screen.queryByRole('radio', { name: 'Operational Pathway' })).not.toBeInTheDocument();
+  expect(await screen.findByText(/updated pathway names are awaiting publication/)).toBeVisible();
+  expect(screen.getByTestId('module-required')).toHaveTextContent(/^required$/);
+  expect(screen.getByRole('radio', { name: 'Operational Pathway' })).toBeDisabled();
   expect(saveModuleSelection).not.toHaveBeenCalled();
   expect(mocks.write).not.toHaveBeenCalled();
 });

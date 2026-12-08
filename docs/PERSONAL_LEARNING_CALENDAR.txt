@@ -1,0 +1,100 @@
+Personal Learning Calendar ? activation and verification, 4 December 2026
+
+Activation completed
+
+personal_calendar.0001_initial was applied to the verified Enrolment Corner database under the user's explicit approval before the interrupted session. On resume, the live migration plan was checked again and was empty; the migration was NOT rerun. No unrelated migrations were applied.
+
+The inspected PostgreSQL SQL creates exactly three calendar-owned tables:
+- personal_calendar_programmesessionsnapshot
+- personal_calendar_learningcalendar
+- personal_calendar_learningcalendarrevision
+
+The only ALTER TABLE statements add foreign keys to the new calendar tables. The migration contains three CreateModel operations, no data migration, and no changes to existing academic tables. The migration file and inspected SQL SHA256 hashes, exact plan and before/after catalogue hashes are recorded in private/personal-calendar-activation-result.json. The SQL is in private/personal-calendar-activation.sql. All three tables were verified present after activation.
+
+Authoritative teaching source
+
+The calendar now reads Enrolment-owned programme_delivery_sessions DeliverySession and ProgrammeScheduleSync records DIRECTLY. It never connects to LMS or requires its own LMS connection string. No .env configuration was changed. The former direct-LMS reader was removed; session_source.py now contains only the source error type. Programme Structure Sync Now remains responsible for LMS read-only synchronisation. Its successful local changes appear on the next calendar read without running a separate calendar import.
+
+Every projection is scoped to the exact programme, selected/final delivery, curriculum revision, cohort and group. Week/component identities come from the stored scheduling record, never from matching titles or positions. Stable event identities include the delivery and occurrence/record identity. Multiple component references to the same occurrence in one delivery are deduplicated. Cancelled/inactive records and records without delivery dates are not rendered as teaching appointments. Real unlinked occurrences retain their missing week/component identities; no arbitrary curriculum relationship is invented.
+
+Calendar events expose date, nullable start/end, timeVerified, weekId/number, componentId, occurrenceId, liveSessionId, deliveryId, revisionId, cohortId, groupId, dateBasis and source=programme_structure. Date-only events appear on the correct UK calendar date with Time unavailable, never midnight or an invented duration. Their details explicitly state that appointment times and conflict validation are unverified.
+
+The three-table migration preserves the original optional ProgrammeSessionSnapshot table. The explicit staff refresh/management command can record a local audit snapshot, but normal calendar reads do not depend on or consume that copy. It is not another authoritative source or an LMS importer.
+
+The latest local read-only source audit found 860 stored records, of which 803 have dates and 57 have no dates. Stored records include preserved revision history; only the exact selected revision is shown. Programme totals are 15, 196, 186 and 463, with 1 and 56 missing-date rows in the first and fourth programmes respectively. The audit does not modify or refresh LMS. Its full result is private/personal-calendar-local-source-audit.json.
+
+Academic decisions remain external to the calendar
+
+No RPL assessment, module assignment/reassignment, report finalisation/issuance/signature, Training Plan, signed document, KSB or OTJ implementation was modified. The academic adapter performs SELECTs only and consumes the existing canonical assignment projection and stored plan. Finalisation or issuance alone is insufficient: the existing application marker, report/version, plan hash, final assignments and canonical projection must agree. If they do not, the proposed calendar remains pending. A verified empty final plan remains a valid full exemption.
+
+Without Potential Prior Learning, teaching comes from original home-cohort module deliveries. With potential prior learning, the existing fixed and explicitly selected alternative deliveries are shown; unselected deliveries are excluded and provisional omissions are preserved. Saving a selection refreshes the calendar after the existing save completes. The original home cohort/group is never rewritten. After the existing academic workflow applies its decision, the next calendar read consumes its resulting assignments. Only our support preferences are reconciled. Compatible preferences and history are retained; changed/conflicting preferences require rescheduling. Partial reductions do not identify individual sessions to omit, so the existing assigned delivery remains visible with a staff-review explanation.
+
+Support meeting preferences
+
+Monthly coaching remains restricted to days 20?31 of every applicable month. Progress review windows remain days 1?14 of the second and fourth calendar months of each applicable delivery, constrained to its actual dates and the official learning period. Known complete teaching intervals and other selected support preferences are checked for overlap. Missing dates, missing times, failed source refreshes and incomplete delivery choices prevent a claim of complete conflict validation.
+
+Preferences are not bookings. Microsoft Calendar/Graph/Teams are disconnected; no invitations, links, external meetings or simulated genuine availability are created. All runtime meeting options remain unverified. Valid monthly and review preferences persist in LearningCalendar with guarded revisions/context and separate immutable LearningCalendarRevision history. Staff Your Modules and profile views stay read-only. The learner's separate /learner/learning-calendar page remains available after onboarding submission, without changing signed wizard evidence.
+
+Presentation
+
+The existing cohort-based Module Timeline remains for module deliveries only. The separate Personal Learning Calendar shows purple teaching, blue coaching and gold progress-review preferences, Monday?Sunday month/week views, filters, bounded navigation and accessible event details. Unknown date/time information is displayed as incomplete rather than generated from a weekly pattern. Calendar preferences add no enrolment-wizard completion blocker.
+
+Actual running-application verification
+
+Visited the actual Your Modules page with an authorised existing staff session and real Enrolment data, without mocked requests. Verified all 17 teaching events against the actual backend projection, exact delivery identities, no duplicate event IDs, month/week navigation and event details. Zero page errors and zero academic/calendar write requests were made against the shared learner. Original cohort/group/learning plan and protected catalogue content remained unchanged. The temporary verification session was revoked.
+
+Screenshots from the actual application:
+private/personal-calendar-running-app/01-your-modules-calendar-month.png
+private/personal-calendar-running-app/02-real-session-details.png
+private/personal-calendar-running-app/03-your-modules-calendar-week.png
+private/personal-calendar-running-app/04-support-preferences-readonly.png
+
+The actual learner is provisional and still has pending delivery choices. The calendar correctly retains that status and reports incomplete conflict coverage; it does not invent missing selected modules or apply an academic decision.
+
+State-changing workflow verification uses isolated SQLite test learners only:
+- Save monthly coaching and a progress review through the decorated calendar endpoint; independent subsequent reads retain dates/times/status and a repeated save creates no duplicate calendar/history row.
+- Persist an alternative delivery selection, change it, and restore the original; only the selected teaching sessions appear and the home cohort/group/learning plan stays unchanged.
+- Use the EXISTING report/RPL application fixture to apply an approved reduction; then consume final assignments and reconcile only calendar preferences, preserving a compatible appointment and the authoritative learning plan.
+- Verify finalised-but-unapplied reports, partial/full exemptions, missing assignment provenance, stale revisions, incomplete dates/times, cancellations and duplicate occurrence references.
+
+Verification results
+
+285 backend tests passed in the final combined isolated run, covering calendar, Programme Structure sessions/import/sync/reviews, RPL/approved plans, allocation and module proposals. The previously documented SQLite concurrency fixture was checked separately rather than included in this scoped run.
+100 focused frontend tests passed, covering calendar, Programme Structure, Your Modules, Module Timeline and route guards. TypeScript check and production frontend build passed after the final UI changes. A broader frontend sweep and exact original-HEAD comparison are recorded separately below/in the verification summary; unrelated original failures are not concealed as passing tests.
+128 protected academic files match their recorded pre-change bytes, except the previously authorised additive routing and Programme Structure sync hooks. Removing only the appended calendar component/import leaves the original Your Modules implementation identical to HEAD. All existing academic decisions and assignment logic remain unchanged.
+
+SQLite baseline investigation
+
+The thirteen previously reported cases were rerun with original HEAD test settings AND original HEAD URL modules, SQLite-only storage and networking blocked. Twelve RPL HTTP fixtures still fail with no such column: enrolment.Wizard_Cv_Job.id. Those are original fixture/schema errors. The separate allocation concurrency case passed on this recheck; its previously captured database-is-locked/Windows cleanup failure is intermittent. No protected fixture or academic implementation was changed to hide these results.
+
+Evidence and reproducible commands
+
+private/personal-calendar-activation-result.json
+private/personal-calendar-local-source-audit.json
+private/personal-calendar-running-app/results.json
+private/personal-calendar-activation-tests.log
+private/personal-calendar-focused-results.json
+private/personal-calendar-baseline-recheck.json
+private/personal-calendar-protected-results.json
+private/personal-calendar-activation-typescript.log
+private/personal-calendar-activation-build.log
+
+backend/.venv/Scripts/python.exe tools/run_personal_calendar_checks.py
+backend/.venv/Scripts/python.exe tools/verify_calendar_protected_files.py
+backend/.venv/Scripts/python.exe tools/verify_personal_calendar_sources.py
+backend/.venv/Scripts/python.exe tools/verify_personal_calendar_live.py
+backend/.venv/Scripts/python.exe tools/recheck_calendar_sqlite_baseline.py
+npm run type-check
+npm run build
+
+No LMS writes, schema/permission changes, Graph/Teams connection, unrelated migration, commit, push or publication was performed. Missing source dates and outstanding academic decisions require the existing authorised staff workflows; the calendar does not bypass them.
+
+Broader frontend baseline comparison
+
+The final broader run passed 484 of 516 tests and failed 32. All 32 exact failed test identities also fail on isolated original HEAD sources (469 of 501 original tests passed, the same 32 failed). They concern existing Skills Radar/assessment UI fixtures and incomplete API mocks, including a missing request export; no new failed test identity was introduced. Three original fixture-import suites were rerun with their tracked backend JSON fixture and all 38 of those tests passed. See private/personal-calendar-frontend-comparison.json for the exact identity comparison. These original failures remain outside this calendar activation and were not fixed by changing protected academic logic.
+
+Subsequent review/notification verification ? 5 December 2026
+See docs/PERSONAL_CALENDAR_REVIEW_RECONCILIATION.txt for the actual four-review verification, explicit pending-equivalence status, persistent acknowledgement-based notification, first-open submitted-learner handling and additional protected workflow regression tests.
+
+Monthly coaching start-date correction ? 5 December 2026
+Monthly coaching now starts at the earliest current module delivery, independently of the official home-cohort start. For the current learner this gives 12 months, February 2027?January 2028. The old January preference is preserved in history and removed from the active schedule. See docs/PERSONAL_CALENDAR_COACHING_START.txt for reconciliation and verification evidence.

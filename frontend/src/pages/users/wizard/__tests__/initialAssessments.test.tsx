@@ -232,6 +232,7 @@ describe.each([false, true])('Initial Assessments Auto-login fallback (learner v
     expect(await screen.findAllByText('Not Started')).toHaveLength(2);
     expect(screen.getByText('Open BKSB to access your English course and complete your Initial Assessment.')).toBeInTheDocument();
     expect(screen.queryByText('BKSB returned HTTP 404.')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('Not Started')).toHaveLength(2));
   });
 
   it('does not refresh on window return and supports explicit status checks', async () => {

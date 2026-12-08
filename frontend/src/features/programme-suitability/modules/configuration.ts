@@ -1,6 +1,7 @@
 import type { ProgrammeId } from '../types';
 
 export interface ProgrammeModule {
+  catalogueBindings?: { moduleId: string; revisionId: string }[];
   id: string; title: string; itemType?: 'GROUP' | 'MODULE'; sessions?: number | null; weeks?: number | null; credits?: number;
   description: string; order: number; active: boolean; selectable?: boolean; isMandatory?: boolean; items?: ProgrammeModule[];
 }
@@ -11,7 +12,22 @@ export interface ModulePathway {
   modules: ProgrammeModule[];
 }
 export interface ProgrammeModules {
+  pathwaySelectionMode?: 'whole_pathway';
+  catalogueBindingsVersion?: 1;
+  catalogueMatching?: 'home_cohort_name' | 'cohort_identity';
+  catalogueCohortId?: string;
+  catalogueCohortName?: string;
+  cohortPathwaysVersion?: 1;
+  cohortPathways?: CohortPathways[];
+  cohortCoverage?: Record<string, string[]>;
   id: ProgrammeId; title: string; modules: ProgrammeModule[]; pathways: ModulePathway[];
+}
+export interface CohortPathways {
+  programmeId: string; cohortId: string; cohortName: string; pathways: ModulePathway[];
+  baseFingerprint?: string | null;
+}
+export interface CohortPathwayDraft {
+  record: CohortPathways; baseVersion: number | null; updatedAt: string; conflict: boolean; alreadyPublished: boolean;
 }
 export interface ModulesConfiguration { schemaVersion: 1 | 2; programmes: ProgrammeModules[] }
 export interface ProgrammeModuleSelection {
@@ -25,7 +41,7 @@ export interface HomeCohort {
   source?: 'lms'; groupId?: string | null; groupName?: string | null; assignedCohortName?: string;
   lmsModules?: { id: string; title: string; sessions: number | null; weeks?: number | null; start: string | null; end: string | null; groupId?: string | null; groupName?: string | null }[];
 }
-export interface ModulesState { configuration: ModulesConfiguration; configurationVersion: number | null; selectedProgramme: ProgrammeId;
+export interface ModulesState { configuration: ModulesConfiguration; configurationVersion: number | null; selectedProgramme: ProgrammeId; pathwayBindings?: boolean;
   source?: 'programme_catalogue'; catalogueProgramme?: ProgrammeModules;
   assignedCohortName?: string | null;
   selectionComplete?: boolean; savedSelection?: ProgrammeModuleSelection | null; selectionRevision?: number; homeCohort?: HomeCohort }
@@ -123,7 +139,7 @@ export function configurationErrors(config: ModulesConfiguration): string[] {
       if (!Number.isInteger(pathway.order) || pathway.order < 0) errors.push('Pathway order must be a non-negative integer.');
       if (pathway.active && pathway.requiredOptionalModulesCount == null && (config.schemaVersion === 2 || mandatoryIds(pathway).length > 0)) errors.push('Set the required optional module count for every active PCP pathway.');
       modules(pathway.modules);
-      errors.push(...pathwayRuleErrors(pathway));
+      errors.push(...pathwayRuleErrors(pathway).map(message => `${pathway.title}: ${message}`));
       const groups = (items: ProgrammeModule[]) => items.forEach((item) => {
         if (pathway.requiredOptionalModulesCount != null && item.items?.length && (item.selectable || (item.credits ?? 0) !== 0)) errors.push('Parent group headings must not be selectable or credited modules.');
         groups(item.items ?? []);

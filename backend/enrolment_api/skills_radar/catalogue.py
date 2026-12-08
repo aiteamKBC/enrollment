@@ -48,7 +48,12 @@ def initial(programme):
 
 def current_catalogues(layout):
     stored = (layout or {}).get(KEY) or {}
-    return {pid: copy.deepcopy(stored.get(pid) or _initial()[pid]) for pid in PROGRAMMES}
+    result = {pid: copy.deepcopy(stored.get(pid) or _initial()[pid]) for pid in PROGRAMMES}
+    from programme_suitability.pathway_catalogue import pcp
+    snapshot = pcp((layout or {}).get('programmeModules')).get('catalogueSnapshot')
+    if snapshot:
+        result['PCP_L6'] = copy.deepcopy(snapshot)
+    return result
 
 
 def with_catalogues(layout):
@@ -163,7 +168,8 @@ def check_approval(before, after, approval):
 
 
 def integrate_layout(raw, previous, layout):
-    if KEY not in raw and KEY not in (previous or {}):
+    from programme_suitability.pathway_catalogue import pcp
+    if KEY not in raw and KEY not in (previous or {}) and not pcp(layout.get('programmeModules')).get('catalogueSnapshot'):
         return
     old = current_catalogues(previous)
     incoming = raw.get(KEY, old)
@@ -176,6 +182,12 @@ def integrate_layout(raw, previous, layout):
     from programme_suitability.modules_configuration import defaults
     result = {}
     for pid in PROGRAMMES:
+        from programme_suitability.pathway_catalogue import pcp
+        if pid == 'PCP_L6' and pcp(layout.get('programmeModules')).get('catalogueSnapshot'):
+            # This snapshot was checked against exact local identities by the
+            # module publisher. CSV ownership must not replace its coverage.
+            result[pid] = copy.deepcopy(pcp(layout['programmeModules'])['catalogueSnapshot'])
+            continue
         value = validate(pid, incoming[pid], layout.get('programmeModules') or defaults(), old[pid])
         check_approval(old[pid], value, approvals.get(pid))
         if value['version'] == old[pid]['version']:

@@ -4,6 +4,7 @@ import {
   fetchExtendedIlr,
   peekExtendedIlr,
   saveExtendedIlr,
+  confirmWizardStep,
   type ExtendedIlrResponse,
   type LearnerKind,
 } from '@/api/extendedIlr';
@@ -16,6 +17,7 @@ import { importPlrPdf } from '@/api/plrPdfPreview';
 import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
+import { samePersistedWizardDraft } from './persistedDraft';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
 import { type EnrolmentBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
@@ -230,6 +232,15 @@ export function WizardProvider({
   const moduleSavedEditRef = useRef(0);
   const moduleRevisionRef = useRef(0);
   const moduleServerLoaded = useRef(false);
+  const pathwayNavigation = useRef<((targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) | null>(null);
+  const registerPathwayNavigation = useCallback((handler: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) => {
+    pathwayNavigation.current = handler;
+    return () => { if (pathwayNavigation.current === handler) pathwayNavigation.current = null; };
+  }, []);
+  const preparePathwayNavigation = useCallback((targetSlug: string, afterSave?: () => Promise<void>) => {
+    if (!pathwayNavigation.current) return Promise.reject(new Error('Pathway choices are still loading. Please retry.'));
+    return pathwayNavigation.current(targetSlug, afterSave);
+  }, []);
   const moduleWriter = useRef<(selection: ProgrammeModuleSelection) => Promise<void>>(async () => {});
   const [moduleSaveQueue] = useState(() => new ModuleSaveQueue((selection) => moduleWriter.current(selection), () => {}));
   useEffect(() => () => { moduleSaveQueue.flushOnLeave(); }, [moduleSaveQueue]);
@@ -348,7 +359,7 @@ export function WizardProvider({
     setDraft((previous) => selectionFingerprint(previous.programmeModules) === selectionFingerprint(saved)
       ? previous : { ...previous, programmeModules: saved });
   }, [modules.data]);
-  const modulesRequired = suitability.state?.programmeSource !== 'catalogue' && !['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) && suitability.selectionConfirmed && suitability.state?.selectedProgramme === 'PCP_L6';
+  const modulesRequired = !['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) && suitability.selectionConfirmed && suitability.state?.selectedProgramme === 'PCP_L6';
   const modulesComplete = Boolean(modules.data && modules.data.selectionComplete && !modules.error && savedModuleChoice && moduleEditVersion === savedModuleEditVersion &&
     selectionFingerprint(modules.data.savedSelection ?? undefined) === selectionFingerprint(savedModuleChoice) &&
     selectionFingerprint(draft.programmeModules) === selectionFingerprint(savedModuleChoice) &&
@@ -634,7 +645,9 @@ export function WizardProvider({
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
-      draft: { ...draft, ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
+      draft: { ...draft,
+        yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
+        ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
         programmeModulesCompletion: { required: modulesRequired, complete: modulesComplete } } : {}),
         skillsRadar: radarGrouping ? { ...draft.skillsRadar,
           ...(effectiveRadarIds ? { programmeKsbIds: effectiveRadarIds } : {}),
@@ -702,6 +715,14 @@ export function WizardProvider({
         setDraft((previous) => selectionFingerprint(previous.programmeModules) === selectionFingerprint(selection)
           ? { ...previous, programmeModules: committed.selection } : previous);
       },
+      registerPathwayNavigation,
+      preparePathwayNavigation,
+      confirmStep: async (slug) => {
+        if (readOnlyLearnerSteps || layoutOverride) return;
+        if (!hydrated || loadFailed.current) throw new Error('Your enrolment is still loading. Please retry.');
+        const progress = await confirmWizardStep(kind, userId, slug);
+        setDraft(previous => ({ ...previous, wizardStepProgress: progress }));
+      },
       saveIlr: async (options = {}) => {
         if (!hydrated || loadFailed.current) throw new Error('Your saved answers could not be loaded. Refresh and try again before saving.');
         if (options.submitted && draft.plr.loadError) throw new Error(draft.plr.loadError);
@@ -717,8 +738,8 @@ export function WizardProvider({
           // Nothing has changed since the last write — moving off a step the
           // learner didn't touch costs no request and shows no spinner.
           const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.submitted);
-          if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current && Object.keys(saving).every((key) =>
-            key === 'programmeModules' || key === 'programmeModulesCompletion' || saving[key as keyof WizardDraft] === lastSavedDraft.current?.[key as keyof WizardDraft])) return;
+          if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current &&
+              samePersistedWizardDraft(saving, lastSavedDraft.current, Boolean((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial))) return;
           // Captured before the await: the learner can keep typing while the
           // request is in flight, and marking *that* newer draft saved would
           // silently drop the edits made during the round-trip.
@@ -736,6 +757,8 @@ export function WizardProvider({
             delete rest.programmeModulesCompletion;
             delete rest.contractOfServices;
             delete rest.programmeModules;
+            delete rest.yourModulesProgrammeReviewRequired;
+            delete rest.wizardStepProgress;
             if ((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial) {
               delete rest.personalDetails;
               delete rest.ilrDetails;
@@ -818,7 +841,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError]
+    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

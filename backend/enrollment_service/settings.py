@@ -31,7 +31,7 @@ os.environ.setdefault('CHAT_DEMO_BOOTSTRAP_ENABLED', '0')
 
 from config.legacy_settings import *  # noqa: F401,F403,E402
 
-INSTALLED_APPS = [*INSTALLED_APPS, 'programme_suitability']
+INSTALLED_APPS = [*INSTALLED_APPS, 'programme_suitability', 'personal_calendar', 'programme_delivery_sessions']
 
 # The reviewed Contracts schema is available in the normal local database.
 # Explicit environment values, including 0, always take precedence. Production

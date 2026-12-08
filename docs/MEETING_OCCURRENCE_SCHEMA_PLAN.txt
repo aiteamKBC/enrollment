@@ -1,0 +1,179 @@
+MCM / Progress Review schema plan - corrected scope
+8 December 2026
+
+ACTIVATION STATUS: The approved activation attempt stopped before live writes
+because enrolment.Created_users lacks the Employer_id column expected by the
+current learner ORM. See MEETING_OCCURRENCE_ACTIVATION_STATUS.txt for the actual
+recovery verification, blocker and confirmation that all three migrations remain
+pending. No live meeting tables have been created.
+
+APPROVED SCOPE OF PREPARATION
+
+Only these two NEW occurrence tables target the curriculum schema inside the
+Enrolment Corner database, Neon project frosty-hall-78301843:
+  curriculum.personal_calendar_monthly_coaching_meetings
+  curriculum.personal_calendar_progress_reviews
+
+The user explicitly confirmed curriculum after clarifying the contradictory
+trailing reference to enrolment. This is NOT the separate LMS database.
+No existing table is moved, copied, renamed or recreated. No global/session
+search_path change is introduced. No live migrations have been applied.
+
+LIVE READ-ONLY VERIFICATION BEFORE CODE CHANGES
+
+Project: frosty-hall-78301843
+Branch: br-wild-rain-aqcd99bk (production)
+Database: neondb
+The exact curriculum and enrolment schemas both already exist.
+All 28 existing application tables remain in public. There are no copies or
+relocated instances of those tables in enrolment or curriculum. Their PostgreSQL
+OIDs match the earlier read-only inventory. No restoration of live tables is
+needed. Neither new occurrence table exists in the live database yet.
+Evidence: private/meeting-schema-live-verification.json.
+
+REMOVAL OF THE UNWANTED RELOCATION WORK
+
+Removed these unapplied relocation migrations:
+  programme_suitability/0032_enrolment_schema
+  programme_delivery_sessions/0002_enrolment_schema
+  personal_calendar/0002_enrolment_schema
+
+Removed the relocation helper, relocation-only verification scripts/tests and
+SQLite mapping adapter. Restored the existing catalogue, suitability/RPL,
+delivery scheduling and original three calendar table mappings. Restored the
+related management-command/contract SQL references and the original SQLite
+test engine. Those files that were clean before relocation work match HEAD.
+No prior scheduling/persistence changes were reset wholesale.
+
+PRESERVED FUNCTIONALITY
+
+The two occurrence models retain their learner FKs, UUIDs, requirement identity,
+transactional/idempotent saves, history/reconciliation, recurring preferences,
+four programme rules, 50-minute durations and Personal Learning Calendar output.
+The existing programme-change calendar storage adapter is retained. Formal RPL,
+authoritative assignments, Training Plan and signed document logic are unchanged.
+No Graph calls, staff assignments, bookings, Teams meetings or invitations.
+
+CURRENT MIGRATION GRAPH
+
+Existing applied prerequisites remain unchanged:
+  programme_suitability.0031_programme_standard_custom_fields
+  learner_api initial migration (unmanaged authoritative table state only)
+  personal_calendar.0001_initial
+
+Prepared personal_calendar chain:
+  0002_occurrence_storage_version
+    Adds the existing planned storage-version flag to the calendar in public.
+  0003_meeting_occurrences
+    Depends on 0002, existing programme_suitability 0031 and learner_api initial.
+    Checks that curriculum exists in THIS database, then creates ONLY the two
+    new meeting tables directly with schema-qualified names, their indexes,
+    constraints and FKs. No ALTER TABLE ... SET SCHEMA operation is present.
+    The live schema already exists, so no schema creation migration is needed.
+    A missing schema fails clearly; it does not create an LMS connection.
+  0004_monthlycoachingmeeting_pc_mcm_original_month_and_more
+    Depends on 0003 and existing learner/catalogue state. Adds the previously
+    prepared original coaching-month and PR reference/window constraints.
+
+No dependency on a relocation migration remains. Historical migrations for
+existing tables are unchanged. The new meeting tables are the only new tables
+in this plan; 0002 is the previously required additional calendar column.
+
+CROSS-SCHEMA FOREIGN KEYS
+
+Both curriculum meeting tables:
+  learner_id -> enrolment."Created_users"(id), NOT NULL
+  calendar_id -> public.personal_calendar_learningcalendar(id), NOT NULL
+  preference_revision_id -> public.personal_calendar_learningcalendarrevision(id)
+  programme_id -> public.programme_suitability_catalogprogramme(id)
+  cohort_id -> public.programme_suitability_catalogcohort(id)
+
+Progress Review additionally:
+  academic_module_id -> public.programme_suitability_catalogmodule(id)
+  module_delivery_id -> public.programme_suitability_catalogdelivery(id)
+
+These are actual PostgreSQL FK constraints in one database, not cross-database
+relationships. Existing table mappings and search_path remain unchanged.
+Current provisional PR writes require the academic references/window. Historical
+or unscheduled evidence can retain nullable references as previously designed.
+
+50-minute interval checks, original-month identity and uniqueness constraints
+are retained. The new table indexes/constraints belong to curriculum; references
+resolve to the existing authoritative schemas above. Full actual isolated DDL,
+columns and synthetic examples are in private/occurrence-storage-verification.json.
+
+VERIFICATION
+
+PostgreSQL: 17 persistence tests, including actual FK namespace inspection,
+all 28 original test tables remaining in public, and protection against dropping
+populated meeting tables through migration rollback. Existing cases cover all
+four programmes, idempotence, UUID stability, cross-month identity, exceptions,
+history/confirmed evidence, orphan rejection, learner isolation, PPL/alternative
+delivery reconciliation, calendar authority and transactional rollback.
+
+Backend regression: 132 passed (147 discovered, 15 PostgreSQL-only tests skipped
+in that SQLite run before the two new PostgreSQL-only tests were added).
+Frontend regression: 75 passed across calendar, cohort pathways, programme
+change, pathway navigation, Your Modules navigation and Skills Radar suites.
+TypeScript and production build passed on the unchanged frontend in this session.
+Django system check and migration-state consistency check passed.
+
+Restart evidence: four synthetic learners, one per programme, each with 12 MCM
+and 4 PR rows in curriculum; correct learner FKs and all intervals 50 minutes.
+A fresh Python process after PostgreSQL restart read the same UUIDs. All 28
+existing test table schemas are recorded as public in the evidence artifact.
+The disposable fixture is local on 127.0.0.1:55439; no live data was migrated.
+
+An earlier broader Skills Radar run had one fixture failure because that test
+does not permit the enrolment database alias. The identical failure was
+reproduced on the original HEAD worktree. No academic logic was changed to hide
+it. The focused regression suites above pass. The previously documented broader
+pathway/SQLite harness limitations remain outside this schema correction.
+
+ACTIVATION PLAN - REQUIRES EXPLICIT LIVE APPROVAL
+
+1. Quiesce preference writes and take a recoverable backup of the calendar and
+   revision tables. Confirm the exact Enrolment project/branch/database endpoint,
+   distinct from LMS, using a direct migration connection and existing settings.
+   Do not edit .env or add a global search_path change.
+2. Confirm curriculum exists, the application/migration role has schema USAGE
+   and required CREATE privileges, the new table names do not already exist,
+   and all referenced learner/catalogue/calendar tables remain at their audited
+   locations. Do not broaden existing curriculum permissions automatically.
+3. Inspect the target migration plan for personal_calendar 0004. On the audited
+   live state only 0002, 0003 and 0004 should be pending. Stop if unrelated
+   operations or unexpected applied versions appear. Never use --fake to force
+   the plan through, and never apply it to the LMS connection.
+4. After explicit approval, apply the reviewed migration plan on Enrolment only
+   and deploy the matched backend/frontend. Verify actual FK targets, indexes,
+   checks and the unchanged location/OIDs/counts of all 28 original tables.
+5. Run backfill_calendar_occurrences WITHOUT --apply first. Review each plan,
+   orphan/mapping failures and historical evidence. Apply only reviewed selected
+   calendars when approved. The original legacy JSON is archived before adopting
+   typed rows; conversion is per-calendar atomic and repeatable without duplicates.
+6. Check saved preferences, calendar events, UUIDs, 50-minute intervals and
+   reconciliation results. Leave existing historical/confirmed evidence intact.
+
+ROLLBACK / RECOVERY
+
+The new schema tables are created transactionally; a creation failure rolls back
+that migration. There is no relocation or live-table restoration step.
+If rollback is needed before any adoption/backfill, first prove both occurrence
+tables are empty and review the reverse plan against the pre-release backup.
+Never blindly reverse the create migration after records have been saved: its
+guard refuses to drop either populated occurrence table. Preserve populated
+tables/history and use a reviewed forward fix or an isolated backup/PITR recovery
+with reconciliation of subsequent writes. Do not delete meetings, fake migration
+state, drop curriculum, or touch existing curriculum tables to recover this feature.
+
+SCOPE OF TEST SETUP
+
+The PostgreSQL test runner creates enrolment and curriculum only inside its
+guarded disposable loopback databases, then runs the original catalogue/delivery
+migrations plus prepared meeting migrations. Those test-only schema creations
+do not imply any production schema or search_path change. The test container is
+removed after verification; schema/durability evidence files remain.
+
+No live migrations, data changes, table relocation, .env edits, LMS writes,
+commits or pushes were performed. This plan supersedes the abandoned 28-table
+relocation proposal and the earlier public/enrolment target for the new tables.
