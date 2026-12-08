@@ -144,9 +144,9 @@ def _onboarding_scope(learner, programme_ref):
             contract_scope=scope, ended_at__isnull=True,
             membership__verification_status='verified',
             membership__ended_at__isnull=True).select_related('membership').first()
-        account_ready = bool(assignment and learner.employer_id == assignment.membership.employer_id
+        account_ready = bool(assignment and learner.line_manager_contact_id == assignment.membership.contact_id
             and LoginAccount.objects.using(DB).filter(
-                subject_type='employer', subject_id=assignment.membership.employer_id,
+                subject_type='employer', subject_id=assignment.membership.contact_id,
                 is_active=True).exists())
         if completion_valid(
                 issue_id=issue.pk, artifact_hash=digest,

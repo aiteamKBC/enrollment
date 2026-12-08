@@ -12,7 +12,7 @@ from django.db.models.functions import Lower, Trim
 from login.models import LoginAccount
 from login.security import normalize_email
 
-from .models import Employer, EnrolmentUser, StaffUser
+from .models import EnrolmentUser, OrganisationContact, StaffUser
 
 
 class ProfileEmailInUse(ValueError):
@@ -25,11 +25,13 @@ def profile_email_in_use(email):
     if not address:
         return False
     for manager in (LoginAccount.objects, EnrolmentUser.all_learners,
-                    StaffUser.objects, Employer.objects):
+                    StaffUser.objects):
         if (manager.annotate(_email_key=Lower(Trim("email")))
                 .filter(_email_key=address).exists()):
             return True
-    return False
+    return OrganisationContact.objects.filter(contact_type__in=(
+        OrganisationContact.LINE_MANAGER, OrganisationContact.BOTH,
+    )).annotate(email_key=Lower(Trim("contact_email"))).filter(email_key=address).exists()
 
 
 def assert_available_for_new_profile(email):

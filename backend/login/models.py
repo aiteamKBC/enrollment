@@ -7,7 +7,7 @@ Django's own auth tables live on the ``default`` database (SQLite here — see
 rows in the Neon ``enrolment`` schema, created by the three creation forms:
 
     enrolment."Created_users"  -> learners      (Learner_type: apprenticeship | commercial)
-    enrolment."Employers"      -> employers
+    enrolment.organisation_contacts      -> employers
     enrolment."Staff_users"    -> staff/admins  (Position: Caseowner | Admin | ...)
 
 Putting credentials on a different database from the identities they belong to
@@ -47,7 +47,7 @@ SUBJECT_CHOICES = (SUBJECT_LEARNER, SUBJECT_EMPLOYER, SUBJECT_STAFF)
 #: Table each subject_type resolves to, for the identity lookups in ``identity.py``.
 SUBJECT_TABLES = {
     SUBJECT_LEARNER: 'enrolment."Created_users"',
-    SUBJECT_EMPLOYER: 'enrolment."Employers"',
+    SUBJECT_EMPLOYER: 'enrolment.organisation_contacts',
     SUBJECT_STAFF: 'enrolment."Staff_users"',
 }
 

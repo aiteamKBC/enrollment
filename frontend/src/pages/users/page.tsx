@@ -239,7 +239,7 @@ export default function UsersListPage() {
   // One directory for the whole enrolment section: every learner — both
   // apprenticeship and commercial — comes from the single Enrolment_Users table
   // in one call, each row carrying its own `learnerType`/`source`. Staff/admin
-  // accounts come from Staff_users, employer contacts from Employers.
+  // accounts come from Staff_users and managers from organisation_contacts.
   //
   // Only the learner call is allowed to fail the page: it's the bulk of the
   // directory. The other two are swallowed so a missing table or a 502 on either
@@ -527,7 +527,7 @@ export default function UsersListPage() {
                 >
                   <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateModalOpen(true); }}><AppIcon className="ri-user-add-line mr-2 text-foreground-400" />Create user</button>
                   {isAdmin && <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateAdminOpen(true); }}><AppIcon className="ri-shield-user-line mr-2 text-foreground-400" />Create admin</button>}
-                  <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateEmployerOpen(true); }}><AppIcon className="ri-briefcase-line mr-2 text-foreground-400" />Create employer profile</button>
+                  <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateEmployerOpen(true); }}><AppIcon className="ri-briefcase-line mr-2 text-foreground-400" />Create line manager contact</button>
                 </div>,
                 document.body,
               )}

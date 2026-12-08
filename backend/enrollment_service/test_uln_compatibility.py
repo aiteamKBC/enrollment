@@ -1,4 +1,4 @@
-"""No external handoff or database: preserve the current v1 payload contract."""
+"""Preserve legacy ULN data across the contact handoff upgrade."""
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase
@@ -30,6 +30,6 @@ class UlnHandoffCompatibilityTests(SimpleTestCase):
             with patch('enrollment_service.handoff.transaction.atomic'), \
                  patch('enrollment_service.handoff.connections', {'enrolment': connection}):
                 payload = snapshot(7)
-            self.assertEqual(payload['version'], 1)
+            self.assertEqual(payload['version'], 2)
             self.assertNotIn('ULN', payload['rows']['enrolment.Created_users'][0])
             self.assertEqual(payload['rows']['enrolment.Wizard_Plr'][0], plr)

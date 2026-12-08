@@ -13,7 +13,7 @@ import { inputClass, btnPrimary, btnSecondary } from './ui';
 // ============================================================================
 // Create employer profile — a person at one or more organisations.
 //
-// Aptem-shaped, same idiom as the other create forms. The "Employer Group"
+// Aptem-shaped, same idiom as the other create forms. The "Organisation"
 // control is the link to enrolment."Organisations": a searchable, paged,
 // multi-select table of the organisations created by the organisation form, so
 // anything added there shows up here immediately.
@@ -69,7 +69,7 @@ const EMPTY: FormState = {
 };
 
 /**
- * The Employer Group picker: search, page, tick organisations.
+ * The Organisation picker: search, page, tick organisations.
  *
  * Selected rows are held by the parent so they survive paging and searching —
  * a checkbox on page 3 stays ticked after a search that hides it, which is what
@@ -212,7 +212,7 @@ function initialValues(row: EmployerRow): FormState {
  * Create or edit an employer contact.
  *
  * Passing `row` switches it to edit mode: the fields prefill, the existing
- * Employer Group selection is rehydrated, and saving PATCHes instead of POSTing.
+ * Organisation selection is rehydrated, and saving PATCHes instead of POSTing.
  * One component for both so the group picker isn't duplicated.
  */
 export function CreateEmployerModal({
@@ -259,7 +259,7 @@ export function CreateEmployerModal({
   const set = (name: keyof FormState, value: string) => setForm((f) => ({ ...f, [name]: value }));
 
   const toggleGroup = (org: OrganisationRow) =>
-    setGroups((prev) => (prev.some((s) => s.id === org.id) ? prev.filter((s) => s.id !== org.id) : [...prev, org]));
+    setGroups((prev) => (prev.some((s) => s.id === org.id) ? [] : [org]));
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -269,7 +269,7 @@ export function CreateEmployerModal({
       return;
     }
     if (groups.length === 0) {
-      error('Employer group required', 'Please select at least one organisation for this employer.');
+      error('Organisation required', 'Please select one organisation for this line manager.');
       return;
     }
     setSubmitting(true);
@@ -283,45 +283,7 @@ export function CreateEmployerModal({
         ? await updateEmployer(row.id, payload)
         : await createEmployer(payload);
 
-      // Create always invites; editing never does, so the edit path keeps its
-      // plain "saved" message. On create the employer is saved whether or not
-      // the invitation worked, and the failures differ — "no account" means
-      // nobody can sign in, a mail failure leaves a link that can be re-sent.
-      const invite = saved.invitation;
-      if (editing || !invite) {
-        success(
-          row ? 'Changes saved' : 'Employer created',
-          `${saved.name} was ${row ? 'updated' : 'saved'}.`,
-        );
-      } else if (invite.forbidden) {
-        success('Employer created', `${saved.name} was saved.`);
-        error(
-          'Not permitted to invite',
-          invite.error || 'You do not have permission to invite this person.',
-        );
-      } else if (invite.awaitingInvitation) {
-        // The account exists but nobody has been emailed. That is the intended
-        // outcome of creating somebody: an administrator sends the invitation
-        // from Accounts once the record has been checked.
-        success(
-          'Employer created',
-          `${saved.name} was saved. Send their invitation from Accounts in the Super Admin workspace when you are ready.`,
-        );
-      } else if (!invite.invited) {
-        success('Employer created', `${saved.name} was saved.`);
-        error(
-          'No account created',
-          invite.error || 'They have no sign-in account yet, so they cannot log in.',
-        );
-      } else if (!invite.emailSent) {
-        success('Employer created', `${saved.name} was saved.`);
-        error(
-          'Invitation email not sent',
-          invite.error || 'The invitation exists and can be re-sent, but the email did not go out.',
-        );
-      } else {
-        success('Employer created and invited', `${saved.name} was emailed a link to set their password.`);
-      }
+      success(editing ? 'Changes saved' : 'Line manager contact created', `${saved.name} was saved.`);
       onCreated(saved);
       onClose();
     } catch (err) {
@@ -410,12 +372,12 @@ export function CreateEmployerModal({
           </section>
         ))}
 
-        {/* Employer Group — the link to the organisation profiles. */}
+        {/* Organisation — the link to the organisation profiles. */}
         <section className="rounded-xl border-2 border-primary-200 overflow-hidden">
           <header className="flex items-center gap-2 px-4 py-2.5 bg-primary-50 border-b border-primary-200/60">
             <i className="ri-building-line text-primary-500" />
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-primary-700">
-              Employer Group<span className="text-red-500 ml-0.5">*</span>
+              Organisation<span className="text-red-500 ml-0.5">*</span>
             </h3>
           </header>
           <div className="p-4">

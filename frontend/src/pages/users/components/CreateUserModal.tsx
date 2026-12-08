@@ -14,12 +14,13 @@ import {
   STATUS_OPTIONS,
   TYPE_OPTIONS,
 } from '@/api/enrolmentUsers';
-import { listEmployers, listOrganisations, type EmployerRow, type OrganisationRow } from '@/api/employers';
+import { createOrganisationContact, listOrganisationContacts, listOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
 import { COUNTRY_OPTIONS as ALL_COUNTRIES, DEFAULT_COUNTRY } from '@/lib/countries';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
 import { formatError } from "../wizard/steps/fields.helpers";
 import { inputClass, btnPrimary, btnSecondary } from './ui';
+import { CreateOrganisationModal } from './CreateOrganisationModal';
 import styles from './CreateUserModal.module.css';
 
 // ============================================================================
@@ -178,7 +179,8 @@ const SECTIONS: SectionDef[] = [
     icon: 'ri-building-line',
     fields: [
       { name: 'organisationId', label: 'Organisation', type: 'select', lookup: 'organisation' },
-      { name: 'employer', label: 'Manager', type: 'select', lookup: 'employer', hint: 'Optional. Only people linked to the selected organisation appear.' },
+      { name: 'representativeContactId', label: 'Employer representative', type: 'select', lookup: 'employer' },
+      { name: 'lineManagerContactId', label: 'Line manager', type: 'select', lookup: 'employer', hint: 'Optional. Only contacts from the selected organisation appear.' },
       // Required: the first session below is booked with this person, and a
       // learner cannot be enrolled without someone to hold it.
       { name: 'caseOwner', label: 'Case owner', type: 'select', lookup: 'caseOwner', required: true,
@@ -241,8 +243,14 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [coachesLoading, setCoachesLoading] = useState(true);
   const [coachError, setCoachError] = useState<string | null>(null);
   // Manager records are filtered by the selected organisation.
-  const [employers, setEmployers] = useState<EmployerRow[]>([]);
+  const [contacts, setContacts] = useState<OrganisationContactRow[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [newContact, setNewContact] = useState<{ field: string; name: string; email: string; phone: string } | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
+  const organisationId = formData.organisationId ?? '';
   const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
+  const [creatingOrganisation, setCreatingOrganisation] = useState(false);
   const organisationNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const org of organisations) {
@@ -267,13 +275,10 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       if (name === 'organisationId') {
         const picked = organisations.find((org) => org.id === value);
         next.organization = picked?.name ?? '';
-        next.employerId = '';
+        next.representativeContactId = '';
+        next.lineManagerContactId = '';
         next.employer = picked?.name ?? '';
         next.lineManager = '';
-      }
-      if (name === 'employerId') {
-        const picked = employers.find((e) => e.id === value);
-        next.lineManager = picked?.name ?? '';
       }
       return next;
     });
@@ -319,17 +324,46 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .then((rows) => { if (!cancelled) setCoaches(rows); })
       .catch((e: Error) => { if (!cancelled) setCoachError(e.message); })
       .finally(() => { if (!cancelled) setCoachesLoading(false); });
-    // A failure here doesn't block the form — but it must not be silent either.
-    // Reported separately so "the lookup broke" can't be mistaken for "no
-    // employers exist yet", which is what the empty-state hint means.
-    listEmployers()
-      .then((res) => { if (!cancelled) setEmployers(res.results); })
-      .catch((e: Error) => { if (!cancelled) setEmployerError(e.message); });
     listOrganisations()
       .then((res) => { if (!cancelled) setOrganisations(res.results); })
       .catch((e: Error) => { if (!cancelled) setEmployerError(e.message); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    let current = true;
+    setContacts([]);
+    setContactError(null);
+    setNewContact(null);
+    setContactsLoading(Boolean(organisationId));
+    if (organisationId) {
+      listOrganisationContacts(organisationId)
+        .then(({ results }) => { if (current) setContacts(results); })
+        .catch((reason: Error) => { if (current) setContactError(reason.message); })
+        .finally(() => { if (current) setContactsLoading(false); });
+    }
+    return () => { current = false; };
+  }, [organisationId]);
+
+  const saveContact = async () => {
+    if (!newContact || !organisationId) return;
+    const { field, name, email, phone } = newContact;
+    setSavingContact(true);
+    setContactError(null);
+    try {
+      const contact = await createOrganisationContact(organisationId, {
+        name, email, phone, type: field === 'lineManagerContactId' ? 'LINE_MANAGER' : 'EMPLOYER_REPRESENTATIVE',
+      });
+      setContacts((current) => [...current.filter((row) => row.id !== contact.id), contact]);
+      setFormData((current) => current.organisationId === organisationId
+        ? { ...current, [field]: contact.id } : current);
+      setNewContact(null);
+    } catch (reason) {
+      setContactError(reason instanceof Error ? reason.message : 'Could not save the contact.');
+    } finally {
+      setSavingContact(false);
+    }
+  };
 
   // Changing a parent clears its descendants, so a stale cohort/group can never
   // be submitted alongside a newly chosen programme.
@@ -426,11 +460,9 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       cohort: formData.cohort,
       group: formData.group,
       employer: formData.employer,
-      // Company and manager are separate: the company comes from organisationId,
-      // and employerId identifies a person only when one is assigned.
-      employerId: formData.employerId ? Number(formData.employerId) : null,
+      representativeContactId: formData.representativeContactId ? Number(formData.representativeContactId) : null,
+      lineManagerContactId: formData.lineManagerContactId ? Number(formData.lineManagerContactId) : null,
       organisationId: formData.organisationId ? Number(formData.organisationId) : null,
-      lineManager: formData.lineManager,
       organization: formData.organization,
       title: formData.title,
       preferredName: formData.preferredName,
@@ -568,44 +600,70 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
         </label>
         <div className="min-w-0">
           {field.lookup === 'organisation' ? (
-            <SelectMenu
-              id={`cu-${field.name}`}
-              ariaLabel={field.label}
-              value={formData.organisationId ?? ''}
-              onChange={(selected) => setField('organisationId', selected)}
-              options={organisations.map((org) => ({
-                value: org.id,
-                label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
-                  ? `${org.name} — ${org.postCode}` : org.name,
-              }))}
-              placeholder={employerError ? 'Could not load organisations' : 'Select…'}
-              searchable
-              searchPlaceholder="Search organisations"
-              emptyMessage="No organisations match your search"
-              triggerClassName={styles.organisationPicker}
-            />
+            <div className="space-y-2">
+              <SelectMenu
+                id={`cu-${field.name}`}
+                ariaLabel={field.label}
+                value={formData.organisationId ?? ''}
+                onChange={(selected) => { if (!savingContact) setField('organisationId', selected); }}
+                options={organisations.map((org) => ({
+                  value: org.id,
+                  label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
+                    ? `${org.name} — ${org.postCode}` : org.name,
+                }))}
+                placeholder={employerError ? 'Could not load organisations' : 'Select…'}
+                searchable
+                searchPlaceholder="Search organisations"
+                emptyMessage="No organisations match your search"
+                triggerClassName={styles.organisationPicker}
+              />
+              <button type="button" className="text-sm text-primary-700" disabled={savingContact}
+                onClick={() => setCreatingOrganisation(true)}>
+                Create organisation
+              </button>
+            </div>
           ) : field.lookup === 'employer' ? (
-            /* Keyed on the manager record id; names can repeat. */
-            <select
-              id={`cu-${field.name}`}
-              value={formData.employerId ?? ''}
-              disabled={!formData.organisationId}
-              onChange={(e) => setField('employerId', e.target.value)}
-              className={`${inputClass} cursor-pointer`}
-            >
-              <option value="">
-                {!formData.organisationId ? 'Select organisation first…' : employerError
-                  ? 'Could not load employers — see below'
-                  : employers.filter((e) => e.employerGroupIds.includes(formData.organisationId ?? '')).length === 0
-                    ? 'No managers linked to this organisation'
-                    : 'Select…'}
-              </option>
-              {employers.filter((e) => e.employerGroupIds.includes(formData.organisationId ?? '')).map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.employerGroupNames.length ? `${e.name} — ${e.employerGroupNames.join(', ')}` : e.name}
-                </option>
-              ))}
-            </select>
+            <div className="space-y-2">
+              <select
+                id={`cu-${field.name}`}
+                value={value}
+                disabled={!organisationId || contactsLoading || savingContact}
+                onChange={(event) => setField(field.name, event.target.value)}
+                className={`${inputClass} cursor-pointer`}
+              >
+                <option value="">{!organisationId ? 'Select organisation first…' : contactsLoading ? 'Loading contacts…' : 'Select…'}</option>
+                {contacts.filter((contact) => contact.organisationId === organisationId).map((contact) => (
+                  <option key={contact.id} value={contact.id}>
+                    {contact.email ? `${contact.name} — ${contact.email}` : contact.name}
+                  </option>
+                ))}
+              </select>
+              {organisationId && newContact?.field !== field.name && (
+                <button type="button" className="text-sm text-primary-700"
+                  disabled={savingContact || contactsLoading}
+                  onClick={() => { setContactError(null); setNewContact({ field: field.name, name: '', email: '', phone: '' }); }}>
+                  Add {field.name === 'lineManagerContactId' ? 'line manager' : 'representative'}
+                </button>
+              )}
+              {newContact?.field === field.name && (
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <input aria-label="Contact name" placeholder="Full name" value={newContact.name} className={inputClass}
+                    onChange={(event) => setNewContact({ ...newContact, name: event.target.value })} />
+                  <input aria-label="Contact email" placeholder="Email" inputMode="email" value={newContact.email} className={inputClass}
+                    onChange={(event) => setNewContact({ ...newContact, email: event.target.value })} />
+                  <input aria-label="Contact phone" placeholder="Phone (optional)" type="tel" value={newContact.phone} className={inputClass}
+                    onChange={(event) => setNewContact({ ...newContact, phone: event.target.value })} />
+                  <div className="flex gap-2 sm:col-span-3">
+                    <button type="button" className={btnSecondary} disabled={savingContact} onClick={() => setNewContact(null)}>Cancel</button>
+                    <button type="button" className={btnPrimary}
+                      disabled={savingContact || !newContact.name.trim() || !newContact.email.trim()} onClick={saveContact}>
+                      Save contact
+                    </button>
+                  </div>
+                </div>
+              )}
+              {contactError && (newContact?.field ?? 'lineManagerContactId') === field.name && <p role="alert" className="text-sm text-red-700">{contactError}</p>}
+            </div>
           ) : field.lookup === 'skillsCoach' ? (
             <select
               id={`cu-${field.name}`}
@@ -712,6 +770,16 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
     );
   };
 
+  if (creatingOrganisation) {
+    return <CreateOrganisationModal onClose={() => setCreatingOrganisation(false)} onSaved={(organisation) => {
+      setOrganisations((current) => [...current, organisation]);
+      setFormData((current) => ({
+        ...current, organisationId: organisation.id, organization: organisation.name,
+        employer: organisation.name, lineManagerContactId: '', representativeContactId: '',
+      }));
+    }} />;
+  }
+
   return (
     <Modal
       title={editing ? `Edit ${editing.name || 'user'}` : 'Add user'}
@@ -782,8 +850,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               )}
               {section.title === 'Delivery & employer' && employerError && (
                 <p className="px-4 py-2 text-[11px] text-red-600 border-t border-foreground-100">
-                  <i className="ri-error-warning-line mr-1" />Could not load employers: {employerError}. The
-                  dropdown is empty because the lookup failed, not because no employers exist — if the backend was
+                  <i className="ri-error-warning-line mr-1" />Could not load organisations: {employerError}. The
+                  dropdown is empty because the lookup failed, not because no organisations exist — if the backend was
                   started before this feature was added, restart it.
                 </p>
               )}

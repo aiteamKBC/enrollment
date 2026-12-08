@@ -83,7 +83,7 @@ from learner_api.evidence_storage import (
 )
 from learner_api.models import (
     CommercialUser,
-    Employer,
+    OrganisationContact,
     EnrolmentUser,
     LearnerAbsence,
     LearnerProgressEntry,
@@ -1434,14 +1434,10 @@ def learner_employer_attendee(
         or clean_text(row_value(source, "employer", "Employer", "organization", "OrganizationName", "OrganisationName"))
     )
 
-    employer_id = row_value(source, "employer_id", "Employer_id", "employerId", "EmployerId")
+    employer_id = row_value(source, "line_manager_contact_id", "Line_manager_contact_id", "lineManagerContactId")
     if employer_id not in (None, ""):
         try:
-            employer = Employer.objects.filter(pk=employer_id).only(
-                "first_name",
-                "surname",
-                "email",
-            ).first()
+            employer = OrganisationContact.objects.filter(pk=employer_id).only("contact_name", "contact_email").first()
         except (DatabaseError, ValueError, TypeError):
             employer = None
         if employer is not None:
@@ -12955,7 +12951,7 @@ def coach_attendance_details(request):
         if profile is None:
             return JsonResponse({"detail": "Learner not found in this coach caseload."}, status=404)
         commercial, enrolment = fetch_source_schedule_rows([profile], fields=(
-            'id', 'username', 'email', 'aptem_id', 'employer_id', 'learner_type',
+            'id', 'username', 'email', 'aptem_id', 'line_manager_contact_id', 'learner_type',
             'learner_start_date', 'learner_end_date'))
         source = resolve_caseload_source_row(profile, commercial_rows=commercial, enrolment_rows=enrolment)
         if source is None:

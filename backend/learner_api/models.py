@@ -297,16 +297,9 @@ class EnrolmentUser(models.Model):
     # Direct company reference. Install the nullable column before deploying this
     # model change; older learner rows remain unlinked until explicitly resolved.
     organisation_id = models.BigIntegerField(db_column="Organisation_id", null=True, blank=True)
+    representative_contact_id = models.BigIntegerField(db_column="Representative_contact_id", null=True, blank=True)
+    line_manager_contact_id = models.BigIntegerField(db_column="Line_manager_contact_id", null=True, blank=True)
     employer = models.TextField(db_column="Employer", null=True, blank=True)
-    # The employer's record in enrolment."Employers". `employer` above stays as the
-    # display name (it predates employer profiles and is what a plain listing
-    # shows); this identifies the assigned person, never the learner's company.
-    #
-    # A plain IntegerField, not a ForeignKey: these tables are unmanaged, and the
-    # sibling Employers -> Organisations link is id-in-jsonb for the same reason.
-    # The API rejects an unknown id on write. Added by the
-    # apply_created_users_employer_id command.
-    employer_id = models.IntegerField(db_column="Employer_id", null=True, blank=True)
     line_manager = models.TextField(db_column="Line_manager", null=True, blank=True)
     learner_start_date = models.TextField(db_column="Learner_start_date", null=True, blank=True)
     learner_end_date = models.TextField(db_column="Learner_end_date", null=True, blank=True)
@@ -1658,6 +1651,8 @@ class Organisation(models.Model):
 
 class OrganisationContact(models.Model):
     EMPLOYER_REPRESENTATIVE = "EMPLOYER_REPRESENTATIVE"
+    LINE_MANAGER = "LINE_MANAGER"
+    BOTH = "BOTH"
 
     id = models.BigAutoField(primary_key=True)
     organisation_id = models.IntegerField(null=True)
@@ -1667,6 +1662,11 @@ class OrganisationContact(models.Model):
     contact_role = models.TextField(null=True, blank=True)
     contact_type = models.TextField(default=EMPLOYER_REPRESENTATIVE)
     is_primary = models.BooleanField(default=False)
+    legacy_employer_id = models.IntegerField(null=True)
+    gender = models.TextField(null=True)
+    signature = models.TextField(default="", blank=True)
+    signature_name = models.TextField(default="", blank=True)
+    signature_date = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1674,66 +1674,25 @@ class OrganisationContact(models.Model):
         managed = False
         db_table = 'enrolment"."organisation_contacts'
 
-
-class Employer(models.Model):
-    """Unmanaged mapping of enrolment."Employers" — a person at an organisation.
-
-    Backs the Create menu's "Create employer profile" path. The Employer Group
-    selection is stored as a jsonb array of Organisation ids, with the names
-    denormalised alongside so a list row renders without a join. Not a real FK:
-    the control is multi-select and these tables are unmanaged, so a constraint
-    would need DDL coordination for no gain.
-
-    Created by the apply_employer_tables management command; `id` is GENERATED
-    ALWAYS AS IDENTITY, so Django never supplies it on insert.
-    """
-
-    id = models.AutoField(primary_key=True, db_column="id")
-
-    # The user's permanent public identifier, added by apply_user_uuid. The
-    # integer pk above stays the internal join key — ~25 columns across three
-    # schemas hold it as bigint — so this is the id to expose in APIs and URLs,
-    # not to join on. The database fills it (DEFAULT gen_random_uuid()), so it
-    # is read back, never written by Django.
-    # default= matters as much as the database default: editable=False still
-    # puts the field in Django's INSERT, so without it the ORM sends an explicit
-    # NULL, overriding DEFAULT gen_random_uuid() and tripping the NOT NULL
-    # constraint on every create. An explicit value — a learner profile
-    # inheriting the enrolment row's uuid — still wins over this.
-    uuid = models.UUIDField(
-        db_column="uuid", unique=True, editable=False, default=uuid.uuid4
-    )
-
-    first_name = models.TextField(db_column="First_name", null=True, blank=True)
-    surname = models.TextField(db_column="Surname", null=True, blank=True)
-    gender = models.TextField(db_column="Gender", null=True, blank=True)
-    email = models.TextField(db_column="Email", null=True, blank=True)
-    mobile = models.TextField(db_column="Mobile", null=True, blank=True)
-
-    employer_group_ids = SafeJSONField(db_column="Employer_group_ids", default=list, blank=True)
-    employer_group_names = SafeJSONField(db_column="Employer_group_names", default=list, blank=True)
-
-    # The employer's saved signature (PNG data URL, as SignaturePad produces).
-    # Offered as the default when they sign a document, the same way a learner
-    # reuses the signature captured during enrolment.
-    signature = models.TextField(db_column="Signature", blank=True, default="")
-    signature_name = models.TextField(db_column="Signature_name", blank=True, default="")
-    signature_date = models.DateTimeField(db_column="Signature_date", null=True, blank=True)
-
-    created_at = models.DateTimeField(db_column="Created_at", auto_now_add=True)
-    updated_at = models.DateTimeField(db_column="Updated_at", auto_now=True)
-
-    class Meta:
-        managed = False
-        # Emitted by Django as "enrolment"."Employers".
-        db_table = 'enrolment"."Employers'
-
     @property
     def full_name(self):
-        return f"{self.first_name or ''} {self.surname or ''}".strip()
+        return self.contact_name
 
-    def __str__(self):
-        return f"{self.full_name or 'Unnamed employer'} <{self.email or 'no-email'}>"
+    @property
+    def first_name(self):
+        return self.contact_name.rpartition(" ")[0] or self.contact_name
+
+    @property
+    def surname(self):
+        return self.contact_name.rpartition(" ")[2] if " " in self.contact_name else ""
+
+    @property
+    def email(self):
+        return self.contact_email
+
+    @property
+    def mobile(self):
+        return self.contact_phone
 
 
 class ApprenticeshipAgreement(models.Model):

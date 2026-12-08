@@ -19,8 +19,12 @@ vi.mock('@/api/ilrDocument', () => ({ fetchIlrDocument: api.fetchIlrDocument, is
 vi.mock('@/api/trainingPlanDocument', () => ({ fetchTrainingPlanDocument: async () => ({ document: null }), issueTrainingPlanDocument: vi.fn(), signTrainingPlanDocument: vi.fn() }));
 vi.mock('@/api/writtenAgreement', () => ({ fetchWrittenAgreement: async () => ({ document: null }), issueWrittenAgreement: vi.fn(), signWrittenAgreement: vi.fn() }));
 vi.mock('@/api/reviewForm', async (original) => ({ ...(await original<typeof import('@/api/reviewForm')>()), fetchOnboardingReviewSlots: async () => ({ reviews: [] }) }));
+vi.mock('@/api/suitabilityRplReport', async (original) => ({
+  ...(await original<typeof import('@/api/suitabilityRplReport')>()),
+  fetchSuitabilityRplIssuedDocuments: async () => ({ documents: [] }),
+}));
 vi.mock('@/api/coach', () => ({ fetchLearnerCoach: async () => { throw new Error('No synthetic coach'); }, updateLearnerCoach: vi.fn() }));
-vi.mock('@/api/staffUsers', () => ({ fetchCoachOptions: async () => [] }));
+vi.mock('@/api/staffUsers', () => ({ fetchCaseOwners: async () => [], fetchCoachOptions: async () => [] }));
 // jsdom cannot render PDF iframes. Keep the real profile, revision client and editor.
 vi.mock('../DocumentPreview', () => ({ DocumentPreview: ({ value, onClose, onReady }: { value: PreviewResponse; onClose: () => void; onReady?: (value: PreviewResponse) => void }) => <div role="dialog" aria-label="Saved revision preview"><button onClick={() => { onReady?.(value); onClose(); }}>Reviewed PDF</button></div> }));
 import BoardPage from '@/pages/users/BoardPage';
@@ -48,7 +52,17 @@ beforeEach(() => {
   ready = false; drafts.clear(); history.clear(); fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock);
   vi.stubGlobal('AppIcon', ({ className }: { className?: string }) => <i className={className} />);
   const emptyFs = { assessments: [], exempt: false, evidence: [] };
-  api.fetchEnrolmentBoard.mockResolvedValue({ user: { id: '20', name: 'Historical Learner' }, contact: {}, activity: {}, programme: { name: 'Marketing Executive Level 4', status: 'Onboarding' }, subProgrammes: [], aims: [], previousProgrammes: [], functionalSkills: { english: emptyFs, maths: emptyFs, ict: emptyFs }, managedJobs: [], tracker: [], milestones: [], notes: [], courseProgress: [], contacts: [], activities: [], complianceDocuments: [], reviewDocuments: [], documents: [], competencies: [], subscription: {}, auditTrail: [], trainingPlan: [] });
+  api.fetchEnrolmentBoard.mockResolvedValue({
+    user: { id: '20', name: 'Historical Learner' },
+    learnerTeam: { caseOwner: null, skillsCoach: null },
+    employmentDetails: { organisation: null, employerRepresentative: null, lineManager: null },
+    contact: {}, activity: {}, programme: { name: 'Marketing Executive Level 4', status: 'Onboarding' },
+    subProgrammes: [], aims: [], previousProgrammes: [],
+    functionalSkills: { english: emptyFs, maths: emptyFs, ict: emptyFs },
+    managedJobs: [], tracker: [], milestones: [], notes: [], courseProgress: [], contacts: [], activities: [],
+    complianceDocuments: [], reviewDocuments: [], documents: [], competencies: [],
+    subscription: {}, auditTrail: [], trainingPlan: [],
+  });
   const aa = detail('apprenticeship-agreement'); const ilr = detail('ilr');
   for (const value of [aa, ilr]) history.set(value.revision.documentKey, [{ ...value.revision, id: `${value.revision.documentKey}-r1`, number: 1, state: 'original', signatureMethod: 'original', status: 'Signed', fullySigned: true }]);
   api.fetchAgreement.mockResolvedValue({ agreement: { id: 'issued-aa', ...aa.preview.data, particulars: aa.preview.data.particulars, fullySigned: true } });
@@ -56,6 +70,9 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string, options: RequestInit = {}) => {
     if (url.includes('enrollment-csrf')) return result({ csrfToken: 'synthetic-csrf' });
     if (url.includes('/document-templates/fields/')) return result({ results: [] });
+    if (url === '/enrolment_api/contracts/admin/learners/20/external-documents/') return result({ documents: [] });
+    if (url === '/enrolment_api/contracts/admin/?learnerId=20') return result({ results: [] });
+    if (url === '/enrolment_api/contracts/learner/apprenticeship/20/') return result({ required: false, state: 'not_required', complete: false });
     const key = (url.includes('/ilr/') || url.includes('/ilr-r2/')) ? 'ilr' : 'apprenticeship-agreement';
     if (url.endsWith('/history/')) return result(ready ? { results: history.get(key) || [], setupRequired: false } : { results: [], setupRequired: true, setup });
     if (url.endsWith('/drafts/')) {

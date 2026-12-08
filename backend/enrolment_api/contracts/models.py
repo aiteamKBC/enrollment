@@ -46,7 +46,7 @@ class ContractScope(models.Model):
 
 class EmployerMembership(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    employer_id = models.IntegerField()
+    contact_id = models.BigIntegerField()
     organisation_id = models.IntegerField()
     verification_status = models.TextField(default='pending')
     approved_by_account_id = models.BigIntegerField(null=True)
@@ -128,7 +128,7 @@ class ContractSignature(models.Model):
     contract = models.ForeignKey(Contract, on_delete=models.DO_NOTHING)
     issue_id = models.UUIDField()
     signer_party = models.TextField()
-    employer_id = models.IntegerField(null=True)
+    contact_id = models.BigIntegerField(null=True)
     account_id = models.BigIntegerField(null=True)
     signer_name = models.TextField()
     verified_email = models.TextField()

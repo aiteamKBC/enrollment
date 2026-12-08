@@ -320,6 +320,8 @@ def _accept_eligibility_account(invitation):
     from enrolment_api.eligibility_invitation import learner_fields
     from enrolment_api.organisation_matching import resolve_application_organisation
     from learner_api.models import EnrolmentUser
+    from learner_api.mappers import ValidationError
+    from learner_api.organisation_contacts import save_application_contact
     from .identity import ensure_account
 
     with connections["enrolment"].cursor() as cursor:
@@ -345,9 +347,18 @@ def _accept_eligibility_account(invitation):
         assert_available_for_new_profile(invitation.email)
     except ProfileEmailInUse as exc:
         raise TokenError("An account already exists for this email. Contact admissions.") from exc
-    org = resolve_application_organisation(row)
+    try:
+        org = resolve_application_organisation(row)
+        representative = save_application_contact(
+            org.pk, name=row.get("representative_name"), email=row.get("representative_email"),
+        )
+    except (ValueError, ValidationError) as exc:
+        raise TokenError("The application organisation or representative needs staff review.") from exc
     fields = learner_fields(row)
-    fields.update(organisation_id=org.pk, organization=org.name)
+    fields.update(
+        organisation_id=org.pk, organization=org.name, employer=org.name,
+        representative_contact_id=representative.pk if representative else None,
+    )
     learner = EnrolmentUser.all_learners.create(**fields)
     account, created = ensure_account("learner", learner.pk, subject=learner)
     if not created or account.subject_type != "learner" or account.subject_id != learner.pk:

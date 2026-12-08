@@ -62,8 +62,6 @@
 .organisations-page .od-input { height: var(--od-control-height); min-width: 0; border-color: #d9c6eb; background: #fdfbff; color: #221337; box-shadow: 0 1px 3px #5c298a0b; border-radius: 10px; padding: 9px 12px; font-size: var(--od-description); font-weight: 400; }
 .organisations-page .od-input::placeholder { color: #665876; }
 .organisations-page .od-input:focus { border-color: #ab6edf; box-shadow: 0 0 0 2px #ab6edf26; }
-.organisations-page .od-search-input { padding-inline: 36px; }
-.od-search-icon { color: #563878; }
 .od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 16px; }
 .od-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: #221337; font-size: var(--od-description); }
 .od-checkbox input { accent-color: #7823bc; }

@@ -20,7 +20,8 @@ import logging
 from django.db import DatabaseError
 from django.http import JsonResponse
 
-from learner_api.models import Employer, Organisation
+from learner_api.models import Organisation
+from learner_api.organisation_contacts import assigned_contact
 
 from .auth import enrolment_login_required
 from .extended_ilr import KINDS
@@ -37,36 +38,15 @@ def _s(value):
     return "" if value is None else str(value).strip()
 
 
-def _organisation_of(employer):
-    """The employer's organisation, or None unless exactly one is linked.
-
-    Employer_group_ids is multi-select; with several there is no telling which
-    one the learner works at, and a wrong address is worse than an empty one.
-    """
-    ids = [i for i in (employer.employer_group_ids or []) if isinstance(i, int) or str(i).isdigit()]
-    if len(ids) != 1:
-        return None
-    return Organisation.objects.filter(pk=int(ids[0])).first()
-
-
 def organisation_for_learner(learner):
-    """Use the direct company reference; retain a safe legacy fallback."""
     organisation_id = getattr(learner, "organisation_id", None)
-    if organisation_id:
-        return Organisation.objects.filter(pk=organisation_id).first()
-    employer_id = getattr(learner, "employer_id", None)
-    employer = Employer.objects.filter(pk=employer_id).first() if employer_id else None
-    return _organisation_of(employer) if employer is not None else None
+    return Organisation.objects.filter(pk=organisation_id).first() if organisation_id else None
 
 
 def employer_details_for(learner):
     details = dict.fromkeys(FIELDS, "")
-    employer = Employer.objects.filter(pk=learner.employer_id).first() if learner.employer_id else None
+    employer = assigned_contact(learner, "line_manager_contact_id")
     organisation = organisation_for_learner(learner)
-    if organisation is not None and employer is not None and getattr(learner, "organisation_id", None) and str(learner.organisation_id) not in {
-        str(value) for value in (employer.employer_group_ids or [])
-    }:
-        employer = None
 
     if organisation is not None:
         details["organisationName"] = _s(organisation.name)
