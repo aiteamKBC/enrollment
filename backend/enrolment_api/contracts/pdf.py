@@ -181,7 +181,11 @@ def _styles(font):
         'body': ParagraphStyle('contract-body', fontName=font, fontSize=8.6, leading=12.5,
                                textColor=colors.HexColor(INK), spaceAfter=4),
         'legal': ParagraphStyle('contract-legal', fontName=font, fontSize=8.5, leading=12.6,
-                                textColor=colors.HexColor(INK), spaceAfter=4),
+                                textColor=colors.HexColor(INK), spaceAfter=4,
+                                allowWidows=0, allowOrphans=0),
+        'legal-heading': ParagraphStyle('contract-legal-heading', fontName=font, fontSize=9.3,
+                                leading=13.5, textColor=colors.HexColor(BRAND_DARK),
+                                spaceBefore=10, spaceAfter=4, keepWithNext=True),
         'small': ParagraphStyle('contract-small', fontName=font, fontSize=7.4, leading=10.5,
                                 textColor=colors.HexColor(MUTED), spaceAfter=4),
         'label': ParagraphStyle('contract-label', fontName=font, fontSize=7.2, leading=10,
@@ -211,8 +215,8 @@ def _field(story, label, value, styles):
         ('LINEBELOW', (0, -1), (-1, -1), .3, colors.HexColor('#E1D3EE')),
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ('TOPPADDING', (0, 0), (-1, -1), 5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
     ]))
     story.append(row)
 
@@ -331,12 +335,267 @@ def _render_form_fields(story, content, answers, section_key, groups, styles):
             story.append(Paragraph(escape(item['description']), styles['small']))
 
 
+def _render_redesign(snapshot, *, issue_id, issued_at, preview):
+    """Render the seven-section agreement from one frozen version and answer set."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Table,
+                                   TableStyle, PageBreak, KeepTogether, CondPageBreak)
+    from .form_layout import validate_layout
+
+    content = snapshot['templateContent']
+    layout = validate_layout(content['formLayout'])
+    labels = {item['path']: item['label'] for section in layout for item in section['fields']}
+    details = {item['path']: item for section in layout for item in section['fields']}
+    answers = snapshot.get('contractAnswers') or {}
+    org, rep = answers.get('organisation') or {}, answers.get('representative') or {}
+    learner, programme = answers.get('learner') or {}, answers.get('programme') or {}
+    funding, manager = answers.get('funding') or {}, answers.get('line_manager') or {}
+    skills, decisions = answers.get('functional_skills') or {}, answers.get('declarations') or {}
+    schedule = programme.get('schedule') if isinstance(programme.get('schedule'), dict) else {}
+    schedule = schedule or {}
+    ref = f'COS-{str(issue_id).replace("-", "")[:12].upper()}' if issue_id else 'COS-PREVIEW'
+    stream = BytesIO()
+    font, fictional = _font(), bool(preview)
+    styles = _styles(font)
+    document = SimpleDocTemplate(stream, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm,
+                                 topMargin=43*mm if preview else 37*mm, bottomMargin=20*mm,
+                                 title='Contract of Services', author='Kent Business College Ltd', invariant=True)
+    story = [Paragraph('Contract of Services', styles['title'])]
+    if preview:
+        story.append(Paragraph('Unapproved draft preview. This document cannot be issued or signed.', styles['body']))
+    _field(story, 'Agreement reference', ref, styles)
+    _field(story, 'Issued', _date(issued_at) if issued_at else 'Not issued', styles)
+
+    def heading(number, section):
+        _section(story, number, section['title'], styles)
+        if section['description']:
+            story.append(Paragraph(escape(section['description']), styles['small']))
+
+    heading(1, layout[0])
+    story.append(Paragraph('Training Provider', styles['heading']))
+    for label, value in PROVIDER:
+        _field(story, label, value, styles)
+    story.append(Paragraph('Employer / Organisation', styles['heading']))
+    _field(story, labels['organisation.name'], org.get('name'), styles)
+    _field(story, labels['organisation.company_registration_number'],
+           org.get('company_registration_number') or 'Not provided / not applicable', styles)
+    address = ', '.join(str(org[key]).strip() for key in
+                        ('address_1', 'address_2', 'city', 'county', 'postcode') if org.get(key))
+    _field(story, 'Registered address', address, styles)
+    for key in ('size', 'levy_status'):
+        _field(story, labels[f'organisation.{key}'], org.get(key), styles)
+    _field(story, labels['organisation.agreement_type'], _label(org.get('agreement_type'), {
+        option['value']: option['label'] for option in details['organisation.agreement_type']['options']}), styles)
+    rule = org.get('agreement_expiry_rule')
+    _field(story, labels['organisation.agreement_expiry_rule'], _label(rule, {
+        option['value']: option['label'] for option in details['organisation.agreement_expiry_rule']['options']}), styles)
+    story.append(Paragraph(escape(details['organisation.agreement_expiry_rule']['description']), styles['small']))
+    story.append(Paragraph('Employer Representative', styles['heading']))
+    for key in ('name', 'email', 'position', 'phone'):
+        _field(story, labels[f'representative.{key}'], rep.get(key), styles)
+    story.append(Paragraph('Apprentice', styles['heading']))
+    for key in ('name', 'email', 'phone'):
+        _field(story, labels[f'learner.{key}'], learner.get(key), styles)
+    _render_form_fields(story, content, answers, 'agreement', {'custom'}, styles)
+
+    heading(2, layout[1])
+    _field(story, labels['programme.title'], programme.get('title'), styles)
+    level = programme.get('level')
+    if level is not None and not re.search(rf'\blevel\s*{re.escape(str(level))}\b',
+                                            str(programme.get('title') or ''), re.I):
+        _field(story, labels['programme.level'], level, styles)
+    story.append(Paragraph('The displayed programme content, duration and price are indicative. '
+                           'Initial Assessment and Recognition of Prior Learning may change them '
+                           'before the individual Training Plan is agreed.', styles['small']))
+    for key in ('planned_start_date', 'planned_end_date'):
+        _field(story, labels[f'programme.{key}'], _month_year(programme.get(key)), styles)
+    _field(story, labels['programme.duration_months'],
+           f"{programme['duration_months']} months" if programme.get('duration_months') else '', styles)
+    cost = programme.get('total_cost')
+    try:
+        cost = f'£{Decimal(str(cost)):,.2f}' if cost not in (None, '') else ''
+    except InvalidOperation:
+        cost = ''
+    _field(story, labels['programme.total_cost'], cost, styles)
+    modules = schedule.get('modules') if isinstance(schedule.get('modules'), list) else []
+    if modules:
+        rows = [[Paragraph('Module', styles['label']), Paragraph('Description', styles['label']),
+                 Paragraph('Duration', styles['label'])]]
+        for module in modules:
+            if not isinstance(module, dict):
+                continue
+            rows.append([Paragraph(escape(str(module.get('title') or '')), styles['body']),
+                         Paragraph(escape(str(module.get('description') or '—')), styles['small']),
+                         Paragraph(f"{module['weeks']} weeks" if module.get('weeks') else '—', styles['body'])])
+        table = Table(rows, colWidths=[55*mm, 90*mm, 25*mm], repeatRows=1, hAlign='LEFT')
+        table.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),
+            ('BACKGROUND',(0,0),(-1,0),colors.HexColor(BRAND_LIGHT)),
+            ('LINEBELOW',(0,0),(-1,-1),.25,colors.HexColor('#D8D3DD')),
+            ('LEFTPADDING',(0,0),(-1,-1),7),('RIGHTPADDING',(0,0),(-1,-1),7),
+            ('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
+        story.append(table)
+    if 'programme.standard_sequence_shared' in details:
+        _field(story, labels['programme.standard_sequence_shared'],
+               programme.get('standard_sequence_shared'), styles)
+    _field(story, labels['programme.accepted'], programme.get('accepted'), styles)
+    _render_form_fields(story, content, answers, 'programme', {'custom'}, styles)
+
+    heading(3, layout[2])
+    route = funding.get('option')
+    choice = next((row for row in details['funding.option']['options'] if row['value'] == route), None)
+    _field(story, labels['funding.option'], choice['label'] if choice else '', styles)
+    if choice:
+        story.append(Paragraph(escape(choice['description']), styles['body']))
+    if route == 'levy_transfer':
+        _field(story, labels['funding.transfer_subsidy'], _label(funding.get('transfer_subsidy'), {
+            row['value']: row['label'] for row in details['funding.transfer_subsidy']['options']}), styles)
+        _field(story, labels['funding.sending_employer_name'], funding.get('sending_employer_name'), styles)
+    story.append(Paragraph('Funding eligibility criteria', styles['heading']))
+    for line in details['funding.eligibility_confirmed']['description'].splitlines():
+        story.append(Paragraph(escape(line), styles['legal']))
+    _field(story, labels['funding.eligibility_confirmed'], funding.get('eligibility_confirmed'), styles)
+    _render_form_fields(story, content, answers, 'funding', {'custom'}, styles)
+
+    heading(4, layout[3])
+    manager_block = [Paragraph('The nominated Line Manager signs the Training Plan, conducts quarterly reviews, '
+                           'monitors progress and supports the apprentice’s development.', styles['body'])]
+    _field(manager_block, 'Line Manager', rep.get('name') if manager.get('same_as_representative') else
+           ' '.join(str(manager.get(key) or '').strip() for key in ('first_name', 'surname')).strip()
+           or manager.get('name'), styles)
+    _field(manager_block, 'Line Manager email', rep.get('email') if manager.get('same_as_representative') else manager.get('email'), styles)
+    _field(manager_block, 'Line Manager phone', rep.get('phone') if manager.get('same_as_representative') else manager.get('phone'), styles)
+    _field(manager_block, labels['line_manager.confirmed'], manager.get('confirmed'), styles)
+    story.append(KeepTogether(manager_block))
+    story.append(Paragraph('Functional Skills', styles['heading']))
+    story.append(Paragraph(escape(details['functional_skills.opt_in']['description']), styles['small']))
+    _field(story, labels['functional_skills.opt_in'], skills.get('opt_in'), styles)
+    if skills.get('opt_in'):
+        _field(story, 'English', skills.get('english'), styles)
+        _field(story, 'Maths', skills.get('maths'), styles)
+    _render_form_fields(story, content, answers, 'manager', {'custom'}, styles)
+
+    heading(5, layout[4])
+    for line in details['declarations.wage_compliance']['description'].splitlines():
+        story.append(Paragraph(escape(line), styles['body']))
+    _field(story, labels['declarations.wage_compliance'], decisions.get('wage_compliance'), styles)
+    _render_form_fields(story, content, answers, 'responsibilities', {'custom'}, styles)
+
+    # Keep the Builder's authored clauses in the agreement, using the same
+    # placeholder resolution and issuance checks as earlier template versions.
+    dynamic_values = {
+        'learner.name': learner.get('name'), 'learner.email': learner.get('email'),
+        'organisation.name': org.get('name'),
+        'organisation.company_registration_number': org.get('company_registration_number'),
+        'organisation.address_1': org.get('address_1'),
+        'representative.name': rep.get('name'), 'representative.email': rep.get('email'),
+        'programme.title': programme.get('title'),
+        'programme.programme_ref': programme.get('programme_ref'),
+        'programme.start_date': programme.get('planned_start_date'),
+        'programme.planned_end_date': programme.get('planned_end_date'),
+        'line_manager.name': rep.get('name') if manager.get('same_as_representative') else
+                             manager.get('name') or ' '.join(str(manager.get(key) or '').strip()
+                             for key in ('first_name', 'surname')).strip(),
+        'contract.reference': ref, 'contract.date': _date(issued_at) if issued_at else 'Not issued',
+        'provider.name': PROVIDER[0][1],
+    }
+    for section in content.get('builderSections') or []:
+        if not section.get('body') and not any(clause.get('body') for clause in section.get('clauses', [])):
+            continue
+        story.append(Paragraph(escape(section['heading']), styles['heading']))
+        if section.get('body'):
+            _builder_text(story, section['body'], dynamic_values, styles, require_values=not preview)
+        for clause in section.get('clauses', []):
+            _builder_text(story, clause['body'], dynamic_values, styles, require_values=not preview)
+
+    heading(6, layout[5])
+    privacy = (content.get('sourceStatements') or {}).get('dataProcessing')
+    if privacy:
+        story.append(Paragraph('Privacy information', styles['heading']))
+        story.append(Paragraph(escape(privacy), styles['body']))
+    story.append(CondPageBreak(45*mm))
+    story.append(Paragraph('Terms and Conditions', styles['heading']))
+    story.append(Paragraph('Version ' + escape(str(snapshot.get('termsVersion') or '')), styles['small']))
+    for part in content.get('termsParts', []):
+        story.append(Paragraph(escape(part['heading']), styles['heading']))
+        for line in part['body'].splitlines():
+            if not line.strip():
+                story.append(Spacer(1, 1.3*mm))
+            else:
+                legal_style = styles['legal-heading'] if re.match(r'^\*\*\d+\.\s', line) else styles['legal']
+                story.append(Paragraph(_markdown(line), legal_style))
+        part_key = f'declarations.terms_part_{part["number"]}_accepted'
+        if part_key in details:
+            _field(story, labels[part_key], decisions.get(f'terms_part_{part["number"]}_accepted'), styles)
+    story.append(CondPageBreak(70*mm))
+    story.append(Paragraph('Mandatory declarations and legal acceptance', styles['heading']))
+    for key, path in (('authority', 'representative.authority_declared'),
+                      ('employer', 'declarations.employer'), ('terms', 'declarations.terms_accepted'),
+                      ):
+        statement = next((row['text'] for row in content.get('contractDeclarations', []) if row['key'] == key), '')
+        if statement:
+            story.append(Paragraph(escape(statement), styles['body']))
+        group, field = path.split('.', 1)
+        _field(story, labels[path], answers.get(group, {}).get(field), styles)
+    _field(story, labels['declarations.accuracy'], decisions.get('accuracy'), styles)
+    story.append(CondPageBreak(65*mm))
+    story.append(Paragraph('Optional consents', styles['heading']))
+    for key, path in (('marketing', 'declarations.marketing_consent'),
+                      ('logo', 'declarations.logo_consent')):
+        statement = next((row['text'] for row in content.get('contractDeclarations', []) if row['key'] == key), '')
+        if statement:
+            story.append(Paragraph(escape(statement), styles['body']))
+        group, field = path.split('.', 1)
+        _field(story, labels[path], answers.get(group, {}).get(field), styles)
+    _render_form_fields(story, content, answers, 'declarations', {'custom'}, styles)
+
+    story.append(PageBreak())
+    _section(story, 7, 'Review & Sign', styles)
+    story.append(Paragraph('The Employer Representative must review this exact issued PDF before signing. '
+                           'The KBC countersignature is a separate subsequent action.', styles['body']))
+    execution = Table([[
+        [Paragraph('Employer Representative', styles['heading']),
+         Paragraph(escape(str(rep.get('name') or 'Designated representative')), styles['body']),
+         Paragraph(escape(str(rep.get('position') or 'Signing capacity to be confirmed')), styles['small']),
+         Spacer(1, 18*mm), Paragraph('Signature and date are recorded after review of the issued PDF.', styles['small'])],
+        [Paragraph('Kent Business College', styles['heading']),
+         Paragraph('Separate KBC countersignature', styles['body']),
+         Spacer(1, 25*mm), Paragraph('Awaiting authorised KBC signature.', styles['small'])],
+    ]], colWidths=[85*mm, 85*mm], hAlign='LEFT')
+    execution.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('BOX', (0, 0), (-1, -1), .5, colors.HexColor('#D8D3DD')),
+        ('LINEBEFORE', (1, 0), (1, -1), .5, colors.HexColor('#D8D3DD')),
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#FBF9FD')),
+        ('LEFTPADDING', (0, 0), (-1, -1), 10),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+        ('TOPPADDING', (0, 0), (-1, -1), 10),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+    ]))
+    story.append(execution)
+    story.append(Spacer(1, 8*mm))
+    _field(story, 'Document reference', ref, styles)
+    story.append(Paragraph('Signature images, verified identity, timestamps and document hashes are '
+                           'recorded in the separate signed artifact and audit evidence.', styles['small']))
+    if preview and content.get('missingClauses'):
+        story.append(Paragraph('Legal review outstanding: ' + escape('; '.join(content['missingClauses'])), styles['small']))
+    preview_label = ('LEGAL REVIEW OUTSTANDING - UNAPPROVED - NOT FOR SIGNING'
+                     if preview and content.get('missingClauses') else 'DRAFT PREVIEW - NOT ISSUED OR SIGNABLE')
+    document.build(story,
+        onFirstPage=lambda c,d: _frame(c,d,reference=ref,preview=preview,fictional=fictional,preview_label=preview_label),
+        onLaterPages=lambda c,d: _frame(c,d,reference=ref,preview=preview,fictional=fictional,preview_label=preview_label))
+    return stream.getvalue()
+
+
 def _render(snapshot, *, issue_id, issued_at, preview):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
 
     content = snapshot['templateContent']
+    if content.get('schemaVersion') == 2:
+        return _render_redesign(snapshot, issue_id=issue_id, issued_at=issued_at, preview=preview)
     font = _font()
     styles = _styles(font)
     answers = snapshot.get('contractAnswers') or {}
@@ -563,11 +822,13 @@ def render_builder_preview(content):
     snapshot = {'templateContent': content, 'termsVersion': content.get('termsVersion'),
                 'contractAnswers': {
                     'organisation': {'name': 'Fictional Example Employer Ltd', 'company_registration_number': '12345678',
-                                     'levy_status': 'Non levy paying', 'agreement_type': 'fixed',
+                                     'address_1': '14 Fictional Road', 'city': 'Maidstone', 'postcode': 'ME14 1AA',
+                                     'size': 48, 'levy_status': 'Non levy paying', 'agreement_type': 'fixed',
                                      'agreement_expires_at': '2027-11-29'},
                     'representative': {'name': 'Morgan Example', 'position': 'Director',
-                                       'email': 'morgan@example.test'},
-                    'learner': {'name': 'Avery Example'},
+                                       'email': 'morgan@example.test', 'phone': '07000 000010'},
+                    'learner': {'name': 'Avery Example', 'email': 'avery@example.test',
+                                'phone': '07000 000011'},
                     'programme': {'programme_ref': 'ME_L4', 'title': PROGRAMMES['ME_L4'],
                                   'planned_start_date': '2027-02-01', 'planned_end_date': '2028-06-01',
                                   'duration_months': 16, 'total_cost': '6000.00'},
@@ -577,6 +838,23 @@ def render_builder_preview(content):
                     'functional_skills': {'opt_in': True, 'english': True, 'maths': False},
                     'declarations': {'employer': True, 'terms_accepted': False, 'logo_consent': False},
                     'custom': custom}}
+    if content.get('schemaVersion') == 2:
+        answers = snapshot['contractAnswers']
+        answers['organisation']['agreement_expiry_rule'] = 'full_programme'
+        answers['representative']['authority_declared'] = False
+        answers['programme'].update(level=4, accepted=True, schedule={'modules': [
+            {'title': 'Fictional module one', 'description': 'Illustrative learning only', 'weeks': 8},
+            {'title': 'Fictional module two', 'description': 'Illustrative learning only', 'weeks': 10}]})
+        if any(item['path'] == 'programme.standard_sequence_shared'
+               for section in layout for item in section['fields']):
+            answers['programme']['standard_sequence_shared'] = True
+        answers['funding']['eligibility_confirmed'] = True
+        answers['declarations'].update(employer=False, wage_compliance=True,
+                                       accuracy=True, marketing_consent=False)
+        for number in range(1, 6):
+            if any(item['path'] == f'declarations.terms_part_{number}_accepted'
+                   for section in layout for item in section['fields']):
+                answers['declarations'][f'terms_part_{number}_accepted'] = False
     return _render(snapshot, issue_id=None, issued_at=None, preview=True)
 
 
@@ -591,7 +869,8 @@ def render_draft_preview(contract, version):
     return _render(snapshot, issue_id=None, issued_at=None, preview=True)
 
 
-def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_executed=True):
+def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_executed=True,
+                  fictional_preview=False):
     """Wrap exact issued pages with a signed cover and certificate; retain source bytes."""
     import fitz
     from reportlab.lib import colors
@@ -605,7 +884,7 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     if len(signatures) > 2:
         raise ContractConflict('Too many signatures for this contract evidence page.')
     original = fitz.open(stream=unsigned_pdf, filetype='pdf')
-    fictional = bool(signatures and str(signatures[0].consent_version).startswith(
+    fictional = fictional_preview or bool(signatures and str(signatures[0].consent_version).startswith(
         ('PHASE8-FICTIONAL-TEST-', 'FICTIONAL-UNIT-TEST')))
     reference = f'COS-{str(issue_id).replace("-", "")[:12].upper()}'
     cover_stream = BytesIO()
@@ -701,8 +980,13 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     )):
         page.drawString(18*mm, (73-index*7)*mm, line)
     for index, signature in enumerate(signatures):
-        page.drawString(18*mm, (42-index*7)*mm,
-                        f'{signature.signer_party}: {signature.signed_at.isoformat()} | '
+        party = ('Employer Representative' if signature.signer_party == 'employer_representative'
+                 else 'KBC countersignatory')
+        page.setFont('Helvetica-Bold', 8)
+        page.drawString(18*mm, (43-index*14)*mm, f'{party} - signed {_date(signature.signed_at)}')
+        page.setFont('Helvetica', 8)
+        page.drawString(18*mm, (37-index*14)*mm,
+                        f'UTC timestamp: {signature.signed_at.isoformat()} | '
                         f'{getattr(signature, "signature_method", "drawn signature")} | email verified')
     page.showPage()
     page.save()

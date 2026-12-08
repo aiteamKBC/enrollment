@@ -316,7 +316,7 @@ function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; ini
           className="min-w-0 flex-1 px-2.5 py-1.5 text-[13px] font-medium bg-background-50 border border-foreground-200 rounded-lg text-foreground-800 outline-none cursor-pointer hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-smooth max-w-[220px] [&>option]:text-foreground-900 [&>option]:bg-background-50"
         >
           <option value="">— Unassigned —</option>
-          {unlisted && saved && <option value={saved}>{savedName || saved}</option>}
+          {unlisted && saved && <option value={saved} disabled>{savedName || saved} (current assignment)</option>}
           {unlisted && !saved && <option value="" disabled>{savedName} (no email on record)</option>}
           {options.map((o) => (
             <option key={o.email} value={o.email}>{o.name}</option>
@@ -371,7 +371,7 @@ function CaseOwnerEditor({ learnerId, initialOwner }: { learnerId: string; initi
       <div className="flex min-w-0 items-center gap-2">
         <select value={value} onChange={(event) => setValue(event.target.value)} aria-label="Case Owner" className="min-w-0 flex-1 rounded-lg border border-foreground-200 bg-background-50 px-2.5 py-1.5 text-[13px] font-medium text-foreground-800 outline-none hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500">
           <option value="">Not assigned</option>
-          {legacy && <option value={saved}>{saved}</option>}
+          {legacy && <option value={saved} disabled>{saved} (current assignment)</option>}
           {options.map((owner) => <option key={owner} value={owner}>{owner}</option>)}
         </select>
         {value !== saved && <button type="button" onClick={save} disabled={saving} className={btnSecondary}>{saving ? 'Saving...' : 'Save'}</button>}

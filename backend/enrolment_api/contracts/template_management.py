@@ -5,17 +5,18 @@ an explicit authorised actor, and never edits a published version in place.
 """
 from copy import deepcopy
 import re
-from django.db import transaction
+import uuid
+from django.db import connections, transaction
 from django.utils import timezone
 
-from enrolment_api.document_templates.models import TemplateDraft, TemplateVersion
+from enrolment_api.document_templates.models import TemplateDraft, TemplateDraftRevision, TemplateVersion
 from enrolment_api.document_templates.registry import digest
 from .domain import ContractConflict
-from .form_layout import default_layout, validate_layout
+from .form_layout import default_layout, redesign_layout, validate_layout
 
 DB = 'enrolment'
 KEY = 'contract-of-services'
-DECLARATIONS = {'authority', 'employer', 'terms', 'logo'}
+DECLARATIONS = {'authority', 'employer', 'terms', 'logo', 'marketing'}
 MANDATORY = {'authority', 'employer', 'terms'}
 PART_NUMBERS = [1, 2, 3, 4, 5]
 BUILDER_SECTIONS = ['parties', 'programme', 'terms', 'funding', 'employment', 'declarations', 'signatures', 'appendices']
@@ -41,8 +42,22 @@ def blank_content():
             'signatureRequirements': {'employerRepresentative': True, 'provider': True}}
 
 
+def redesigned_content(original):
+    """Prepare an unapproved successor; never replace a historical snapshot."""
+    source = validate_content(original)
+    if source['schemaVersion'] != 1:
+        raise ContractConflict('The redesign requires the original contract draft.')
+    result = deepcopy(source)
+    result['schemaVersion'] = 2
+    result['formLayout'] = redesign_layout()
+    marketing = result['sourceStatements'].get('marketing')
+    if marketing and not any(row['key'] == 'marketing' for row in result['contractDeclarations']):
+        result['contractDeclarations'].append({'key': 'marketing', 'text': marketing, 'required': False})
+    return validate_content(result)
+
+
 def validate_content(raw, *, publishing=False):
-    if not isinstance(raw, dict) or raw.get('documentKey') != KEY or raw.get('schemaVersion') != 1:
+    if not isinstance(raw, dict) or raw.get('documentKey') != KEY or raw.get('schemaVersion') not in {1, 2}:
         raise ContractConflict('Invalid Contract of Services template format.')
     if raw.get('title') != 'Contract of Services':
         raise ContractConflict('Contract template identity cannot be changed.')
@@ -95,6 +110,8 @@ def validate_content(raw, *, publishing=False):
             or signatures['employerRepresentative'] is not True or type(signatures['provider']) is not bool):
         raise ContractConflict('Contract signature requirements are invalid.')
     form_layout = validate_layout(raw.get('formLayout'))
+    if (raw['schemaVersion'] == 2) != bool(form_layout and form_layout[0]['key'] == 'agreement'):
+        raise ContractConflict('Contract content and form structure versions differ.')
     builder_raw = raw.get('builderSections', [])
     disabled = raw.get('disabledBuilderSections', [])
     if (not isinstance(builder_raw, list) or len(builder_raw) > 24
@@ -141,10 +158,10 @@ def validate_content(raw, *, publishing=False):
                        or parts != PART_NUMBERS
                        or not MANDATORY.issubset(seen)
                        or any(not row['text'].strip() for row in declarations if row['key'] in MANDATORY)
-                       or any(row['key'] == 'logo' and not row['text'].strip() for row in declarations)):
+                       or any(row['key'] in {'logo', 'marketing'} and not row['text'].strip() for row in declarations)):
         raise ContractConflict('Complete approved Terms and mandatory declarations are required before publication.')
     clean = blank_content()
-    clean.update(termsVersion=version.strip(), termsText=terms, termsParts=parts_clean, completeParts=parts,
+    clean.update(schemaVersion=raw['schemaVersion'], termsVersion=version.strip(), termsText=terms, termsParts=parts_clean, completeParts=parts,
                  contractDeclarations=deepcopy(declarations), signatureRequirements=deepcopy(signatures),
                  sourceHash=source_hash, sourceStatements=deepcopy(source_statements),
                  formLayout=form_layout,
@@ -157,13 +174,102 @@ def current_version():
     return TemplateVersion.objects.using(DB).filter(template_id=KEY, document_key=KEY).order_by('-number').first()
 
 
+def _template_lock():
+    """Serialise first creation as well as updates and publication."""
+    if connections[DB].vendor == 'postgresql':
+        with connections[DB].cursor() as cursor:
+            cursor.execute("SET LOCAL lock_timeout = '5s'")
+            cursor.execute('SELECT pg_advisory_xact_lock(780664001, hashtext(%s))', [KEY])
+
+
+def _head(draft):
+    if not draft or not draft.head_revision_id:
+        raise ContractConflict('Contract draft history needs setup before editing.')
+    head = TemplateDraftRevision.objects.using(DB).get(pk=draft.head_revision_id)
+    if (head.template_id != KEY or head.document_key != KEY or head.revision != draft.revision
+            or head.base_version != draft.base_version or head.content != draft.content
+            or head.content_hash != digest(draft.content)):
+        raise ContractConflict('Contract draft history does not match the active draft.')
+    return head
+
+
+def _draft_payload(draft):
+    head = _head(draft) if draft.head_revision_id else None
+    return {'revision': draft.revision, 'baseVersion': draft.base_version,
+            'content': deepcopy(draft.content), 'updatedAt': draft.updated_at.isoformat(),
+            'updatedBy': draft.updated_by,
+            'draftSeriesId': str(head.draft_series_id) if head else None,
+            'snapshotId': str(head.pk) if head else None,
+            'contentHash': head.content_hash if head else digest(draft.content),
+            'historyReady': bool(head)}
+
+
+def _snapshot_payload(row, *, active=False):
+    return {'id': str(row.pk), 'draftSeriesId': str(row.draft_series_id),
+            'revision': row.revision, 'parentId': str(row.parent_id) if row.parent_id else None,
+            'restoredFromId': str(row.restored_from_id) if row.restored_from_id else None,
+            'baseVersion': row.base_version,
+            'copiedFromVersionId': str(row.copied_from_version_id) if row.copied_from_version_id else None,
+            'contentHash': row.content_hash, 'createdAt': row.created_at.isoformat(),
+            'createdBy': row.created_by, 'action': row.action, 'active': active}
+
+
+def _append(content, *, series_id, revision, parent, base, actor, action,
+            copied_from_version=None, restored_from=None, created_at=None):
+    return TemplateDraftRevision.objects.using(DB).create(
+        template_id=KEY, document_key=KEY, draft_series_id=series_id,
+        revision=revision, parent=parent, restored_from=restored_from, base_version=base,
+        copied_from_version=copied_from_version, content=deepcopy(content),
+        content_hash=digest(content), created_by=actor, action=action,
+        **({'created_at': created_at} if created_at else {}))
+
+
+def _advance(draft, snapshot, *, actor):
+    draft.revision = snapshot.revision
+    draft.content = deepcopy(snapshot.content)
+    draft.head_revision = snapshot
+    draft.updated_by = actor
+    draft.save(using=DB, update_fields=['revision', 'content', 'head_revision', 'updated_by', 'updated_at'])
+    return _draft_payload(draft)
+
+
+def _check_expected(draft, *, revision, content_hash, base_version=None):
+    head = _head(draft)
+    if (type(revision) is not int or revision != draft.revision
+            or content_hash != head.content_hash
+            or (base_version is not None and base_version != draft.base_version)):
+        raise ContractConflict('Template draft changed; reload or compare before saving.')
+    current = current_version()
+    if draft.base_version != (str(current.pk) if current else 'new'):
+        raise ContractConflict('A newer template was published; reload the draft.')
+    return head
+
+
+def capture_baseline(*, expected_hash):
+    """Explicit migration backfill; refuses any unexpected live draft."""
+    with transaction.atomic(using=DB):
+        _template_lock()
+        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
+        if draft.revision != 1 or draft.base_version != 'new' or digest(draft.content) != expected_hash:
+            raise ContractConflict('The contract draft differs from the approved revision 1 baseline.')
+        if draft.head_revision_id:
+            head = _head(draft)
+            if head.action != 'baseline':
+                raise ContractConflict('The contract baseline history is inconsistent.')
+            return _snapshot_payload(head, active=True)
+        row = _append(draft.content, series_id=uuid.uuid4(), revision=1, parent=None,
+                      base=draft.base_version, actor=draft.updated_by, action='baseline',
+                      created_at=draft.updated_at)
+        draft.head_revision = row
+        draft.save(using=DB, update_fields=['head_revision'])
+        return _snapshot_payload(row, active=True)
+
+
 def overview():
     current = current_version()
     draft = TemplateDraft.objects.using(DB).filter(pk=KEY, document_key=KEY).first()
     versions = list(TemplateVersion.objects.using(DB).filter(template_id=KEY, document_key=KEY).order_by('-number'))
-    return {'draft': {'revision': draft.revision, 'baseVersion': draft.base_version,
-                      'content': draft.content, 'updatedAt': draft.updated_at.isoformat(),
-                      'updatedBy': draft.updated_by} if draft else None,
+    return {'draft': _draft_payload(draft) if draft else None,
             'current': _version(current) if current else None,
             'versions': [_version(row) for row in versions]}
 
@@ -172,43 +278,74 @@ def _version(row):
     return {'id': str(row.pk), 'number': row.number, 'contentHash': row.content_hash,
             'publishedAt': row.published_at.isoformat(), 'publishedBy': row.published_by,
             'approvalNote': row.approval_note, 'termsVersion': row.content.get('termsVersion'),
+            'sourceDraftSnapshotId': str(row.source_draft_snapshot_id) if row.source_draft_snapshot_id else None,
             'superseded': row.pk != current_version().pk}
 
 
-def save_draft(content, *, revision, base_version, actor):
+def revision_history(*, limit=50, offset=0):
+    if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
+        raise ValueError('Invalid revision history page.')
+    draft = TemplateDraft.objects.using(DB).filter(pk=KEY).first()
+    rows = TemplateDraftRevision.objects.using(DB).filter(template_id=KEY).order_by('-created_at', '-revision', '-id')
+    return {'count': rows.count(), 'results': [_snapshot_payload(row, active=bool(
+        draft and draft.head_revision_id == row.pk)) for row in rows[offset:offset + limit]]}
+
+
+def revision_detail(snapshot_id):
+    row = TemplateDraftRevision.objects.using(DB).get(pk=snapshot_id, template_id=KEY)
+    if digest(row.content) != row.content_hash:
+        raise ContractConflict('The contract revision failed its integrity check.')
+    draft = TemplateDraft.objects.using(DB).filter(pk=KEY).first()
+    return {'revision': _snapshot_payload(row, active=bool(draft and draft.head_revision_id == row.pk)),
+            'content': deepcopy(row.content)}
+
+
+def compare_revisions(left_id, right_id):
+    left, right = revision_detail(left_id), revision_detail(right_id)
+    before, after = left['content'], right['content']
+    return {'left': left['revision'], 'right': right['revision'],
+            'changedKeys': sorted(key for key in before.keys() | after.keys()
+                                  if before.get(key) != after.get(key))}
+
+
+def save_draft(content, *, revision, base_version, content_hash, actor):
     clean = validate_content(content)
     with transaction.atomic(using=DB):
-        current = current_version()
-        base = str(current.pk) if current else 'new'
-        draft = TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY).first()
-        if revision != (draft.revision if draft else 0) or base_version != base or (draft and draft.base_version != base):
-            raise ContractConflict('Template draft changed; reload before saving.')
-        next_revision = revision + 1
-        TemplateDraft.objects.using(DB).update_or_create(pk=KEY, defaults={
-            'document_key': KEY, 'base_version': base, 'revision': next_revision,
-            'content': clean, 'updated_by': actor})
-        return {'revision': next_revision, 'baseVersion': base, 'content': clean}
+        _template_lock()
+        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
+        head = _check_expected(draft, revision=revision, content_hash=content_hash,
+                               base_version=base_version)
+        if digest(clean) == head.content_hash:
+            return _draft_payload(draft)
+        row = _append(clean, series_id=head.draft_series_id, revision=revision + 1,
+                      parent=head, base=draft.base_version, actor=actor, action='save')
+        return _advance(draft, row, actor=actor)
 
 
 def create_draft(*, actor):
     with transaction.atomic(using=DB):
+        _template_lock()
         existing = TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY).first()
         if existing:
-            return {'revision': existing.revision, 'baseVersion': existing.base_version, 'content': existing.content}
+            return _draft_payload(existing)
         current = current_version()
         content = deepcopy(current.content) if current else blank_content()
         content.pop('legalApprovedBy', None)
         content.pop('legalApprovedAt', None)
         content['legalStatus'] = 'draft'
         base = str(current.pk) if current else 'new'
+        snapshot = _append(content, series_id=uuid.uuid4(), revision=1, parent=None,
+                           base=base, actor=actor, action='fork', copied_from_version=current)
         row = TemplateDraft.objects.using(DB).create(template_id=KEY, document_key=KEY,
-            base_version=base, revision=1, content=content, updated_by=actor)
-        return {'revision': row.revision, 'baseVersion': base, 'content': content}
+            base_version=base, revision=1, content=content, updated_by=actor,
+            head_revision=snapshot)
+        return _draft_payload(row)
 
 
 def create_draft_from_version(version_id, *, actor):
     """Fork archived wording into the single editable draft without changing publication."""
     with transaction.atomic(using=DB):
+        _template_lock()
         if TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY).exists():
             raise ContractConflict('Save or publish the existing draft before starting another version.')
         source = TemplateVersion.objects.using(DB).get(pk=version_id, template_id=KEY, document_key=KEY)
@@ -218,10 +355,39 @@ def create_draft_from_version(version_id, *, actor):
         content.pop('legalApprovedAt', None)
         content['legalStatus'] = 'draft'
         base = str(current.pk) if current else 'new'
+        snapshot = _append(content, series_id=uuid.uuid4(), revision=1, parent=None,
+                           base=base, actor=actor, action='fork', copied_from_version=source)
         row = TemplateDraft.objects.using(DB).create(template_id=KEY, document_key=KEY,
-            base_version=base, revision=1, content=content, updated_by=actor)
-        return {'revision': row.revision, 'baseVersion': row.base_version, 'content': content,
-                'createdFromVersion': str(source.pk)}
+            base_version=base, revision=1, content=content, updated_by=actor,
+            head_revision=snapshot)
+        return {**_draft_payload(row), 'createdFromVersion': str(source.pk)}
+
+
+def fork_working_revision(*, revision, content_hash, actor):
+    with transaction.atomic(using=DB):
+        _template_lock()
+        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
+        head = _check_expected(draft, revision=revision, content_hash=content_hash)
+        row = _append(head.content, series_id=head.draft_series_id, revision=revision + 1,
+                      parent=head, base=draft.base_version, actor=actor, action='fork')
+        return _advance(draft, row, actor=actor)
+
+
+def restore_revision(snapshot_id, *, revision, content_hash, actor):
+    with transaction.atomic(using=DB):
+        _template_lock()
+        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
+        head = _check_expected(draft, revision=revision, content_hash=content_hash)
+        source = TemplateDraftRevision.objects.using(DB).get(pk=snapshot_id, template_id=KEY)
+        if digest(source.content) != source.content_hash:
+            raise ContractConflict('The selected contract revision failed its integrity check.')
+        if source.content_hash == head.content_hash:
+            return _draft_payload(draft)
+        restored = validate_content(source.content)
+        row = _append(restored, series_id=head.draft_series_id, revision=revision + 1,
+                      parent=head, base=draft.base_version, actor=actor, action='restore',
+                      restored_from=source)
+        return _advance(draft, row, actor=actor)
 
 
 def preview_draft(*, revision):
@@ -231,13 +397,15 @@ def preview_draft(*, revision):
     return {'content': validate_content(draft.content), 'notice': 'Draft preview only. No contract was issued.'}
 
 
-def publish_draft(*, revision, approval_note, actor):
+def publish_draft(*, revision, content_hash, approval_note, actor):
     if not isinstance(approval_note, str) or not approval_note.strip() or len(approval_note) > 2000:
         raise ContractConflict('A written approval note is required.')
     with transaction.atomic(using=DB):
+        _template_lock()
         draft = TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY).first()
-        if not draft or draft.revision != revision:
+        if not draft:
             raise ContractConflict('Save and review the current draft before publication.')
+        head = _check_expected(draft, revision=revision, content_hash=content_hash)
         current = current_version()
         if draft.base_version != (str(current.pk) if current else 'new'):
             raise ContractConflict('A newer template was published; reload the draft.')
@@ -246,7 +414,8 @@ def publish_draft(*, revision, approval_note, actor):
                        legalApprovedAt=timezone.now().isoformat())
         version = TemplateVersion.objects.using(DB).create(template_id=KEY, document_key=KEY,
             number=(current.number + 1 if current else 1), content=content,
-            content_hash=digest(content), published_by=actor, approval_note=approval_note.strip())
+            content_hash=digest(content), published_by=actor, approval_note=approval_note.strip(),
+            source_draft_snapshot=head)
         draft.delete(using=DB)
         return _version(version)
 

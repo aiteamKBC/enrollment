@@ -56,8 +56,8 @@ def validated_answers(payload):
                 continue
             if definition.kind == 'bool' and type(value) is not bool:
                 raise ValueError(f'{group}.{key} must be a boolean.')
-            if definition.kind == 'integer' and (type(value) is not int or value < 0):
-                raise ValueError(f'{group}.{key} must be a non-negative integer.')
+            if definition.kind == 'integer' and (type(value) is not int or value < (1 if (group, key) == ('organisation', 'size') else 0)):
+                raise ValueError(f'{group}.{key} must be a positive integer.' if (group, key) == ('organisation', 'size') else f'{group}.{key} must be a non-negative integer.')
             if definition.kind == 'object' and not isinstance(value, dict):
                 raise ValueError(f'{group}.{key} must be an object.')
             if definition.kind == 'date':
@@ -72,6 +72,10 @@ def validated_answers(payload):
                     raise ValueError(f'{group}.{key} must be an email.') from exc
             if definition.kind in {'text', 'select'} and (not isinstance(value, str) or len(value) > 1000):
                 raise ValueError(f'{group}.{key} must be text of at most 1000 characters.')
+            if (group, key) == ('organisation', 'agreement_expiry_rule') and value not in {'no_expiry', 'full_programme'}:
+                raise ValueError('Select a valid agreement expiry rule.')
+            if (group, key) == ('funding', 'transfer_subsidy') and value not in {'under_315000', 'over_315000'}:
+                raise ValueError('Select a valid levy transfer subsidy declaration.')
         clean[group] = deepcopy(fields)
     if len(str(clean)) > 32000:
         raise ValueError('Contract answers are too large.')
@@ -93,12 +97,14 @@ def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_l
     organisation = answers.get('organisation', {})
     learner = answers.get('learner', {})
     programme = answers.get('programme', {})
+    redesign = bool(form_layout and any(row.get('key') == 'agreement' for row in form_layout))
     missing = []
     if pending_sensitive: missing.append('pending_sensitive_corrections')
     if not verified_email: missing.append('representative_email_verification')
     if not representative.get('name') or not representative.get('email') or not representative.get('authority_declared'):
         missing.append('representative_authority')
-    for group, fields in ((organisation, ('name', 'address_1', 'city', 'postcode', 'size', 'levy_status', 'agreement_type', 'agreement_expires_at')),
+    for group, fields in ((organisation, ('name', 'address_1', 'city', 'postcode', 'size', 'levy_status', 'agreement_type',
+                                          'agreement_expiry_rule' if redesign else 'agreement_expires_at')),
                           (learner, ('name', 'email', 'phone')),
                           (programme, ('programme_ref',))):
         missing.extend(f'{key}_missing' for key in fields if group.get(key) is None or group.get(key) == '')
@@ -106,8 +112,31 @@ def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_l
         missing.append('multiple_programme_contract_needs_business_design')
     if organisation.get('agreement_type') not in {None, '', 'fixed', 'multiple'}:
         missing.append('agreement_type_invalid')
+    if redesign:
+        if type(organisation.get('size')) is not int or organisation['size'] < 1:
+            missing.append('employee_count_must_be_positive')
+        if organisation.get('agreement_expiry_rule') not in {'no_expiry', 'full_programme'}:
+            missing.append('agreement_expiry_rule_invalid')
+        for key in ('title', 'level', 'planned_start_date', 'planned_end_date', 'duration_months', 'total_cost'):
+            if programme.get(key) in (None, ''):
+                missing.append(f'programme_{key}_missing')
+        schedule = programme.get('schedule')
+        if not isinstance(schedule, dict) or not schedule.get('modules'):
+            missing.append('programme_modules_missing')
+        if programme.get('accepted') is not True:
+            missing.append('programme_acceptance_missing')
     levy_status = str(organisation.get('levy_status') or '').strip().casefold()
     funding_route = answers.get('funding', {}).get('option')
+    if redesign:
+        funding = answers.get('funding', {})
+        if funding_route not in {'levy', 'non_levy', 'levy_transfer'}:
+            missing.append('funding_arrangement_missing')
+        if funding_route == 'levy_transfer' and (
+                funding.get('transfer_subsidy') not in {'under_315000', 'over_315000'}
+                or not str(funding.get('sending_employer_name') or '').strip()):
+            missing.append('levy_transfer_details_missing')
+        if funding.get('eligibility_confirmed') is not True:
+            missing.append('funding_eligibility_confirmation_missing')
     if ((levy_status in {'yes', 'true', 'levy', 'levy paying', 'levy payer'} and funding_route == 'non_levy')
             or (levy_status in {'no', 'false', 'non levy', 'non-levy', 'non levy paying', 'non-levy paying'}
                 and funding_route == 'levy')):
@@ -131,6 +160,8 @@ def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_l
         missing.append('learner_cannot_be_line_manager')
     if not declarations.get('employer') or not declarations.get('terms_accepted') or not declarations.get('terms_version'):
         missing.append('declarations_and_terms')
+    if redesign and (declarations.get('accuracy') is not True or declarations.get('wage_compliance') is not True):
+        missing.append('employer_commitments_missing')
     if form_layout:
         from .form_layout import field_applies
         for section in form_layout:

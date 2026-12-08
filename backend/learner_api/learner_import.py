@@ -20,6 +20,7 @@ from openpyxl.utils import get_column_letter
 
 from login.models import LoginAccount
 from login.permissions import staff_only
+from .coach_assignment import can_own_case, resolve_case_owner_assignment
 from .first_session import parse_slot, validate_slot
 from .mappers import ValidationError, write_fields
 from .models import Employer, EnrolmentUser, LearnerProfile, StaffUser
@@ -203,8 +204,11 @@ def load_references():
                        and (table != "programmes" or not is_archived_program_config(row))]
     rows["employers"] = list(Employer.objects.values(
         "id", "first_name", "surname", "employer_group_names"))
-    rows["owners"] = list(StaffUser.objects.filter(position__in=["Caseowner", "Admin"])
-                          .values("username", "email"))
+    rows["owners"] = [
+        {"username": _text(staff.username), "email": _text(staff.email)}
+        for staff in StaffUser.objects.only("username", "email", "access", "access_extra")
+        if _text(staff.username) and can_own_case(staff)
+    ]
     for programme in rows["programmes"]:
         programme["name"] = _text(programme.get("name")) or _text(programme.get("programme_id"))
     return rows
@@ -303,7 +307,7 @@ def validate_students(students, references):
         if payload.get("caseOwner"):
             owners = [row for row in references["owners"] if _key(row["username"]) == _key(payload["caseOwner"])]
             if len(owners) != 1:
-                errors.append(_issue(row_number, "Unknown or ambiguous case owner. Use the Case owners sheet.", "caseOwner"))
+                errors.append(_issue(row_number, "Choose a Super Admin from the Case owners sheet.", "caseOwner"))
             else:
                 payload["caseOwner"] = owners[0]["username"]
         # The first session is booked for real when the row is imported, so the
@@ -383,15 +387,15 @@ def template_workbook(references):
             students.cell(row_number, index).number_format = "@"
     _sheet(workbook, "Instructions", ["Step", "Instructions"], [
         ("1", "Fill the Students sheet, beginning on row 2. Leave the headings unchanged. One student per row."),
-        ("2", "First name, Surname and Email are required. All other columns are optional. Delete unused blank rows if desired."),
+        ("2", "First name, Surname, Email, Case owner and First session date are required."),
         ("3", "Maximum 500 students and 5 MB per .xlsx file. Do not enter formulas. Phone, postcode, NI and reference values must be text."),
         ("4", "Dates of birth must use YYYY-MM-DD (for example 2000-04-25). Keep mobile numbers as text to preserve leading zeros."),
         ("5", "Copy Programme, Cohort and Group names from Placements. Cohort requires Programme; Group requires both."),
-        ("6", "Optional Employer ID and Case owner must match the Employers and Case owners sheets. Organisation follows the employer."),
+        ("6", "Choose a Super Admin from the Case owners sheet. Optional Employer ID comes from the Employers sheet."),
         ("7", "Upload for preview, correct any listed errors, then import. If any row is invalid, no students are saved."),
         ("8", "Existing learner or platform-account emails and repeated emails are rejected. Existing records are never updated."),
         ("9", "New students are commercial learners (Type User, subscription FullUser). Country defaults to United Kingdom; Kent Business College is always the training provider."),
-        ("10", "Cohort dates and the case owner's coach details follow the normal Add user flow. Accounts are created without sending emails; send invitations from Accounts when ready."),
+        ("10", "The selected case owner hosts the first session. Accounts are created without sending emails. Send invitations from Accounts when ready."),
     ])
     workbook["Instructions"].column_dimensions["B"].width = 135
     placements = []
@@ -461,6 +465,7 @@ def import_students(request):
                 # Every commit revalidates the upload. A login uniqueness race
                 # also fails account provisioning and rolls the entire batch back.
                 for current_row, fields, session_date, session_time in prepared:
+                    fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"])
                     results.append(_create_enrolment_user(
                         request, fields, require_account=True,
                         session_date=session_date, session_time=session_time,

@@ -38,6 +38,22 @@ class Phase4Tests(SimpleTestCase):
                  'mappings': []}], 'modules': [], 'ksbs': [], 'mappings': []}]}}
         return learner, organisation, eligibility, published
 
+    def test_manual_and_eligibility_learners_use_the_same_current_master_records(self):
+        learner, organisation, eligibility, published = self.records()
+        manual = build_prefill(learner=learner, organisation=organisation,
+            contact=organisation.contact, published=published, published_version=7)
+        from_eligibility = build_prefill(learner=learner, organisation=organisation,
+            contact=organisation.contact, eligibility=eligibility,
+            published=published, published_version=7)
+        for result in (manual, from_eligibility):
+            self.assertEqual(result['answers']['organisation']['name'], 'Example Ltd')
+            self.assertEqual(result['answers']['representative']['email'], 'rita@example.test')
+            self.assertNotIn('same_as_representative', result['answers'].get('line_manager', {}))
+        self.assertEqual(manual['answers']['programme']['programme_ref'], 'ME_L4')
+        self.assertEqual(from_eligibility['answers']['programme']['programme_ref'], 'ME_L4')
+        self.assertIsNone(manual['source']['representative']['application_id'])
+        self.assertEqual(from_eligibility['source']['representative']['application_id'], 'application-1')
+
     def test_complete_prefill_priorities_provenance_and_no_unrelated_pii(self):
         learner, organisation, eligibility, published = self.records()
         manager = SimpleNamespace(pk=30, first_name='Mina', surname='Manager',
@@ -62,7 +78,7 @@ class Phase4Tests(SimpleTestCase):
         self.assertTrue(source['fields']['learner.email']['prefilled_at'])
         self.assertEqual(source['fields']['representative.phone']['confirmation_status'], 'not_applicable')
         self.assertFalse(source['fields']['representative.phone']['correction_required'])
-        self.assertTrue(any(row['field'] == 'learner.email' for row in source['conflicts']))
+        self.assertFalse(any(row['field'] == 'learner.email' for row in source['conflicts']))
         self.assertNotIn('_learner', str(result))
         self.assertNotIn('date_of_birth', str(result))
         self.assertNotIn('company_registration_number', answers['organisation'])
@@ -81,7 +97,8 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual(values['programme']['planned_end_date'], '2028-06-01')
         self.assertEqual(values['programme']['duration_months'], 16)
         self.assertEqual(values['programme']['total_cost'], '6250.00')
-        self.assertEqual(values['funding']['option'], 'non_levy')
+        # Organisation levy status is evidence, not an employer funding choice.
+        self.assertNotIn('option', values.get('funding', {}))
         self.assertEqual(result['source']['fields']['programme.total_cost']['source_entity'], 'programme_catalogue')
         self.assertFalse(any(row['field'] == 'programme.total_cost' for row in result['source']['conflicts']))
 
@@ -90,6 +107,31 @@ class Phase4Tests(SimpleTestCase):
         self.assertNotIn('total_cost', without_price['answers']['programme'])
         self.assertTrue(any(row['field'] == 'programme.total_cost' and row['action'] == 'staff_review_missing_programme_detail'
                             for row in without_price['source']['conflicts']))
+
+    def test_contract_modules_follow_verified_your_modules_selection_order(self):
+        learner, organisation, _, published = self.records()
+        price = SimpleNamespace(pk=91, code='ME_L4', level=4, total_cost='6250.00', duration_months=18)
+        cohort = SimpleNamespace(pk=92, start_date=date(2027, 2, 1),
+            apprenticeship_end_date=date(2028, 6, 1), apprenticeship_duration_months=16)
+        module_data = {'status': 'ready', 'programmeId': '91', 'homeCohort': {'id': '92'},
+            'requiresModuleSelection': True,
+            'modules': [{'id': 'm1', 'name': 'First catalogue row', 'weeks': 6},
+                        {'id': 'm2', 'name': 'Second catalogue row', 'weeks': 8}],
+            'proposalContext': {'contextKey': 'verified', 'selectionKnown': True,
+                                'fixedModuleIds': ['m2'], 'excludedModuleIds': []},
+            'submittedProposal': {'contextKey': 'verified', 'complete': True,
+                                  'selections': [{'moduleId': 'm1', 'deliveryId': 'd1'}]}}
+        result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
+            published=published, catalogue_lookup=lambda *_: price,
+            catalogue_cohort_lookup=lambda *_: cohort, module_data=module_data,
+            module_descriptions={'m1': 'First description', 'm2': 'Second description'})
+        self.assertEqual([row['id'] for row in result['answers']['programme']['schedule']['modules']], ['m2', 'm1'])
+        self.assertEqual(result['source']['fields']['programme.schedule']['source_entity'], 'your_modules')
+        module_data['submittedProposal']['contextKey'] = 'stale'
+        stale = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
+            published=published, catalogue_lookup=lambda *_: price,
+            catalogue_cohort_lookup=lambda *_: cohort, module_data=module_data)
+        self.assertNotIn('modules', stale['answers']['programme']['schedule'])
 
     def test_funding_options_are_distinct_and_required_for_new_contracts(self):
         from .form_layout import default_layout, legacy_layout
@@ -178,16 +220,16 @@ class Phase4Tests(SimpleTestCase):
         self.assertTrue(services._source_identity_review_required(SimpleNamespace(draft_source=result['source'])))
         eligibility['representative_name'] = 'Rita Rep'
         matching = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)
-        self.assertEqual(matching['answers']['representative']['email'], 'older@example.test')
+        self.assertNotIn('email', matching['answers']['representative'])
 
-    def test_eligibility_programme_precedes_unconfirmed_assessment_and_profile(self):
+    def test_current_programme_precedes_eligibility_and_unconfirmed_assessment(self):
         learner, organisation, eligibility, published = self.records()
         eligibility['programme'] = 'Marketing Manager Level 6'
         assessment = SimpleNamespace(pk=40, selected_programme='PCP_L6', selection_confirmed_at=None)
         result = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact,
             eligibility=eligibility, assessment=assessment, published=published)
-        self.assertEqual(result['answers']['programme']['programme_ref'], 'MM_L6')
-        self.assertNotIn('schedule', result['answers']['programme'])
+        self.assertEqual(result['answers']['programme']['programme_ref'], 'ME_L4')
+        self.assertIn('schedule', result['answers']['programme'])
         eligibility['programme'] = 'Unknown programme'
         learner.target_programme = learner.programme = ''
         missing = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact, eligibility=eligibility)

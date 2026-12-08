@@ -7,8 +7,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.contact_name",
-      "eligibility.representative_name"
+      "organisation_contact.contact_name"
     ]
   },
   {
@@ -19,8 +18,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.contact_email",
-      "eligibility.representative_email"
+      "organisation_contact.contact_email"
     ]
   },
   {
@@ -31,7 +29,7 @@
     "required": false,
     "when": "",
     "sources": [
-      "organisation.contact_telephone"
+      "organisation_contact.contact_phone"
     ]
   },
   {
@@ -42,7 +40,7 @@
     "required": false,
     "when": "",
     "sources": [
-      "organisation.contact_role"
+      "organisation_contact.contact_role"
     ]
   },
   {
@@ -73,8 +71,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.address_1",
-      "eligibility.employer_address_line1"
+      "organisation.address_1"
     ]
   },
   {
@@ -85,8 +82,7 @@
     "required": false,
     "when": "",
     "sources": [
-      "organisation.address_2",
-      "eligibility.employer_address_line2"
+      "organisation.address_2"
     ]
   },
   {
@@ -97,8 +93,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.city_town",
-      "eligibility.employer_town_city"
+      "organisation.city_town"
     ]
   },
   {
@@ -109,8 +104,7 @@
     "required": false,
     "when": "",
     "sources": [
-      "organisation.county",
-      "eligibility.employer_county"
+      "organisation.county"
     ]
   },
   {
@@ -121,8 +115,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.post_code",
-      "eligibility.employer_postcode"
+      "organisation.post_code"
     ]
   },
   {
@@ -153,7 +146,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "organisation.levy_payer"
+      "organisation.levy_status"
     ]
   },
   {
@@ -175,6 +168,15 @@
     "sources": []
   },
   {
+    "section": "organisation",
+    "key": "agreement_expiry_rule",
+    "mode": "editable",
+    "kind": "select",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
     "section": "learner",
     "key": "name",
     "mode": "correction",
@@ -182,8 +184,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "learner.username",
-      "eligibility.first_name+surname"
+      "learner.username"
     ]
   },
   {
@@ -194,8 +195,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "learner.email",
-      "eligibility.work_email"
+      "learner.email"
     ]
   },
   {
@@ -206,8 +206,7 @@
     "required": true,
     "when": "",
     "sources": [
-      "learner.phone_number",
-      "eligibility.phone_number"
+      "learner.phone_number"
     ]
   },
   {
@@ -219,7 +218,6 @@
     "when": "",
     "sources": [
       "assessment.selected_programme_confirmed",
-      "eligibility.programme",
       "learner.target_programme",
       "learner.programme"
     ]
@@ -243,6 +241,7 @@
     "required": false,
     "when": "",
     "sources": [
+      "your_modules.modules",
       "published_structure.programme"
     ]
   },
@@ -304,6 +303,35 @@
   },
   {
     "section": "programme",
+    "key": "level",
+    "mode": "system",
+    "kind": "integer",
+    "required": true,
+    "when": "",
+    "sources": [
+      "programme_catalogue.level"
+    ]
+  },
+  {
+    "section": "programme",
+    "key": "accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "programme",
+    "key": "standard_sequence_shared",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "programme",
     "key": "delivery_model",
     "mode": "editable",
     "kind": "text",
@@ -318,9 +346,34 @@
     "kind": "select",
     "required": false,
     "when": "",
-    "sources": [
-      "organisation.levy_payer"
-    ]
+    "sources": []
+  },
+  {
+    "section": "funding",
+    "key": "transfer_subsidy",
+    "mode": "editable",
+    "kind": "select",
+    "required": true,
+    "when": "levy_transfer",
+    "sources": []
+  },
+  {
+    "section": "funding",
+    "key": "sending_employer_name",
+    "mode": "editable",
+    "kind": "text",
+    "required": true,
+    "when": "levy_transfer",
+    "sources": []
+  },
+  {
+    "section": "funding",
+    "key": "eligibility_confirmed",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
   },
   {
     "section": "functional_skills",
@@ -478,6 +531,78 @@
     "mode": "editable",
     "kind": "bool",
     "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_part_1_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_part_2_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_part_3_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_part_4_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "terms_part_5_accepted",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "wage_compliance",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "accuracy",
+    "mode": "editable",
+    "kind": "bool",
+    "required": true,
+    "when": "",
+    "sources": []
+  },
+  {
+    "section": "declarations",
+    "key": "marketing_consent",
+    "mode": "editable",
+    "kind": "bool",
+    "required": false,
     "when": "",
     "sources": []
   },

@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.utils import timezone
 
 
 class TemplateVersion(models.Model):
@@ -12,6 +13,8 @@ class TemplateVersion(models.Model):
     published_at = models.DateTimeField(auto_now_add=True)
     published_by = models.TextField()
     approval_note = models.TextField(blank=True)
+    source_draft_snapshot = models.ForeignKey('TemplateDraftRevision', null=True,
+        on_delete=models.PROTECT, db_column='source_draft_snapshot_id')
 
     class Meta:
         app_label = 'enrolment_api'
@@ -28,11 +31,39 @@ class TemplateDraft(models.Model):
     content = models.JSONField()
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.TextField()
+    head_revision = models.ForeignKey('TemplateDraftRevision', null=True,
+        on_delete=models.PROTECT, db_column='head_revision_id')
 
     class Meta:
         app_label = 'enrolment_api'
         managed = False
         db_table = 'enrolment"."Document_Template_Drafts'
+
+
+class TemplateDraftRevision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    template_id = models.CharField(max_length=120)
+    document_key = models.CharField(max_length=64)
+    draft_series_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    parent = models.ForeignKey('self', null=True, on_delete=models.PROTECT,
+        db_column='parent_id')
+    restored_from = models.ForeignKey('self', null=True, on_delete=models.PROTECT,
+        db_column='restored_from_id', related_name='+')
+    base_version = models.CharField(max_length=100)
+    copied_from_version = models.ForeignKey(TemplateVersion, null=True,
+        on_delete=models.PROTECT, db_column='copied_from_version_id')
+    content = models.JSONField()
+    content_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(default=timezone.now)
+    created_by = models.TextField()
+    action = models.CharField(max_length=16)
+
+    class Meta:
+        app_label = 'enrolment_api'
+        managed = False
+        db_table = 'enrolment"."Document_Template_Draft_Revisions'
+        unique_together = [('draft_series_id', 'revision')]
 
 
 class IssuedTemplate(models.Model):

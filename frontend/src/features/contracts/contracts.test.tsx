@@ -10,7 +10,7 @@ import { ContractAccessError } from './types';
 describe('contract field catalogue and fixture service', () => {
   it('keeps document metadata and unspecified consent out of the wizard', () => {
     const listed = Array.from({ length: 5 }, (_, index) => fieldsForStep(index)).flat();
-    expect(listed).toHaveLength(definitions.length - 6);
+    expect(listed).toHaveLength(40); // The nine successor fields stay out of the v1 form.
     expect(new Set(listed.map(field => `${field.section}.${field.key}`)).size).toBe(listed.length);
     expect(listed.some(field => field.key === 'terms_version' || field.key === 'data_processing_consent')).toBe(false);
     expect(isReadOnlyField(definitions.find(field => field.section === 'programme' && field.key === 'title')!)).toBe(true);
@@ -197,7 +197,7 @@ describe('contract wizard preview', () => {
     expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
     await reachTerms();
     fireEvent.click(screen.getByRole('button', { name: /Review draft without signing/i }));
-    await screen.findByRole('heading', { name: 'Review & signature' });
+    await screen.findByRole('heading', { name: 'Review & Sign' });
     expect(screen.getByRole('button', { name: /Sign and submit/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Preview final PDF/i })).toBeDisabled();
   });
@@ -318,7 +318,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(employer);
     fireEvent.click(screen.getByLabelText(/FICTIONAL PREVIEW: I have reviewed the five example parts/));
     fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    expect(await screen.findByRole('heading', { name: 'Review & signature' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Review & Sign' })).toBeInTheDocument();
     expect(document.querySelector('.contract-sidebar li:nth-child(5) .contract-step-number svg')).toBeInTheDocument();
   });
 

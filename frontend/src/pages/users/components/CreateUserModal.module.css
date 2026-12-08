@@ -1,0 +1,32 @@
+/* Style the searchable Organisation picker in the Add/Edit user form. */
+.organisationPicker[role="combobox"] {
+  height: auto;
+  min-height: 42px;
+  padding: 0.5rem 0.125rem 0.5rem 1rem;
+  border-color: oklch(var(--foreground-200));
+  color: oklch(var(--foreground-900));
+  font-size: 15px;
+  line-height: normal;
+  cursor: pointer;
+}
+
+:global([data-theme="dark"]) .organisationPicker[role="combobox"] {
+  border-color: var(--theme-border-strong);
+  background-color: var(--theme-input);
+  color: var(--theme-text-primary);
+}
+
+.organisationPicker[role="combobox"]:is(:focus, [aria-expanded="true"]) {
+  border-color: oklch(var(--primary-400));
+  box-shadow: 0 0 0 1px oklch(var(--primary-200) / 0.4);
+}
+
+.organisationPicker > span {
+  color: inherit;
+  font: inherit;
+}
+
+.organisationPicker > svg {
+  color: inherit;
+  font-size: 14px;
+}

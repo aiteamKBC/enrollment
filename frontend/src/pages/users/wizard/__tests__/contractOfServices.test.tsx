@@ -1,97 +1,183 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ContractOfServices from '../steps/ContractOfServices';
+import { AuthContext, type RbacContextValue } from '@/hooks/useAuth.helpers';
 
-const mock = vi.hoisted(() => ({
-  fetch: vi.fn(), action: vi.fn(), setSection: vi.fn(),
-}));
+const mock = vi.hoisted(() => ({ fetch: vi.fn(), action: vi.fn(), setSection: vi.fn() }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => ({
   userId: '41', isCommercial: false, setSection: mock.setSection,
 }) }));
 vi.mock('@/api/contractOnboarding', () => ({
-  fetchContractOnboarding: mock.fetch,
-  contractInvitationAction: mock.action,
+  fetchContractOnboarding: mock.fetch, contractInvitationAction: mock.action,
   completedContractUrl: (id: string) => `/enrolment_api/contracts/learner/apprenticeship/${id}/pdf/`,
 }));
 
-const pending = { required: true, complete: false, state: 'not_sent',
-  contractId: 'fictional', organisationName: 'Fictional Employer Ltd',
-  representativeName: 'Morgan Example', representativeEmail: 'morgan@example.test',
-  programmeName: 'Marketing Executive Level 4', invitationExpiresAt: null,
-  deliveryStatus: null };
+const ready = { required: true, complete: false, state: 'not_sent', lifecycleStatus: 'ready_to_send',
+  contractId: 'fictional', canInvite: true,
+  readiness: [
+    { key: 'organisation', complete: true, detail: 'Organisation details are ready.', source: 'Organisation record', action: '/users/organisations', owner: 'administrator' },
+    { key: 'representative', complete: true, detail: 'Representative is ready.', source: 'Organisation contact', action: '/users/organisations', owner: 'administrator' },
+    { key: 'learner', complete: true, detail: 'Learner is ready.', source: 'Learner record', action: '/users', owner: 'administrator' },
+    { key: 'programme', complete: true, detail: 'Programme is ready.', source: 'Programme Structure', action: '/users/programme-structure', owner: 'administrator' },
+    { key: 'legal', complete: true, detail: 'Terms are ready.', source: 'KBC legal template', action: '/users/contracts', owner: 'administrator' },
+    { key: 'corrections', complete: true, detail: 'No corrections.', source: 'Correction requests', action: '/users/contracts', owner: 'administrator' },
+    { key: 'declarations', complete: false, detail: 'Employer must declare.', source: 'Employer workflow', action: null, owner: 'employer' },
+  ],
+  invitationDelivery: { invitation: 'not_issued', delivery: 'not_issued', expiresAt: null, note: null },
+  signatureProgress: { employer: 'not_started', kbc: 'not_started' },
+  assessmentStatus: 'locked_contract_outstanding',
+};
 
-describe('learner Contract of Services step', () => {
+function view(role: 'staff' | 'learner' = 'learner') {
+  const value = { auth: { account: { role } } } as unknown as RbacContextValue;
+  return render(<AuthContext.Provider value={value}><ContractOfServices /></AuthContext.Provider>);
+}
+function missing(key: string, detail: string) {
+  return ready.readiness.map(item => item.key === key ? { ...item, complete: false, detail } : item);
+}
+
+describe('Contract of Services simplified status', () => {
   beforeEach(() => {
-    mock.fetch.mockReset().mockResolvedValue(pending);
+    mock.fetch.mockReset().mockResolvedValue(ready);
     mock.action.mockReset();
     mock.setSection.mockClear();
   });
 
-  it('states when approved legal terms are unavailable and offers no invitation', async () => {
-    mock.fetch.mockResolvedValue({ required: true, complete: false,
-      state: 'legal_unavailable', legalAvailable: false,
-      message: 'Approved complete contract terms are not available.' });
-    render(<ContractOfServices />);
-    expect(await screen.findByRole('heading', { name: 'Contract temporarily unavailable' })).toBeInTheDocument();
-    expect(screen.getByText('Approved complete contract terms are not available.')).toBeInTheDocument();
-    expect(screen.getByText(/agreement cannot be sent until Kent Business College approves/)).toBeInTheDocument();
+  it('renders exactly the three approved sections, hides completed and premature items', async () => {
+    view('staff');
+    expect(await screen.findByText('Ready to Send')).toBeInTheDocument();
+    expect(screen.getAllByRole('region').map(region => region.getAttribute('aria-label'))).toEqual([
+      'Contract status', 'Signatures progress', 'Invitation and delivery',
+    ]);
+    const status = screen.getByRole('region', { name: 'Contract status' });
+    expect(within(status).getByText('All required information is ready.')).toBeInTheDocument();
+    expect(within(status).queryByText('Missing Information')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Employer must declare.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Invitation expires')).not.toBeInTheDocument();
+    expect(screen.queryByText('Initial Assessment Access')).not.toBeInTheDocument();
+    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
+  });
+
+  it('shows only applicable missing information with admin links', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'setup_incomplete', canInvite: false,
+      readiness: missing('organisation', 'Complete address, city and postcode.').map(item =>
+        item.key === 'representative' ? { ...item, complete: false, detail: 'Add a designated name and work email.' } : item) });
+    view('staff');
+    const status = await screen.findByRole('region', { name: 'Contract status' });
+    expect(within(status).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(status).getByText('Complete address, city and postcode.')).toBeInTheDocument();
+    expect(within(status).getByText('Add a designated name and work email.')).toBeInTheDocument();
+    expect(within(status).getAllByRole('link', { name: 'Open Organisations' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Send to Employer' })).toBeDisabled();
+  });
+
+  it('uses the same missing calculations without admin details for learners', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'setup_incomplete',
+      readiness: missing('representative', 'Add a designated name and work email.') });
+    view('learner');
+    const status = await screen.findByRole('region', { name: 'Contract status' });
+    expect(within(status).getByText('Add a designated name and work email.')).toBeInTheDocument();
+    expect(within(status).getByText('The enrolment team will help complete this.')).toBeInTheDocument();
+    expect(within(status).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send to Employer' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
+  });
+
+  it('shows legal approval only when missing and keeps invitation disabled', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'awaiting_legal_approval', canInvite: false,
+      readiness: missing('legal', 'KBC must approve the complete terms.') });
+    view('staff');
+    expect(await screen.findByText('Awaiting Legal Approval')).toBeInTheDocument();
+    expect(screen.getByText('Approved Contract Terms')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Contracts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Employer' })).toBeDisabled();
+  });
+
+  it.each([
+    ['awaiting_employer', 'Awaiting Employer'],
+    ['employer_completing', 'Employer Completing'],
+    ['employer_signed_awaiting_kbc', 'Employer Signed'],
+    ['fully_signed', 'Fully Signed'],
+  ])('shows the independent %s lifecycle and signature state', async (lifecycleStatus, label) => {
+    const signed = lifecycleStatus === 'employer_signed_awaiting_kbc' || lifecycleStatus === 'fully_signed';
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus, complete: signed,
+      signatureProgress: { employer: signed ? 'signed' : 'not_started',
+        kbc: lifecycleStatus === 'fully_signed' ? 'signed' : signed ? 'awaiting' : 'not_started' } });
+    view('learner');
+    const status = await screen.findByRole('region', { name: 'Contract status' });
+    expect(within(status).getByText(label)).toBeInTheDocument();
+    const signatures = screen.getByRole('region', { name: 'Signatures progress' });
+    expect(within(signatures).getAllByText(signed ? 'Signed' : 'Not started')).toHaveLength(signed && lifecycleStatus === 'fully_signed' || !signed ? 2 : 1);
+    if (lifecycleStatus === 'employer_signed_awaiting_kbc') {
+      expect(within(signatures).getByText('Awaiting KBC countersignature')).toBeInTheDocument();
+      expect(within(status).getByText(/Initial Assessment is available/)).toBeInTheDocument();
+    }
+  });
+
+  it('does not claim assessment access when the employer signed but provisioning is incomplete', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'employer_signed_awaiting_kbc',
+      signatureProgress: { employer: 'signed', kbc: 'awaiting' }, complete: false });
+    view();
+    expect(await screen.findByText('Employer Signed')).toBeInTheDocument();
+    expect(screen.queryByText(/Initial Assessment is available/)).not.toBeInTheDocument();
     expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
   });
 
-  it('shows backend prefill and keeps assessment incomplete until the contract completes', async () => {
-    render(<ContractOfServices />);
-    expect(await screen.findByRole('heading', { name: 'Not sent' })).toBeInTheDocument();
-    expect(screen.getByText('Fictional Employer Ltd')).toBeInTheDocument();
-    expect(screen.getByText('Marketing Executive Level 4')).toBeInTheDocument();
-    expect(screen.getByText('morgan@example.test')).toBeInTheDocument();
-    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
-    expect(screen.queryByRole('button', { name: /sign/i })).not.toBeInTheDocument();
+  it('shows an admin exception without changing the contract status or disclosing it to learners', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, assessmentLaunchAllowed: true,
+      assessmentStatus: 'available_admin_exception' });
+    view('learner');
+    expect(await screen.findByText('Ready to Send')).toBeInTheDocument();
+    expect(screen.getByText('Initial Assessment is available for you.')).toBeInTheDocument();
+    expect(screen.queryByText(/Admin Assessment Override/)).not.toBeInTheDocument();
   });
 
-  it('uses the invitation API and refreshes the signed PDF state', async () => {
-    mock.action.mockResolvedValueOnce({ ...pending, state: 'awaiting_employer',
-      invitationExpiresAt: '2026-12-06T12:00:00Z', shareLink: 'https://example.test/fictional' });
-    render(<ContractOfServices />);
-    await screen.findByRole('heading', { name: 'Not sent' });
+  it('keeps invitation and delivery independent, showing expiry only after issue', async () => {
+    mock.action.mockResolvedValue({ ...ready, lifecycleStatus: 'awaiting_employer',
+      invitationDelivery: { invitation: 'created', delivery: 'failed',
+        expiresAt: '2027-01-01T12:00:00Z', note: 'No email was sent.' } });
+    view('staff');
+    await screen.findByText('Ready to Send');
     fireEvent.click(screen.getByRole('button', { name: 'Send to Employer' }));
-    expect(await screen.findByRole('heading', { name: 'Awaiting Employer' })).toBeInTheDocument();
+    expect(await screen.findByText('Awaiting Employer')).toBeInTheDocument();
+    const delivery = screen.getByRole('region', { name: 'Invitation and delivery' });
+    expect(within(delivery).getByText('Created')).toBeInTheDocument();
+    expect(within(delivery).getByText('Failed')).toBeInTheDocument();
+    expect(within(delivery).getByText('Invitation expires')).toBeInTheDocument();
     expect(mock.action).toHaveBeenCalledWith('41', 'send');
-    mock.fetch.mockResolvedValue({ ...pending, state: 'completed', complete: true,
-      fullyExecuted: true, completedPdfAvailable: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
-    await waitFor(() => expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: true }));
-    expect(screen.getByRole('link', { name: 'View fully signed contract PDF' })).toHaveAttribute('href',
-      '/enrolment_api/contracts/learner/apprenticeship/41/pdf/');
   });
 
-  it('marks onboarding complete while the provider countersignature is pending', async () => {
-    mock.fetch.mockResolvedValue({ ...pending, state: 'awaiting_provider_signature',
-      complete: true, onboardingRequirementSatisfied: true, fullyExecuted: false,
-      providerApprovalPending: true, employerSignedPdfAvailable: true,
-      completedPdfAvailable: false });
-    render(<ContractOfServices />);
-    expect(await screen.findByRole('heading', { name: 'Awaiting Provider Signature' })).toBeInTheDocument();
-    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: true });
-    expect(screen.getByText(/Initial Assessment is available/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View employer-signed contract PDF' })).toHaveAttribute('href',
-      '/enrolment_api/contracts/learner/apprenticeship/41/pdf/');
-    expect(screen.queryByText('Contract fully executed.')).not.toBeInTheDocument();
+  it('shows employer declarations only once an invitation exists', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'awaiting_employer',
+      invitationDelivery: { ...ready.invitationDelivery, invitation: 'created' } });
+    view();
+    expect(await screen.findByText('Awaiting Employer')).toBeInTheDocument();
+    expect(screen.getByText('Required declarations')).toBeInTheDocument();
+    expect(screen.getByText('Employer must declare.')).toBeInTheDocument();
   });
 
-  it('permits assessment navigation under an admin exception without calling the contract complete', async () => {
-    mock.fetch.mockResolvedValue({ ...pending, assessmentAccess: true,
-      assessmentLaunchAllowed: true, prerequisiteReason: 'admin_assessment_exception' });
-    render(<ContractOfServices />);
-    expect(await screen.findByText(/administrator has allowed Initial Assessment/)).toBeInTheDocument();
-    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: true });
-    expect(screen.queryByText('Contract fully executed.')).not.toBeInTheDocument();
+  it('hides employer declarations after invitation expiry', async () => {
+    mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'expired',
+      invitationDelivery: { ...ready.invitationDelivery, invitation: 'expired' } });
+    view();
+    const status = await screen.findByRole('region', { name: 'Contract status' });
+    expect(within(status).getByText('Expired')).toBeInTheDocument();
+    expect(screen.queryByText('Required declarations')).not.toBeInTheDocument();
+    expect(screen.getByText('All required information is ready.')).toBeInTheDocument();
   });
 
-  it('preserves navigation to existing assessment evidence after revocation', async () => {
-    mock.fetch.mockResolvedValue({ ...pending, assessmentAccess: true, assessmentLaunchAllowed: false });
-    render(<ContractOfServices />);
-    expect(await screen.findByText(/review an assessment already in progress or completed/)).toBeInTheDocument();
-    expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: true });
+  it('retries failed status reads and preserves the prior status on refresh failure', async () => {
+    mock.fetch.mockRejectedValueOnce(new Error('Raw database exception'));
+    view('staff');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Contract details could not be refreshed.');
+    expect(screen.queryByText('Raw database exception')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Ready to Send')).toBeInTheDocument();
+    mock.fetch.mockRejectedValueOnce(new Error('Again'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Contract Details' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByText('Ready to Send')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Employer' })).toBeDisabled();
   });
 });
