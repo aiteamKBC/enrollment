@@ -157,7 +157,9 @@ def to_edit_fields(u):
         "employer": _s(u.employer),
         # The record id alongside the name: the form's employer select is keyed
         # on it, because two employers can share a name.
-        "employerId": u.employer_id,
+        "employerId": getattr(u, "line_manager_contact_id", None),
+        "lineManagerContactId": getattr(u, "line_manager_contact_id", None),
+        "representativeContactId": getattr(u, "representative_contact_id", None),
         "organisationId": getattr(u, "organisation_id", None),
         "learnerReferenceNumber": _s(getattr(u, "reference_number", "")),
         "organization": _s(u.organization),
@@ -273,36 +275,9 @@ def _subscription(u):
 
 
 def _employer_label(u):
-    """(company display name, contact id) for the learner's employer.
-
-    Directly linked learners display their company, independently of the
-    assigned manager. Historical rows retain the older employer-profile lookup
-    and text fallback. A broken legacy contact lookup cannot fail the board.
-    """
-    employer_id = getattr(u, "employer_id", None)
-    fallback = _s(getattr(u, "employer", ""))
-    if getattr(u, "organisation_id", None):
-        return _s(getattr(u, "organization", "")) or fallback, employer_id
-    if employer_id is None:
-        return fallback, None
-
-    # Imported here for the same circularity reason as the board_wizard import
-    # below.
-    from django.db import DatabaseError
-
-    from .models import Employer
-
-    try:
-        employer = Employer.objects.filter(pk=employer_id).only(
-            "first_name", "surname"
-        ).first()
-    except DatabaseError:
-        return fallback, employer_id
-    if employer is None:
-        # A dangling id — the API blocks writing one, but a row could predate
-        # that check or have had its employer deleted.
-        return fallback, employer_id
-    return employer.full_name or fallback, employer_id
+    """Company display name and current manager contact ID."""
+    return (_s(getattr(u, "organization", "")) or _s(getattr(u, "employer", "")),
+            getattr(u, "line_manager_contact_id", None))
 
 
 def _learner_team(u):
@@ -342,56 +317,23 @@ def _extended_employment(u):
     return employer if isinstance(employer, dict) else {}
 
 
-def _verified_employer_representative(u):
-    """Representative from this learner's exact verified Eligibility link."""
-    from django.db import DatabaseError
-
-    try:
-        from enrolment_api.eligibility_link import verified_application
-        application = verified_application(u.pk)
-    except DatabaseError:
-        return None
-    if not application:
-        return None
-    name = _s(application.get("representative_name"))
-    email = _s(application.get("representative_email"))
-    return {"name": name, "email": email} if name or email else None
-
-
 def _employment_details(u):
     """Resolve coherent organisation, representative and manager records.
 
     Each person is returned wholly from one source.  In particular, a legacy
     manager name is never combined with an assigned Employer's email or phone.
     """
-    from django.db import DatabaseError
-    from .models import Employer, Organisation
+    from .models import Organisation
+    from .organisation_contacts import assigned_contact
 
-    employer = None
-    organisation = None
-    try:
-        employer_id = getattr(u, "employer_id", None)
-        employer = Employer.objects.filter(pk=employer_id).first() if employer_id else None
-        organisation_id = getattr(u, "organisation_id", None)
-        if organisation_id:
-            organisation = Organisation.objects.filter(pk=organisation_id).first()
-        elif employer is not None:
-            ids = [value for value in (employer.employer_group_ids or [])
-                   if isinstance(value, int) or str(value).isdigit()]
-            if len(ids) == 1:
-                organisation = Organisation.objects.filter(pk=int(ids[0])).first()
-    except DatabaseError:
-        employer = None
-        organisation = None
+    organisation_id = getattr(u, "organisation_id", None)
+    organisation = Organisation.objects.filter(pk=organisation_id).first() if organisation_id else None
+    employer = assigned_contact(u, "line_manager_contact_id")
+    representative = assigned_contact(u, "representative_contact_id")
 
-    # A manager linked to a different company is not valid for this learner.
-    direct_org_id = getattr(u, "organisation_id", None)
-    if organisation is not None and employer is not None and direct_org_id:
-        linked_ids = {str(value) for value in (employer.employer_group_ids or [])}
-        if str(direct_org_id) not in linked_ids:
-            employer = None
-
-    extended = _extended_employment(u)
+    # Archived ILR and text still describe imported records which have no
+    # organisation link. A cleared contact on a linked learner stays cleared.
+    extended = _extended_employment(u) if not organisation_id else {}
     if organisation is not None:
         address = ", ".join(part for part in (
             _s(organisation.address_1), _s(organisation.address_2),
@@ -418,13 +360,16 @@ def _employment_details(u):
             "email": _s(extended.get("lineManagerEmail")),
             "phone": _s(extended.get("lineManagerPhone")),
         }
-    else:
+    elif not organisation_id:
         legacy_manager = _s(getattr(u, "line_manager", ""))
         manager = {"name": legacy_manager, "email": "", "phone": ""} if legacy_manager else None
+    else:
+        manager = None
 
     return {
         "organisation": organisation_details,
-        "employerRepresentative": _verified_employer_representative(u),
+        "employerRepresentative": {"name": representative.contact_name, "email": representative.contact_email or ""}
+        if representative else None,
         "lineManager": manager,
     }
 
@@ -475,10 +420,12 @@ def to_board(u):
             # and coach. Falls back to whoever enrolled them, then the line
             # manager, for rows created before that field existed.
             "owner": _s(u.case_owner) or enrolled_by or _s(u.line_manager),
-            # Resolved from "Employer_id" where set, so a renamed employer shows
+            # The manager is assigned separately from the organisation label.
             # its current name rather than the stale string on the learner row.
             "employer": employer_name,
             "employerId": employer_id,
+            "lineManagerContactId": employer_id,
+            "representativeContactId": getattr(u, "representative_contact_id", None),
         },
         "learnerTeam": _learner_team(u),
         "employmentDetails": _employment_details(u),
@@ -872,14 +819,11 @@ def _id_field(payload, key, attr):
     return {attr: value}
 
 
-def _employer_id_field(payload):
-    """{'employer_id': int|None} for a payload carrying "employerId", else {}.
-
-    An integer column, so it bypasses the string-coercing loops below. Existence
-    of the referenced employer is checked by the caller (it needs a DB read) —
-    see _resolve_employer in views.py.
-    """
-    return _id_field(payload, "employerId", "employer_id")
+def _contact_id_fields(payload):
+    return {
+        **_id_field(payload, "representativeContactId", "representative_contact_id"),
+        **_id_field(payload, "lineManagerContactId", "line_manager_contact_id"),
+    }
 
 
 def validate_learner_dates(fields, existing=None):
@@ -946,7 +890,7 @@ def write_fields(payload, *, require_create=False):
             fields[attr] = _bool_or_none(payload[key])
     if "trainingPlan" in payload:
         fields["learning_plan"] = _normalize_training_plan(payload["trainingPlan"])
-    fields.update(_employer_id_field(payload))
+    fields.update(_contact_id_fields(payload))
     fields.update(_id_field(payload, "organisationId", "organisation_id"))
     _blank_attendance_type_to_null(fields)
     if require_create and not _s(fields.get("programme_status")):
@@ -996,7 +940,9 @@ def to_commercial_row(u):
         "lineManager": _s(u.line_manager),
         "organization": _s(u.organization),
         # The employer's record id, so the caller can fetch its full details.
-        "employerId": u.employer_id,
+        "employerId": getattr(u, "line_manager_contact_id", None),
+        "lineManagerContactId": getattr(u, "line_manager_contact_id", None),
+        "representativeContactId": getattr(u, "representative_contact_id", None),
         "programmeStatus": programme_status(u),
         "programme": _s(u.programme),
         "cohort": _s(u.cohort),
@@ -1043,7 +989,7 @@ def write_commercial_fields(payload, *, require_create=False):
             fields[attr] = _bool_or_none(payload[key])
     if "trainingPlan" in payload:
         fields["training_plan"] = _normalize_training_plan(payload["trainingPlan"])
-    fields.update(_employer_id_field(payload))
+    fields.update(_contact_id_fields(payload))
     _blank_attendance_type_to_null(fields)
     return fields
 
@@ -1354,7 +1300,7 @@ def to_learner_detail(source, learner_profile):
         "cohort": _s(source.cohort),
         "group": _s(source.group),
         "employer": _s(getattr(source, "employer", "")),
-        "employerId": getattr(source, "employer_id", None),
+        "employerId": getattr(source, "line_manager_contact_id", None),
         "organization": _s(getattr(source, "organization", "")),
         "lineManager": _s(getattr(source, "line_manager", "")),
         "isActive": programme_status(source).casefold() == "active",
@@ -1493,19 +1439,24 @@ def write_organisation_fields(payload, *, require_create=False):
     return fields
 
 
-def to_employer_row(e):
-    """An employer (a person at one or more organisations), shaped for the list."""
+def to_employer_row(contact, org_names=None):
+    """The manager portal's existing payload, backed by one organisation contact."""
+    organisation_id = contact.organisation_id
+    if org_names is None:
+        from .models import Organisation
+        org_names = dict(Organisation.objects.filter(pk=organisation_id).values_list("pk", "name"))
     return {
-        "id": str(e.id),
-        "firstName": _s(e.first_name),
-        "surname": _s(e.surname),
-        "name": e.full_name,
-        "gender": _s(e.gender),
-        "email": _s(e.email),
-        "mobile": _s(e.mobile),
-        # Ids are the link; names travel with them so a row renders without a join.
-        "employerGroupIds": [str(i) for i in _as_list(e.employer_group_ids)],
-        "employerGroupNames": [_s(n) for n in _as_list(e.employer_group_names)],
+        "id": str(contact.pk),
+        "firstName": contact.first_name,
+        "surname": contact.surname,
+        "name": contact.contact_name,
+        "gender": _s(contact.gender),
+        "email": _s(contact.contact_email),
+        "mobile": _s(contact.contact_phone),
+        "type": contact.contact_type,
+        "organisationId": str(organisation_id) if organisation_id else None,
+        "employerGroupIds": [str(organisation_id)] if organisation_id else [],
+        "employerGroupNames": [_s(org_names.get(organisation_id))] if organisation_id else [],
     }
 
 

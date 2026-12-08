@@ -132,7 +132,7 @@ export function CreateOrganisationModal({
 }: {
   organisation?: OrganisationRow;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (organisation: OrganisationRow) => void;
 }) {
   const { success, error } = useToast();
   const formId = useId();
@@ -191,7 +191,7 @@ export function CreateOrganisationModal({
         ? await updateOrganisation(organisation.id, payload)
         : await createOrganisation(payload);
       success(organisation ? 'Organisation updated' : 'Organisation created', `${row.name} was saved.`);
-      onSaved();
+      onSaved(row);
       onClose();
     } catch (err) {
       error(organisation ? 'Could not update organisation' : 'Could not create organisation', err instanceof Error ? err.message : 'Unexpected error');

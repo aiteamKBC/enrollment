@@ -397,7 +397,7 @@ class AttendanceDetailRowsTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         fetch_rows.assert_called_once_with("coach@example.com", learner_id="315", include_plan=False)
         fetch_source.assert_called_once_with([row], fields=(
-            'id', 'username', 'email', 'aptem_id', 'employer_id', 'learner_type',
+            'id', 'username', 'email', 'aptem_id', 'line_manager_contact_id', 'learner_type',
             'learner_start_date', 'learner_end_date'))
         detail_rows.assert_called_once_with(source, 315, request.GET)
         self.assertEqual(payload["learner"], {"id": "315", "name": "A Learner", "email": "learner@example.test",
@@ -2521,7 +2521,7 @@ class CoachTimetableWindowTests(SimpleTestCase):
         self.assertEqual(event["learnerType"], "commercial")
         self.assertEqual(event["enrolmentId"], "9001")
 
-    @patch("coach_api.views.Employer.objects.filter")
+    @patch("coach_api.views.OrganisationContact.objects.filter")
     def test_progress_review_graph_invites_learner_and_employer_from_coach_calendar(self, employer_filter):
         employer_filter.return_value.only.return_value.first.return_value = SimpleNamespace(
             full_name="Employer Contact",
@@ -2537,7 +2537,7 @@ class CoachTimetableWindowTests(SimpleTestCase):
             enrolment_id=9001,
         )
         source_row = SimpleNamespace(
-            employer_id=77,
+            line_manager_contact_id=77,
             line_manager="Line Manager",
             employer="Test Employer",
         )

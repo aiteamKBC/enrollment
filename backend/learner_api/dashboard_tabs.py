@@ -143,7 +143,7 @@ def dashboard_tab(request, kind, pk, tab, canonical_contract=False):
             if source is None:
                 from .training_plan_dashboard import TRAINING_PLAN_SOURCE_FIELDS
                 source = model.all_learners.only(*dict.fromkeys([
-                    *TRAINING_PLAN_SOURCE_FIELDS, 'username', 'employer_id', 'learning_plan', 'training_plan',
+                    *TRAINING_PLAN_SOURCE_FIELDS, 'username', 'line_manager_contact_id', 'learning_plan', 'training_plan',
                 ])).get(pk=pk)
             with measurement.stage(tab):
                 payload = read_tab(source, kind, tab, request,

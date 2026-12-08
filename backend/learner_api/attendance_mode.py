@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods
 from login.email_azure import is_configured, send_mail
 from login.permissions import learner_self_or_admin, require_role
 from .learner_detail import SOURCE_MODELS
-from .models import Employer
+from .organisation_contacts import assigned_contact
 from .training_plan_dashboard import rows
 from .training_plan_document import _extended_ilr_answers
 
@@ -30,14 +30,15 @@ log = logging.getLogger(__name__)
 
 
 def _manager(source):
-    employer_id = getattr(source, 'employer_id', None)
-    employer = Employer.objects.filter(pk=employer_id).first() if employer_id else None
+    employer = assigned_contact(source, 'line_manager_contact_id')
     if employer and employer.email:
         email = employer.email.strip()
-    else:
+    elif not getattr(source, 'organisation_id', None):
         answers = _extended_ilr_answers(source.id)
         block = answers.get('employer') or {}
         email = str(block.get('lineManagerEmail') or '').strip() if isinstance(block, dict) else ''
+    else:
+        return ''
     try:
         validate_email(email)
     except ValidationError:

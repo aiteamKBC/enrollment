@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 from django.test import RequestFactory, SimpleTestCase
 
 from . import coach_assignment, learner_dates, mappers, views
-from .mappers import ValidationError, _employment_details, _learner_team, _verified_employer_representative
+from .mappers import ValidationError, _employment_details, _learner_team
 
 
 class LearnerTeamMappingTests(SimpleTestCase):
@@ -57,70 +57,28 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
         values.update(overrides)
         return SimpleNamespace(**values)
 
-    def test_linked_organisation_verified_representative_and_assigned_manager_are_mapped(self):
-        learner = self._learner(organisation_id=41, employer_id=9)
-        organisation = SimpleNamespace(
-            name="Bright Ideas Ltd",
-            address_1="71 Queen Street",
-            address_2="Floor 2",
-            city_town="London",
-            county="Greater London",
-            post_code="EC2A 4BX",
-            country="United Kingdom",
-        )
-        manager = SimpleNamespace(
-            full_name="Kerry Katsapaos",
-            email="kerry@example.test",
-            mobile="020 7946 0123",
-            employer_group_ids=[41],
-        )
+    def test_linked_organisation_and_both_assigned_contacts_are_mapped(self):
+        learner = self._learner(organisation_id=41, line_manager_contact_id=9, representative_contact_id=10)
+        organisation = SimpleNamespace(name="Bright Ideas Ltd", address_1="71 Queen Street",
+            address_2="Floor 2", city_town="London", county="Greater London", post_code="EC2A 4BX",
+            country="United Kingdom")
+        manager = SimpleNamespace(full_name="Kerry Manager", email="manager@example.test", mobile="020 7946 0123")
+        representative = SimpleNamespace(contact_name="John Smith", contact_email="john@example.test")
         with patch("learner_api.models.Organisation.objects.filter") as organisations, \
-             patch("learner_api.models.Employer.objects.filter") as employers, \
-             patch.object(mappers, "_extended_employment", return_value={}), \
-             patch.object(mappers, "_verified_employer_representative", return_value={
-                 "name": "John Smith", "email": "john@example.test",
-             }):
+             patch("learner_api.organisation_contacts.assigned_contact", side_effect=[manager, representative]) as contact_lookup, \
+             patch.object(mappers, "_extended_employment", return_value={}):
             organisations.return_value.first.return_value = organisation
-            employers.return_value.first.return_value = manager
             details = _employment_details(learner)
 
+        self.assertEqual(contact_lookup.call_args_list[0].args, (learner, "line_manager_contact_id"))
+        self.assertEqual(contact_lookup.call_args_list[1].args, (learner, "representative_contact_id"))
         self.assertEqual(details["organisation"], {
             "name": "Bright Ideas Ltd",
             "address": "71 Queen Street, Floor 2, London, Greater London, EC2A 4BX, United Kingdom",
         })
-        self.assertEqual(details["employerRepresentative"], {
-            "name": "John Smith", "email": "john@example.test",
-        })
+        self.assertEqual(details["employerRepresentative"], {"name": "John Smith", "email": "john@example.test"})
         self.assertEqual(details["lineManager"], {
-            "name": "Kerry Katsapaos", "email": "kerry@example.test", "phone": "020 7946 0123",
-        })
-
-    def test_manager_from_another_organisation_uses_the_saved_extended_ilr_person(self):
-        learner = self._learner(organisation_id=41, employer_id=9)
-        organisation = SimpleNamespace(
-            name="Bright Ideas Ltd", address_1="71 Queen Street", address_2="",
-            city_town="London", county="", post_code="EC2A 4BX", country="",
-        )
-        unrelated_manager = SimpleNamespace(
-            full_name="Wrong Person", email="wrong@example.test", mobile="111", employer_group_ids=[99],
-        )
-        extended = {
-            "lineManagerName": "Saved Manager",
-            "lineManagerEmail": "saved.manager@example.test",
-            "lineManagerPhone": "020 7000 0000",
-        }
-        with patch("learner_api.models.Organisation.objects.filter") as organisations, \
-             patch("learner_api.models.Employer.objects.filter") as employers, \
-             patch.object(mappers, "_extended_employment", return_value=extended), \
-             patch.object(mappers, "_verified_employer_representative", return_value=None):
-            organisations.return_value.first.return_value = organisation
-            employers.return_value.first.return_value = unrelated_manager
-            details = _employment_details(learner)
-
-        self.assertEqual(details["lineManager"], {
-            "name": "Saved Manager",
-            "email": "saved.manager@example.test",
-            "phone": "020 7000 0000",
+            "name": "Kerry Manager", "email": "manager@example.test", "phone": "020 7946 0123",
         })
 
     def test_extended_ilr_fallback_keeps_organisation_and_manager_fields_coherent(self):
@@ -134,8 +92,7 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
             "lineManagerEmail": "saved@example.test",
             "lineManagerPhone": "01904 000000",
         }
-        with patch.object(mappers, "_extended_employment", return_value=extended), \
-             patch.object(mappers, "_verified_employer_representative", return_value=None):
+        with patch.object(mappers, "_extended_employment", return_value=extended):
             details = _employment_details(learner)
 
         self.assertEqual(details["organisation"], {
@@ -145,51 +102,11 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
             "name": "Saved Manager", "email": "saved@example.test", "phone": "01904 000000",
         })
 
-    def test_legacy_employer_link_resolves_an_organisation_only_when_unambiguous(self):
-        learner = self._learner(employer_id=9)
-        organisation = SimpleNamespace(
-            name="Legacy Linked Company", address_1="8 Link Road", address_2="",
-            city_town="Leeds", county="", post_code="LS1 1AA", country="",
-        )
-        manager = SimpleNamespace(
-            full_name="Assigned Manager", email="assigned@example.test", mobile="0113 000 0000",
-            employer_group_ids=[51],
-        )
-        with patch("learner_api.models.Organisation.objects.filter") as organisations, \
-             patch("learner_api.models.Employer.objects.filter") as employers, \
-             patch.object(mappers, "_extended_employment", return_value={}), \
-             patch.object(mappers, "_verified_employer_representative", return_value=None):
-            organisations.return_value.first.return_value = organisation
-            employers.return_value.first.return_value = manager
-            details = _employment_details(learner)
-
-        organisations.assert_called_once_with(pk=51)
-        self.assertEqual(details["organisation"], {
-            "name": "Legacy Linked Company", "address": "8 Link Road, Leeds, LS1 1AA",
-        })
-
-    def test_legacy_employer_with_multiple_organisations_does_not_guess_the_company(self):
-        learner = self._learner(employer_id=9)
-        manager = SimpleNamespace(
-            full_name="Assigned Manager", email="assigned@example.test", mobile="0113 000 0000",
-            employer_group_ids=[51, 52],
-        )
-        with patch("learner_api.models.Organisation.objects.filter") as organisations, \
-             patch("learner_api.models.Employer.objects.filter") as employers, \
-             patch.object(mappers, "_extended_employment", return_value={}), \
-             patch.object(mappers, "_verified_employer_representative", return_value=None):
-            employers.return_value.first.return_value = manager
-            details = _employment_details(learner)
-
-        organisations.assert_not_called()
-        self.assertIsNone(details["organisation"])
-
     def test_legacy_fallback_and_missing_values_do_not_invent_contact_details(self):
         legacy = self._learner(
             organization="Legacy Company", employer_address="Legacy address", line_manager="Legacy Manager",
         )
-        with patch.object(mappers, "_extended_employment", return_value={}), \
-             patch.object(mappers, "_verified_employer_representative", return_value=None):
+        with patch.object(mappers, "_extended_employment", return_value={}):
             details = _employment_details(legacy)
             empty = _employment_details(self._learner())
 
@@ -197,20 +114,6 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
         self.assertEqual(details["lineManager"], {"name": "Legacy Manager", "email": "", "phone": ""})
         self.assertIsNone(details["employerRepresentative"])
         self.assertEqual(empty, {"organisation": None, "employerRepresentative": None, "lineManager": None})
-
-    def test_representative_is_read_only_from_the_exact_verified_application(self):
-        learner = self._learner()
-        application = {
-            "representative_name": "Verified Representative",
-            "representative_email": "verified@example.test",
-        }
-        with patch("enrolment_api.eligibility_link.verified_application", return_value=application) as verified:
-            representative = _verified_employer_representative(learner)
-
-        verified.assert_called_once_with(27)
-        self.assertEqual(representative, {
-            "name": "Verified Representative", "email": "verified@example.test",
-        })
 
 
 class CoachAssignmentValidationTests(SimpleTestCase):

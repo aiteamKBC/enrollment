@@ -21,6 +21,28 @@ def payload():
 
 
 class HandoffContractTests(SimpleTestCase):
+    def test_v2_transfers_only_contacts_assigned_to_this_learner(self):
+        snapshot = payload()
+        snapshot["version"] = 2
+        rows = snapshot["rows"]
+        rows["enrolment.Created_users"][0].update(
+            Organisation_id=3, Representative_contact_id=7, Line_manager_contact_id=7,
+        )
+        rows["enrolment.Organisations"] = [{"id": 3}]
+        contact = {
+            "id": 7, "organisation_id": 3, "contact_name": "Demo Contact",
+            "contact_email": "demo@example.test", "contact_phone": "", "contact_type": "BOTH",
+        }
+        rows["enrolment.organisation_contacts"] = [contact]
+        self.assertEqual(validate(snapshot)["Line_manager_contact_id"], 7)
+        contact["organisation_id"] = 4
+        with self.assertRaises(Conflict):
+            validate(snapshot)
+        contact["organisation_id"] = 3
+        contact["signature"] = "Not part of the contact handoff"
+        with self.assertRaises(Conflict):
+            validate(snapshot)
+
     def test_signature_rejects_modified_expired_and_missing_credentials(self):
         secret, body = 's' * 40, encode(payload())
         signed = signature(secret, '1234', body)

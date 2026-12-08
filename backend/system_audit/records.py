@@ -46,7 +46,7 @@ ROW_TIMESTAMPS = ('created_at', 'updated_at')
 def register_enrolment_records():
     """Learner, staff, employer and organisation records on the enrolment DB."""
     try:
-        from learner_api.models import Employer, EnrolmentUser, Organisation, OrganisationContact, StaffUser
+        from learner_api.models import EnrolmentUser, Organisation, OrganisationContact, StaffUser
     except Exception:
         logger.warning('Enrolment records could not be registered for audit.', exc_info=True)
         return
@@ -81,7 +81,7 @@ def register_enrolment_records():
             # who looks after them
             'coach_name', 'coach_email', 'mentor', 'case_owner',
             # who they work for
-            'employer', 'employer_id', 'organisation_id', 'organization', 'line_manager',
+            'employer', 'line_manager_contact_id', 'representative_contact_id', 'organisation_id', 'organization', 'line_manager',
             # the dates and hours the funding rests on
             'start_date', 'end_date', 'learner_start_date', 'learner_end_date',
             'practical_period_end_date', 'apprenticeship_end_date',
@@ -138,30 +138,6 @@ def register_enrolment_records():
     )
 
     register_model(
-        Employer,
-        workspace='employer',
-        entity_type='employer_contact',
-        label='Employer contact',
-        # `/employers` alone is not a route -- the employer directory is the
-        # Users list, and an employer's own side page is `/employers/<id>`.
-        href='/users',
-        record_href='/employers/{id}',
-        key='id',
-        # Both halves of the name: neither identifies a contact on its own.
-        title=('first_name', 'surname'),
-        title_fallback='email',
-        context=('email',),
-        using='enrolment',
-        columns=(
-            'id', 'uuid', 'first_name', 'surname', 'email',
-            'signature_name', 'signature_date',
-            'created_at', 'updated_at',
-            'mobile', 'gender', 'signature',
-        ),
-        redact=('mobile', 'gender', 'signature'),
-    )
-
-    register_model(
         Organisation,
         workspace='employer',
         entity_type='organisation',
@@ -209,7 +185,7 @@ def register_enrolment_records():
     for model, entity in (
         (EnrolmentUser, 'learner_record'),
         (StaffUser, 'staff_record'),
-        (Employer, 'employer_contact'),
+        (OrganisationContact, 'organisation_contact'),
         (Organisation, 'organisation'),
     ):
         attach_bulk_capture(model, entity)

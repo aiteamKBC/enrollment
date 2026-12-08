@@ -11,9 +11,8 @@ Routes (mounted under /learner_api/ in config/urls.py):
     PATCH /learner_api/employers/<id>/        -> update; returns the row
     GET   /learner_api/employers/options/     -> dropdown option lists for both forms
 
-An organisation is a company; an employer is a person at one or more of them. The
-employer form's "Employer Group" control picks organisations, which is why the
-organisation list supports the ?search=/?page= the picker needs.
+Each contact belongs to one organisation. The employer routes keep their
+existing URLs and read/write line manager contacts.
 
 Authentication follows views.py: write methods require an authenticated staff
 or admin session (``@staff_only(writes_only=True)``). Django's CSRF middleware
@@ -41,13 +40,14 @@ from .mappers import (
 )
 from login.permissions import staff_only
 
-from .models import Employer, EnrolmentUser, Organisation
-from .organisation_contacts import primary_contacts, representative_contacts
+from .models import EnrolmentUser, Organisation, OrganisationContact
+from .organisation_contacts import (MANAGER, REPRESENTATIVE, lock_organisation,
+                                    match_or_create_contact, primary_contacts, representative_contacts)
 from .organisation_export import organisations_workbook
 from .profile_email import (
-    ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
+    ProfileEmailInUse, assert_available_for_email_change,
 )
-from .views import _error, _parse_body, _send_platform_invitation
+from .views import _error, _parse_body
 from login.services import sync_account
 
 # The picker in the reference UI pages ten rows at a time.
@@ -177,6 +177,8 @@ def organisation_detail(request, pk):
             return JsonResponse(to_organisation_row(org, primary_contacts([pk]).get(pk)))
         except Organisation.DoesNotExist:
             return _error("Organisation not found.", 404)
+        except ProfileEmailInUse as exc:
+            return _error(str(exc), 409)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
 
@@ -195,9 +197,14 @@ def organisation_detail(request, pk):
                 contacts = representative_contacts().filter(organisation_id=pk)
                 contact = contacts.filter(is_primary=True).select_for_update().first()
                 if contact_fields and contact:
+                    has_manager_role = contact.contact_type == OrganisationContact.BOTH
+                    if has_manager_role and "contact_email" in contact_fields:
+                        assert_available_for_email_change(contact.contact_email, contact_fields["contact_email"])
                     for attr, value in contact_fields.items():
                         setattr(contact, attr, value)
                     contact.save(update_fields=[*contact_fields, "updated_at"])
+                    if has_manager_role and {"contact_email", "contact_name"} & contact_fields.keys():
+                        sync_account("employer", contact.pk, subject=contact)
                 elif any(contact_fields.values()):
                     contact = contacts.create(organisation_id=pk, is_primary=True, **contact_fields)
                 for attr, value in fields.items():
@@ -207,6 +214,8 @@ def organisation_detail(request, pk):
                 row = to_organisation_row(org, contact)
         except Organisation.DoesNotExist:
             return _error("Organisation not found.", 404)
+        except ProfileEmailInUse as exc:
+            return _error(str(exc), 409)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         if "name" in fields:
@@ -243,18 +252,24 @@ def merge_organisation(request, pk):
                 return _error("Organisation not found.", 404)
             if source.merged_into_organisation_id or target.merged_into_organisation_id:
                 return _error("Both organisations must be active.", 409)
-            # Keep the source row as an audit trail. A learner's ID is the
-            # authoritative association; text labels are refreshed alongside it.
+            # Contact and learner changes are checked together at commit.
+            contacts = OrganisationContact.objects.filter(organisation_id=pk)
+            from enrolment_api.contracts.models import ManagerAssignment
+            if ManagerAssignment.objects.filter(organisation_id=pk, ended_at__isnull=True).exists():
+                return _error("Resolve active Contract of Services assignments before merging.", 409)
+            from django.db.models.functions import Lower, Trim
+            email_key = Lower(Trim("contact_email"))
+            target_keys = OrganisationContact.objects.filter(organisation_id=target_id).exclude(
+                contact_email__isnull=True,
+            ).exclude(contact_email="").annotate(email_key=email_key).values("email_key")
+            if contacts.annotate(email_key=email_key).filter(email_key__in=target_keys).exists():
+                return _error("Review duplicate contacts before merging these organisations.", 409)
+            if OrganisationContact.objects.filter(organisation_id=target_id, is_primary=True).exists():
+                contacts.filter(is_primary=True).update(is_primary=False)
+            contacts.update(organisation_id=target_id)
             reassigned = EnrolmentUser.all_learners.filter(organisation_id=pk).update(
                 organisation_id=target_id, organization=target.name, employer=target.name,
             )
-            for emp in Employer.objects.filter(employer_group_ids__contains=pk):
-                ids = [int(i) for i in emp.employer_group_ids or []]
-                ids = list(dict.fromkeys(target_id if i == pk else i for i in ids))
-                emp.employer_group_ids = ids
-                names = _resolve_groups(ids)
-                emp.employer_group_names = [names.get(i, "") for i in ids]
-                emp.save(update_fields=["employer_group_ids", "employer_group_names", "updated_at"])
             source.merged_into_organisation_id = target_id
             source.merged_at = timezone.now()
             source.merged_by_account_id = actor.pk
@@ -267,127 +282,138 @@ def merge_organisation(request, pk):
 
 
 def _resync_group_names(org):
-    """Refresh the denormalised organisation names held on its employers.
+    name = (org.name or "").strip()
+    EnrolmentUser.all_learners.filter(organisation_id=org.pk).update(organization=name, employer=name)
 
-    Best-effort: the ids are the real link, so a failure here leaves a stale
-    label rather than a broken relationship.
-    """
-    try:
-        name = (org.name or "").strip()
-        for emp in Employer.objects.filter(employer_group_ids__contains=org.pk):
-            ids = [int(i) for i in (emp.employer_group_ids or [])]
-            names = _resolve_groups(ids)
-            emp.employer_group_names = [names.get(i, name) for i in ids]
-            emp.save(update_fields=["employer_group_names", "updated_at"])
-        # The id is authoritative, but the learner directory still carries a
-        # text label for older clients and exports.
-        EnrolmentUser.all_learners.filter(organisation_id=org.pk).update(
-            organization=name, employer=name,
-        )
-    except DatabaseError:
-        pass
+
+def _contact_row(contact):
+    return {"id": str(contact.pk), "name": contact.contact_name, "email": contact.contact_email,
+            "phone": contact.contact_phone, "type": contact.contact_type,
+            "organisationId": str(contact.organisation_id)}
 
 
 @csrf_exempt
-@staff_only()  # A4: employer directory (PII) — staff/admin only, reads too.
-def employers(request):
-    """Employer profiles — enrolment."Employers".
-
-    GET supports ?search= (name or email) and ?organisation= to list the people
-    at one organisation.
-    """
+@staff_only()
+def organisation_contacts(request, pk):
     if request.method == "GET":
+        return JsonResponse({"results": [
+            _contact_row(c) for c in OrganisationContact.objects.filter(
+                organisation_id=pk, organisation_id__isnull=False,
+            ).order_by("contact_name", "pk")
+        ]})
+    if request.method == "POST":
+        try:
+            payload = _parse_body(request)
+            if not isinstance(payload, dict):
+                raise ValidationError("Request body must be a JSON object.")
+            contact_type = payload.get("type")
+            if contact_type not in (MANAGER, REPRESENTATIVE):
+                raise ValidationError("Choose representative or line manager.")
+            with transaction.atomic(using="enrolment"):
+                contact = match_or_create_contact(
+                    pk, name=payload.get("name"), email=payload.get("email"),
+                    phone=payload.get("phone"), contact_type=contact_type,
+                )
+        except ValidationError as exc:
+            return _error(str(exc), 400)
+        except DatabaseError:
+            return _error("The contact could not be saved. Please try again.", 409)
+        return JsonResponse(_contact_row(contact), status=201)
+    return _error("Method not allowed.", 405)
+
+
+def _manager_contacts():
+    return OrganisationContact.objects.filter(
+        contact_type__in=(MANAGER, OrganisationContact.BOTH), organisation_id__isnull=False,
+    )
+
+
+
+@csrf_exempt
+@staff_only()
+def employers(request):
+    """Compatibility API for manager contact profiles."""
+    if request.method == "GET":
+        from django.db.models import Q
+
         search = (request.GET.get("search") or "").strip()
         organisation = (request.GET.get("organisation") or "").strip()
         try:
-            qs = Employer.objects.all()
+            contacts = _manager_contacts()
             if search:
-                from django.db.models import Q
-                qs = qs.filter(
-                    Q(first_name__icontains=search)
-                    | Q(surname__icontains=search)
-                    | Q(email__icontains=search)
-                )
+                contacts = contacts.filter(Q(contact_name__icontains=search) | Q(contact_email__icontains=search))
             if organisation:
-                try:
-                    # jsonb containment — matches the GIN index on the id array.
-                    qs = qs.filter(employer_group_ids__contains=int(organisation))
-                except (TypeError, ValueError):
-                    return _error("organisation must be a whole number.", 400)
-            rows = [to_employer_row(e) for e in qs.order_by("surname", "first_name", "id")]
+                contacts = contacts.filter(organisation_id=int(organisation))
+            contacts = list(contacts.order_by("contact_name", "id"))
+            names = _resolve_groups({contact.organisation_id for contact in contacts})
+            rows = [to_employer_row(contact, names) for contact in contacts]
+        except ValueError:
+            return _error("organisation must be a whole number.", 400)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         return JsonResponse({"count": len(rows), "results": rows})
 
     if request.method == "POST":
         try:
-            payload = _parse_body(request)
-            fields = write_employer_fields(
-                payload, require_create=True, resolve_groups=_resolve_groups
-            )
+            fields = write_employer_fields(_parse_body(request), require_create=True, resolve_groups=_resolve_groups)
+            ids = fields.get("employer_group_ids") or []
+            if len(ids) != 1:
+                raise ValidationError("Select exactly one organisation.")
+            with transaction.atomic(using="enrolment"):
+                contact = match_or_create_contact(
+                    ids[0], name=f'{fields["first_name"]} {fields["surname"]}',
+                    email=fields.get("email"), phone=fields.get("mobile"), contact_type=MANAGER,
+                )
+                if "gender" in fields:
+                    contact.gender = fields["gender"]
+                    contact.save(update_fields=["gender", "updated_at"])
         except ValidationError as exc:
             return _error(str(exc), 400)
-        try:
-            with transaction.atomic(using="enrolment"):
-                assert_available_for_new_profile(fields.get("email"))
-                emp = Employer.objects.create(**fields)
-        except ProfileEmailInUse as exc:
-            return _error(str(exc), 409)
-        except DatabaseError as exc:
-            return _error(f"Database error: {exc}", 502)
-
-        row = to_employer_row(emp)
-        # Unconditional, as on the learner and staff forms. Nothing is stamped on
-        # the row to say so: unlike those two tables, enrolment."Employers" has no
-        # "Invite_to_platform" column, and adding one would store a transient
-        # action as though it were a property of the person. Whether they were
-        # invited is answered by login."Invitations" — which stays empty until an
-        # administrator sends the invitation from the Accounts page.
-        row["invitation"] = _send_platform_invitation(
-            request, "employer", emp.id, subject=emp
-        )
-        return JsonResponse(row, status=201)
-
+        except DatabaseError:
+            return _error("The contact could not be saved. Please try again.", 409)
+        return JsonResponse(to_employer_row(contact), status=201)
     return _error("Method not allowed.", 405)
 
 
 @csrf_exempt
-@staff_only()  # A4: employer detail (PII) — staff/admin only, reads too.
+@staff_only()
 def employer_detail(request, pk):
+    if request.method not in ("GET", "PUT", "PATCH"):
+        return _error("Method not allowed.", 405)
     try:
-        emp = Employer.objects.get(pk=pk)
-    except Employer.DoesNotExist:
-        return _error("Employer not found.", 404)
-    except DatabaseError as exc:
-        return _error(f"Database error: {exc}", 502)
-
-    if request.method == "GET":
-        return JsonResponse(to_employer_row(emp))
-
-    if request.method in ("PATCH", "PUT"):
-        try:
-            payload = _parse_body(request)
-            fields = write_employer_fields(payload, resolve_groups=_resolve_groups)
-        except ValidationError as exc:
-            return _error(str(exc), 400)
-        if fields:
-            try:
-                with transaction.atomic(using="enrolment"):
-                    if "email" in fields:
-                        assert_available_for_email_change(emp.email, fields["email"])
-                    for attr, value in fields.items():
-                        setattr(emp, attr, value)
-                    emp.save(update_fields=[*fields.keys(), "updated_at"])
-                    # Keep the invitation destination aligned with this profile.
-                    if any(field in fields for field in ("email", "full_name")):
-                        sync_account("employer", emp.pk, subject=emp)
-            except ProfileEmailInUse as exc:
-                return _error(str(exc), 409)
-            except DatabaseError as exc:
-                return _error(f"Database error: {exc}", 502)
-        return JsonResponse(to_employer_row(emp))
-
-    return _error("Method not allowed.", 405)
+        with transaction.atomic(using="enrolment"):
+            contact = _manager_contacts().filter(pk=pk).first()
+            if contact is None:
+                return _error("Line manager not found.", 404)
+            if request.method != "GET":
+                lock_organisation(contact.organisation_id)
+                contact.refresh_from_db()
+                fields = write_employer_fields(_parse_body(request), resolve_groups=_resolve_groups)
+                if fields.get("employer_group_ids", [contact.organisation_id]) != [contact.organisation_id]:
+                    raise ValidationError("A contact belongs to one organisation. Create a new contact for a different organisation.")
+                name = " ".join(filter(None, [fields.get("first_name", contact.first_name),
+                                             fields.get("surname", contact.surname)]))
+                if not name:
+                    raise ValidationError("Enter a contact name.")
+                identity_changed = name != contact.contact_name
+                contact.contact_name = name
+                if "email" in fields:
+                    email = (fields["email"] or "").strip().lower()
+                    assert_available_for_email_change(contact.contact_email, email)
+                    identity_changed |= email != contact.contact_email
+                    contact.contact_email = email
+                if "mobile" in fields:
+                    contact.contact_phone = fields["mobile"]
+                if "gender" in fields:
+                    contact.gender = fields["gender"]
+                contact.save(update_fields=["contact_name", "contact_email", "contact_phone", "gender", "updated_at"])
+                if identity_changed:
+                    sync_account("employer", contact.pk, subject=contact)
+    except ValidationError as exc:
+        return _error(str(exc), 400)
+    except (ProfileEmailInUse, DatabaseError):
+        return _error("The contact could not be saved. Check for a duplicate email.", 409)
+    return JsonResponse(to_employer_row(contact))
 
 
 @staff_only()

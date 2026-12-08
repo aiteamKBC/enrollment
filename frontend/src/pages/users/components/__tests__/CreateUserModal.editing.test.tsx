@@ -23,9 +23,9 @@ vi.mock('@/api/staffUsers', () => ({
   fetchCoachOptions: mocks.coaches,
 }));
 vi.mock('@/api/employers', () => ({
-  listEmployers: async () => ({ results: [
-    { id: '7', name: 'Old Manager', employerGroupIds: ['1'], employerGroupNames: ['Example Org'] },
-    { id: '8', name: 'New Manager', employerGroupIds: ['1'], employerGroupNames: ['Example Org'] },
+  listOrganisationContacts: async () => ({ results: [
+    { id: '7', name: 'Old Manager', organisationId: '1' },
+    { id: '8', name: 'New Manager', organisationId: '1' },
   ] }),
   listOrganisations: async () => ({ results: [{ id: '1', name: 'Example Org' }], count: 1 }),
 }));
@@ -42,7 +42,7 @@ beforeEach(() => {
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
     status: 'FullUser', programmeStatus: 'Onboarding', caseOwner: 'Old Owner',
-    organisationId: 1, organization: 'Example Org', employerId: 7,
+    organisationId: 1, organization: 'Example Org', lineManagerContactId: 7,
     lineManager: 'Old Manager', coachName: 'Former Coach', coachEmail: 'former@example.test',
   });
   mocks.update.mockImplementation(async (_id: string, payload: Record<string, unknown>) => {
@@ -64,7 +64,7 @@ it.each([
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType,
     status: 'FullUser', programmeStatus: 'Onboarding', caseOwner: 'Old Owner',
-    organisationId: 1, organization: 'Example Org', employerId: 7,
+    organisationId: 1, organization: 'Example Org', lineManagerContactId: 7,
     lineManager: 'Old Manager', coachName, coachEmail, mentor: 'Saved Mentor',
   });
   const onClose = vi.fn();
@@ -74,16 +74,17 @@ it.each([
     onClose={onClose} onCreated={onCreated} onSaved={onSaved} />);
 
   await screen.findByDisplayValue('Sample Learner');
-  await screen.findByRole('option', { name: 'New Manager — Example Org' });
+  await screen.findAllByRole('option', { name: 'New Manager' });
   expect(screen.queryByLabelText(/^Mentor/)).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText(/^Manager/), { target: { value: '8' } });
+  fireEvent.change(screen.getByLabelText(/^Line manager/), { target: { value: '8' } });
+  fireEvent.change(screen.getByLabelText(/^Employer representative/), { target: { value: '7' } });
   fireEvent.change(screen.getByLabelText(/^Case owner/), { target: { value: 'New Owner' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledOnce();
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
-    employerId: 8, organisationId: 1, lineManager: 'New Manager', caseOwner: 'New Owner',
+    lineManagerContactId: 8, representativeContactId: 7, organisationId: 1, caseOwner: 'New Owner',
   }));
   const payload = mocks.update.mock.calls[0][1];
   expect(payload).not.toHaveProperty('coachName');
@@ -130,7 +131,7 @@ it('saves an explicitly selected Skills coach independently of the case owner an
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
     coachName: 'Assigned Coach', coachEmail: 'assigned@example.test',
-    caseOwner: 'Old Owner', employerId: 7,
+    caseOwner: 'Old Owner', lineManagerContactId: 7,
   }));
   expect(mocks.error).not.toHaveBeenCalled();
 });
@@ -146,7 +147,7 @@ it('saves a cleared skills coach without requiring a replacement', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
-    coachName: '', coachEmail: '', caseOwner: 'Old Owner', employerId: 7,
+    coachName: '', coachEmail: '', caseOwner: 'Old Owner', lineManagerContactId: 7,
   }));
 });
 

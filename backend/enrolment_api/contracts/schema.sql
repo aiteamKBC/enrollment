@@ -1,5 +1,5 @@
 -- REVIEW ONLY. Additive PostgreSQL DDL; never run against the shared database during Phase 4.
--- Install after the existing learner, employer, login and document-template tables.
+-- Install after the learner, organisation contact, login and document-template tables.
 
 CREATE TABLE IF NOT EXISTS enrolment."Contract_of_services" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS cos_scope_learner_idx ON enrolment."Contract_scopes"(
 
 CREATE TABLE IF NOT EXISTS enrolment."Employer_organisation_memberships" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- employer_id integer NOT NULL REFERENCES enrolment."Employers"(id) ON DELETE RESTRICT,
+ contact_id bigint NOT NULL REFERENCES enrolment.organisation_contacts(id) ON DELETE RESTRICT,
  organisation_id integer NOT NULL REFERENCES enrolment."Organisations"(id) ON DELETE RESTRICT,
  verification_status text NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending','verified','rejected')),
  approved_by_account_id bigint REFERENCES login."Login_accounts"(id) ON DELETE RESTRICT,
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS enrolment."Employer_organisation_memberships" (
  CHECK (verification_status <> 'verified' OR approved_at IS NOT NULL),
  UNIQUE (id, organisation_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS cos_active_membership_uniq ON enrolment."Employer_organisation_memberships"(employer_id, organisation_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS cos_active_membership_uniq ON enrolment."Employer_organisation_memberships"(contact_id, organisation_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS cos_membership_org_idx ON enrolment."Employer_organisation_memberships"(organisation_id, verification_status);
 
 CREATE TABLE IF NOT EXISTS enrolment."Learner_line_manager_assignments" (
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS enrolment."Contract_signatures" (
  contract_id uuid NOT NULL REFERENCES enrolment."Contract_of_services"(id) ON DELETE RESTRICT,
  issue_id uuid NOT NULL REFERENCES enrolment."Document_Template_Issues"(id) ON DELETE RESTRICT,
  signer_party text NOT NULL CHECK (signer_party IN ('employer_representative','provider')),
- employer_id integer REFERENCES enrolment."Employers"(id) ON DELETE RESTRICT,
+ contact_id bigint REFERENCES enrolment.organisation_contacts(id) ON DELETE RESTRICT,
  account_id bigint REFERENCES login."Login_accounts"(id) ON DELETE RESTRICT,
  signer_name text NOT NULL, verified_email text NOT NULL,
  signature_method text NOT NULL, signature_data text NOT NULL,

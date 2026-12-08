@@ -162,7 +162,7 @@ def _party_overlay(review_id, account, *, lock=False, lock_calendar=False):
         return None
     if account.role == "learner" and account.subject_id != learner.pk:
         return None
-    if account.role == "employer" and account.subject_id != learner.employer_id:
+    if account.role == "employer" and account.subject_id != learner.line_manager_contact_id:
         return None
     from coach_api.views import get_learner_db_alias
     with connections[get_learner_db_alias()].cursor() as cursor:

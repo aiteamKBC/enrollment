@@ -77,7 +77,7 @@ from .mappers import (
     validate_learner_dates,
     write_staff_fields,
 )
-from .models import CommercialUser, Employer, EnrolmentUser, LearnerProfile, LearnerTrainingPlanModule, Organisation, StaffUser
+from .models import CommercialUser, EnrolmentUser, LearnerProfile, LearnerTrainingPlanModule, Organisation, StaffUser
 from .profile_email import (
     ProfileEmailInUse, assert_available_for_email_change, assert_available_for_new_profile,
 )
@@ -411,27 +411,8 @@ def _send_platform_invitation(request, subject_type, subject_id, subject=None,
 
 
 def _check_employer_id(fields, existing=None):
-    """Validate the company first, then ensure the assigned person belongs to it."""
-    if "organisation_id" not in fields and "employer_id" not in fields:
-        return
-    org_id = fields.get("organisation_id", getattr(existing, "organisation_id", None))
-    if org_id is not None:
-        organisation = Organisation.objects.filter(pk=org_id).first()
-        if organisation is None or organisation.merged_into_organisation_id is not None:
-            raise ValidationError(f"Unknown organisationId: {org_id}")
-        fields["organization"] = organisation.name
-        fields["employer"] = organisation.name
-    elif "organisation_id" in fields:
-        fields["organization"] = ""
-        fields["employer"] = ""
-    employer_id = fields.get("employer_id", getattr(existing, "employer_id", None))
-    if employer_id is None:
-        return
-    employer = Employer.objects.filter(pk=employer_id).first()
-    if employer is None:
-        raise ValidationError(f"Unknown employerId: {employer_id}")
-    if org_id is not None and str(org_id) not in {str(value) for value in employer.employer_group_ids or []}:
-        raise ValidationError("The selected manager is not linked to this organisation.")
+    from .organisation_contacts import validate_assignments
+    validate_assignments(fields, existing)
 
 
 def _check_learner_reference(fields, existing=None):
@@ -784,7 +765,6 @@ def enrolment_users(request):
             payload = _parse_body(request)
             fields = write_fields(payload, require_create=True)
             _check_learner_reference(fields)
-            _check_employer_id(fields)
             if "case_owner" in fields:
                 fields["case_owner"] = resolve_case_owner_assignment(fields["case_owner"])
         except ValidationError as exc:
@@ -839,6 +819,7 @@ def _create_enrolment_user(request, fields, *, require_account=False,
     ``book_first_session``.
     """
     fields = dict(fields)
+    _check_employer_id(fields)
 
     # Reserve the address before any learner or booking is written. This also
     # checks staff and employer profiles, including ones without login accounts.
@@ -1032,7 +1013,6 @@ def enrolment_user_detail(request, pk):
                 if message:
                     return _error(message, 409)
             validate_learner_dates(fields, user)
-            _check_employer_id(fields, user)
         except ValidationError as exc:
             return _error(str(exc), 400)
         if (getattr(request, 'learner_self_write', False)
@@ -1084,6 +1064,9 @@ def enrolment_user_detail(request, pk):
                     return _error('Use the controlled learner allocation action for placement or withdrawal.', 409)
         try:
             with transaction.atomic(using="enrolment"):
+                if {"organisation_id", "representative_contact_id", "line_manager_contact_id"} & fields.keys():
+                    user = EnrolmentUser.all_learners.select_for_update().get(pk=pk)
+                    _check_employer_id(fields, user)
                 if assign_modules:
                     from programme_suitability.wizard_finish import assign_home_modules
                     user = assign_home_modules(pk)
@@ -1132,6 +1115,8 @@ def enrolment_user_detail(request, pk):
                         sync_active_user(user)
         except FinishModulesError as exc:
             return _error(str(exc), 409)
+        except ValidationError as exc:
+            return _error(str(exc), 400)
         except ProfileEmailInUse as exc:
             return _error(str(exc), 409)
         except DatabaseError:

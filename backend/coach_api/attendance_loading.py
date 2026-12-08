@@ -36,7 +36,7 @@ def attendance_placements(owner):
     # Do not hydrate saved plans and unrelated profile JSON for the whole
     # caseload. Canonical assignments are resolved separately in one SQL read.
     commercial, enrolment = fetch_source_schedule_rows(profiles, fields=(
-        'id', 'username', 'email', 'aptem_id', 'learner_type', 'employer_id'))
+        'id', 'username', 'email', 'aptem_id', 'learner_type', 'line_manager_contact_id'))
     for profile in profiles:
         profile._caseload_source = resolve_caseload_source_row(
             profile, commercial_rows=commercial, enrolment_rows=enrolment)
