@@ -16,6 +16,14 @@ export type { LearnerKind } from './learnerDetail';
 const BASE = '/enrolment_api/extended-ilr';
 const BOOTSTRAP_BASE = '/enrolment_api/wizard-bootstrap';
 
+export async function confirmWizardStep(kind: LearnerKind, id: string, step: string) {
+  const result = await request<{ progress: NonNullable<WizardDraft['wizardStepProgress']> }>(
+    `/enrolment_api/wizard/${kind}/${id}/complete-step/`, { method: 'POST', body: JSON.stringify({ step }) });
+  ilrResource.invalidate(`${kind}/${id}`);
+  bootstrapResource.invalidate(`${kind}/${id}`);
+  return result.progress;
+}
+
 /** Every wizard step except the ILR, which travels in `answers`. */
 export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
 export type PlrRecordChange = { action: 'edit' | 'delete'; id: string; expected: PlrRecord; record?: PlrRecord };

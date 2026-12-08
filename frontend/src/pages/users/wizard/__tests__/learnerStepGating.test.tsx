@@ -399,7 +399,8 @@ describe('learner step gating', () => {
     const onNavigateStep = renderShell('learner');
 
     // Settled first: before the check comes back nothing is gated at all.
-    await waitFor(() => expect(within(screen.getByRole('tab', { name: 'Inclusion' })).getByText('Complete')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('0 of 13 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Policies' })).not.toHaveAttribute('aria-disabled');
     await userEvent.click(screen.getByRole('tab', { name: 'Policies' }));
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(10));
@@ -441,8 +442,9 @@ describe('learner step gating', () => {
     // Details is still unanswered. Next Steps is not counted: it only counts
     // once the learner has reached it with every earlier step done, and the
     // Inclusion assessment has not been answered.
-    await waitFor(() => expect(screen.getByText(/8 of 13 steps complete/i)).toBeInTheDocument());
-    expect(screen.getByText('62%')).toBeInTheDocument();
+    // Saved answers alone do not prove a step was reviewed and confirmed with Next.
+    await waitFor(() => expect(screen.getByText(/0 of 13 steps complete/i)).toBeInTheDocument());
+    expect(screen.getByText('0%')).toBeInTheDocument();
   });
 
   it('claims no progress until the programme competencies have seeded either', async () => {
@@ -480,7 +482,7 @@ describe('learner step gating', () => {
     // Now measurable — and the Skills Radar is correctly outstanding, so the
     // count settles at 6, including unconfigured suitability and the Initial
     // Assessments page, without first showing 7 while the competencies load.
-    await waitFor(() => expect(screen.getByText(/7 of 13 steps complete/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/0 of 13 steps complete/i)).toBeInTheDocument());
     expect(screen.queryByText(/8 of 13 steps complete/i)).not.toBeInTheDocument();
   });
 

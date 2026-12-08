@@ -1,0 +1,144 @@
+Programme Structure live-session delivery dates — implementation review, 4 December 2026
+
+Implemented in the existing scheduled module / pinned curriculum / component breakdown UI. Dates appear in compact light-purple badges next to live_session labels. Quiz, video, podcast, reading, PowerPoint and other component types do not receive date badges. The stored curriculum content, planned OTJ hours, KSB mappings and immutable revisions remain unchanged.
+
+Live activation completed on 4 December 2026 under the user's explicit approval. The target was verified as Enrolment Corner, separate from LMS. Only programme_delivery_sessions.0001_initial was applied; its plan contained exactly two CreateModel operations and no unrelated migrations. Actual synchronisation populated 803 scheduling records across all four LMS-linked programmes. No LMS write, permission/role change, assignment change, commit or push was performed. Existing Personal Learning Calendar work was left untouched. The new backend interface is available for future calendar consumers, but this task adds no calendar behaviour.
+
+Exact source and date provenance
+
+The verified original LMS_READONLY_DATABASE_URL targets lms-ideal-architecture / neondb and connects as enrolment_modules_reader. All required SELECT permissions are NOW available. No additional connection configuration or grants are required. backend/.env is unchanged. All LMS reads use explicit read-only, repeatable-read transactions and validate the source identity and required columns/permissions before reading records.
+
+The source relationships verified from actual database foreign keys are:
+- curriculum.modules: source programme_id, cohort_id, group_id and module_catalogue_id.
+- curriculum.weeks.module_catalogue_id -> modules.module_catalogue_id.
+- curriculum.components.week_id -> weeks.id; components.module_catalogue_id -> modules.module_catalogue_id.
+- curriculum.live_sessions.module_catalogue_id -> modules.module_catalogue_id.
+- curriculum.live_session_occurrences.live_session_id -> live_sessions.id.
+
+The Weeks UI's sessionDate is a projection stamped by the existing apply_module_session_plan_to_weeks routine in curriculum_api/views.py, with the matching frontend planner in moduleAuthoringData.ts. There is no physical Week Delivery date column on curriculum.weeks. The concrete delivery date saved on each authored live-session component is components.settings_json.sessionDate; its saved clock, duration and UTC instant are separate properties. Those saved dates, not a newly calculated weekday pattern, are imported here. The feature does not rerun the planner or request holiday tables.
+
+For Marketing Impact and Planning / Feb 2027 / Group 1, the actual saved component dates match every supplied verification example:
+Week 1: 02 February 2027
+Week 2: 09 February 2027
+Week 3: 16 February 2027
+Week 4: 23 February 2027
+Week 5: 02 March 2027
+Week 6: 09 March 2027
+
+That exact source module currently has ZERO live_session_occurrences. The dates are therefore marked LMS, with an accessible description explaining that they are saved LMS delivery dates without linked occurrences. They are not presented as booked Teams meetings. Live storage contains 17 real live-component scheduling records for its 20-week pinned curriculum; all 17 were verified beside the components in the running application. No sessions were invented for the remaining weeks.
+
+Where actual occurrences exist, their scheduled_start/scheduled_end values provide the actual occurrence date and times. Existing LMS timestamp-without-time-zone conventions are preserved as UTC instants, with UK display dates/times. Explicit occurrence identity wins, followed by explicit series/session number or an unambiguous series association. The source's main/additional meeting scope is respected. An explicitly declared teams_shared_source_module_id may reference a verified parent module in the same programme; that provenance is marked shared in match_basis. Other cross-module links are rejected. A unique same-module/date association is accepted only when both the component and occurrence are unambiguous. Matching never uses session order, module title or week number. Ambiguous associations are not silently attached. Multiple occurrences remain separate records and badges, including multiple times on one date. Saved LMS dates are retained separately from occurrence dates and exposed in the tooltip/read interface. Missing dates/times are explicitly unavailable; OTJ hours are never used to manufacture a session duration.
+
+Storage and synchronisation
+
+New app: programme_delivery_sessions.
+Applied migration: programme_delivery_sessions.0001_initial.
+Operations: two CreateModel operations only, dependent on the already available catalogue migration 0031.
+The inspected migration plan contained this new migration only. It did not require the independently pending Personal Learning Calendar migration, which was not applied. The two new tables are now present in Enrolment Corner.
+
+New Enrolment-owned tables:
+- programme_delivery_sessions_deliverysession.
+- programme_delivery_sessions_programmeschedulesync.
+
+Stored record fields: stable UUID, programme_id, cohort_id, group_id, delivery_id, curriculum_revision_id, source_module_id, source_week_id, source_component_id, pinned week_id and week_number, pinned component_id, source_key, live_session_id, occurrence_id, authored_delivery_date, delivery_date, start_at, end_at, source_timezone, title, status, date_basis and match_basis. The programme/cohort/group source IDs remain available through the existing catalogue source mappings and external IDs. Sync state records the verified branch ID, last successful refresh, fingerprint and last error.
+
+Schedule records belong to the exact delivery and pinned revision. The same revision may have different rows/dates in different groups. Direct source component/week identities or explicit copied_from_id lineage bind dates to pinned components; unmatched pinned identities remain unavailable rather than being joined by position. Unlinked genuine occurrences are retained with an explicit unlinked match_basis for future consumers and are never placed beside an arbitrary component.
+
+Existing Sync Now and automatic catalogue checks refresh this separate scheduling mirror through a narrowly additive hook. The same refresh runs after approved catalogue updates so new/pinned deliveries can receive their scheduling data. Existing curriculum approval and safe-auto decisions are unchanged. Schedule refresh errors are reported independently and retain the previous successful dates. The existing per-programme sync lease is reused; an additional newer-write guard prevents stale schedule reads overwriting newer saved dates. Stable source-based UUIDs, a unique delivery/revision/source_key constraint and scoped bulk create/update/delete prevent duplicates. Previous pinned-revision mirrors are preserved.
+
+Read interface:
+GET /enrolment_api/programme-structure/catalog/programmes/{programme_id}/deliveries/{delivery_id}/session-schedule/
+
+The endpoint uses existing staff permissions, returns only that programme/delivery/current pinned revision/group, and performs no writes. Backend consumers can reuse programme_delivery_sessions.service.get_schedule. The reusable curriculum template screen receives no delivery dates. The running scheduled module pages now receive ready scheduling data. A component with no authoritative source date retains its explicit unavailable state.
+
+Actual source audit
+
+Four imported programmes were inspected using strictly read-only transactions:
+- PROG-20260907141619067932: 4 local deliveries inspected; 15 projected records across 2 populated deliveries and 1 group.
+- PROG-ME-L4: 13 local deliveries inspected; 139 projected records across 10 populated deliveries and 6 groups.
+- PROG-MM-L6: 14 local deliveries inspected; 186 projected records across 13 populated deliveries and 10 groups.
+- PROG-PCP-L6: 27 local deliveries inspected; 463 projected records across 26 populated deliveries and 10 groups (including explicitly shared-series provenance).
+
+These counts were subsequently saved to live Enrolment Corner storage and independently refreshed through the running application's actual Sync Now requests. All four refreshes returned HTTP 200 / ready. A second refresh preserved all 803 record identities with zero duplicates.
+
+The complete source diagnosis distinguishes the remaining unavailable components:
+- 57 active pinned/source live components have an empty components.settings_json.sessionDate in LMS. They are in Stakeholder Management &Reporting / October 2026 / October 2026 (1), Project Management Professional / Jun 2026 / Project Controls Professional Level 6 (28), Stephen-Portfolio Management / Oct 2025 / Stephen-Portfolio Management 2026 (14), and PMI PMO / October 2026 / G2 (14).
+- 121 unavailable pinned live components are inactive both in the immutable pin and current LMS source; their old or missing dates are not imported as active teaching sessions.
+- Five local deliveries refer to source modules marked inactive. Seven deliveries have no live components in their pinned curriculum; these delivery-level categories overlap.
+Exact programme, cohort, group, delivery, week and component identities are recorded in private/delivery-dates-unavailable-diagnosis.csv and the matching JSON. No missing SELECT permissions or connection configuration remain. No academic placement or source mapping was changed to conceal these gaps.
+
+Verification
+
+- 105 backend tests passed across the new feature, catalogue import/sync/reviews, approved plans, RPL workflow regressions and module proposals. All 25 tests in the final targeted scheduling run passed, including main/additional meeting scope and explicitly shared series ownership.
+- 39 frontend tests passed across seven Programme Structure/timeline test files.
+- TypeScript check passed.
+- Production frontend build passed. Development evidence fixtures are not included in the normal production entry.
+- Browser verification passed with actual LMS-backed component dates and actual local pinned curriculum, rendered in an isolated preview: all six reference dates, dates only on live-session components, zero page errors and zero mutating requests.
+- The new migration was applied only to isolated in-memory SQLite. The real-source rehearsal saved 17 actual source-backed records twice with stable identities, no duplicates and an unchanged pinned revision.
+- 128 protected academic files were checked. RPL, assignment/reassignment and Training Plan implementations remain unchanged. The only new catalogue sync changes are four additive hook lines; pre-existing calendar routes are unchanged.
+
+Approved live activation verification (supersedes the initial isolated preview):
+- Applied only the inspected two-table migration to the verified Enrolment Corner database.
+- Real Sync Now on each of the four programmes succeeded. Stored rows remained 803 before and after, with stable identities and zero duplicates.
+- Visited 11 actual scheduled module pages across applicable cohorts and groups for Marketing Impact and Planning, Social Media and Marketing Technology. There were no mocked requests and no page errors. Verified 122 displayed component dates.
+- Feb 2027 / Group 1: Planning has 17 dated components, Social Media 12 and Marketing Technology 13, with zero unavailable component labels on those three pages. All six supplied Planning reference dates matched the actual API and DOM.
+- All eight protected catalogue table content hashes remained unchanged after migration, synchronisation and real Sync Now; backend/.env remained unchanged. The temporary existing-account verification session was revoked.
+
+Running application screenshots:
+private/delivery-dates-running-app/planning-Feb-2027-Group-1-faa6f5c2.png
+private/delivery-dates-running-app/social-media-Feb-2027-Group-1-02b495dc.png
+private/delivery-dates-running-app/marketing-technology-Feb-2027-Group-1-92c4b290.png
+
+Live evidence:
+private/delivery-dates-activation-inspection.json
+private/delivery-dates-live-activation.json
+private/delivery-dates-live-sync.json
+private/delivery-dates-live-final.json
+private/delivery-dates-running-app/results.json
+private/delivery-dates-unavailable-diagnosis.csv
+
+Earlier isolated preview screenshots (historical implementation checks):
+private/delivery-session-screenshots/01-week-2-live-session-date.png
+private/delivery-session-screenshots/02-first-six-weeks-actual-dates.png
+private/delivery-session-screenshots/03-mobile.png
+
+Evidence:
+private/delivery-schedule-source-schema.json
+private/delivery-session-verification.json
+private/delivery-sessions-storage-rehearsal.json
+private/delivery-sessions-protection.json
+private/delivery-session-screenshots/results.json
+
+Activation is complete. Future source date changes can be refreshed with the existing programme Sync Now action. Empty LMS dates must be completed through the authorised LMS workflow before they can appear here; no dates are invented. No further migrations or LMS permissions are currently required for this feature.
+
+Changed feature files (earlier uncommitted calendar work is outside this task):
+backend/enrollment_service/settings.py
+backend/enrollment_service/settings_test.py
+backend/enrolment_api/urls.py
+backend/programme_suitability/catalog_sync.py
+backend/programme_delivery_sessions/__init__.py
+backend/programme_delivery_sessions/apps.py
+backend/programme_delivery_sessions/models.py
+backend/programme_delivery_sessions/source.py
+backend/programme_delivery_sessions/projection.py
+backend/programme_delivery_sessions/service.py
+backend/programme_delivery_sessions/views.py
+backend/programme_delivery_sessions/test_runner.py
+backend/programme_delivery_sessions/test_settings.py
+backend/programme_delivery_sessions/tests.py
+backend/programme_delivery_sessions/migrations/__init__.py
+backend/programme_delivery_sessions/migrations/0001_initial.py
+frontend/src/pages/users/programme-structure/CatalogCurriculumContent.tsx
+frontend/src/pages/users/programme-structure/CatalogLmsPanel.tsx
+frontend/src/pages/users/programme-structure/catalogPage.tsx
+frontend/src/pages/users/programme-structure/DeliverySessionDates.tsx
+frontend/src/pages/users/programme-structure/ScheduledCurriculumContent.tsx
+frontend/src/pages/users/programme-structure/DeliverySessionDates.test.tsx
+frontend/dev-fixtures/delivery-sessions/index.html
+frontend/dev-fixtures/delivery-sessions/preview.tsx
+tools/inspect_delivery_schedule_source.py
+tools/verify_delivery_session_data.py
+tools/verify_delivery_session_browser.mjs
+tools/verify_delivery_sessions_protection.py
+tools/rehearse_delivery_session_storage.py
+docs/PROGRAMME_DELIVERY_SESSION_DATES.txt

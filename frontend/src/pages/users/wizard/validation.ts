@@ -50,6 +50,8 @@ export function missingForStep(stepIndex: number, draft: WizardDraft, layout: Wi
   if (!step) return [];
   if (draft.plr?.loadError && step.items.some((item) => item.key === 'block.plr')) return [draft.plr.loadError];
   const missing = missingForLayoutStep(step, draft, layout);
+  if (step.slug === 'your-modules' && draft.yourModulesProgrammeReviewRequired)
+    missing.push('Review Your Modules for your new programme');
   if (step.slug === 'your-modules' && draft.yourModulesSelectionRequired && draft.yourModulesProposal?.complete !== true)
     missing.push('Choose and save the remaining modules and deliveries');
   if (step.slug === SUITABILITY_STEP.slug && draft.programmeModulesCompletion?.required && !draft.programmeModulesCompletion.complete) missing.push('PCP pathway and modules (complete and save your selection)');

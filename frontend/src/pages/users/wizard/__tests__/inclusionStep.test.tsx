@@ -93,7 +93,7 @@ describe('the Inclusion step', () => {
     expect(await screen.findByText('You have not completed the inclusion assessment yet.')).toBeInTheDocument();
   });
 
-  it('counts as complete once a check finds the response', async () => {
+  it('recognizes the response but does not tick the step until Next', async () => {
     renderWizard();
     await screen.findByText('You have not completed the inclusion assessment yet.');
     const inclusionTab = screen.getByRole('tab', { name: 'Inclusion' });
@@ -105,7 +105,7 @@ describe('the Inclusion step', () => {
     expect(screen.getByText('Received 15 Oct 2026')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Start inclusion assessment/ })).not.toBeInTheDocument();
     // Reaching the Policies also needs the earlier steps: see learnerStepGating.test.tsx.
-    await waitFor(() => expect(within(inclusionTab).getByText('Complete')).toBeInTheDocument());
+    expect(within(inclusionTab).queryByText('Complete')).toBeNull();
   });
 
   it('keeps the status on return to the tab and checks only on explicit request', async () => {

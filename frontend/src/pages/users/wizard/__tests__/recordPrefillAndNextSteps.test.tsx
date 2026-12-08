@@ -375,7 +375,7 @@ describe('Next Steps in the step rail', () => {
     // programme), plus unconfigured suitability and informational Your Modules,
     // count so far. The Inclusion
     // assessment is not answered.
-    expect(screen.getByText('7 of 14 steps complete')).toBeInTheDocument();
+    expect(screen.getByText('0 of 14 steps complete')).toBeInTheDocument();
   });
 
   it('shows its number rather than a tick for staff, who are not gated', async () => {

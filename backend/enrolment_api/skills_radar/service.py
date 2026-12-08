@@ -56,7 +56,7 @@ def historical(programme, digest, layout=None):
         row = cursor.fetchone()
     if row:
         data = json.loads(row[0]) if isinstance(row[0], str) else row[0]
-        return data[KEY][programme]
+        return current_catalogues(data)[programme]
     raise CatalogueError('The saved Skills Radar version is unavailable. Please contact admissions; your answers have not been changed.')
 
 

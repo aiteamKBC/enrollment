@@ -35,7 +35,7 @@ const learnerNav = roleNavMap.learner;
  * instead of complete (staff still verify evidence and countersign).
  */
 function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onDone: () => void }) {
-  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps } = useWizard();
+  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps, suitability } = useWizard();
   const navigate = useNavigate();
   const { success, error } = useToast();
 
@@ -57,13 +57,17 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   const reachable = maxReachableStep(draft, steps.length, layout);
   const reachableSlug = steps[reachable]?.slug;
   const currentSlug = steps[currentIndex]?.slug;
+  // The preserved assessment result remains readable after a controlled change.
+  // All forward/finish gates still enforce the newly outstanding answers.
+  const changedProgrammeResult = currentSlug === 'programme-suitability' && suitability?.selectionConfirmed
+    && Boolean(suitability.state?.review?.programmeChange);
   useEffect(() => {
     if (ready && idx === -1 && steps[0]) {
       navigate(`/learner/onboarding/${steps[0].slug}`, { replace: true });
-    } else if (!localContractPreview && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
+    } else if (!localContractPreview && !changedProgrammeResult && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
       navigate(`/learner/onboarding/${reachableSlug}`, { replace: true });
     }
-  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, navigate]);
+  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, navigate]);
 
   const finish = async () => {
     // Backstop to the step gating: completeness is judged live, so the whole

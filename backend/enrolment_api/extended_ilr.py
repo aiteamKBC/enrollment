@@ -25,6 +25,7 @@ from django.views.decorators.csrf import csrf_exempt
 from learner_api.models import CommercialUser, EnrolmentUser
 
 from .auth import enrolment_login_required
+from .wizard_progress import preserve_progress
 from .plr_uln import can_edit_uln, valid_uln, reserve_uln, UlnAssignmentError
 from .plr_record_changes import DELETED_KEY, SERVER_PLR_KEYS, RecordChangeError, apply_change
 from .models import ExtendedIlr, WizardIlrLearnerDetails
@@ -398,6 +399,10 @@ def extended_ilr(request, kind, learner_id):
                 # Main's catalogue pinning also requires this lock for drafts.
                 if learner_write or draft is not None:
                     learner = model.objects.select_for_update().get(pk=learner_id)
+                    from programme_suitability.programme_change import stale_draft_message
+                    stale = stale_draft_message(kind, int(learner_id), draft)
+                    if stale:
+                        return _error(stale, 409)
                 signed = signed_snapshot(int(learner_id)) if learner_write else None
                 legacy = bool(learner_write and not signed and legacy_review_required(learner, int(learner_id)))
                 if signed:
@@ -516,6 +521,7 @@ def extended_ilr(request, kind, learner_id):
                             defaults['wizard_draft'] = {**defaults['wizard_draft'], key: previous[key]}
                     if deleted_records:
                         defaults['wizard_draft'] = {**defaults['wizard_draft'], DELETED_KEY: deleted_records}
+                    defaults['wizard_draft'] = preserve_progress(defaults['wizard_draft'], previous)
                 row, _ = ExtendedIlr.objects.update_or_create(
                     learner_kind=kind,
                     learner_id=learner_id,

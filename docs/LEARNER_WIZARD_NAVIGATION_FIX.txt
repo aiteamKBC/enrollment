@@ -1,0 +1,72 @@
+Learner wizard navigation correction - 5 December 2026
+
+Observed failure
+The real learner wizard remained on Your Modules while Back waited for an
+Extended ILR PUT. The request was still pending after 45 seconds. Other observed
+save attempts returned 503. This change does not reinterpret failed saves as
+successful saves.
+
+Causes addressed
+1. Leaving Your Modules backwards waited for the same full save as advancing.
+2. Going backwards to Skills Radar unnecessarily requested a version checkpoint.
+3. The unchanged-draft check compared object references. Service refreshes and
+   reordered proposal properties made unchanged answers appear dirty.
+4. In the actual browser, the only refreshed differences were Skills Radar
+   programmeKsbIds/catalogueToken and derived Contract of Services completion.
+   These caused unnecessary saves even though the learner changed no answers.
+
+Changes
+- WizardShell saves in the background when moving backwards from Your Modules,
+  retaining the existing error toast on failure.
+- A Skills Radar checkpoint is requested only on forward entry.
+- WizardContext compares stable persisted answer values. Read-only service
+  results and generated Skills Radar catalogue metadata do not count as edits.
+- Changed answers and delivery proposals still require a successful save before
+  forward navigation from Your Modules or Skills Radar to Your Modules.
+- Explicit ILR finalisation, PLR record operations, checkpoints and submission
+  retain their existing write requirements. Step validation remains enforced.
+
+Running application verification
+Used the affected existing learner account with a short-lived session, revoked
+after verification. Performed normal navigation only; no ratings, selections,
+support preferences, assignments or signatures were edited.
+Verified rendered selected tabs as well as URLs:
+- Your Modules -> Back -> Skills Radar.
+- Skills Radar -> Your Modules via the step list.
+- Footer Next -> Inclusion.
+- Back -> Your Modules -> header Next -> Inclusion.
+- Step list -> Your Modules -> Welcome.
+The final run had no browser JavaScript errors and issued no Extended ILR PUTs
+for these unchanged-answer transitions.
+
+Evidence (private, excluded from version control)
+private/learner-navigation-fixed/diagnostic.json
+private/learner-navigation-fixed/01-back-to-skills-radar.png
+private/learner-navigation-fixed/02-next-to-inclusion.png
+private/learner-navigation-fixed/03-rail-welcome.png
+
+Checks
+New regression cases cover backward navigation during pending/failed saves,
+forward save requirements, incomplete module selection, forward checkpoints,
+semantic answer comparison, locked ILR fields and catalogue-only refreshes.
+TypeScript and the frontend production build passed.
+The final combined regression run passed 171 of 172 tests. Its one intermittent
+failure was the existing unverified-alternative selection test, at its immediate
+assertion of the latest mocked proposal call. The whole
+Your Modules test file passed separately (47/47). An earlier combined run had an
+intermittent historical-signature hydration assertion; that file and the new
+navigation file passed together (27/27). No protected academic implementation or
+existing academic tests were changed to suppress these failures. The new
+navigation regression file passed all 10 cases in each final run.
+Protected-file verification passed for 128 academic files and existing Your
+Modules selection logic. No backend application code changed in this fix.
+
+Independent service failures observed
+- Inclusion verification returns 503. The Inclusion completion gate remains in
+  place; fixing navigation does not mark the assessment complete.
+- Pending signatures returns 500 (NameError). This does not prevent the verified
+  step navigation. This task does not modify the signature workflow.
+
+No migrations, LMS queries/writes, RPL changes, assignment changes, Programme
+Structure changes, Training Plan changes, calendar booking integrations, commits
+or pushes were made for this correction. Earlier uncommitted work was preserved.

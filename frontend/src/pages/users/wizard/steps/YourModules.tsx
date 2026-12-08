@@ -4,6 +4,7 @@ import { requiredModule, nextDeliveryOptions, reconcileProposal, type YourModule
 import { ModuleTimeline } from '@/features/programme-suitability/your-modules/ModuleTimeline';
 import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 import { useWizard } from '../WizardContext.helpers';
+import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
 
 export default function YourModules() {
   const { userId, isCommercial, retryRadarImpact, suitability, draft, setSection, readOnly, saveIlr } = useWizard();
@@ -92,7 +93,7 @@ export default function YourModules() {
     <p className="mt-3 text-sm font-medium">{data.programmeName} · Cohort: {data.homeCohort?.name}</p>
     {!submitted && cohortReview?.status === 'pending' && !cohortReview.yourModulesReviewed && (
       <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
-        <p>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review these modules and schedules before finishing onboarding.</p>
+        <p>{cohortReview.reason === 'pathway_changed' ? 'Your pathway or module choices changed. Review your updated modules and schedule. Your home cohort is unchanged.' : cohortReview.reason === 'programme_changed' ? 'Your programme has changed. Review the new programme modules and schedules before finishing onboarding.' : <>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review these modules and schedules before finishing onboarding.</>}</p>
         <button type="button" className="mt-3 rounded-lg bg-purple-700 px-3 py-2 text-sm font-semibold text-white" disabled={reviewBusy || data.homeCohort?.id !== cohortReview.current?.cohortId}
           onClick={async () => {
             if (!cohortReview.current) return;
@@ -147,5 +148,7 @@ export default function YourModules() {
         {!proposal!.complete && !choices.length && <p className="mt-2 text-amber-900" role="alert">No suitable delivery is available for the next module. Change an earlier choice or contact admissions.</p>}
       </div>}
     </>}
+    <PersonalLearningCalendar kind={isCommercial ? 'commercial' : 'apprenticeship'} learnerId={userId}
+      refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly} />
   </section>;
 }

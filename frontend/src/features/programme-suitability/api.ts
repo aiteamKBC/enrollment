@@ -7,6 +7,7 @@ import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 const BASE = '/enrolment_api/programme-suitability';
 
 export interface CohortReview {
+  reason?: string;
   status: 'none' | 'pending' | 'reviewed';
   current?: { cohortId: string; cohortName: string };
   previous?: { cohortId: string; cohortName: string };
@@ -16,8 +17,12 @@ export interface CohortReview {
 
 export const getCohortReview = (learnerId: string) =>
   request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`);
-export const acknowledgeCohortReview = (learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) =>
-  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+export async function acknowledgeCohortReview(learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) {
+  const result = await request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+  assessments.invalidate();
+  window.dispatchEvent(new CustomEvent('programme-curriculum-reviewed', { detail: learnerId }));
+  return result;
+}
 
 const csrf = createCachedResource<{ csrfToken: string }>('suitability-csrf', async () => {
   const response = await fetch('/learner_api/enrollment-csrf/', { credentials: 'include' });

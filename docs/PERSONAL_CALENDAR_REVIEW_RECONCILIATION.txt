@@ -1,0 +1,61 @@
+Personal Learning Calendar reviews and RPL reconciliation ? 5 December 2026
+
+Observed live state and cause investigation
+
+The actual affected learner was inspected in read-only Enrolment Corner transactions before any fixes. The persisted MarTech selection passed the existing proposal validator, its context key matched the current context, and the actual running API AND freshly loaded Your Modules page already contained four reviews. The two additional reviews were not excluded by academic equivalence, delivery mapping or missing metadata in that inspected state. The before evidence is private/calendar-reviews-before (review-diagnostic.json, displayed-reviews.json, screenshots) and private/calendar-martech-before.json. The exact historical reason for the earlier two-review screen could not be reproduced and is not asserted as a proven root cause.
+
+The existing code had two relevant presentation/failure paths:
+- A rejected/stale saved proposal retains fixed deliveries only and reports proposal_pending. An unsaved or unvalidated timeline selection cannot be consumed as an approved persisted choice. This existing validation was preserved; the calendar now makes pending selection validation visible instead of burying it only in collapsed issue details.
+- Show outstanding preferences only was enabled automatically for schedule updates. Valid saved reviews could disappear from the list without an explicit filter choice. The filter now starts off, displays a total/showing count, and explains an empty filtered result. This bug was verified with a regression test; it was not present on the freshly loaded affected record, which had no saved preferences.
+
+Corrected presentation and real data verification
+
+Every eligible fixed/selected delivery still uses its existing required academic-module identity and its exact actual delivery/revision/cohort/group identities. An unverified alternative is not treated as academically equivalent by this calendar. Its already validated provisional requirement binding is consumed for planning, with equivalencePending surfaced in the review metadata and UI. The strict proposal validator and authoritative assignment guards are unchanged.
+
+Actual Marketing Executive Level 4 / Feb 2027 case:
+- Marketing Impact and Planning, fixed home delivery: 1?14 March and 1?14 May 2027.
+- MarTech, selected October 2026 delivery, 10 June?15 September 2027: 1?14 July and 1?14 September 2027.
+- Four provisional Progress Reviews, with explicit pending-assessor-equivalence labels on the two alternative-delivery reviews.
+- Social Media remains provisionally omitted with two contingent reviews.
+- 24 teaching sessions from the exact selected local Programme Structure deliveries; no unselected home MarTech sessions are mixed in.
+
+Dates are calculated dynamically; no programme, delivery, review identity or window date was hardcoded in implementation. The examples above are verification observations. A fresh actual browser run verified all four cards, their windows, contingent requirements, 24 unique teaching events, zero page errors and zero learner/academic write requests. Home cohort, group, learning plan and protected catalogue content stayed unchanged. The temporary existing-staff verification session was revoked.
+
+Screenshots from the actual running application:
+private/calendar-reviews-corrected/05-progress-reviews.png
+private/calendar-reviews-corrected/06-contingent-reviews.png
+private/calendar-reviews-corrected/01-your-modules-calendar-month.png
+
+Persistent notification
+
+The former scheduleUpdated banner was conditional on transient change/pending-preference calculations and was not reliably persistent. The calendar now saves a notice in its OWN existing academic_snapshot JSON, independently of whether appointment preferences are complete. No new columns or migrations are needed.
+
+Your learning schedule has been updated remains visible across reconciliation, saves and reloads until the learner explicitly uses Mark update reviewed. It lists changed/restored/removed module names, additional reviews, appointments requiring rescheduling and preserved-preference counts. The summary distinguishes proposed changes from final assignments applied by the existing workflow. Review updated schedule filters outstanding reviews, scrolls to the affected coaching/review preferences and focuses an editable control. Acknowledgement changes only calendar-owned state and is revision/context guarded and idempotent.
+
+The learner-only calendar reconciliation request records an initial calendar baseline even if preferences have not yet been saved. Staff views stay read-only. For an already submitted learner first opening the calendar after an applied academic decision, the read-only frozen proposal supplies the comparison baseline if no prior calendar row exists. The separate /learner/learning-calendar interface remains accessible after submission and does not reopen or write locked enrolment evidence.
+
+Academic lifecycle tests
+
+All state-changing tests used isolated SQLite test learners. The other developer's EXISTING marketing/RPL fixture and finalisation/application workflow were called unchanged to generate authoritative outcomes, then the calendar read their results:
+- No RPL reduction: restore all original home-cohort modules and their teaching, generate six required reviews, remove the alternative from calendar projection, revalidate old alternative-review preferences, preserve compatible coaching/planning preferences, and persist the notice after reload.
+- Full Social Media exemption: retain the approved alternative delivery and its valid July/September review preferences.
+- Partial fixed-module reduction plus full Social Media exemption: retain the approved alternative and valid preferences, with the existing partial-reduction explanation about individual session omission.
+- Restored teaching conflicts: a returning home-delivery session conflicts with an October coaching preference; only that preference is marked for rescheduling while the unaffected monthly preference remains valid.
+- Alternative changes: update teaching sessions and review windows, retain stable academic review keys, preserve unaffected monthly preferences and flag invalid review dates for rescheduling.
+- First calendar read after an approved standard outcome: show the persistent notice using the frozen submitted proposal without any previous calendar row.
+- Completion and acknowledgement: the notice survives all preferences being completed, is cleared only by explicit acknowledgement, and repeated acknowledgements create no duplicate history.
+
+Protection and verification
+
+293 backend tests passed across the calendar, Programme Structure scheduling/import/sync/reviews and protected RPL/approved-plan/allocation/module-proposal regressions. 103 focused frontend tests passed across the calendar, Programme Structure, Your Modules, Module Timeline and route guards. TypeScript and the production frontend build passed. The original separately documented SQLite and broader frontend baseline fixture failures were not changed or hidden.
+
+128 protected academic files were checked. Existing RPL decision-making, report finalisation/issuance/signatures, assignments, Programme Structure, Training Plan, KSB, OTJ and signed-document logic remain unchanged. Changes are confined to the calendar adapter/service/presentation, its tests and verification tools. LMS was not queried directly by the calendar and received no writes, schema or permission changes. No migrations, Graph/Teams connections, emails, invitations, bookings, commits or pushes were performed.
+
+Evidence:
+private/calendar-reviews-corrected/results.json
+private/calendar-reviews-corrected/review-diagnostic.json
+private/calendar-reviews-regressions.log
+private/calendar-reviews-frontend-regressions.log
+private/calendar-reviews-typescript.log
+private/calendar-reviews-build.log
+private/personal-calendar-protected-results.json

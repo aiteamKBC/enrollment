@@ -95,6 +95,8 @@ def check(programme, *, kind='manual', apply_safe=False):
                     programme.refresh_from_db()
                     comparison = check_updates(programme)
             summary = counts(comparison)
+            from programme_delivery_sessions.service import refresh_for_sync
+            comparison['session_scheduling'] = refresh_for_sync(programme)
             setting.refresh_from_db()
             setting.last_success_at = timezone.now()
             setting.pending_changes = len(comparison['changes'])
@@ -118,6 +120,8 @@ def check(programme, *, kind='manual', apply_safe=False):
 def approve(programme, fingerprint, selected, actor, revision, *, archive_keys=()):
     with operation(programme) as setting:
         result = apply_updates(programme, fingerprint, selected, actor, revision, archive_keys=archive_keys)
+        from programme_delivery_sessions.service import refresh_for_sync
+        result['session_scheduling'] = refresh_for_sync(programme)
         setting.pending_changes = max(0, setting.pending_changes - len(selected) - len(archive_keys))
         setting.status = 'pending_approval' if setting.pending_changes else 'idle'
         setting.last_error = ''

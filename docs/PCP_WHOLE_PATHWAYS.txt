@@ -1,0 +1,84 @@
+PCP whole-pathway selection
+5 December 2026
+
+Current requirements
+
+The learner chooses one complete pathway. All active modules within it are
+required. Optional module choices and the fixed six-credit rule no longer apply
+to new PCP pathway configurations. Historical pinned configurations retain
+their original rules and evidence.
+
+Programme Structure is the editing source: edit names, add modules and reorder
+them there. Enrolment Form Builder automatically loads those saved pathways,
+including after reload or returning to the window. It merges only PCP into the
+current builder configuration, preserving unrelated programme edits. The old
+six-credit repair panel and manual draft-loading step are no longer shown for
+these configurations. The Builder displays the three pathway cards.
+
+Learners choose a pathway radio and press Next. Every active module is included
+automatically; there are no individual module checkboxes. The existing matching
+service resolves their names within the learner's home cohort. Missing or
+ambiguous matches remain explicit errors; no academic identity is guessed.
+Skills Radar, Your Modules and the calendar use the resulting selected modules
+through the existing downstream services. Cohort assignment is unchanged.
+
+Implementation boundaries
+
+Admin draft reads project the existing saved PCP list into whole-pathway mode,
+without writing to storage. Draft saves retain names, IDs, order, inactive
+entries and other programmes. Each active leaf becomes required. The internal
+credit total is derived from the included entries solely for compatibility with
+existing validation; it is no longer a six-credit selection limit and is not
+shown as a selection rule. No academic credits are invented for added rows.
+
+Existing pinned learner snapshots are not rewritten. Formal RPL, module
+assignment, Training Plan, signed documents and Potential Prior Learning
+calculations are unchanged. No migration, publication, Microsoft integration,
+LMS write, commit or push was performed.
+
+Verification
+
+- Backend: 54 existing pathway/programme-change tests passed. All eight new
+  whole-pathway tests passed after correcting two isolated fixture expectations.
+  Coverage includes all modules/KSBs/calendar, pathway changes, preference
+  history, locked-report protection, historical snapshots and reload persistence.
+- Frontend: six test files, 67 tests passed, including each pathway saved using
+  Next, automatic source loading, focus/reload refresh and protected legacy UI.
+- TypeScript check and production frontend build passed.
+- Protection verification: 128 baseline files plus 15 formal workflow files
+  remained unchanged. No migration changes. git diff --check passed.
+- Actual running Builder: the saved real draft loaded automatically; all three
+  cards and their names matched Programme Structure. Reload retained them.
+  No optional/credit review controls appeared. No JavaScript errors, draft
+  writes or publication occurred. The temporary verification login was revoked.
+- Isolated browser learners using the real feature services: all three paths
+  saved through Next, Skills Radar loaded, selection survived reload, Your
+  Modules/calendar contained only selected deliveries (seven teaching sessions
+  for the final Chartered scenario), and the home cohort remained unchanged.
+
+Evidence
+
+private/pcp-whole-backend.log
+private/pcp-whole-backend-final.log
+private/pcp-whole-frontend.log
+private/pcp-whole-typecheck-final.log
+private/pcp-whole-build.log
+private/pcp-whole-actual-browser.log
+private/pcp-whole-learner-browser.log
+private/pcp-pathways-screenshots/whole-pathway-builder-results.json
+private/pcp-pathways-screenshots/whole-pathway-isolated-browser-results.json
+private/pcp-pathways-screenshots/09-whole-pathways-builder-actual.png
+private/pcp-pathways-screenshots/10-whole-learner-pathways-isolated.png
+private/pcp-pathways-screenshots/11-whole-skills-radar-isolated.png
+private/pcp-pathways-screenshots/12-whole-your-modules-isolated.png
+
+Activation
+
+The current private draft is available automatically in the running Builder.
+Use the existing Publish changes action after reviewing the source module names
+to release it through the established versioned configuration workflow. This
+work did not publish or silently upgrade previously pinned learner records.
+Names must still match actual Programme Structure deliveries in each learner's
+home cohort; the real saved draft contains names previously reported as
+unresolved. Use the existing module-name picker to choose the correct names;
+the whole-pathway change intentionally does not guess or replace them.

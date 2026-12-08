@@ -42,6 +42,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
   const brandedLearner = auth.account?.role === 'learner' && !commercial;
   const links = learner ? [
     ...(!commercial ? [['/learner/onboarding', 'My enrolment'], ['/learner/onboarding/reviews', 'Reviews'], ['/learner/compliance-documents', 'Compliance documents']] : []),
+    ['/learner/learning-calendar', 'Learning calendar'],
     ['/learner/first-session', 'First learning session'], ['/lms?self=1', 'Continue to LMS'],
   ] : employer ? [[`/employers/${auth.account?.subjectId}/documents`, 'Documents to sign']] : [
     ['/users', 'Users'], ['/users/organisations', 'Organisations'],

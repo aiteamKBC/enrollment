@@ -6,8 +6,9 @@ export type RadarPathway = 'operational' | 'strategic' | 'chartered';
 export interface CatalogueRecord {
   id: string; code: string; kind: 'Knowledge' | 'Skill' | 'Behaviour'; description: string;
   moduleKey?: string; moduleKeys?: string[]; owners?: Record<RadarPathway, string>;
+  catalogueKsbId?: string;
 }
-export interface RadarCatalogue { programmeId: ProgrammeId; version: string; publishedAt: string | null; records: CatalogueRecord[] }
+export interface RadarCatalogue { programmeId: ProgrammeId; version: string; publishedAt: string | null; records: CatalogueRecord[]; source?: 'programme_structure'; coverage?: Record<string, string[]> }
 export type RadarCatalogues = Record<ProgrammeId, RadarCatalogue>;
 export interface ImportApproval { againstVersion: string; completeSnapshot: true; removedCodes: string[]; categoryCodes: string[] }
 export interface CatalogueDraft { skillsRadarCatalogues: RadarCatalogues; skillsRadarImportApprovals: Partial<Record<ProgrammeId, ImportApproval>> }

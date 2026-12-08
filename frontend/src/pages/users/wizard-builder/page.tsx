@@ -90,7 +90,7 @@ export default function WizardBuilderPage() {
   const [updatedBy, setUpdatedBy] = useState('');
   const [published, setPublished] = useState<WizardLayout | null>(null);
   const [layout, setLayout] = useState<WizardLayout | null>(null);
-  const [selected, setSelected] = useState<string>('');
+  const [selected, setSelected] = useState<string>(() => new URLSearchParams(window.location.search).get('step') ?? '');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [publishing, setPublishing] = useState(false);

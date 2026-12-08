@@ -6,6 +6,7 @@ import { selectionConfirmed } from './useSuitability';
 import { AssessmentDialog } from './AssessmentDialog';
 import { SubmittedAnswers } from './SubmittedAnswers';
 import { RecommendationResult } from './RecommendationResult';
+import { ProgrammeChangeControl } from './ProgrammeChange';
 import type { AssessmentState, ProgrammeId } from './types';
 
 /** The saved learner result is shared; authorised admissions controls stay separate. */
@@ -33,9 +34,9 @@ export function CvSuitabilityPanel() {
     </p>}
     {readOnly && suitability.status === 'SUBMITTED' && state?.result && <button type="button" className={btnPrimary} onClick={suitability.start}>Preview Assessment</button>}
     {!readOnly && (!state || (state.available && state.configuration?.enabled)) && <>
-      <button type="button" className={btnPrimary} onClick={suitability.start}>
+      <div className="flex flex-wrap items-center gap-2"><button type="button" className={btnPrimary} onClick={suitability.start}>
         {suitability.status === 'SUBMITTED' ? 'Preview Assessment' : state?.revision ? 'Resume Assessment' : 'Start Assessment'}
-      </button>
+      </button><ProgrammeChangeControl userId={userId} isCommercial={isCommercial} readOnly={readOnly} confirmed={Boolean(suitability.selectionConfirmed)} /></div>
       {!selectionConfirmed(state) && <p className="text-xs text-foreground-500">CV upload and experience text are optional for this assessment. Assessment progress saves separately.</p>}
     </>}
     {readOnly && state && <section aria-label="Admissions assessment details" className="space-y-4 border-t pt-4">

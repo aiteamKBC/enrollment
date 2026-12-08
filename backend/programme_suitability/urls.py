@@ -1,13 +1,23 @@
 from django.urls import path
 from . import views
 from . import modules_views
+from . import pathway_views
+from .programme_change_views import programme_change, programme_change_modules
 from . import rpl_report
 from .module_schedules import learner_module_schedule
 from .cohort_confirmation import cohort_module_confirmation
 from .your_modules import your_modules, cohort_curriculum_review
 from learner_api.module_activities import learner_module_activities_view
+from personal_calendar.views import learning_calendar, sync_teaching_sessions
 
 urlpatterns = [
+    path('pathways/<uuid:programme_id>/draft/', pathway_views.pathway_draft, name='pcp-pathway-draft'),
+    path('pathways/<uuid:programme_id>/cohorts/<uuid:cohort_id>/draft/', pathway_views.cohort_pathway_draft, name='pcp-cohort-pathway-draft'),
+    path('<str:kind>/<int:learner_id>/pathway-choices/', pathway_views.pathway_choices, name='pcp-pathway-choices'),
+    path('<str:kind>/<int:learner_id>/programme-change/', programme_change, name='learner-programme-change'),
+    path('<str:kind>/<int:learner_id>/programme-change/module-choices/', programme_change_modules, name='programme-change-module-choices'),
+    path('<str:kind>/<int:learner_id>/personal-learning-calendar/', learning_calendar, name='personal-learning-calendar'),
+    path('calendar/programmes/<uuid:programme_id>/sync-sessions/', sync_teaching_sessions, name='personal-calendar-sync-sessions'),
     path('<str:kind>/<int:learner_id>/cohort-curriculum-review/', cohort_curriculum_review, name='cohort-curriculum-review'),
     path('<str:kind>/<int:learner_id>/your-modules/', your_modules, name='learner-your-modules'),
     path('<str:kind>/<int:learner_id>/module-activities/', learner_module_activities_view, name='learner-module-activities'),
