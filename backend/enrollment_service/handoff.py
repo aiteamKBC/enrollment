@@ -27,11 +27,16 @@ def snapshot(learner_id, existing_staff=None):
         if len(users) != 1:
             raise ValueError('Learner not found.')
         user = users[0]
-        # Contract v1 receivers do not have Created_users.ULN. The retained
-        # Wizard_Plr mirror already carries it in the supported payload shape.
-        # Deploy this exporter BEFORE the optional column is added.
         user.pop('ULN', None)
-        select('enrolment.Employers', 'id', [user.get('Employer_id')])
+        user.pop('Employer_id', None)
+        select('enrolment.Organisations', 'id', [user.get('Organisation_id')])
+        contact_ids = [user.get(key) for key in ('Representative_contact_id', 'Line_manager_contact_id')]
+        cur.execute("""SELECT id, organisation_id, contact_name, contact_email, contact_phone, contact_type
+                       FROM enrolment.organisation_contacts
+                       WHERE organisation_id = %s AND id = ANY(%s)""",
+                    [user.get('Organisation_id'), [value for value in contact_ids if value is not None]])
+        columns = [column.name for column in cur.description]
+        rows['enrolment.organisation_contacts'] = [dict(zip(columns, row)) for row in cur.fetchall()]
         profiles = select('Learner.learners', 'enrolment_id', [learner_id])
         profile_ids = [row['id'] for row in profiles]
         accounts = select('login.Login_accounts', 'Subject_id', [learner_id]) if existing_staff is None else []
@@ -45,7 +50,9 @@ def snapshot(learner_id, existing_staff=None):
             select('Learner.' + table, 'learner_id', profile_ids)
         events = select('Learner.coach_calendar_event', 'learner_id', [learner_id, *profile_ids])
         rows['Learner.coach_calendar_event'] = [row for row in events if row['event_type'] in EVENT_TYPES and str(row.get('learner_email','')).strip().lower() == str(user.get('Email','')).strip().lower()]
-    payload = {'version': 1, 'rows': rows}
+    for account in rows['login.Login_accounts']:
+        account.pop('Manager_contact_id', None)
+    payload = {'version': 2, 'rows': rows}
     if existing_staff:
         payload['existingStaff'] = existing_staff
     validate(payload)

@@ -23,7 +23,7 @@ from login.permissions import staff_only
 from .coach_assignment import can_own_case, resolve_case_owner_assignment
 from .first_session import parse_slot, validate_slot
 from .mappers import ValidationError, write_fields
-from .models import Employer, EnrolmentUser, LearnerProfile, StaffUser
+from .models import EnrolmentUser, LearnerProfile, Organisation, OrganisationContact, StaffUser
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 30 * 1024 * 1024
@@ -32,7 +32,7 @@ MAX_SHEET_ROWS = 2000
 COLUMNS = (
     ("First name", "firstName"), ("Surname", "surname"), ("Email", "email"),
     ("Mobile", "phone"), ("Date of birth", "dob"), ("Programme", "programme"),
-    ("Cohort", "cohort"), ("Group", "group"), ("Employer ID", "employerId"),
+    ("Cohort", "cohort"), ("Group", "group"), ("Line manager contact ID", "lineManagerContactId"),
     ("Case owner", "caseOwner"), ("Preferred name", "preferredName"),
     ("Title", "title"), ("Gender", "gender"), ("National Insurance number", "niNumber"),
     ("Postcode", "postcode"), ("Address 1", "addressLine1"), ("Address 2", "addressLine2"),
@@ -168,7 +168,7 @@ def read_students(upload):
                         errors.append(_issue(row_number, "Use text in this column.", key))
                         continue
                     value = value.date().isoformat() if isinstance(value, datetime) else value.isoformat()
-                elif key == "employerId" and isinstance(value, (float, int)) and not isinstance(value, bool):
+                elif key == "lineManagerContactId" and isinstance(value, (float, int)) and not isinstance(value, bool):
                     value = str(int(value)) if int(value) == value else str(value)
                 elif key in {"phone", "niNumber", "postcode"} and not isinstance(value, str):
                     errors.append(_issue(row_number, "Enter this value as text to preserve leading zeros.", key))
@@ -202,8 +202,13 @@ def load_references():
             rows[table] = [dict(zip(names, row)) for row in cursor.fetchall()]
         rows[table] = [row for row in rows[table] if not curriculum_row_effectively_deleted(row)
                        and (table != "programmes" or not is_archived_program_config(row))]
-    rows["employers"] = list(Employer.objects.values(
-        "id", "first_name", "surname", "employer_group_names"))
+    names = dict(Organisation.objects.values_list("id", "name"))
+    rows["managers"] = list(OrganisationContact.objects.filter(contact_type__in=(
+        OrganisationContact.LINE_MANAGER, OrganisationContact.BOTH,
+    ), organisation_id__isnull=False).values("id", "contact_name", "organisation_id"))
+    for manager in rows["managers"]:
+        manager["organisation_name"] = names.get(manager["organisation_id"], "")
+
     rows["owners"] = [
         {"username": _text(staff.username), "email": _text(staff.email)}
         for staff in StaffUser.objects.only("username", "email", "access", "access_extra")
@@ -269,7 +274,7 @@ def validate_students(students, references):
     errors, prepared, preview, seen = [], [], [], {}
     emails = {_key(payload.get("email")) for _, payload in students if payload.get("email")}
     existing = existing_emails(emails) if emails else set()
-    employers = {str(row["id"]): row for row in references["employers"]}
+    managers = {str(row["id"]): row for row in references.get("managers", [])}
     for row_number, original in students:
         payload = dict(original)
         for required in sorted(REQUIRED):
@@ -296,14 +301,12 @@ def validate_students(students, references):
             except ValueError:
                 errors.append(_issue(row_number, "Use a valid date of birth in YYYY-MM-DD format, no later than today.", "dob"))
         errors.extend(_resolve_placement(payload, references, row_number))
-        if payload.get("employerId"):
-            employer = employers.get(payload["employerId"])
-            if not employer:
-                errors.append(_issue(row_number, "Unknown employer ID. Use the Employers sheet.", "employerId"))
+        if payload.get("lineManagerContactId"):
+            manager = managers.get(payload["lineManagerContactId"])
+            if not manager:
+                errors.append(_issue(row_number, "Unknown line manager contact ID. Use the Line managers sheet.", "lineManagerContactId"))
             else:
-                payload["employer"] = " ".join(filter(None, [_text(employer["first_name"]), _text(employer["surname"])]))
-                groups = employer.get("employer_group_names")
-                payload["organization"] = ", ".join(map(str, groups)) if isinstance(groups, list) else ""
+                payload["organisationId"] = manager["organisation_id"]
         if payload.get("caseOwner"):
             owners = [row for row in references["owners"] if _key(row["username"]) == _key(payload["caseOwner"])]
             if len(owners) != 1:
@@ -391,7 +394,7 @@ def template_workbook(references):
         ("3", "Maximum 500 students and 5 MB per .xlsx file. Do not enter formulas. Phone, postcode, NI and reference values must be text."),
         ("4", "Dates of birth must use YYYY-MM-DD (for example 2000-04-25). Keep mobile numbers as text to preserve leading zeros."),
         ("5", "Copy Programme, Cohort and Group names from Placements. Cohort requires Programme; Group requires both."),
-        ("6", "Choose a Super Admin from the Case owners sheet. Optional Employer ID comes from the Employers sheet."),
+        ("6", "Choose a Super Admin from the Case owners sheet. Optional Line manager contact ID comes from the Line managers sheet."),
         ("7", "Upload for preview, correct any listed errors, then import. If any row is invalid, no students are saved."),
         ("8", "Existing learner or platform-account emails and repeated emails are rejected. Existing records are never updated."),
         ("9", "New students are commercial learners (Type User, subscription FullUser). Country defaults to United Kingdom; Kent Business College is always the training provider."),
@@ -410,10 +413,9 @@ def template_workbook(references):
                 if _matches_parent(group, cohort, "cohort") and _matches_parent(group, programme, "programme"):
                     placements.append((name, _text(cohort.get("cohort_name")), _text(group.get("group_name"))))
     _sheet(workbook, "Placements", ["Programme", "Cohort", "Group"], sorted(set(placements)))
-    _sheet(workbook, "Employers", ["Employer ID", "Employer", "Organisation"], [
-        (row["id"], f'{_text(row["first_name"])} {_text(row["surname"])}'.strip(),
-         ", ".join(map(str, row["employer_group_names"])) if isinstance(row["employer_group_names"], list) else "")
-        for row in references["employers"]])
+    _sheet(workbook, "Line managers", ["Line manager contact ID", "Line manager", "Organisation"], [
+        (row["id"], row["contact_name"], row["organisation_name"]) for row in references.get("managers", [])
+    ])
     _sheet(workbook, "Case owners", ["Case owner", "Email"], [
         (row["username"], row["email"]) for row in references["owners"]])
     output = BytesIO()

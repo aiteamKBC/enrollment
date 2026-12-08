@@ -28,7 +28,7 @@ from .replaced_teams_attendance import REPLACED_ATTENDANCE_LATERAL_SQL
 from .attendance_assignments import assigned_module_ids as effective_assigned_module_ids
 
 log = logging.getLogger(__name__)
-ATTENDANCE_SOURCE_FIELDS = ('id', 'username', 'email', 'aptem_id', 'employer_id', 'learner_type',
+ATTENDANCE_SOURCE_FIELDS = ('id', 'username', 'email', 'aptem_id', 'line_manager_contact_id', 'learner_type',
                             'programme', 'group', 'training_plan', 'learning_plan')
 
 # The effective plan includes group inheritance and respects explicit/empty

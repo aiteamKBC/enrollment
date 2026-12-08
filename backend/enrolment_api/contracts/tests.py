@@ -97,25 +97,10 @@ class ContractDomainTests(SimpleTestCase):
             with self.assertRaises(ContractConflict):
                 services._account(person)
 
-    def test_representative_only_is_contact_and_only_manager_is_provisioned(self):
+    def test_shared_contact_service_resolves_contract_parties(self):
         representative = {'name': 'Representative', 'email': 'rep@example.test', 'phone': '111'}
-        manager = {'name': 'Manager', 'email': 'manager@example.test', 'phone': '222'}
-        person = SimpleNamespace(pk=7, email='manager@example.test')
-        membership = SimpleNamespace(pk='membership')
-        account = SimpleNamespace(pk=8)
-        with patch.object(services, '_person', return_value=(person, True)) as create_person, \
-             patch.object(services, '_membership', return_value=membership) as create_membership, \
-             patch.object(services, '_account', return_value=(account, True)) as create_account:
-            self.assertEqual(services._provision_manager(representative, manager, 10),
-                             (person, membership, account, True))
-        create_person.assert_called_once_with('manager@example.test', 'Manager', '222')
-        create_membership.assert_called_once_with(person, 10)
-        create_account.assert_called_once_with(person)
-
-    def test_self_nominated_manager_uses_contact_identity_once(self):
-        representative = {'name': 'Representative', 'email': 'rep@example.test', 'phone': '111'}
-        with patch.object(services, '_person', return_value=(SimpleNamespace(pk=7), True)) as create_person, \
-             patch.object(services, '_membership', return_value=SimpleNamespace(pk=9)), \
-             patch.object(services, '_account', return_value=(SimpleNamespace(pk=8), True)):
-            services._provision_manager(representative, {'same_as_representative': True}, 10)
-        create_person.assert_called_once_with('rep@example.test', 'Representative', '111')
+        with patch.object(services, 'match_or_create_contact', return_value=SimpleNamespace(pk=7)) as match:
+            self.assertEqual(services._contract_contact(representative, 10, services.REPRESENTATIVE).pk, 7)
+            self.assertEqual(services._contract_contact(representative, 10, services.MANAGER).pk, 7)
+        self.assertEqual([call.kwargs['contact_type'] for call in match.call_args_list],
+                         [services.REPRESENTATIVE, services.MANAGER])

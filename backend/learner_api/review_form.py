@@ -563,7 +563,7 @@ def _sign_authorization_error(request, pk, learner, party):
     Relationship — may this caller act on *this* learner's review at all? A
     learner may reach only their own (id mismatch -> 404, so another learner's
     review is not confirmed to exist); staff and admin may reach any; an employer
-    only one of their own learners (``learner.employer_id`` must be the
+    only one of their own learners (``learner.line_manager_contact_id`` must be the
     employer's own id, mismatch -> 404); anyone else is refused.
 
     Party — may this caller sign *as* the party they named? A learner signs only
@@ -590,7 +590,7 @@ def _sign_authorization_error(request, pk, learner, party):
     elif account.role in ("admin", "staff"):
         pass
     elif account.role == "employer":
-        if getattr(learner, "employer_id", None) != account.subject_id:
+        if getattr(learner, "line_manager_contact_id", None) != account.subject_id:
             return JsonResponse({"error": "Not found."}, status=404)
     else:
         return _error("You do not have permission to sign this review.", 403)

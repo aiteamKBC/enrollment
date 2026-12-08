@@ -16,11 +16,6 @@ ROW = {
 
 
 class OrganisationMatchingTests(SimpleTestCase):
-    def setUp(self):
-        patcher = patch.object(matching, "save_application_contact")
-        self.save_contact = patcher.start()
-        self.addCleanup(patcher.stop)
-
     def test_reuses_exact_name_and_postcode_even_if_address_differs(self):
         org = SimpleNamespace(pk=8, name="Example Ltd", post_code="CT11AA",
             address_1="Different street", address_2="Unit 4", city_town="Canterbury",
@@ -30,7 +25,6 @@ class OrganisationMatchingTests(SimpleTestCase):
             self.assertIs(matching.resolve_application_organisation(ROW), org)
             model.objects.create.assert_not_called()
             model.objects.filter.assert_called_once_with(merged_into_organisation_id__isnull=True)
-            self.save_contact.assert_called_once_with(8, name="A Contact", email="contact@example.test")
 
     def test_similar_company_is_created_and_flagged_for_staff(self):
         org = SimpleNamespace(pk=8, name="Example Limited", post_code="CT1 1AB")
@@ -39,10 +33,9 @@ class OrganisationMatchingTests(SimpleTestCase):
             matching.resolve_application_organisation(ROW)
             self.assertEqual(model.objects.create.call_args.kwargs["potential_match_ids"], [8])
 
-    def test_creates_company_with_representative_as_contact(self):
+    def test_creates_company_when_no_match_exists(self):
         with patch.object(matching, "connections"), patch.object(matching, "Organisation") as model:
             model.objects.filter.return_value = []
             model.objects.create.return_value = SimpleNamespace(pk=9)
             matching.resolve_application_organisation(ROW)
-            self.save_contact.assert_called_once_with(9, name="A Contact", email="contact@example.test")
             self.assertEqual(model.objects.create.call_args.kwargs["potential_match_ids"], [])

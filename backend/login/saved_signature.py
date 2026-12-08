@@ -38,7 +38,7 @@ SIGNATURE_PREFIX = "data:image/png;base64,"
 #: subject_type -> (table, signature column, signatory-name column, saved-at column)
 STORES = {
     SUBJECT_LEARNER: ('enrolment."Created_users"', "Learner_signature", "Learner_signature_name", "Learner_signature_saved_at"),
-    SUBJECT_EMPLOYER: ('enrolment."Employers"', "Signature", "Signature_name", "Signature_date"),
+    SUBJECT_EMPLOYER: ('enrolment.organisation_contacts', "signature", "signature_name", "signature_date"),
     SUBJECT_STAFF: ('enrolment."Staff_users"', "Saved_signature", "Saved_signature_name", "Saved_signature_at"),
 }
 

@@ -158,6 +158,30 @@ export function updateOrganisation(id: string, patch: OrganisationInput): Promis
   return request<OrganisationRow>(`${ORGS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
 }
 
+export interface OrganisationContactRow {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  type: 'EMPLOYER_REPRESENTATIVE' | 'LINE_MANAGER' | 'BOTH';
+  organisationId: string;
+}
+
+export function listOrganisationContacts(organisationId: string) {
+  return request<{ results: OrganisationContactRow[] }>(`${ORGS}/${encodeURIComponent(organisationId)}/contacts/`);
+}
+
+export function createOrganisationContact(organisationId: string, input: {
+  name: string;
+  email: string;
+  phone: string;
+  type: 'EMPLOYER_REPRESENTATIVE' | 'LINE_MANAGER';
+}) {
+  return request<OrganisationContactRow>(`${ORGS}/${encodeURIComponent(organisationId)}/contacts/`, {
+    method: 'POST', body: JSON.stringify(input),
+  });
+}
+
 /** List employers, optionally filtered to the people at one organisation. */
 export function listEmployers(opts: { search?: string; organisation?: string } = {}): Promise<{ count: number; results: EmployerRow[] }> {
   const qs = new URLSearchParams();

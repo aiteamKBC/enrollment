@@ -5,8 +5,8 @@ import re
 from django.utils import timezone
 from django.db import connections, router
 
-from learner_api.models import Employer, EnrolmentUser, Organisation
-from learner_api.organisation_contacts import primary_contacts
+from learner_api.models import EnrolmentUser, Organisation
+from learner_api.organisation_contacts import assigned_contact, primary_contacts
 from enrolment_api.eligibility_link import verified_application
 from programme_suitability.models import Assessment
 from programme_suitability.programme_identity import find_structure_programme
@@ -15,7 +15,6 @@ from enrolment_api.document_templates.registry import PROGRAMMES
 
 from .catalogue import BY_PATH
 from .domain import ContractConflict
-from .models import ManagerAssignment
 
 DB = 'enrolment'
 
@@ -354,16 +353,10 @@ def prepare_prefill(learner_id):
         raise ContractConflict('Learner has no linked organisation.')
     organisation = Organisation.objects.using(DB).get(pk=learner.organisation_id)
     eligibility = verified_application(learner_id)
-    contact = primary_contacts([organisation.pk]).get(organisation.pk)
+    contact = assigned_contact(learner, "representative_contact_id") or primary_contacts([organisation.pk]).get(organisation.pk)
     assessment = Assessment.objects.using(DB).filter(learner_id=learner_id, learner_kind='apprenticeship').first()
-    assignment = ManagerAssignment.objects.using(DB).filter(learner_id=learner_id, organisation_id=organisation.pk,
-        ended_at__isnull=True, membership__verification_status='verified', membership__ended_at__isnull=True).first()
-    manager = Employer.objects.using(DB).filter(pk=assignment.membership.employer_id).first() if assignment else None
+    manager = assigned_contact(learner, "line_manager_contact_id")
     manager_source = 'active_manager_assignment' if manager else None
-    if not manager and learner.employer_id:
-        candidate = Employer.objects.using(DB).filter(pk=learner.employer_id).first()
-        if candidate and str(organisation.pk) in {str(value) for value in (candidate.employer_group_ids or [])}:
-            manager, manager_source = candidate, 'linked_legacy_manager'
     published_version, published, _ = learner_published_layout('apprenticeship', learner_id)
     from programme_suitability.your_modules import learner_data
     try:

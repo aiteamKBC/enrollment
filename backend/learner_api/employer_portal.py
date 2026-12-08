@@ -6,7 +6,7 @@
         -> one learner: details, performance summary, and their signable documents
 
 An employer is a person at one or more organisations (enrolment."Employers").
-Their learners are the ones whose "Employer_id" points at them — the reference
+Their learners are the ones whose "Line_manager_contact_id" points at them — the reference
 added by apply_created_users_employer_id, which is why this can exist at all: the
 old free-text "Employer" column could not reliably identify whose learners these
 are.
@@ -24,7 +24,7 @@ import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.db.models import JSONField
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
@@ -37,7 +37,7 @@ from .learner_detail import SOURCE_MODELS
 from .identity import learner_profile_for_source
 from .employer_review_dates import imported_document_dates
 from .mappers import _s, to_employer_row
-from .models import Employer, EnrolmentReview, LearnerProfile
+from .models import EnrolmentReview, LearnerProfile, OrganisationContact
 from .review_form import (
     MAX_SIGNATURE_CHARS,
     _lookup as _lookup_enrolment_review,
@@ -524,8 +524,8 @@ def _document_signing_rows_for(keys):
 
 def _employer_or_404(employer_id):
     try:
-        return Employer.objects.get(pk=employer_id), None
-    except Employer.DoesNotExist:
+        return OrganisationContact.objects.get(pk=employer_id), None
+    except OrganisationContact.DoesNotExist:
         return None, _error("Employer not found.", 404)
     except DatabaseError as exc:
         return None, _error(f"Database error: {exc}", 502)
@@ -539,7 +539,7 @@ def _learner_cards(employer_id):
     """
     model = SOURCE_MODELS["apprenticeship"]
     try:
-        learners = list(model.all_learners.filter(employer_id=employer_id).order_by("username", "id"))
+        learners = list(model.all_learners.filter(line_manager_contact_id=employer_id).order_by("username", "id"))
     except DatabaseError:
         logger.exception("_learner_cards: lookup failed for employer %s", employer_id)
         return []
@@ -579,22 +579,35 @@ def _learner_cards(employer_id):
     return cards
 
 
+def _manager_home_metrics(learner_ids):
+    from . import canonical_learning
+    from .journal_sources import learner_journal_reads
+
+    try:
+        with transaction.atomic(using="enrolment"), learner_journal_reads():
+            return canonical_learning.metrics_bulk(learner_ids, learner_workspace=True)
+    except DatabaseError as exc:
+        if getattr(exc.__cause__, "sqlstate", None) != "42P01":
+            raise
+        logger.warning("Manager OTJ metrics are unavailable because a database relation is missing.")
+        return None
+
+
 def _attach_learner_otjh_progress(cards, learners):
     """Attach the canonical OTJ ratio from one caseload read, with plan fallback."""
     if not learners:
         return
 
-    from . import canonical_learning
-    from .journal_sources import learner_journal_reads
     from .training_plan_dashboard import plan_planned_hours
 
     learner_ids = [learner.pk for learner in learners]
     # metrics_bulk applies the same identity checks, accepted-hours rules,
     # enrolment plan precedence and rounding used by the Learner workspace.
-    with learner_journal_reads():
-        metrics_by_learner = canonical_learning.metrics_bulk(
-            learner_ids, learner_workspace=True,
-        )
+    metrics_by_learner = _manager_home_metrics(learner_ids)
+    if metrics_by_learner is None:
+        for card in cards:
+            card["otjhProgress"] = None
+        return
 
     # Resolve the profile ids in one query; plan_planned_hours needs the
     # canonical owner id only for the Learner's inherited-course fallback.
@@ -666,7 +679,7 @@ def employer_absence_notifications(request, employer_id):
     try:
         learner_ids = list(
             SOURCE_MODELS["apprenticeship"].all_learners
-            .filter(employer_id=employer_id)
+            .filter(line_manager_contact_id=employer_id)
             .values_list("id", flat=True)
         )
         reports = (
@@ -770,7 +783,7 @@ def employer_dashboard_metrics(request, employer_id):
             *HOME_SOURCE_FIELDS, 'learner_type', 'group', 'training_plan', 'learning_plan', 'modules', 'weeks', 'components')
         ))
         learners = list(SOURCE_MODELS["apprenticeship"].all_learners
-                        .filter(employer_id=employer.pk).only(*fields))
+                        .filter(line_manager_contact_id=employer.pk).only(*fields))
         learner_ids = [learner.pk for learner in learners]
         # Validate all learner identities with one profile read; the progress
         # values below come from the same compact home projection as Student Home.
@@ -795,13 +808,11 @@ def employer_dashboard_metrics(request, employer_id):
             # The table needs only Student Home's canonical OTJ hours. Use its
             # bulk ledger reader instead of rebuilding the full home projection
             # (catalogue, attendance and activity calendar) once per learner.
-            with learner_journal_reads():
-                home_metrics_by_learner = canonical_learning.metrics_bulk(
-                    [learner.pk for learner in progress_learners], learner_workspace=True,
-                )
+            home_metrics = _manager_home_metrics([learner.pk for learner in progress_learners])
+            home_metrics_by_learner = home_metrics or {}
             missing_home_metrics = [
                 learner for learner in progress_learners
-                if not (home_metrics_by_learner.get(learner.pk) or {}).get('otjh')
+                if home_metrics is not None and not (home_metrics_by_learner.get(learner.pk) or {}).get('otjh')
             ]
             if missing_home_metrics:
                 # Use Student Home's compact projection only for records the
@@ -933,7 +944,7 @@ def employer_portal_documents(request, employer_id):
 
     model = SOURCE_MODELS["apprenticeship"]
     try:
-        learners = list(model.all_learners.filter(employer_id=employer.pk).order_by("username", "id"))
+        learners = list(model.all_learners.filter(line_manager_contact_id=employer.pk).order_by("username", "id"))
     except DatabaseError:
         logger.exception("employer_portal_documents: lookup failed for employer %s", employer.pk)
         return _error("Could not load documents. Please try again.", 503)
@@ -990,7 +1001,7 @@ def employer_portal_learner(request, employer_id, kind, learner_id):
 
     # The authorisation check: this endpoint is reachable per employer, so the
     # learner must be one of theirs.
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return _error("That learner does not belong to this employer.", 403)
 
     status = _s(learner.programme_status)
@@ -1051,7 +1062,7 @@ def employer_review_instance(request, employer_id, kind, learner_id, event_key, 
         learner = model.all_learners.get(pk=learner_id)
     except model.DoesNotExist:
         return _error("Learner not found.", 404)
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return _error("That learner does not belong to this employer.", 403)
     from .calendar import _calendar_profile
     profile = _calendar_profile(learner, learner.pk)
@@ -1133,7 +1144,7 @@ def employer_enrolment_review(request, employer_id, kind, learner_id, event_key)
         return _error(f"Database error: {exc}", 502)
     if failure is not None:
         return failure
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return _error("That learner does not belong to this employer.", 403)
     # Same filter as _review_signing_rows: a review that wants no employer
     # sign-off (the RPL review) is not the employer's to read.
@@ -1171,7 +1182,7 @@ def employer_portal_learner_plan(request, employer_id, kind, learner_id):
     except DatabaseError as exc:
         return _error(f"Database error: {exc}", 502)
 
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return _error("That learner does not belong to this employer.", 403)
 
     from .employer_learning import read_plan
@@ -1285,7 +1296,7 @@ def employer_portal_learner_overview(request, employer_id, kind, learner_id, par
         logger.exception("employer_portal_learner_overview: learner lookup failed")
         return _error("Could not load this learner. Please try again.", 503)
 
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return _error("That learner does not belong to this employer.", 403)
 
     if part == "photo":
@@ -1338,7 +1349,7 @@ def _owned_learner(employer_id, kind, learner_id):
     except DatabaseError:
         logger.exception("_owned_learner: learner lookup failed")
         return None, _error("Could not load this learner. Please try again.", 503)
-    if learner.employer_id != employer.pk:
+    if learner.line_manager_contact_id != employer.pk:
         return None, _error("That learner does not belong to this employer.", 403)
     return learner, None
 

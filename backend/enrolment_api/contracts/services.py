@@ -6,8 +6,10 @@ from copy import deepcopy
 from django.db import connections, transaction
 from django.utils import timezone
 
-from learner_api.models import Employer, EnrolmentUser, Organisation
-from learner_api.organisation_contacts import representative_contacts
+from learner_api.models import EnrolmentUser, Organisation
+from learner_api.mappers import ValidationError as ContactValidationError
+from learner_api.organisation_contacts import (MANAGER, REPRESENTATIVE, match_or_create_contact,
+                                                representative_contacts)
 from login.identity import ensure_account, normalize_email
 from login.models import LoginAccount
 from .catalogue import BY_PATH
@@ -584,12 +586,11 @@ def _current_master_value(correction):
     columns = {
         'organisation': {'name': 'Name'},
         'learner': {'name': 'Username', 'email': 'Email'},
-        'representative': {'email': 'Email'},
     }
-    tables = {'organisation': 'Organisations', 'learner': 'Created_users', 'representative': 'Employers'}
+    tables = {'organisation': 'Organisations', 'learner': 'Created_users'}
     column = columns.get(correction.target_kind, {}).get(correction.field_key)
     special = (correction.target_kind, correction.field_key)
-    if column is None and special not in {('organisation', 'legal_entity'), ('representative', 'name'), ('programme', 'programme_ref')}:
+    if column is None and special not in {('organisation', 'legal_entity'), ('programme', 'programme_ref')}:
         # Re-read the same provenance through the prefill engine. This covers
         # addresses, contact details and published programme values without
         # inventing master columns or writing to them.
@@ -613,8 +614,6 @@ def _current_master_value(correction):
         raise ContractConflict('Invalid correction target.') from exc
     if special == ('organisation', 'legal_entity'):
         query = 'SELECT "Organisation_id" FROM enrolment."Created_users" WHERE id=%s FOR UPDATE'
-    elif special == ('representative', 'name'):
-        query = 'SELECT btrim(concat_ws(\' \', "First_name", "Surname")) FROM enrolment."Employers" WHERE id=%s FOR UPDATE'
     elif special == ('programme', 'programme_ref'):
         query = 'SELECT selected_programme FROM programme_suitability_assessments WHERE learner_id=%s FOR UPDATE'
     else:
@@ -840,68 +839,41 @@ def resume_after_corrections(contract_id):
         return contract
 
 
-def _person(email, name, phone):
-    email = normalize_email(email)
-    if not email or not name.strip():
-        raise ContractConflict('Employer identity needs a name and email.')
-    matches = list(Employer.objects.using(DB).filter(email__iexact=email).select_for_update()[:2])
-    if len(matches) > 1:
-        raise ContractConflict('Ambiguous employer identity requires staff review.')
-    if matches:
-        current = matches[0]
-        if (' '.join(current.full_name.split()).casefold() != ' '.join(name.split()).casefold()
-                or (phone.strip() and current.mobile and phone.strip() != current.mobile.strip())):
-            raise ContractConflict('Existing employer identity or contact details require staff review.')
-        return matches[0], False
-    # A lock on the email's advisory key serialises concurrent first creation.
-    with connections[DB].cursor() as cursor:
-        cursor.execute('SELECT pg_advisory_xact_lock(hashtext(%s))', ['contract-person:' + email])
-    matches = list(Employer.objects.using(DB).filter(email__iexact=email).select_for_update()[:2])
-    if matches:
-        current = matches[0]
-        if (' '.join(current.full_name.split()).casefold() != ' '.join(name.split()).casefold()
-                or (phone.strip() and current.mobile and phone.strip() != current.mobile.strip())):
-            raise ContractConflict('Existing employer identity or contact details require staff review.')
-        return matches[0], False
-    from learner_api.profile_email import assert_available_for_new_profile
-    assert_available_for_new_profile(email)
-    parts = name.strip().rsplit(' ', 1)
-    return Employer.objects.using(DB).create(first_name=parts[0], surname=parts[1] if len(parts) > 1 else '',
-                                               email=email, mobile=phone.strip()), True
+def _contract_contact(details, organisation_id, contact_type):
+    try:
+        return match_or_create_contact(
+            organisation_id, name=details['name'], email=details['email'],
+            phone=details.get('phone', ''), contact_type=contact_type,
+        )
+    except ContactValidationError as exc:
+        raise ContractConflict(str(exc)) from exc
 
 
 def _membership(person, organisation_id):
-    """A membership represents Line Manager capacity; contacts need none."""
+    """Record the contract verification for the contact's own organisation."""
     memberships = EmployerMembership.objects.using(DB).select_for_update()
-    existing = memberships.filter(employer_id=person.pk, organisation_id=organisation_id, ended_at__isnull=True).first()
+    existing = memberships.filter(
+        contact_id=person.pk, organisation_id=organisation_id, ended_at__isnull=True,
+    ).first()
     if existing:
         if existing.verification_status != 'verified':
             raise ContractConflict('Organisation membership requires approval.')
         return existing
-    if memberships.filter(employer_id=person.pk, ended_at__isnull=True).exists() or any(
-        str(value) != str(organisation_id) for value in (person.employer_group_ids or [])
-    ):
-        raise ContractConflict('Cross-organisation membership requires explicit approval.')
-    return memberships.create(employer_id=person.pk, organisation_id=organisation_id,
+    return memberships.create(contact_id=person.pk, organisation_id=organisation_id,
                               verification_status='verified', approved_at=timezone.now())
 
 
 def _account(person):
-    account, created = ensure_account('employer', person.pk, subject=person)
+    from login.identity import AccountError
+    try:
+        account, created = ensure_account('employer', person.pk, subject=person)
+    except AccountError as exc:
+        raise ContractConflict(str(exc)) from exc
     if account.subject_type != 'employer' or account.subject_id != person.pk or account.role != 'employer':
         raise ContractConflict('Email belongs to another account identity; staff review required.')
     if not account.is_active:
         raise ContractConflict('Existing inactive account requires staff review.')
     return account, created
-
-
-def _provision_manager(representative, manager, organisation_id):
-    """The signatory stays a contact unless nominated as Line Manager."""
-    details = representative if manager.get('same_as_representative') else manager
-    person, _ = _person(details['email'], details['name'], details.get('phone', ''))
-    membership = _membership(person, organisation_id)
-    account, account_created = _account(person)
-    return person, membership, account, account_created
 
 
 def _manager_change_required(contract):
@@ -1043,7 +1015,11 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
         if not review_exists(contract, party='employer_representative', issue_id=issue_id,
                              sha256=artifact_sha256, invitation_id=invitation_id):
             raise ContractConflict('The exact issued PDF must be reviewed before signing.')
-        person, membership, account, _account_created = _provision_manager(rep, manager, contract.organisation_id)
+        representative = _contract_contact(rep, contract.organisation_id, REPRESENTATIVE)
+        person = _contract_contact(
+            rep if manager.get('same_as_representative') else manager, contract.organisation_id, MANAGER,
+        )
+        membership = _membership(person, contract.organisation_id)
         assignment = ManagerAssignment.objects.using(DB).select_for_update().filter(learner_id=learner.pk, ended_at__isnull=True).first()
         if assignment and assignment.membership_id != membership.pk:
             if not _manager_change_reviewed(contract):
@@ -1053,29 +1029,24 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
                 event_type='manager_change_approved').order_by('-occurred_at').values_list('actor_account_id', flat=True).first()
             assignment.save(using=DB, update_fields=['ended_at', 'ended_by_account_id'])
             assignment = None
-        if learner.employer_id and learner.employer_id != person.pk:
+        if learner.line_manager_contact_id and learner.line_manager_contact_id != person.pk:
             if not _manager_change_reviewed(contract):
-                raise ContractConflict('Existing legacy Line Manager assignment requires staff review.')
+                raise ContractConflict('Existing Line Manager assignment requires staff review.')
         if not assignment:
             ManagerAssignment.objects.using(DB).create(learner_id=learner.pk, organisation_id=contract.organisation_id,
                                                        membership=membership, contract_scope=scope)
-        if learner.employer_id != person.pk:
-            learner.employer_id = person.pk
-            learner.line_manager = person.full_name
-            learner.save(using=DB, update_fields=['employer_id', 'line_manager'])
-        ids = {int(value) for value in (person.employer_group_ids or []) if str(value).isdigit()}
-        if contract.organisation_id not in ids:
-            organisation = Organisation.objects.using(DB).get(pk=contract.organisation_id)
-            person.employer_group_ids = sorted(ids | {organisation.pk})
-            person.employer_group_names = list(dict.fromkeys([*(person.employer_group_names or []), organisation.name]))
-            person.save(using=DB, update_fields=['employer_group_ids', 'employer_group_names', 'updated_at'])
+        learner.line_manager_contact_id = person.pk
+        learner.representative_contact_id = representative.pk
+        learner.line_manager = person.full_name
+        learner.save(using=DB, update_fields=['line_manager_contact_id', 'representative_contact_id', 'line_manager'])
+        account, _account_created = _account(person)
         contract.status = transition(contract.status, 'awaiting_provider_signature') if contract.status == 'awaiting_employer_signature' else contract.status
         contract.submitted_at = timezone.now()
         contract.save(using=DB, update_fields=['status', 'submitted_at', 'updated_at'])
         signed = ContractSignature.objects.using(DB).create(contract=contract, issue_id=issue_id,
             signer_party='employer_representative',
-            employer_id=person.pk if normalize_email(person.email) == normalize_email(rep['email']) else None,
-            account_id=account.pk if normalize_email(person.email) == normalize_email(rep['email']) else None,
+            contact_id=representative.pk,
+            account_id=account.pk if person.pk == representative.pk else None,
             signer_name=signer_name, verified_email=normalize_email(signer_email), signature_method='drawn',
             signature_data=signature_data, authority_declared=True, consent_version=consent_version,
             pdf_sha256=artifact_sha256, signed_at=timezone.now(),

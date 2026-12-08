@@ -184,7 +184,7 @@ def _employs(account, learner_id):
     from learner_api.models import EnrolmentUser
 
     employer_id = (
-        EnrolmentUser.all_learners.filter(pk=learner_id).values_list("employer_id", flat=True).first()
+        EnrolmentUser.all_learners.filter(pk=learner_id).values_list("line_manager_contact_id", flat=True).first()
     )
     return employer_id is not None and employer_id == account.subject_id
 

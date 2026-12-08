@@ -21,7 +21,7 @@ from learner_api.constants import (
     ACCESS_SUPER_ADMIN,
     NO_ACCESS_ROUTE,
 )
-from learner_api.models import Employer, EnrolmentUser, StaffUser
+from learner_api.models import EnrolmentUser, OrganisationContact, StaffUser
 
 from .models import (
     ROLE_ADMIN,
@@ -129,7 +129,7 @@ def accesses_for_staff(subject):
 def subject_model(subject_type):
     return {
         SUBJECT_LEARNER: EnrolmentUser,
-        SUBJECT_EMPLOYER: Employer,
+        SUBJECT_EMPLOYER: OrganisationContact,
         SUBJECT_STAFF: StaffUser,
     }[subject_type]
 
@@ -224,6 +224,10 @@ def ensure_account(subject_type, subject_id, *, subject=None, activate=True):
         )
 
     if existing is None:
+        if subject_type == SUBJECT_EMPLOYER and not EnrolmentUser.all_learners.filter(
+            line_manager_contact_id=subject_id, organisation_id=subject.organisation_id,
+        ).exists():
+            raise AccountError("Assign this contact as a line manager before setting up an account.")
         # The unique index is per subject_type, so the clash check above does
         # NOT see a staff member who is now also being enrolled as a learner.
         # Minting the second account is what breaks them: account_for_email
@@ -244,6 +248,8 @@ def ensure_account(subject_type, subject_id, *, subject=None, activate=True):
         # where the duplicates actually came from.
         held = LoginAccount.objects.filter(email=email, is_active=True).first()
         if held is not None:
+            if subject_type == SUBJECT_EMPLOYER:
+                raise AccountError("This contact email belongs to another account. Review the account before inviting the manager.")
             return held, False
 
         return LoginAccount.objects.create(
@@ -381,7 +387,7 @@ def account_payload(account, *, subject=None):
             from old_otjh.service import enabled
             payload["hasLegacyRecord"] = enabled() and bool(str(getattr(subject, 'aptem_id', '') or '').strip())
         elif account.subject_type == SUBJECT_EMPLOYER:
-            payload["organisationIds"] = list(subject.employer_group_ids or [])
+            payload["organisationIds"] = [subject.organisation_id] if subject.organisation_id else []
 
     return payload
 

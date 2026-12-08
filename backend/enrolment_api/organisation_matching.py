@@ -9,7 +9,6 @@ from difflib import SequenceMatcher
 from django.db import connections
 
 from learner_api.models import Organisation
-from learner_api.organisation_contacts import save_application_contact
 
 
 def _clean(value):
@@ -67,6 +66,4 @@ def resolve_application_organisation(row):
             name=name, post_code=postcode, country="United Kingdom",
             **submitted, potential_match_ids=possible,
         )
-    save_application_contact(organisation.pk, name=_clean(row.get("representative_name")),
-                             email=_clean(row.get("representative_email")))
     return organisation

@@ -14,13 +14,12 @@ from learner_api.apprenticeship_agreement import _employer_address
 
 
 def _learner(employer_id=7, organization="", employer=""):
-    return SimpleNamespace(employer_id=employer_id, organisation_id=None, organization=organization, employer=employer)
+    return SimpleNamespace(line_manager_contact_id=employer_id, organisation_id=3 if employer_id else None, organization=organization, employer=employer)
 
 
-def _employer(group_ids=(3,)):
+def _employer():
     return SimpleNamespace(
         full_name="Pat Manager", email="pat@example.com", mobile="07123 456789",
-        employer_group_ids=list(group_ids),
     )
 
 
@@ -33,13 +32,13 @@ class EmployerDetailsTests(SimpleTestCase):
         learner.organisation_id = 3
         details, employers, organisations = self._resolve(learner, organisation=ORG)
         organisations.objects.filter.assert_called_once_with(pk=3)
-        employers.objects.filter.assert_not_called()
+        employers.assert_called_once()
         self.assertEqual(details["organisationName"], "Example Ltd")
         self.assertEqual(details["postcode"], "CT1 1AA")
 
     def _resolve(self, learner, employer=None, organisation=None):
-        with patch.object(view, "Employer") as employers, patch.object(view, "Organisation") as organisations:
-            employers.objects.filter.return_value.first.return_value = employer
+        with patch.object(view, "assigned_contact") as employers, patch.object(view, "Organisation") as organisations:
+            employers.return_value = employer
             organisations.objects.filter.return_value.first.return_value = organisation
             return view.employer_details_for(learner), employers, organisations
 
@@ -54,14 +53,14 @@ class EmployerDetailsTests(SimpleTestCase):
         })
 
     def test_without_a_linked_organisation_only_the_learners_own_name_text_is_offered(self):
-        details, _, _ = self._resolve(_learner(organization="Typed Org Ltd"), _employer(group_ids=()))
+        details, _, _ = self._resolve(_learner(employer_id=None, organization="Typed Org Ltd"))
 
         self.assertEqual(details["organisationName"], "Typed Org Ltd")
         self.assertEqual((details["postcode"], details["address"], details["city"]), ("", "", ""))
-        self.assertEqual(details["lineManagerName"], "Pat Manager")
+        self.assertEqual(details["lineManagerName"], "")
 
     def test_several_organisations_are_not_guessed_between(self):
-        details, _, organisations = self._resolve(_learner(employer="Employer Text"), _employer(group_ids=(3, 4)), ORG)
+        details, _, organisations = self._resolve(_learner(employer_id=None, employer="Employer Text"), organisation=ORG)
 
         organisations.objects.filter.assert_not_called()
         self.assertEqual(details["organisationName"], "Employer Text")
@@ -70,7 +69,7 @@ class EmployerDetailsTests(SimpleTestCase):
     def test_a_learner_with_no_employer_gets_blanks(self):
         details, employers, _ = self._resolve(_learner(employer_id=None))
 
-        employers.objects.filter.assert_not_called()
+        employers.assert_called_once()
         self.assertEqual(set(details.values()), {""})
 
     def test_documents_use_the_organisation_not_the_manager_address(self):
@@ -79,22 +78,22 @@ class EmployerDetailsTests(SimpleTestCase):
         manager.address_1 = "Manager's personal address"
         manager.post_code = "PRIVATE"
         organisation = SimpleNamespace(**vars(ORG), county="Kent")
-        with patch.object(view, "Employer") as employers, patch.object(view, "Organisation") as organisations:
-            employers.objects.filter.return_value.first.return_value = manager
+        with patch.object(view, "assigned_contact") as employers, patch.object(view, "Organisation") as organisations:
+            employers.return_value = manager
             organisations.objects.filter.return_value.first.return_value = organisation
             self.assertEqual(_employer_address(learner), "1 Office Park\nUnit 4\nCanterbury\nKent\nCT1 1AA")
             self.assertEqual(employer_postcode(learner, {"postcode": "OLD"}), "CT1 1AA")
             organisation.post_code = ""
             self.assertEqual(employer_postcode(learner, {"postcode": "OLD"}), "")
 
-    def test_documents_do_not_guess_between_multiple_organisations(self):
-        learner = _learner()
+    def test_documents_keep_saved_address_when_organisation_is_unassigned(self):
+        learner = _learner(employer_id=None)
         learner.employer_address = "Recorded workplace address"
-        manager = _employer(group_ids=(3, 4))
+        manager = _employer()
         manager.address_1 = "Manager's personal address"
         manager.post_code = "PRIVATE"
-        with patch.object(view, "Employer") as employers, patch.object(view, "Organisation") as organisations:
-            employers.objects.filter.return_value.first.return_value = manager
+        with patch.object(view, "assigned_contact") as employers, patch.object(view, "Organisation") as organisations:
+            employers.return_value = manager
             self.assertEqual(_employer_address(learner), "Recorded workplace address")
             self.assertEqual(employer_postcode(learner, {"postcode": "SAVED"}), "SAVED")
             organisations.objects.filter.assert_not_called()
