@@ -81,9 +81,10 @@ const SECTIONS: SectionDef[] = [
         type: 'text',
         hint: 'Enter the 9-digit Employer Identifier. New organisations default to 999999999 if left blank. For ILR reporting, use this value only if the employer is absent from the Employer Data Service.',
       },
+      { name: 'ukprn', label: 'UKPRN', type: 'text', hint: 'Up to 8 digits.' },
       { name: 'referenceNumber', label: 'Reference number', type: 'text' },
       { name: 'apprenticeshipAgreementId', label: 'Apprenticeship agreement id', type: 'text', hint: 'Official AgreemId default for this employer relationship: 1-7 alphanumeric characters.' },
-      { name: 'ukprn', label: 'UKPRN', type: 'text', hint: 'Up to 8 digits.' },
+      
     ],
   },
   {
@@ -152,6 +153,7 @@ export function CreateOrganisationModal({
   const { success, error } = useToast();
   const formId = useId();
   const categoryDropdown = useRef<HTMLDetailsElement>(null);
+  const logoInput = useRef<HTMLInputElement>(null);
   const [initial] = useState(() => {
     const values = { ...EMPTY };
     if (organisation) {
@@ -374,18 +376,28 @@ export function CreateOrganisationModal({
               {section.fields.map(renderField)}
               {section.title === 'Organisation' && isTrainingProvider && (
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5">
-                  <label htmlFor={`${formId}-logo`} className="text-[12px] font-medium text-foreground-600 sm:py-2">
+                  <span className="text-[12px] font-medium leading-snug text-foreground-600 sm:py-2">
                     Logo <span className="text-foreground-300">(O)</span>
-                  </label>
+                  </span>
                   <div className="min-w-0 space-y-2">
                     {logoSource && (
                       <div className="flex aspect-[11/5] w-55 max-w-full items-center justify-center rounded-lg bg-[#3e194c] p-2">
                         <img src={logoSource} alt="Organisation logo preview" className="max-h-full max-w-full object-contain" />
                       </div>
                     )}
-                    <input id={`${formId}-logo`} type="file" accept={LOGO_TYPES.join(',')} disabled={submitting}
+                    <input ref={logoInput} id={`${formId}-logo`} type="file" accept={LOGO_TYPES.join(',')} disabled={submitting}
                       aria-describedby={`${formId}-logo-hint`} onChange={chooseLogo}
-                      className={`${inputClass} file:mr-3 file:rounded-md file:border-0 file:bg-primary-100 file:px-3 file:py-1 file:font-medium file:text-primary-800`} />
+                      className="sr-only" tabIndex={-1} aria-hidden="true" />
+                    <div className="flex min-w-0 flex-wrap items-center gap-3">
+                      <button type="button" className={btnSecondary} disabled={submitting}
+                        aria-controls={`${formId}-logo`} onClick={() => logoInput.current?.click()}>
+                        <i className="ri-upload-2-line" aria-hidden="true" />
+                        {logoChange ? 'Choose a different logo' : 'Choose logo'}
+                      </button>
+                      <span className="min-w-0 truncate text-[13px] text-foreground-600" aria-live="polite">
+                        {logoChange?.name ?? (organisation?.logoImageUrl ? 'Current logo' : 'No logo selected')}
+                      </span>
+                    </div>
                     <p id={`${formId}-logo-hint`} className="text-[11px] text-foreground-600">
                       PNG, JPEG or WebP, up to 2 MB. A wide logo around 2.2:1 fits best.
                     </p>

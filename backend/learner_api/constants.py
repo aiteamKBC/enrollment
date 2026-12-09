@@ -170,7 +170,7 @@ ORGANISATION_STATUS_CHOICES = [
     "Archived",
 ]
 
-ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider")
+ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider", "Our Organisation")
 ORGANISATION_CATEGORY_CHOICES = ("Marketing", "Project Management")
 DEFAULT_ORGANISATION_EDRS_ERN = "999999999"
 LEVY_STATUS_CHOICES = ("Levy", "Non levy")

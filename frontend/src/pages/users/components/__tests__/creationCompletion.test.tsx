@@ -19,7 +19,7 @@ vi.mock('@/api/employers', () => ({
   createEmployer: mocks.createEmployer,
   createOrganisation: mocks.createOrganisation,
   fetchEmployerOptions: async () => ({
-    type: ['Employer', 'Training Provider'], category: ['Marketing', 'Project Management'],
+    type: ['Employer', 'Training Provider', 'Our Organisation'], category: ['Marketing', 'Project Management'],
     status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'],
   }),
   listEmployers: async () => ({ results: [] }),
@@ -49,7 +49,7 @@ it('offers Type directly after the organisation name and saves the selected type
   const reference = screen.getByRole('textbox', { name: /^Reference number/ });
   expect(controls[controls.indexOf(employerIdentifier) + 1]).toBe(reference);
   await within(type).findByRole('option', { name: 'Training Provider' });
-  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider']);
+  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider', 'Our Organisation']);
   fireEvent.click(categoryTrigger);
   expect(categoryDropdown).toHaveAttribute('open');
   const category = screen.getByRole('group', { name: /^Category/ });

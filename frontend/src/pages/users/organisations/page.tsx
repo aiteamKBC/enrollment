@@ -154,6 +154,7 @@ export default function OrganisationsPage() {
                 <option value="">All types</option>
                 <option value="Employer">Employer</option>
                 <option value="Training Provider">Training Provider</option>
+                <option value="Our Organisation">Our Organisation</option>
               </select>
             </label>
             <label className="od-field">
