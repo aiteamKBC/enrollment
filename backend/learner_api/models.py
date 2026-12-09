@@ -1678,7 +1678,6 @@ class OrganisationContact(models.Model):
     contact_role = models.TextField(null=True, blank=True)
     contact_type = models.TextField(default=EMPLOYER_REPRESENTATIVE)
     is_primary = models.BooleanField(default=False)
-    legacy_employer_id = models.IntegerField(null=True)
     gender = models.TextField(null=True)
     signature = models.TextField(default="", blank=True)
     signature_name = models.TextField(default="", blank=True)

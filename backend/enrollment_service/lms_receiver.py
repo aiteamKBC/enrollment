@@ -91,32 +91,10 @@ def import_payload(conn, payload, digest):
                         cur.execute('SELECT setval(%s::regclass,%s,true)', [sequence, max(last, maximum)])
 
             initial_user = {**user, 'learner_id': None}
-            if payload['version'] == 1:
-                for employer in rows.get('enrolment.Employers', []):
-                    cur.execute("SELECT to_regclass('enrolment.organisation_contacts')")
-                    contacts_installed = cur.fetchone()[0] is not None
-                    if contacts_installed:
-                        cur.execute("""SELECT to_regclass('login."Login_accounts"') IS NOT NULL AND EXISTS (
-                          SELECT 1 FROM pg_attribute WHERE attrelid = 'enrolment.organisation_contacts'::regclass
-                            AND attname = 'legacy_employer_id' AND NOT attisdropped)""")
-                        contacts_installed = cur.fetchone()[0]
-                    if not contacts_installed:
-                        upsert('enrolment.Employers', employer, ['uuid'], preserve_existing=True)
-                        continue
-                    cur.execute("""SELECT id, organisation_id FROM enrolment.organisation_contacts
-                                   WHERE legacy_employer_id = %s""", [employer['id']])
-                    contact = cur.fetchone()
-                    if not contact or initial_user.get('Organisation_id') not in (None, contact[1]):
-                        raise Conflict('This legacy manager must be mapped to the LMS contact first.')
-                    initial_user['Organisation_id'] = contact[1]
-                    initial_user['Line_manager_contact_id'] = contact[0]
-                    initial_user.pop('Employer_id', None)
-            else:
-                for organisation in rows.get('enrolment.Organisations', []):
-                    upsert('enrolment.Organisations', organisation, ['Name', 'Post_code'], preserve_existing=True)
-                for contact in rows.get('enrolment.organisation_contacts', []):
-                    upsert('enrolment.organisation_contacts', contact, ['organisation_id', 'contact_email'], preserve_existing=True)
-            upsert('enrolment.Created_users', initial_user, ['uuid'])
+            for organisation in rows.get('enrolment.Organisations', []):
+                upsert('enrolment.Organisations', organisation, ['Name', 'Post_code'], preserve_existing=True)
+            for contact in rows.get('enrolment.organisation_contacts', []):
+                upsert('enrolment.organisation_contacts', contact, ['organisation_id', 'contact_email'], preserve_existing=True)            upsert('enrolment.Created_users', initial_user, ['uuid'])
             for profile in rows.get('Learner.learners', []):
                 upsert('Learner.learners', profile, ['uuid', 'enrolment_id'])
             cur.execute('UPDATE enrolment."Created_users" SET learner_id=%s WHERE id=%s', [user.get('learner_id'), uid])
