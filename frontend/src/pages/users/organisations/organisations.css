@@ -58,13 +58,13 @@
 .od-disclosure-title { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
 .od-panel-heading p { color: var(--od-muted); font-size: var(--od-description); line-height: 1.45; }
 .od-panel-icon { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 1px solid #eadcf5; border-radius: 10px; color: #602195; background: #f2e8fc; font-size: 18px; }
-.od-filter-fields { gap: 12px 20px; padding: 14px 18px 12px; }
+.od-filter-fields { gap: 12px 28px; padding: 14px 28px 12px; }
 .od-panel.od-filter-panel { overflow: visible; }
 .od-field { display: grid; gap: 5px; min-width: 0; color: #221337; font-size: var(--od-label); line-height: 1.45; font-weight: 600; }
 .organisations-page .od-input { height: var(--od-control-height); min-width: 0; border-color: #d9c6eb; background: #fdfbff; color: #221337; box-shadow: 0 1px 3px #5c298a0b; border-radius: 10px; padding: 9px 12px; font-size: var(--od-description); font-weight: 400; }
 .organisations-page .od-input::placeholder { color: #665876; }
 .organisations-page .od-input:focus { border-color: #ab6edf; box-shadow: 0 0 0 2px #ab6edf26; }
-.od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 16px; }
+.od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 28px 16px; }
 .od-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: #221337; font-size: var(--od-description); }
 .od-checkbox input { accent-color: #7823bc; }
 
