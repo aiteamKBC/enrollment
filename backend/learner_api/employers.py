@@ -5,7 +5,8 @@ Routes (mounted under /learner_api/ in config/urls.py):
     POST  /learner_api/organisations/         -> create; returns the new row
     GET   /learner_api/organisations/<id>/    -> one organisation
     PATCH /learner_api/organisations/<id>/    -> update; returns the row
-    GET   /learner_api/organisations/<id>/profile/ -> company, contacts and learners
+    GET   /learner_api/organisations/<id>/profile/ -> company profile (summary=1 for company details)
+    GET   /learner_api/organisations/<id>/learners/ -> paginated linked learners
     DELETE /learner_api/organisations/<id>/delete/ -> permanently delete an unlinked company
     GET   /learner_api/employers/             -> {count, results:[employer rows]}
     POST  /learner_api/employers/             -> create; returns the new row
@@ -116,13 +117,18 @@ def organisations(request):
             # ?page= is optional: without it the whole list is returned, which is
             # what a plain "list all organisations" caller wants.
             page = request.GET.get("page")
+            page_size = PAGE_SIZE
             if page:
                 try:
                     page_no = max(1, int(page))
                 except (TypeError, ValueError):
                     return _error("page must be a whole number.", 400)
-                start = (page_no - 1) * PAGE_SIZE
-                qs = qs[start:start + PAGE_SIZE]
+                try:
+                    page_size = max(1, min(PAGE_SIZE, int(request.GET.get("pageSize", PAGE_SIZE))))
+                except ValueError:
+                    return _error("pageSize must be a whole number.", 400)
+                start = (page_no - 1) * page_size
+                qs = qs[start:start + page_size]
             else:
                 page_no = 1
 
@@ -134,7 +140,7 @@ def organisations(request):
         return JsonResponse({
             "count": total,
             "page": page_no,
-            "pageSize": PAGE_SIZE,
+            "pageSize": page_size,
             "results": rows,
         })
 
@@ -150,7 +156,9 @@ def organisations(request):
                 org = Organisation.objects.create(**fields)
                 contact = None
                 if any(contact_fields.values()):
-                    contact = representative_contacts().create(organisation_id=org.pk, is_primary=True, **contact_fields)
+                    contact = representative_contacts().create(
+                        organisation_id=org.pk, is_primary=True, contact_type=REPRESENTATIVE, **contact_fields,
+                    )
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         return JsonResponse(to_organisation_row(org, contact), status=201)
@@ -209,7 +217,9 @@ def organisation_detail(request, pk):
                     if has_manager_role and {"contact_email", "contact_name"} & contact_fields.keys():
                         sync_account("employer", contact.pk, subject=contact)
                 elif any(contact_fields.values()):
-                    contact = contacts.create(organisation_id=pk, is_primary=True, **contact_fields)
+                    contact = contacts.create(
+                        organisation_id=pk, is_primary=True, contact_type=REPRESENTATIVE, **contact_fields,
+                    )
                 for attr, value in fields.items():
                     setattr(org, attr, value)
                 if fields or contact_fields:
@@ -231,7 +241,7 @@ def organisation_detail(request, pk):
 @require_GET
 @staff_only()
 def organisation_profile(request, pk):
-    """Read one organisation and its directly linked contacts and learners."""
+    """Read company details, with contacts and learners for existing full-profile callers."""
     try:
         page = max(1, int(request.GET.get("learnerPage", "1")))
     except ValueError:
@@ -239,44 +249,67 @@ def organisation_profile(request, pk):
 
     try:
         org = Organisation.objects.get(pk=pk)
-        contacts = list(OrganisationContact.objects.filter(organisation_id=pk).only(
-            "organisation_id", "contact_name", "contact_email", "contact_phone",
-            "contact_role", "contact_type", "is_primary",
-        ).order_by("-is_primary", "contact_name", "pk"))
-        primary = next((contact for contact in contacts if contact.is_primary), None)
-        contacts_by_id = {contact.pk: contact.contact_name for contact in contacts}
-
-        learners = EnrolmentUser.all_learners.filter(organisation_id=pk)
-        count = learners.count()
-        page = min(page, max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE))
-        start = (page - 1) * PAGE_SIZE
-        learners = with_aptem_status(learners.order_by("username", "pk").only(
-            "id", "username", "learner_type", "programme", "programme_status",
-            "representative_contact_id", "line_manager_contact_id",
-        ))[start:start + PAGE_SIZE]
-        learner_rows = [{
-            "id": str(learner.pk),
-            "name": (learner.username or "").strip(),
-            "source": "commercial" if (learner.learner_type or "").strip().casefold() == "commercial" else "apprenticeship",
-            "programme": learner.programme or "",
-            "status": programme_status(learner),
-            "representativeName": contacts_by_id.get(learner.representative_contact_id) or "",
-            "lineManagerName": contacts_by_id.get(learner.line_manager_contact_id) or "",
-        } for learner in learners]
+        primary = representative_contacts().filter(organisation_id=pk, is_primary=True).only(
+            "contact_name", "contact_email", "contact_phone", "contact_role",
+        ).first()
+        actor = getattr(request, "login_account", None)
+        data = {
+            "organisation": to_organisation_row(org, primary),
+            "canDelete": actor is not None and actor.role == "admin",
+        }
+        if request.GET.get("summary") != "1":
+            data["contacts"] = [_contact_row(contact) for contact in _organisation_contacts(pk)
+                                .order_by("-is_primary", "contact_name", "pk")]
+            data["learners"] = _organisation_learner_page(pk, page)
     except Organisation.DoesNotExist:
         return _error("Organisation not found.", 404)
     except DatabaseError:
         return _error("Could not load this organisation profile. Try again.", 503)
 
-    actor = getattr(request, "login_account", None)
-    response = JsonResponse({
-        "organisation": to_organisation_row(org, primary),
-        "contacts": [{
-            **_contact_row(contact), "role": contact.contact_role, "isPrimary": contact.is_primary,
-        } for contact in contacts],
-        "learners": {"results": learner_rows, "count": count, "page": page, "pageSize": PAGE_SIZE},
-        "canDelete": actor is not None and actor.role == "admin",
-    })
+    response = JsonResponse(data)
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _organisation_learner_page(pk, page):
+    learners = EnrolmentUser.all_learners.filter(organisation_id=pk)
+    count = learners.count()
+    page = min(page, max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE))
+    start = (page - 1) * PAGE_SIZE
+    rows = list(with_aptem_status(learners.order_by("username", "pk").only(
+        "id", "username", "learner_type", "programme", "programme_status",
+        "representative_contact_id", "line_manager_contact_id",
+    ))[start:start + PAGE_SIZE])
+    contact_ids = {contact_id for learner in rows
+                   for contact_id in (learner.representative_contact_id, learner.line_manager_contact_id)
+                   if contact_id is not None}
+    names = dict(OrganisationContact.objects.filter(organisation_id=pk, pk__in=contact_ids)
+                 .values_list("pk", "contact_name"))
+    return {
+        "results": [{
+            "id": str(learner.pk),
+            "name": (learner.username or "").strip(),
+            "source": "commercial" if (learner.learner_type or "").strip().casefold() == "commercial" else "apprenticeship",
+            "programme": learner.programme or "",
+            "status": programme_status(learner),
+            "representativeName": names.get(learner.representative_contact_id) or "",
+            "lineManagerName": names.get(learner.line_manager_contact_id) or "",
+        } for learner in rows],
+        "count": count, "page": page, "pageSize": PAGE_SIZE,
+    }
+
+
+@require_GET
+@staff_only()
+def organisation_learners(request, pk):
+    try:
+        page = max(1, int(request.GET.get("page", "1")))
+    except ValueError:
+        return _error("page must be a whole number.", 400)
+    try:
+        response = JsonResponse(_organisation_learner_page(pk, page))
+    except DatabaseError:
+        return _error("Could not load this organisation’s learners. Try again.", 503)
     response["Cache-Control"] = "private, no-store"
     return response
 
@@ -371,18 +404,29 @@ def _resync_group_names(org):
 def _contact_row(contact):
     return {"id": str(contact.pk), "name": contact.contact_name, "email": contact.contact_email,
             "phone": contact.contact_phone, "type": contact.contact_type,
-            "organisationId": str(contact.organisation_id)}
+            "organisationId": str(contact.organisation_id), "role": contact.contact_role,
+            "isPrimary": contact.is_primary}
+
+
+def _organisation_contacts(pk):
+    return OrganisationContact.objects.filter(organisation_id=pk).only(
+        "organisation_id", "contact_name", "contact_email", "contact_phone",
+        "contact_role", "contact_type", "is_primary",
+    )
 
 
 @csrf_exempt
 @staff_only()
 def organisation_contacts(request, pk):
     if request.method == "GET":
-        return JsonResponse({"results": [
-            _contact_row(c) for c in OrganisationContact.objects.filter(
-                organisation_id=pk, organisation_id__isnull=False,
-            ).order_by("contact_name", "pk")
-        ]})
+        try:
+            response = JsonResponse({"results": [
+                _contact_row(c) for c in _organisation_contacts(pk).order_by("contact_name", "pk")
+            ]})
+        except DatabaseError:
+            return _error("Could not load this organisation’s contacts. Try again.", 503)
+        response["Cache-Control"] = "private, no-store"
+        return response
     if request.method == "POST":
         try:
             payload = _parse_body(request)

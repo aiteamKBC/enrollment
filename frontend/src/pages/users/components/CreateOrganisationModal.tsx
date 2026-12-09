@@ -78,6 +78,7 @@ const SECTIONS: SectionDef[] = [
         type: 'text',
         hint: 'Enter the 9-digit Employer Identifier. New organisations default to 999999999 if left blank. For ILR reporting, use this value only if the employer is absent from the Employer Data Service.',
       },
+      { name: 'referenceNumber', label: 'Reference number', type: 'text' },
       { name: 'apprenticeshipAgreementId', label: 'Apprenticeship agreement id', type: 'text', hint: 'Official AgreemId default for this employer relationship: 1-7 alphanumeric characters.' },
     ],
   },
@@ -94,15 +95,14 @@ const SECTIONS: SectionDef[] = [
     ],
   },
   {
-    title: 'Contact',
+    title: 'Employer representative',
     icon: 'ri-user-star-line',
     fields: [
       { name: 'contactName', label: 'Contact name', type: 'text', placeholder: 'unique contact name' },
       { name: 'contactEmail', label: 'Contact email', type: 'email', placeholder: 'you@youremail.com' },
       { name: 'contactTelephone', label: 'Contact phone', type: 'tel', placeholder: 'NNN NNNN NNNN or +NNN NNN NNN NNNN' },
-      { name: 'contactRole', label: 'Contact role', type: 'text', placeholder: 'e.g. Director' },
+      { name: 'contactRole', label: 'Job title', type: 'text', placeholder: 'e.g. Director' },
       { name: 'website', label: 'Website', type: 'url' },
-      { name: 'referenceNumber', label: 'Reference number', type: 'text' },
     ],
   },
   {

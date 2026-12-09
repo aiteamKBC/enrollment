@@ -25,6 +25,7 @@ type Filters = {
 const EMPTY_FILTERS: Filters = {
   type: '', search: '', postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
 };
+const DIRECTORY_PAGE_SIZE = 5;
 const sameFilters = (left: Filters, right: Filters) =>
   left.type === right.type && left.search === right.search && left.postcode === right.postcode
   && left.cityTown === right.cityTown && left.status === right.status
@@ -50,6 +51,7 @@ export default function OrganisationsPage() {
     listOrganisations({
       ...applied,
       page,
+      pageSize: DIRECTORY_PAGE_SIZE,
     }).then((data) => {
       if (!current) return;
       const lastPage = Math.max(1, Math.ceil(data.count / data.pageSize));

@@ -54,7 +54,8 @@
 .od-panel { overflow: hidden; border: 1px solid var(--od-border); border-radius: var(--od-panel-radius); background: #ffffffdf; box-shadow: 0 4px 12px #54237f12; }
 .od-directory { margin-top: 16px; }
 .od-panel-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--od-divider); }
-.od-panel-heading h2 { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
+.od-panel-heading h2,
+.od-disclosure-title { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
 .od-panel-heading p { color: var(--od-muted); font-size: var(--od-description); line-height: 1.45; }
 .od-panel-icon { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 1px solid #eadcf5; border-radius: 10px; color: #602195; background: #f2e8fc; font-size: 18px; }
 .od-filter-fields { gap: 12px 20px; padding: 14px 18px 12px; }
@@ -98,16 +99,21 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
 .od-org-name .od-profile-link,
 .od-profile-table .od-profile-link.od-contact-name { text-decoration: none; }
 .od-profile { display: grid; gap: 16px; }
-.od-profile .od-hero { margin-top: 0; }
+.od-profile .od-hero { margin-top: 0; margin-bottom: 9px; }
 .od-back-link { display: inline-flex; align-items: center; gap: 7px; justify-self: start; font-size: var(--od-description); font-weight: 600; }
 .od-profile-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .od-profile-delete { display: flex; justify-content: flex-end; }
 .od-profile-merged { color: var(--od-muted); font-size: var(--od-description); }
-.od-profile-overview { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 18px; padding: 18px; }
-.od-profile-logo { width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--od-divider); border-radius: 10px; }
+.od-disclosure > summary { cursor: pointer; list-style: none; border-bottom: 0; }
+.od-disclosure > summary::-webkit-details-marker { display: none; }
+.od-disclosure > summary:hover { background: #f8f3fd; }
+.od-disclosure > summary:focus-visible { outline: 2px solid #ab6edf; outline-offset: -2px; }
+.od-disclosure[open] > summary { border-bottom: 1px solid var(--od-divider); }
+.od-disclosure-chevron { margin-left: auto; color: #602195; font-size: 20px; }
+.od-disclosure[open] .od-disclosure-chevron { transform: rotate(180deg); }
 .od-profile-fields {
   display: grid;
-  flex: 1 1 240px;
+  padding: 18px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px 24px;
 }
@@ -135,6 +141,6 @@ body .organisations-page .od-table.od-profile-table { min-width: 650px; table-la
   .od-hero h1 { font-size: 23px; }
   .organisations-page .od-button { padding: 8px 12px; }
   .od-panel-heading, .od-filter-fields, .od-filter-actions { padding-inline: 14px; }
-  .od-profile-overview { padding-inline: 14px; }
+  .od-profile-fields { padding-inline: 14px; }
   .od-filter-actions > div { margin-left: auto; }
 }

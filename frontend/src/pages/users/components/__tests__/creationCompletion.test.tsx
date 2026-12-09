@@ -39,6 +39,9 @@ it('offers Type directly after the organisation name and saves the selected type
   const type = screen.getByRole('combobox', { name: /^Type/ });
   const controls = Array.from(name.form?.elements ?? []);
   expect(controls[controls.indexOf(name) + 1]).toBe(type);
+  const employerIdentifier = screen.getByRole('textbox', { name: /^EDRS\/ERN number/ });
+  const reference = screen.getByRole('textbox', { name: /^Reference number/ });
+  expect(controls[controls.indexOf(employerIdentifier) + 1]).toBe(reference);
   await within(type).findByRole('option', { name: 'Training Provider' });
   expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider']);
   expect(type).toBeRequired();
@@ -49,9 +52,11 @@ it('offers Type directly after the organisation name and saves the selected type
 
   fireEvent.change(name, { target: { value: 'Example Training' } });
   fireEvent.change(type, { target: { value: 'Training Provider' } });
+  fireEvent.change(reference, { target: { value: 'ORG-001' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(mocks.createOrganisation).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'Example Training', type: 'Training Provider' }),
+    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', referenceNumber: 'ORG-001', contactRole: 'Director' }),
   ));
   expect(onSaved).toHaveBeenCalledOnce();
 });

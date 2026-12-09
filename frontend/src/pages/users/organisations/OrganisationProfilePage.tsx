@@ -2,7 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
-import { deleteOrganisation, fetchOrganisationProfile, type OrganisationProfile, type OrganisationRow } from '@/api/employers';
+import {
+  deleteOrganisation, organisationContactsResource, organisationContactsUrl, organisationLearnersResource,
+  organisationLearnersUrl, organisationSummaryResource, organisationSummaryUrl, type OrganisationProfileSummary,
+  type OrganisationRow,
+} from '@/api/employers';
 import { useToast } from '@/hooks/useToast.helpers';
 import { roleNavMap } from '@/mocks/navigation';
 import { DataPanel, Pager, StatusBadge } from '@/pages/admin/_shared/AdminPage';
@@ -18,6 +22,35 @@ const contactTypes = {
   LINE_MANAGER: 'Line manager',
   BOTH: 'Representative and line manager',
 };
+
+function useProfileRead<T>(resource: { read: (key: string) => Promise<T>; peek: (key: string) => T | undefined },
+                           key: string | null, revision = 0) {
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ key: string; revision: number; retry: number; data?: T; error?: string }>();
+  const matching = key !== null && result?.key === key ? result : undefined;
+  const settled = matching?.revision === revision && matching.retry === retry;
+  const data = settled ? matching.data : matching?.data ?? (key === null ? undefined : resource.peek(key));
+
+  useEffect(() => {
+    if (key === null) return;
+    let current = true;
+    resource.read(key).then((data) => {
+      if (current) setResult({ key, revision, retry, data });
+    }).catch((reason: unknown) => {
+      if (current) setResult({
+        key, revision, retry, error: reason instanceof Error ? reason.message : 'Could not load this section.',
+      });
+    });
+    return () => { current = false; };
+  }, [key, resource, revision, retry]);
+
+  return {
+    data,
+    loading: key !== null && !settled && data === undefined,
+    error: settled ? matching.error ?? null : null,
+    retry: () => setRetry((current) => current + 1),
+  };
+}
 
 function ProfilePanel({ id, title, icon, action, children }: {
   id: string;
@@ -38,8 +71,25 @@ function ProfilePanel({ id, title, icon, action, children }: {
   );
 }
 
+function ProfileDisclosure({ id, title, icon, onOpen, children }: {
+  id: string; title: string; icon: string; onOpen: () => void; children: ReactNode;
+}) {
+  return (
+    <details className="od-panel od-disclosure" onToggle={(event) => {
+      if (event.currentTarget.open) onOpen();
+    }}>
+      <summary className="od-panel-heading">
+        <span className="od-panel-icon" aria-hidden="true"><AppIcon className={icon} /></span>
+        <span className="od-disclosure-title" id={id}>{title}</span>
+        <AppIcon className="ri-arrow-down-s-line od-disclosure-chevron" aria-hidden="true" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 function webAddress(value: string) {
-  // Only allow ordinary web URLs from the stored website and logo fields.
+  // Only allow ordinary web URLs from the stored website field.
   if (/^https?:\/\//i.test(value)) return value;
   if (/^www\./i.test(value)) return `https://${value}`;
   return undefined;
@@ -47,7 +97,6 @@ function webAddress(value: string) {
 
 function OrganisationDetails({ organisation, onEdit }: { organisation: OrganisationRow; onEdit?: () => void }) {
   const website = webAddress(organisation.website);
-  const logo = webAddress(organisation.logoUrl);
   const address = [
     organisation.address1, organisation.address2, organisation.cityTown,
     organisation.county, organisation.postCode, organisation.country,
@@ -69,63 +118,68 @@ function OrganisationDetails({ organisation, onEdit }: { organisation: Organisat
         <AppIcon className="ri-pencil-line" aria-hidden="true" /> Edit organisation
       </button>
     )}>
-      <div className="od-profile-overview">
-        {logo && <img className="od-profile-logo" src={logo} alt="Organisation logo" referrerPolicy="no-referrer" />}
-        <dl className="od-profile-fields">
-          {fields.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value || '—'}</dd>
+      <dl className="od-profile-fields">
+        {fields.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
+    </ProfilePanel>
+  );
+}
+
+function Contacts({ organisationId, revision }: { organisationId: string; revision: number }) {
+  const [opened, setOpened] = useState(false);
+  const { data, loading, error, retry } = useProfileRead(
+    organisationContactsResource, opened ? organisationContactsUrl(organisationId) : null, revision,
+  );
+  const contacts = data?.results.slice().sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary));
+  return (
+    <ProfileDisclosure id="organisation-contacts" title={contacts ? `Contacts (${contacts.length})` : 'Contacts'} icon="ri-contacts-book-2-line" onOpen={() => setOpened(true)}>
+      {opened && (
+        <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<p className="od-empty" role="status">Loading contacts…</p>}>
+          {contacts?.length ? (
+            <div className="overflow-x-auto">
+              <table className="od-table od-profile-table" aria-labelledby="organisation-contacts">
+                <thead><tr>
+                  <th scope="col">Name</th><th scope="col">Contact type</th><th scope="col">Job title</th>
+                  <th scope="col">Email</th><th scope="col">Phone</th>
+                </tr></thead>
+                <tbody>
+                  {contacts.map((contact) => (
+                    <tr key={contact.id}>
+                      <td>
+                        <span className="od-contact-name">{contact.name || '—'}</span>
+                        {contact.isPrimary && <span className="od-contact-email">Primary contact</span>}
+                      </td>
+                      <td>{contactTypes[contact.type] || '—'}</td>
+                      <td>{contact.role || '—'}</td>
+                      <td>{contact.email || '—'}</td>
+                      <td>{contact.phone || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </dl>
-      </div>
-    </ProfilePanel>
+          ) : <p className="od-empty">No contacts are linked to this organisation.</p>}
+        </DataPanel>
+      )}
+    </ProfileDisclosure>
   );
 }
 
-function Contacts({ contacts }: { contacts: OrganisationProfile['contacts'] }) {
-  return (
-    <ProfilePanel id="organisation-contacts" title={`Contacts (${contacts.length})`} icon="ri-contacts-book-2-line">
-      {contacts.length ? (
-        <div className="overflow-x-auto">
-          <table className="od-table od-profile-table" aria-labelledby="organisation-contacts">
-            <thead><tr>
-              <th scope="col">Name</th><th scope="col">Contact type</th><th scope="col">Job title</th>
-              <th scope="col">Email</th><th scope="col">Phone</th>
-            </tr></thead>
-            <tbody>
-              {contacts.map((contact) => (
-                <tr key={contact.id}>
-                  <td>
-                    <span className="od-contact-name">{contact.name || '—'}</span>
-                    {contact.isPrimary && <span className="od-contact-email">Primary contact</span>}
-                  </td>
-                  <td>{contactTypes[contact.type] || '—'}</td>
-                  <td>{contact.role || '—'}</td>
-                  <td>{contact.email || '—'}</td>
-                  <td>{contact.phone || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : <p className="od-empty">No contacts are linked to this organisation.</p>}
-    </ProfilePanel>
+function Learners({ organisationId, revision }: { organisationId: string; revision: number }) {
+  const [opened, setOpened] = useState(false);
+  const [page, setPage] = useState(1);
+  const { data: learners, loading, error, retry } = useProfileRead(
+    organisationLearnersResource, opened ? organisationLearnersUrl(organisationId, page) : null, revision,
   );
-}
-
-function Learners({ learners, loading, error, onPage, onRetry }: {
-  learners: OrganisationProfile['learners'];
-  loading: boolean;
-  error: string | null;
-  onPage: (page: number) => void;
-  onRetry: () => void;
-}) {
   return (
-    <ProfilePanel id="organisation-learners" title={`Learners (${learners.count})`} icon="ri-graduation-cap-line">
-      <DataPanel loading={loading} error={error} onRetry={onRetry} skeleton={<p className="od-empty" role="status">Loading learners…</p>}>
-        {learners.count ? (
+    <ProfileDisclosure id="organisation-learners" title={learners ? `Learners (${learners.count})` : 'Learners'} icon="ri-graduation-cap-line" onOpen={() => setOpened(true)}>
+      {opened && <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<p className="od-empty" role="status">Loading learners…</p>}>
+        {learners?.count ? (
           <>
             <div className="overflow-x-auto">
               <table className="od-table od-profile-table" aria-labelledby="organisation-learners">
@@ -152,12 +206,12 @@ function Learners({ learners, loading, error, onPage, onRetry }: {
               </table>
             </div>
             <div className="od-pager">
-              <Pager page={learners.page} pageSize={learners.pageSize} count={learners.count} onPage={onPage} />
+              <Pager page={learners.page} pageSize={learners.pageSize} count={learners.count} onPage={setPage} />
             </div>
           </>
         ) : <p className="od-empty">No learners are linked to this organisation.</p>}
-      </DataPanel>
-    </ProfilePanel>
+      </DataPanel>}
+    </ProfileDisclosure>
   );
 }
 
@@ -198,29 +252,41 @@ function DeleteOrganisationDialog({ organisation, onClose }: { organisation: Org
   );
 }
 
-function OrganisationProfileView({ organisationId }: { organisationId: string }) {
-  const [profile, setProfile] = useState<OrganisationProfile | null>(null);
-  const [page, setPage] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+function OrganisationSections({ profile, revision, onSaved }: {
+  profile: OrganisationProfileSummary; revision: number; onSaved: () => void;
+}) {
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
-  const reload = () => setRevision((value) => value + 1);
+  const { organisation, canDelete } = profile;
+  const mergedInto = organisation.mergedIntoOrganisationId;
+  return (
+    <>
+      {mergedInto && (
+        <div className="od-profile-merged">
+          This organisation was merged. <Link className="od-profile-link" to={`${directoryPath}/${mergedInto}`}>Open the target organisation</Link>
+        </div>
+      )}
+      <OrganisationDetails organisation={organisation} onEdit={mergedInto ? undefined : () => setDialog('edit')} />
+      <Contacts organisationId={organisation.id} revision={revision} />
+      <Learners organisationId={organisation.id} revision={revision} />
+      {canDelete && !mergedInto && (
+        <div className="od-profile-delete">
+          <button type="button" className={`${btnDestructive} od-button`} onClick={() => setDialog('delete')}>
+            <AppIcon className="ri-delete-bin-line" aria-hidden="true" /> Delete organisation
+          </button>
+        </div>
+      )}
+      {dialog === 'edit' && <CreateOrganisationModal organisation={organisation} onSaved={onSaved} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && <DeleteOrganisationDialog organisation={organisation} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetchOrganisationProfile(organisationId, page, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setProfile(result);
-    }).catch((reason: unknown) => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load this organisation.');
-    }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
-    });
-    return () => controller.abort();
-  }, [organisationId, page, revision]);
-
+export default function OrganisationProfilePage() {
+  const { organisationId = '' } = useParams();
+  const [revision, setRevision] = useState(0);
+  const { data: profile, loading, error, retry } = useProfileRead(
+    organisationSummaryResource, organisationSummaryUrl(organisationId), revision,
+  );
   const organisation = profile?.organisation;
   const title = organisation?.name || (organisation ? 'Unnamed organisation' : 'Organisation profile');
   const mergedInto = organisation?.mergedIntoOrganisationId;
@@ -244,35 +310,13 @@ function OrganisationProfileView({ organisationId }: { organisationId: string })
               tone={mergedInto || organisation.status === 'Archived' ? 'neutral' : organisation.status === 'Confirmed' ? 'ok' : 'warn'} />
           </span>
         )} />
-        <DataPanel loading={loading && !profile} error={profile ? null : error} onRetry={reload}>
-          {profile && organisation && (
-            <>
-              {mergedInto && (
-                <div className="od-profile-merged">
-                  This organisation was merged. <Link className="od-profile-link" to={`${directoryPath}/${mergedInto}`}>Open the target organisation</Link>
-                </div>
-              )}
-              <OrganisationDetails organisation={organisation} onEdit={mergedInto ? undefined : () => setDialog('edit')} />
-              <Contacts contacts={profile.contacts} />
-              <Learners learners={profile.learners} loading={loading} error={error} onPage={setPage} onRetry={reload} />
-              {profile.canDelete && !mergedInto && (
-                <div className="od-profile-delete">
-                  <button type="button" className={`${btnDestructive} od-button`} onClick={() => setDialog('delete')}>
-                    <AppIcon className="ri-delete-bin-line" aria-hidden="true" /> Delete organisation
-                  </button>
-                </div>
-              )}
-              {dialog === 'edit' && <CreateOrganisationModal organisation={organisation} onSaved={reload} onClose={() => setDialog(null)} />}
-              {dialog === 'delete' && <DeleteOrganisationDialog organisation={organisation} onClose={() => setDialog(null)} />}
-            </>
+        <DataPanel loading={loading} error={error} onRetry={retry}>
+          {profile && (
+            <OrganisationSections key={organisationId} profile={profile} revision={revision}
+              onSaved={() => setRevision((value) => value + 1)} />
           )}
         </DataPanel>
       </div>
     </WorkspaceShell>
   );
-}
-
-export default function OrganisationProfilePage() {
-  const { organisationId = '' } = useParams();
-  return <OrganisationProfileView key={organisationId} organisationId={organisationId} />;
 }
