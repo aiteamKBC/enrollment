@@ -24,7 +24,7 @@ import { inputClass, btnPrimary, btnSecondary } from './ui';
 type FieldType = 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'checkbox-group' | 'textarea';
 
 interface FieldDef {
-  name: keyof FormState;
+  name: keyof FormState | 'category';
   label: string;
   type: FieldType;
   required?: boolean;
@@ -46,7 +46,6 @@ interface FormState {
   status: string;
   name: string;
   type: string;
-  category: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -120,7 +119,7 @@ const SECTIONS: SectionDef[] = [
 ];
 
 const EMPTY: FormState = {
-  status: '', name: '', type: '', category: '',
+  status: '', name: '', type: '',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: '', contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '', ukprn: '',
@@ -159,6 +158,8 @@ export function CreateOrganisationModal({
     return values;
   });
   const [form, setForm] = useState(initial);
+  const [initialCategories] = useState(() => organisation?.categories ?? []);
+  const [categories, setCategories] = useState(initialCategories);
   const [options, setOptions] = useState<EmployerOptions | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [logoChange, setLogoChange] = useState<File | null>();
@@ -224,6 +225,10 @@ export function CreateOrganisationModal({
         payload[field] = value;
       }
     }
+    if (!organisation || categories.length !== initialCategories.length
+      || categories.some((choice) => !initialCategories.includes(choice))) {
+      payload.categories = categories;
+    }
     const logoChanged = isTrainingProvider && logoChange !== undefined;
     if (organisation && !Object.keys(payload).length && !logoChanged) {
       onClose();
@@ -247,12 +252,14 @@ export function CreateOrganisationModal({
 
   /** One Aptem-style row: label on the left, control on the right. */
   const renderField = (field: FieldDef, index: number) => {
-    if (field.name === 'ukprn' && !isTrainingProvider) return null;
-    const value = String(form[field.name] ?? '');
+    const name = field.name;
+    if (name === 'ukprn' && !isTrainingProvider) return null;
+    const isCategory = name === 'category';
+    const value = isCategory ? '' : form[name];
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
-    const original = initial[field.name];
-    const digitLimit = field.name === 'edrsErnNumber' ? 9 : field.name === 'ukprn' ? 8 : undefined;
-    const fieldId = `co-${field.name}`;
+    const original = isCategory ? '' : initial[name];
+    const digitLimit = name === 'edrsErnNumber' ? 9 : name === 'ukprn' ? 8 : undefined;
+    const fieldId = `co-${name}`;
     const labelClass = 'text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug';
     const label = <>{field.label}{field.required
       ? <span className="text-red-500 ml-0.5">*</span>
@@ -264,26 +271,23 @@ export function CreateOrganisationModal({
           index % 2 === 1 ? 'bg-background-100/40' : ''
         }`}
       >
-        {field.type === 'checkbox-group'
+        {isCategory
           ? <span id={fieldId} className={labelClass}>{label}</span>
           : <label htmlFor={fieldId} className={labelClass}>{label}</label>}
         <div className="min-w-0">
-          {field.type === 'checkbox-group' ? (
+          {isCategory ? (
             <div role="group" aria-labelledby={fieldId} className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-2">
-              {list.map((choice) => {
-                const selected = value.split(',').map((item) => item.trim());
-                return (
-                  <label key={choice} className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground-900">
-                    <input type="checkbox" name={field.name} value={choice} checked={selected.includes(choice)}
-                      className="h-4 w-4 accent-primary-600"
-                      onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        set(field.name, list.filter((item) => item === choice ? checked : selected.includes(item)).join(', '));
-                      }} />
-                    {choice}
-                  </label>
-                );
-              })}
+              {list.map((choice) => (
+                <label key={choice} className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground-900">
+                  <input type="checkbox" name="categories" value={choice} checked={categories.includes(choice)}
+                    className="h-4 w-4 accent-primary-600"
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setCategories((current) => list.filter((item) => item === choice ? checked : current.includes(item)));
+                    }} />
+                  {choice}
+                </label>
+              ))}
             </div>
           ) : field.type === 'select' ? (
             <select
@@ -291,7 +295,7 @@ export function CreateOrganisationModal({
               name={field.name}
               required={field.required}
               value={value}
-              onChange={(e) => set(field.name, e.target.value)}
+              onChange={(e) => set(name, e.target.value)}
               className={`${inputClass} cursor-pointer`}
             >
               <option value="" disabled={field.required}>--Select--</option>
@@ -305,12 +309,12 @@ export function CreateOrganisationModal({
               type={field.type}
               inputMode={digitLimit ? 'numeric' : undefined}
               maxLength={digitLimit}
-              pattern={field.name === 'ukprn' ? '[0-9]{1,8}' : digitLimit ? '[0-9]{9}' : undefined}
+              pattern={name === 'ukprn' ? '[0-9]{1,8}' : digitLimit ? '[0-9]{9}' : undefined}
               value={value}
               placeholder={field.placeholder}
               onChange={(e) => {
                 const value = e.target.value;
-                set(field.name, digitLimit ? value.replace(/[^0-9]/g, '').slice(0, digitLimit) : value);
+                set(name, digitLimit ? value.replace(/[^0-9]/g, '').slice(0, digitLimit) : value);
               }}
               className={inputClass}
             />

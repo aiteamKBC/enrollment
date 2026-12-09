@@ -27,6 +27,7 @@ export interface OrganisationRow {
   name: string;
   type: string;
   category: string;
+  categories: string[];
   ukprn: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;

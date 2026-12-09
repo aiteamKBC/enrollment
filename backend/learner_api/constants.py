@@ -176,9 +176,13 @@ DEFAULT_ORGANISATION_EDRS_ERN = "999999999"
 LEVY_STATUS_CHOICES = ("Levy", "Non levy")
 
 
-def organisation_category(value):
-    """Display historical Both selections as their two categories."""
-    return ", ".join(ORGANISATION_CATEGORY_CHOICES) if value == "Both" else value
+def organisation_categories(value):
+    """Read stored lists and accept category strings from earlier clients."""
+    if isinstance(value, list):
+        return value
+    if value == "Both":
+        return ["Marketing", "Project Management"]
+    return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
 def organisation_levy_status(value):

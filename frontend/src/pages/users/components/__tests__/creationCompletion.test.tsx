@@ -68,7 +68,7 @@ it('offers Type directly after the organisation name and saves the selected type
   fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(mocks.createOrganisation).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', category: 'Marketing, Project Management', referenceNumber: 'ORG-001', contactRole: 'Director' }),
+    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', categories: ['Marketing', 'Project Management'], referenceNumber: 'ORG-001', contactRole: 'Director' }),
   ));
   expect(onSaved).toHaveBeenCalledOnce();
 });

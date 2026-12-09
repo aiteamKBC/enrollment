@@ -1627,7 +1627,7 @@ class Organisation(models.Model):
     name = models.TextField(db_column="Name", null=True, blank=True)
     organisation_type = models.TextField(db_column="Type", default="Employer")
     status = models.TextField(db_column="Status", null=True, blank=True)
-    category = models.TextField(db_column="Category", null=True, blank=True)
+    category = SafeJSONField(db_column="Category", default=list, blank=True)
     ukprn = models.CharField(db_column="UKPRN", max_length=8, null=True, blank=True)
 
     edrs_ern_number = models.TextField(db_column="EDRS_ERN_number", null=True, blank=True)

@@ -5,7 +5,7 @@ from io import BytesIO
 
 from xlsxwriter import Workbook
 
-from .constants import organisation_category, organisation_levy_status
+from .constants import organisation_categories, organisation_levy_status
 from .models import Organisation, OrganisationContact
 
 
@@ -15,7 +15,7 @@ EXPORT_FIELDS = (
     'reference_number', 'levy_status', 'approx_no_of_employees',
 )
 EXPORT_FORMATTERS = {
-    'category': organisation_category,
+    'category': lambda value: ', '.join(organisation_categories(value)),
     'levy_status': organisation_levy_status,
 }
 

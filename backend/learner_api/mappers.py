@@ -33,7 +33,7 @@ from .constants import (
     ORGANISATION_CATEGORY_CHOICES,
     DEFAULT_ORGANISATION_EDRS_ERN,
     LEVY_STATUS_CHOICES,
-    organisation_category,
+    organisation_categories,
     organisation_levy_status,
 )
 
@@ -1339,7 +1339,6 @@ ORGANISATION_WRITABLE_FIELDS = {
     "status": "status",
     "name": "name",
     "type": "organisation_type",
-    "category": "category",
     "ukprn": "ukprn",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
@@ -1382,6 +1381,7 @@ def to_organisation_row(o, contact=None):
     logo_image_url = ""
     if has_logo and o.organisation_type == "Training Provider":
         logo_image_url = reverse("organisation-logo", kwargs={"pk": o.pk})
+    categories = organisation_categories(o.category)
     return {
         "id": str(o.id),
         "mergedIntoOrganisationId": str(o.merged_into_organisation_id) if o.merged_into_organisation_id else None,
@@ -1390,7 +1390,8 @@ def to_organisation_row(o, contact=None):
         "status": _s(o.status),
         "name": _s(o.name),
         "type": o.organisation_type,
-        "category": organisation_category(_s(o.category)),
+        "category": ", ".join(categories),
+        "categories": categories,
         "ukprn": _s(o.ukprn),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
@@ -1431,11 +1432,19 @@ def write_organisation_fields(payload, *, require_create=False):
         if key in payload:
             val = payload[key]
             fields[attr] = None if val is None else str(val).strip()
-    if fields.get("category"):
-        selected_categories = {value.strip() for value in organisation_category(fields["category"]).split(",")}
-        if not selected_categories.issubset(ORGANISATION_CATEGORY_CHOICES):
-            raise ValidationError("Select Marketing, Project Management, or both categories.")
-        fields["category"] = ", ".join(choice for choice in ORGANISATION_CATEGORY_CHOICES if choice in selected_categories)
+    if "categories" in payload or "category" in payload:
+        if "categories" in payload:
+            selected_categories = payload["categories"]
+            if not isinstance(selected_categories, list):
+                raise ValidationError("Categories must be a list.")
+        else:
+            legacy_category = payload["category"]
+            if legacy_category is not None and not isinstance(legacy_category, str):
+                raise ValidationError("Category must be text.")
+            selected_categories = organisation_categories(legacy_category)
+        if any(choice not in ORGANISATION_CATEGORY_CHOICES for choice in selected_categories):
+            raise ValidationError("Select from the available organisation categories.")
+        fields["category"] = [choice for choice in ORGANISATION_CATEGORY_CHOICES if choice in selected_categories]
     if "ukprn" in fields:
         ukprn = fields["ukprn"]
         if ukprn and not re.fullmatch(r"[0-9]{1,8}", ukprn):
