@@ -40,8 +40,12 @@ it('offers Type directly after the organisation name and saves the selected type
   const controls = Array.from(name.form?.elements ?? []);
   expect(controls[controls.indexOf(name) + 1]).toBe(type);
   await within(type).findByRole('option', { name: 'Training Provider' });
-  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Employer', 'Training Provider']);
-  expect(type).toHaveValue('Employer');
+  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider']);
+  expect(type).toBeRequired();
+  for (const select of screen.getAllByRole<HTMLSelectElement>('combobox')) {
+    expect(select).toHaveValue('');
+    expect(select.selectedOptions[0]).toHaveTextContent('--Select--');
+  }
 
   fireEvent.change(name, { target: { value: 'Example Training' } });
   fireEvent.change(type, { target: { value: 'Training Provider' } });

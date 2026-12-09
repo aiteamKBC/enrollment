@@ -8,7 +8,7 @@ import {
   type OrganisationInput,
   type OrganisationRow,
 } from '@/api/employers';
-import { COUNTRY_OPTIONS, DEFAULT_COUNTRY } from '@/lib/countries';
+import { COUNTRY_OPTIONS } from '@/lib/countries';
 import { Modal } from './Modal';
 import { inputClass, btnPrimary, btnSecondary } from './ui';
 
@@ -116,9 +116,9 @@ const SECTIONS: SectionDef[] = [
 ];
 
 const EMPTY: FormState = {
-  status: 'Confirmed', name: '', type: 'Employer',
+  status: '', name: '', type: '',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
-  cityTown: '', county: '', country: DEFAULT_COUNTRY, contactName: '', contactEmail: '',
+  cityTown: '', county: '', country: '', contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
   levyStatus: '', approxNoOfEmployees: '',
 };
@@ -173,7 +173,7 @@ export function CreateOrganisationModal({
       if (organisation && value === initial[field]) continue;
       if (organisation) {
         const input = event.currentTarget.elements.namedItem(field);
-        if (input instanceof HTMLInputElement && !input.reportValidity()) return;
+        if ((input instanceof HTMLInputElement || input instanceof HTMLSelectElement) && !input.reportValidity()) return;
       }
       if (field === 'approxNoOfEmployees') {
         payload[field] = value.trim() ? Number(value) : null;
@@ -205,8 +205,6 @@ export function CreateOrganisationModal({
     const value = String(form[field.name] ?? '');
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
     const original = initial[field.name];
-    const isLevyStatus = field.name === 'levyStatus';
-    const isOrganisationType = field.name === 'type';
     const isEmployerIdentifier = field.name === 'edrsErnNumber';
     return (
       <div
@@ -224,14 +222,13 @@ export function CreateOrganisationModal({
             <select
               id={`co-${field.name}`}
               name={field.name}
+              required={field.required}
               value={value}
               onChange={(e) => set(field.name, e.target.value)}
               className={`${inputClass} cursor-pointer`}
             >
-              {!isOrganisationType && (
-                <option value="" disabled={isLevyStatus} hidden={isLevyStatus}>{isLevyStatus ? 'Choose levy status' : '--Select--'}</option>
-              )}
-              {!isLevyStatus && original && !list.includes(original) && <option value={original}>{original}</option>}
+              <option value="" disabled={field.required}>--Select--</option>
+              {original && !list.includes(original) && <option value={original}>{original}</option>}
               {list.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </select>
           ) : (
