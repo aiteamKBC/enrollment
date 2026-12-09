@@ -1352,7 +1352,6 @@ ORGANISATION_WRITABLE_FIELDS = {
     "website": "website",
     "referenceNumber": "reference_number",
     "levyStatus": "levy_status",
-    "logoUrl": "logo_url",
 }
 
 EMPLOYER_WRITABLE_FIELDS = {
@@ -1407,7 +1406,6 @@ def to_organisation_row(o, contact=None):
         "referenceNumber": _s(o.reference_number),
         "levyStatus": organisation_levy_status(o.levy_status),
         "approxNoOfEmployees": o.approx_no_of_employees,
-        "logoUrl": _s(o.logo_url),
         "logoImageUrl": logo_image_url,
     }
 

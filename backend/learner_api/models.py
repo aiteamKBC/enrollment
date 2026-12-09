@@ -1649,7 +1649,6 @@ class Organisation(models.Model):
     approx_no_of_employees = models.IntegerField(
         db_column="Approx_no_of_employees", null=True, blank=True
     )
-    logo_url = models.TextField(db_column="Logo_url", null=True, blank=True)
     logo = models.BinaryField(db_column="Logo", null=True, blank=True)
 
     created_at = models.DateTimeField(db_column="Created_at", auto_now_add=True)

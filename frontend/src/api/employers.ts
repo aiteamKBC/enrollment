@@ -46,7 +46,6 @@ export interface OrganisationRow {
   referenceNumber: string;
   levyStatus: string;
   approxNoOfEmployees: number | null;
-  logoUrl: string;
   logoImageUrl: string;
 }
 

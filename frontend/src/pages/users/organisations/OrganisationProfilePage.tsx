@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Building2 } from 'lucide-react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import {
@@ -55,14 +56,14 @@ function useProfileRead<T>(resource: { read: (key: string) => Promise<T>; peek: 
 function ProfilePanel({ id, title, icon, action, children }: {
   id: string;
   title: string;
-  icon: string;
+  icon: ReactNode;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="od-panel" aria-labelledby={id}>
       <div className="od-panel-heading flex-wrap">
-        <span className="od-panel-icon" aria-hidden="true"><AppIcon className={icon} /></span>
+        <span className="od-panel-icon" aria-hidden="true">{icon}</span>
         <h2 id={id}>{title}</h2>
         {action && <div className="ml-auto">{action}</div>}
       </div>
@@ -97,6 +98,7 @@ function webAddress(value: string) {
 
 function OrganisationDetails({ organisation, onEdit }: { organisation: OrganisationRow; onEdit?: () => void }) {
   const website = webAddress(organisation.website);
+  const showUkprn = ['Training Provider', 'Our Organisation'].includes(organisation.type);
   const address = [
     organisation.address1, organisation.address2, organisation.cityTown,
     organisation.county, organisation.postCode, organisation.country,
@@ -107,13 +109,15 @@ function OrganisationDetails({ organisation, onEdit }: { organisation: Organisat
     ['Category', organisation.category],
     ['Reference number', organisation.referenceNumber],
     ['EDRS/ERN number', organisation.edrsErnNumber],
-    ['Apprenticeship agreement ID', organisation.apprenticeshipAgreementId],
+    showUkprn
+      ? ['UKPRN', organisation.ukprn]
+      : ['Apprenticeship agreement ID', organisation.apprenticeshipAgreementId],
     ['Levy status', organisation.levyStatus],
     ['Approx. number of employees', organisation.approxNoOfEmployees?.toLocaleString('en-GB')],
   ] as const;
 
   return (
-    <ProfilePanel id="organisation-details" title="Organisation details" icon="ri-building-2-line" action={onEdit && (
+    <ProfilePanel id="organisation-details" title="Organisation details" icon={<Building2 size={19} strokeWidth={1.7} />} action={onEdit && (
       <button type="button" className={`${btnPrimary} od-button`} onClick={onEdit}>
         <AppIcon className="ri-pencil-line" aria-hidden="true" /> Edit organisation
       </button>
