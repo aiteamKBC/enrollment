@@ -59,6 +59,7 @@
 .od-panel-heading p { color: var(--od-muted); font-size: var(--od-description); line-height: 1.45; }
 .od-panel-icon { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 1px solid #eadcf5; border-radius: 10px; color: #602195; background: #f2e8fc; font-size: 18px; }
 .od-filter-fields { gap: 12px 20px; padding: 14px 18px 12px; }
+.od-panel.od-filter-panel { overflow: visible; }
 .od-field { display: grid; gap: 5px; min-width: 0; color: #221337; font-size: var(--od-label); line-height: 1.45; font-weight: 600; }
 .organisations-page .od-input { height: var(--od-control-height); min-width: 0; border-color: #d9c6eb; background: #fdfbff; color: #221337; box-shadow: 0 1px 3px #5c298a0b; border-radius: 10px; padding: 9px 12px; font-size: var(--od-description); font-weight: 400; }
 .organisations-page .od-input::placeholder { color: #665876; }
@@ -117,7 +118,7 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px 24px;
 }
-.od-profile-fields dt { color: var(--od-muted); font-size: var(--od-small); font-weight: 600; }
+.od-profile-fields dt { color: var(--od-muted); font-size: var(--od-small); font-weight: 650; }
 .od-profile-fields dd { margin-top: 4px; font-size: var(--od-description); overflow-wrap: anywhere; }
 body .organisations-page .od-table.od-profile-table { min-width: 650px; table-layout: auto; }
 

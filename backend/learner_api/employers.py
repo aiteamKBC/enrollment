@@ -117,6 +117,7 @@ def _filtered_organisations(params):
     postcode = (params.get("postcode") or "").strip()
     city_town = (params.get("cityTown") or "").strip()
     status = (params.get("status") or "").strip()
+    categories = [value.strip() for value in params.getlist("category") if value.strip()]
     contact_name = (params.get("contactName") or "").strip()
     contact_email = (params.get("contactEmail") or "").strip()
     qs = Organisation.objects.all()
@@ -132,6 +133,8 @@ def _filtered_organisations(params):
         qs = qs.filter(city_town__icontains=city_town)
     if status:
         qs = qs.filter(status=status)
+    if categories:
+        qs = qs.filter(category__has_any_keys=categories)
     if contact_name or contact_email:
         contacts = representative_contacts().filter(is_primary=True)
         if contact_name:
@@ -148,7 +151,7 @@ def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
     The directory and Employer Group picker share this paged endpoint. Filters
-    include search, type, postcode, cityTown, status, contactName and contactEmail.
+    include search, type, postcode, cityTown, status, category, contactName and contactEmail.
     """
     if request.method == "GET":
         try:

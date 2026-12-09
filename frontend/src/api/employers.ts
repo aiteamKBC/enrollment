@@ -128,6 +128,7 @@ interface OrganisationFilters {
   postcode?: string;
   cityTown?: string;
   status?: string;
+  categories?: string[];
   contactName?: string;
   contactEmail?: string;
   includeMerged?: boolean;
@@ -140,6 +141,7 @@ function organisationQuery(opts: OrganisationFilters) {
   if (opts.postcode) qs.set('postcode', opts.postcode);
   if (opts.cityTown) qs.set('cityTown', opts.cityTown);
   if (opts.status) qs.set('status', opts.status);
+  for (const category of opts.categories ?? []) qs.append('category', category);
   if (opts.contactName) qs.set('contactName', opts.contactName);
   if (opts.contactEmail) qs.set('contactEmail', opts.contactEmail);
   if (opts.includeMerged) qs.set('includeMerged', '1');
