@@ -579,16 +579,23 @@ class AssessmentApiTests(TestCase):
                 self.assertEqual(result["completionStatus"], "SUBMITTED")
                 self.assertEqual(result["result"]["scores"][expected], 80 if index == 1 else 100)
 
-    def test_both_level_four_recommendations_reject_a_forged_level_six_selection(self):
-        for pathway, high in [("marketing", "MM_L6"), ("project-controls", "PCP_L6")]:
+    def test_both_level_four_recommendations_allow_the_level_six_alternative_without_rescoring(self):
+        for pathway, low, high in [("marketing", "ME_L4", "MM_L6"), ("project-controls", "APM_L4", "PCP_L6")]:
             Assessment.objects.all().delete()
             self.start(pathway=pathway, responses=answers(self.config, pathway), action="submit")
             before = Assessment.objects.get()
-            response = self.request({"revision": before.revision, "action": "select", "selectedProgramme": high,
-                                     "alternativeSelectionReason": "I would like the higher-level programme.",
-                                     "result": {"recommendedProgramme": high}, "scores": {high: 100}})
-            self.assertEqual(response.status_code, 400, response.content)
-            self.assertEqual(Assessment.objects.get().selected_programme, before.selected_programme)
+            self.assertEqual(json.loads(self.request(method="GET").content)["allowedSelections"], [low, high])
+            with patch.object(views, "calculate", side_effect=AssertionError("Selection must not recalculate scores")):
+                response = self.request({"revision": before.revision, "action": "select", "selectedProgramme": high,
+                                         "alternativeSelectionReason": "I would like the higher-level programme.",
+                                         "result": {"recommendedProgramme": high}, "scores": {high: 100}})
+            self.assertEqual(response.status_code, 200, response.content)
+            saved = Assessment.objects.get()
+            self.assertEqual(saved.result, before.result)
+            self.assertEqual(saved.result["recommendedProgramme"], low)
+            self.assertEqual(saved.selected_programme, high)
+            self.assertEqual(saved.programme_selection_source, "LEARNER_ALTERNATIVE")
+            self.assertIsNotNone(saved.selection_confirmed_at)
 
     def test_level_six_can_choose_level_four_without_rescoring_or_reopening_completion(self):
         for pathway, high, low in [("marketing", "MM_L6", "ME_L4"), ("project-controls", "PCP_L6", "APM_L4")]:

@@ -34,7 +34,7 @@ export default function EnrolmentSignature() {
     {ilrFinalisedAt && locked && <p className="text-[12px] text-foreground-600">Signed {new Date(ilrFinalisedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p>}
     {!locked && !isCommercial && pd.signature && !confirmed && <div className="mt-2 text-[12px] text-foreground-700">
       <p>Your saved signature and original signing date have been retained. Confirm below to apply this signature to the ILR accuracy declaration and enrolment paperwork shown here.</p>
-      <button type="button" onClick={confirm} className="mt-2 text-primary-600 underline">Confirm signature for this declaration</button>
+      <button type="button" onClick={confirm} aria-invalid={missing ? true : undefined} className={`mt-2 text-primary-600 underline${missing ? ' rounded border border-red-500 px-1' : ''}`}>Confirm signature for this declaration</button>
       {missing && <FieldError message="Please confirm your signature for this declaration, or sign again." />}
     </div>}
   </section>;

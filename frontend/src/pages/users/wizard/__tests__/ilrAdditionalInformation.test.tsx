@@ -16,7 +16,7 @@ const COMPLETE = {
   contact: { byPost: false, byPhone: true, byEmail: true },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
-    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British',
+    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
     residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: false, evidenceDescription: '', evidenceFiles: [],
   },
   employer: {

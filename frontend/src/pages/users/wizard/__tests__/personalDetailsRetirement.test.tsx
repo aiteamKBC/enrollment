@@ -85,6 +85,18 @@ it('restores Title in older or hidden publications and keeps it out of commercia
   expect(layoutForLearner(resolveLayout(saved),true).steps.find(step=>step.slug==='ilr-details')!.items.find(item=>item.key==='ild.title')!.hidden).toBe(true);
 });
 
+it('keeps date of birth required in both learner kinds despite a hidden published item', () => {
+  const saved = defaultLayout();
+  const dob = saved.steps.find(step => step.slug === 'ilr-details')!.items.find(item => item.key === 'ild.dob')!;
+  dob.hidden = true;
+  dob.required = false;
+  for (const commercial of [false, true]) {
+    const active = layoutForLearner(resolveLayout(saved), commercial);
+    expect(active.steps.find(step => step.slug === 'ilr-details')!.items.find(item => item.key === 'ild.dob'))
+      .toMatchObject({ hidden: false, required: true, condition: undefined });
+  }
+});
+
 it('requires only the combined signature even when a historical layout hid signing or made it optional', () => {
   const base = defaultLayout();
   base.steps.find(step => step.slug === 'personal-details')!.hidden = true;
@@ -170,7 +182,8 @@ it('confirms a historical mark explicitly, retaining its date and the separate h
   let saved: Partial<WizardDraft> = { personalDetails: personal, ilrDetails: certification as WizardDraft['ilrDetails'] };
   api.fetch.mockImplementation(async () => ({ answers: null, draft: saved, meta: { updatedAt: 'saved' } }));
   api.save.mockImplementation(async (_kind, _id, _answers, draft) => { saved = draft; return { meta: { updatedAt: 'new-save' } }; });
-  const view = open(); await screen.findByRole('img', { name: 'Your signature' });
+  const view = open(); await waitFor(() => expect(latest.hydrated).toBe(true));
+  await screen.findByRole('img', { name: 'Your signature' });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm signature for this declaration' }));
   expect(latest.draft.personalDetails).toMatchObject({ ...personal, signatureDeclaration: { text: signatureDeclaration(), confirmedAt: expect.any(String) } });
   expect(latest.draft.ilrDetails).toMatchObject(certification);

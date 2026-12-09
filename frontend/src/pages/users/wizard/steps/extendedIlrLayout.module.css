@@ -1,0 +1,7 @@
+.form { width: 100%; max-width: 1100px; container: extended-ilr / inline-size; }
+.section { min-width: 0; margin-bottom: 18px; padding: 17px 20px 12px; border-color: #e9dff3; }
+.section > legend { padding-inline: 6px; font-size: 17px; line-height: 1.35; }
+@container extended-ilr (max-width: 549px) {
+  .section { padding: 14px 15px 10px; }
+  .section > legend { font-size: 16px; }
+}

@@ -63,6 +63,13 @@ class PrefillTests(SimpleTestCase):
         self.assertEqual(result['answers']['eligibility']['countryOfResidence'],'France')
         self.assertEqual(result['draft']['ilrDetails']['postcodePriorToEnrolment'],'75001')
 
+    def test_residency_status_uses_the_submitted_eligibility_answer(self):
+        row = {**ROW, 'id': 41, 'residency_status': 'Pre-settled Status'}
+        with patch.object(prefill, 'verified_application', return_value=row):
+            result = prefill.defaults(812)
+        self.assertEqual(result['answers']['eligibility']['residencyStatus'], 'Pre-settled Status')
+        self.assertNotIn('residencyStatus', result['draft'])
+
     def test_eligibility_title_is_not_prefilled_but_profile_title_is_preserved(self):
         row = {**ROW, 'id': 41, 'title': 'Dr', '_learner': {'Title': 'Ms'}}
         with patch.object(prefill, 'verified_application', return_value=row):
@@ -126,17 +133,19 @@ class PrefillTests(SimpleTestCase):
 
 
 class LinkedInvitationTests(SimpleTestCase):
-    def test_account_and_link_are_created_together_but_mail_waits_for_commit(self):
+    def test_link_is_created_without_an_account_and_delivery_waits_for_commit(self):
         callbacks=[]
         learners=MagicMock()
         learners.create.return_value=SimpleNamespace(pk=812)
         fake_transaction=SimpleNamespace(atomic=lambda **_:nullcontext(),on_commit=lambda action,**_:callbacks.append(action))
         with patch.object(invite,'has_account',return_value=False), patch.object(invite,'transaction',fake_transaction), \
              patch('learner_api.models.EnrolmentUser.all_learners',learners), \
-             patch('login.identity.ensure_account',return_value=(SimpleNamespace(subject_type='learner',subject_id=812),True)), \
+             patch('login.identity.ensure_account',return_value=(SimpleNamespace(subject_type='learner',subject_id=812),True)) as account, \
              patch.object(links,'add_link') as link, patch.object(links,'dispatch',return_value='invited') as deliver:
             self.assertEqual(invite.invite_applicant(ROW,application_id=41),'invitePending')
-            link.assert_called_once_with(41,812)
+            link.assert_called_once_with(41, None)
+            learners.create.assert_not_called()
+            account.assert_not_called()
             deliver.assert_not_called()
             self.assertEqual(len(callbacks),1)
             callbacks[0]()

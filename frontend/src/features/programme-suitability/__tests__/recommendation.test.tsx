@@ -14,7 +14,7 @@ const stateFor = (id: ProgrammeId): AssessmentState => {
   const other = configuration.programmes.find((p) => p.pathway === programme.pathway && p.id !== id)!;
   return { ...fresh(), pathway: programme.pathway, revision: 2, confirmedAt: '2026-10-31T12:00:00Z', completionStatus: 'SUBMITTED',
     selectedProgramme: id, programmeSelectionSource: 'SYSTEM_RECOMMENDATION',
-    allowedSelections: programme.level === 6 ? [id, other.id] : [id],
+    allowedSelections: [id, other.id],
     result: { ...result, outcome: `RECOMMENDED_${id}`, recommendedProgramme: id, scores: { [id]: 83.17, [other.id]: 52.96 } as typeof result.scores,
       strongestEvidence: [{ questionId: 'saved-question', title: 'Actual responsibilities', weight: 10, answered: true, points: { [id]: 10 },
         selectedAnswers: [{ id: 'saved-answer', text: 'I lead the strategic responsibilities recorded in my assessment.' }] }] } };
@@ -56,12 +56,12 @@ it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('shows the %s r
   expect(screen.getByText('Based on your answers and current job responsibilities.')).toBeInTheDocument();
 });
 
-it.each(['ME_L4', 'APM_L4'] as ProgrammeId[])('%s displays its higher-level alternative as a disabled option', async (id) => {
+it.each(['ME_L4', 'APM_L4'] as ProgrammeId[])('%s offers its higher-level alternative', async (id) => {
   const selected = vi.fn(); const state = stateFor(id);
   const high = configuration.programmes.find((p) => p.pathway === state.pathway && p.level === 6)!;
   render(<RecommendationResult mode="confirmation" state={state} onSelect={selected} />);
-  const button = screen.getByRole('button', { name: `${high.title} L6 — Not Available` });
-  expect(button).toBeDisabled(); await userEvent.click(button); expect(selected).not.toHaveBeenCalled();
+  const button = screen.getByRole('button', { name: `Choose ${high.title} L6` });
+  expect(button).toBeEnabled(); await userEvent.click(button); expect(selected).toHaveBeenCalledWith(high.id);
   expect(screen.queryByRole('button', { name: 'Request Admissions Review' })).not.toBeInTheDocument();
 });
 
@@ -119,6 +119,16 @@ it('reopens a confirmed alternative in read-only review without selection contro
   expect(screen.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Close assessment' })).toBeInTheDocument();
   expect(saveAssessment).not.toHaveBeenCalled();
+});
+
+it('keeps the confirmed alternative visible if the original recommendation later becomes unavailable', () => {
+  const state = confirmed({ ...stateFor('APM_L4'), selectedProgramme: 'PCP_L6',
+    alternativeSelectionReason: 'My role now focuses on project controls.', programmeSelectionSource: 'LEARNER_ALTERNATIVE' });
+  state.configuration = structuredClone(state.configuration!);
+  state.configuration.programmes.find((programme) => programme.id === 'APM_L4')!.catalogueAvailable = false;
+  render(<RecommendationResult state={state} />);
+  expect(screen.getByText('You chose Project Controls Professional Level 6 instead of Associate Project Manager Level 4.')).toBeInTheDocument();
+  expect(screen.getByText('My role now focuses on project controls.')).toBeInTheDocument();
 });
 
 it('submits a zero-evidence assessment, shows its concise result and continues without assigning a programme', async () => {

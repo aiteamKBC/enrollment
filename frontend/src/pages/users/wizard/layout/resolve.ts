@@ -54,12 +54,46 @@ const APPRENTICESHIP_ONLY_STEPS = new Set(['inclusion', 'contract-of-services'])
 const APPRENTICESHIP_ONLY_ITEMS = new Set(['block.inclusion', 'ild.niApplied', 'ild.healthConditions', 'ild.primaryHealth', 'ild.additionalSupport', 'ild.workingHours']);
 
 /**
+ * Required by validate_finalisation() and validate_ilr_additions() on the
+ * server, regardless of a published layout's optional flag. The grouped items
+ * own their conditional follow-up questions. This is deliberately narrower
+ * than all ILR fields: e.g. prior postcode and NI entry remain configurable.
+ */
+export const SYSTEM_REQUIRED_ILR_ITEMS = new Set([
+  'ild.record', 'ild.dob', 'ild.currentPostcode', 'ild.title',
+  'ild.yearsAtAddress', 'ild.telephone', 'ild.niApplied',
+  'ild.legalSex', 'ild.ethnicity', 'ild.disability',
+  'ild.healthConditions', 'ild.primaryHealth', 'ild.additionalSupport',
+  'ild.highestQualification', 'ild.employmentStatus',
+  'ild.fullTimeEducation', 'ild.workingHours', 'ild.stateBenefits',
+  'pd.signature',
+]);
+export const SYSTEM_OPTIONAL_ILR_ITEMS = new Set(['ild.pronouns']);
+/** The NI/application choice is rendered inside this otherwise configurable field. */
+export const SYSTEM_VISIBLE_ILR_ITEMS = new Set(['ild.ni']);
+/** Historical signature key now displays declaration wording; the actual signature is pd.signature. */
+export const SYSTEM_DISPLAY_ONLY_ILR_ITEMS = new Set(['ild.signature']);
+
+export function systemRequirement(item: LayoutItem): 'required' | 'optional' | null {
+  if (!item.builtin) return null;
+  if (SYSTEM_REQUIRED_ILR_ITEMS.has(item.key)) return 'required';
+  if (SYSTEM_OPTIONAL_ILR_ITEMS.has(item.key)) return 'optional';
+  return null;
+}
+
+/**
  * The layout as one learner walks it: a commercial learner skips the
  * apprenticeship-only parts (the Inclusion assessment). Applied to the layout
  * itself rather than to the step list, so every step index the wizard uses for
  * gating and validation still lines up.
  */
 export function layoutForLearner(layout: WizardLayout, commercial: boolean): WizardLayout {
+  const enforceIlrRequirements = (steps: LayoutStep[]) => steps.map(step => step.slug !== 'ilr-details' ? step : {
+    ...step,
+    items: step.items.map(item => (systemRequirement(item) === 'required' || SYSTEM_VISIBLE_ILR_ITEMS.has(item.key)) &&
+      !(commercial && (APPRENTICESHIP_ONLY_ITEMS.has(item.key) || item.key === 'ild.title' || item.key === 'ild.currentPostcode'))
+      ? { ...item, hidden: false, condition: undefined } : item),
+  });
   if (!commercial) {
     const steps = layout.steps.map(step => ({ ...step, items: step.items.map(item => ({ ...item })) }));
     const signature = steps.flatMap(step => step.items).find(item => item.builtin && item.key === 'pd.signature')
@@ -76,6 +110,8 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
       if (title) Object.assign(title, { hidden: false, required: true, condition: undefined });
       else ilr.items.splice(Math.max(0, ilr.items.findIndex(item => item.key === 'ild.record') + 1), 0,
         { key: 'ild.title', builtin: true, hidden: false, required: true });
+      const dob = ilr.items.find(item => item.builtin && item.key === 'ild.dob');
+      if (dob) Object.assign(dob, { hidden: false, required: true, condition: undefined });
       // Keep the editable residential postcode immediately after the learner
       // record block, even when an older published layout placed it elsewhere.
       const currentPostcode = ilr.items.find(item => item.builtin && item.key === 'ild.currentPostcode')
@@ -88,15 +124,18 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
       ilr.items.push({ ...declaration, hidden: false, required: false, condition: undefined });
       ilr.items.push({ ...signature, hidden: false, required: true, condition: undefined });
     }
-    return { ...layout, steps };
+    return { ...layout, steps: enforceIlrRequirements(steps) };
   }
   return {
     ...layout,
-    steps: layout.steps.map((s) => ({
+    steps: enforceIlrRequirements(layout.steps.map((s) => ({
       ...s,
       hidden: s.hidden || (s.builtin && APPRENTICESHIP_ONLY_STEPS.has(s.slug)),
-      items: s.items.map((it) => (it.builtin && (APPRENTICESHIP_ONLY_ITEMS.has(it.key) || it.key === 'ild.title' || it.key === 'ild.currentPostcode') ? { ...it, hidden: true } : it)),
-    })),
+      items: s.items.map((it) => it.builtin && it.key === 'ild.dob'
+        ? { ...it, hidden: false, required: true, condition: undefined }
+        : it.builtin && (APPRENTICESHIP_ONLY_ITEMS.has(it.key) || it.key === 'ild.title' || it.key === 'ild.currentPostcode')
+          ? { ...it, hidden: true } : it),
+    }))),
   };
 }
 
@@ -184,6 +223,9 @@ export function builtinDef(item: LayoutItem): BuiltinItemDef | undefined {
 
 /** Whether the item must be answered: the layout's say, else the registry default. */
 export function isRequired(item: LayoutItem): boolean {
+  if (item.builtin && SYSTEM_DISPLAY_ONLY_ILR_ITEMS.has(item.key)) return false;
+  const system = systemRequirement(item);
+  if (system) return system === 'required';
   if (isCustomItem(item)) return Boolean(item.required);
   const def = BUILTIN_ITEMS[item.key];
   if (!def || !def.requirable) return Boolean(def?.defaultRequired);

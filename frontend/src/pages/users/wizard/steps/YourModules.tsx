@@ -5,8 +5,12 @@ import { ModuleTimeline } from '@/features/programme-suitability/your-modules/Mo
 import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 import { useWizard } from '../WizardContext.helpers';
 import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
+import { useMissing } from '../stepErrors.helpers';
+import { FieldError } from '../stepErrors';
+import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 
 export default function YourModules() {
+  const compactLearnerHeader = useCompactLearnerStepHeader();
   const { userId, isCommercial, retryRadarImpact, suitability, draft, setSection, readOnly, saveIlr } = useWizard();
   const [state, setState] = useState<{ data?: YourModulesData; error?: string }>({});
   const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
@@ -16,6 +20,7 @@ export default function YourModules() {
   const [pendingSave, setPendingSave] = useState<string | null>(null);
   const [savingSelection, setSavingSelection] = useState(false);
   const [selectionSaveError, setSelectionSaveError] = useState('');
+  const missingSelection = useMissing('Choose and save the remaining modules and deliveries');
   useEffect(() => {
     if (!pendingSave || readOnly || JSON.stringify(draft?.yourModulesProposal) !== pendingSave) return;
     setPendingSave(null);
@@ -32,6 +37,10 @@ export default function YourModules() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [pendingSave, savingSelection, selectionSaveError]);
   const data = state.data;
+  useEffect(() => {
+    const ready = data?.status === 'ready';
+    if (draft.yourModulesReady !== ready) setSection('yourModulesReady', ready);
+  }, [data?.status, draft.yourModulesReady, setSection]);
   const context = data?.proposalContext;
   const submitted = Boolean(data?.submittedProposal);
   const selectionRequired = Boolean(context?.excludedModuleIds.length);
@@ -66,9 +75,9 @@ export default function YourModules() {
   }, [userId, isCommercial, retry]);
   const reload = () => { setRetry(value => value + 1); retryRadarImpact?.(); };
   const retryButton = <button type="button" className="mt-2 rounded-lg border border-purple-300 px-3 py-1 text-sm text-purple-900" onClick={reload}>Retry</button>;
-  if (state.error) return <section aria-label="Your Modules"><h2 className="text-xl font-semibold">Your Modules</h2><p role="alert" className="mt-3 text-red-700">{state.error}</p>{retryButton}</section>;
+  if (state.error) return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="alert" className="mt-3 text-red-700">{state.error}</p>{retryButton}</section>;
   if (!state.data) return <p role="status">Loading Your Modules…</p>;
-  if (data.status !== 'ready') return <section aria-label="Your Modules"><h2 className="text-xl font-semibold">Your Modules</h2><p role="status" className="mt-3">{data.message}</p>{retryButton}</section>;
+  if (data.status !== 'ready') return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="status" className="mt-3">{data.message}</p>{retryButton}</section>;
   const homeStart = new Map((data.offerings ?? []).filter(item => item.home).map(item => [item.moduleId, item.start]));
   const modules = data.modules.filter(module => !data.requiresModuleSelection || context?.screening[module.id] !== undefined)
     .sort((a, b) => (homeStart.get(a.id) ?? '9999-12-31').localeCompare(homeStart.get(b.id) ?? '9999-12-31') || a.name.localeCompare(b.name));
@@ -88,7 +97,7 @@ export default function YourModules() {
     setPendingSave(JSON.stringify(next));
   };
   return <section aria-label="Your Modules">
-    <h2 className="text-xl font-semibold text-purple-950">Your Modules</h2>
+    {!compactLearnerHeader && <h2 className="text-xl font-semibold text-purple-950">Your Modules</h2>}
     {(submitted || data.trainingPlanStatus) && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">{data.trainingPlanStatus === 'approved' ? 'Training Plan Approved' : 'Training Plan Under Review'}</h3><p>{data.trainingPlanStatus === 'approved' ? 'Your approved assignments are available in your Learner Profile Modules tab.' : 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'}</p>{submitted && <p className="mt-2 text-sm">Submitted proposal · Read-only historical snapshot</p>}</div>}
     <p className="mt-3 text-sm font-medium">{data.programmeName} · Cohort: {data.homeCohort?.name}</p>
     {!submitted && cohortReview?.status === 'pending' && !cohortReview.yourModulesReviewed && (
@@ -129,6 +138,7 @@ export default function YourModules() {
           </tr>)}</tbody>
         </table>
       </div>
+      <div tabIndex={missingSelection ? -1 : undefined} aria-invalid={missingSelection ? true : undefined} aria-describedby={missingSelection ? 'module-selection-error' : undefined} className={missingSelection ? 'rounded-xl border border-red-500 p-2' : undefined}>
       <ModuleTimeline data={data} modules={remaining} results={results}
         proposalMode={hasSelection} fixedModuleIds={new Set(context?.fixedModuleIds ?? [])}
         selectedDeliveryIds={new Set(chosen.map(item => item.deliveryId))}
@@ -139,6 +149,8 @@ export default function YourModules() {
           else if (choices.some(item => item.id === offering.id))
             update([...chosen, { moduleId: requiredModule(offering)!, deliveryId: offering.id }]);
         } : undefined} />
+      {missingSelection && <FieldError id="module-selection-error" message="Choose and save one delivery for each remaining module." />}
+      </div>
       {hasSelection && !submitted && <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4 text-sm">
         <strong>One delivery option per module</strong>
         <p>Select deliveries on the timeline in your preferred learning order. Select a checked delivery again to clear it. Other options for that module are locked while it is selected.</p>

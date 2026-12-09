@@ -55,6 +55,7 @@ class ProgrammeChangeTests(TestCase):
                           'yourModulesProposal': {'contextKey': 'old', 'complete': True, 'selections': [{'moduleId': 'old', 'deliveryId': 'old-delivery'}]},
                           'cvJob': {'experienceText': 'Keep CV evidence', 'hasFieldQualification': True, 'highestFieldQualification': 'Old programme field'},
                           'plr': {'uln': '1234567890', 'records': []}, 'policies': {'acknowledged': {'policy': True}},
+                          'completedContentSteps': {'introduction': True, 'programme-suitability': True, 'skills-radar': True, 'your-modules': True},
                           'personalDetails': {'firstName': 'Preserved'}, 'custom': {'unrelated': 'keep'}})
         WizardKsbAssessment.objects.create(learner_kind='apprenticeship', learner_id=self.source.pk, ksb_id='old-question', level='mastery', score=9, note='Original note', evidence_files=['original-file'])
         self.calendar = LearningCalendar.objects.create(learner_kind='apprenticeship', learner_id=self.source.pk, academic_fingerprint='old',
@@ -89,6 +90,7 @@ class ProgrammeChangeTests(TestCase):
         self.assertEqual(self.profile.learning_plan, [])
         self.assertEqual(self.draft.wizard_draft['skillsRadar']['assessments'], {})
         self.assertIsNone(self.draft.wizard_draft['yourModulesProposal'])
+        self.assertEqual(self.draft.wizard_draft['completedContentSteps'], {'introduction': True})
         self.assertEqual(self.draft.wizard_draft['personalDetails']['firstName'], 'Preserved')
         self.assertEqual(self.draft.wizard_draft['cvJob']['experienceText'], 'Keep CV evidence')
         self.assertEqual(self.draft.answers['understanding']['careerProgression'], '')
@@ -327,6 +329,10 @@ class ProgrammeChangeTests(TestCase):
         path = next(p for p in config['programmes'] if p['id'] == 'PCP_L6')['pathways'][0]
         with patch('programme_suitability.modules_service.published_modules', return_value=(91, config)):
             self.assertEqual(self.request(self.body('PCP_L6')).status_code, 200)
+            self.draft.refresh_from_db()
+            self.draft.wizard_draft['completedContentSteps'] = {
+                'introduction': True, 'skills-radar': True, 'your-modules': True}
+            self.draft.save(update_fields=['wizard_draft'])
             choices = service.module_choices('apprenticeship', self.source.pk)
             self.assertEqual(choices['configuration'], config)
             selection = {'programme': 'PCP_L6', 'pathway': path['id'], 'modulesByPathway': {path['id']: []}, 'configurationVersion': 91}
@@ -335,6 +341,8 @@ class ProgrammeChangeTests(TestCase):
             saved = service.module_choices('apprenticeship', self.source.pk, {**selection,
                 'expectedRevision': choices['selectionRevision'], 'programmeChangeRevision': choices['programmeChangeRevision']})
             self.assertEqual(saved['selection'], expected)
+            self.draft.refresh_from_db()
+            self.assertEqual(self.draft.wizard_draft['completedContentSteps'], {'introduction': True})
         self.source.refresh_from_db(); self.profile.refresh_from_db()
         self.assertIsNone(self.source.learning_plan); self.assertEqual(self.profile.learning_plan, [])
 

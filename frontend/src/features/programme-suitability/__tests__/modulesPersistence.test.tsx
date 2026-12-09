@@ -14,7 +14,7 @@ import { fresh, result, configuration } from './fixtures';
 import { missingForStep } from '@/pages/users/wizard/validation';
 import { resolveLayout, visibleSteps } from '@/pages/users/wizard/layout/resolve';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), olderPinnedLayout: false, catalogue: false }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), olderPinnedLayout: false, catalogue: false, pending: false }));
 vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: mocks.read, saveExtendedIlr: mocks.write, peekExtendedIlr: () => undefined }));
 vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: vi.fn(async () => ({ results: [] })), peekKsbProfile: () => undefined }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
@@ -28,7 +28,8 @@ vi.mock('../api', () => ({ request: async (url: string) => url.endsWith('/pathwa
   reasons: ['The updated pathway names are awaiting publication. Your saved choices are preserved.'],
 } : ({ review: false, modules: [], offeringCount: 0 }), getAssessment: async () => ({ ...fresh(), pathway: 'project-controls',
   result: { ...result, outcome: 'RECOMMENDED_PCP_L6', recommendedProgramme: 'PCP_L6' }, selectedProgramme: 'PCP_L6', completionStatus: 'SUBMITTED',
-  confirmedAt: '2026-11-01T12:00:00Z', selectionStatus: 'SELECTION_CONFIRMED', selectionConfirmedAt: '2026-11-01T12:01:00Z', programmeSource: mocks.catalogue ? 'catalogue' : 'legacy' }),
+  confirmedAt: '2026-11-01T12:00:00Z', selectionStatus: mocks.pending ? 'SUBMITTED_PENDING_CONFIRMATION' : 'SELECTION_CONFIRMED',
+  selectionConfirmedAt: mocks.pending ? null : '2026-11-01T12:01:00Z', programmeSource: mocks.catalogue ? 'catalogue' : 'legacy' }),
   peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }) }));
 
 const board = { user: { id: '41', name: 'Test Learner' }, contact: { email: 'learner@example.test', dob: '', phone: '' },
@@ -44,7 +45,7 @@ async function persist(_kind: string, _id: string, selection: ProgrammeModuleSel
 }
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; });
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.olderPinnedLayout = false; mocks.catalogue = false; revision = 0; serverSelection = undefined; publishedModules = modulesConfiguration;
+  vi.clearAllMocks(); mocks.olderPinnedLayout = false; mocks.catalogue = false; mocks.pending = false; revision = 0; serverSelection = undefined; publishedModules = modulesConfiguration;
   vi.mocked(getModules).mockImplementation(async () => ({ configuration: publishedModules, configurationVersion: 3, selectedProgramme: 'PCP_L6',
     savedSelection: serverSelection, selectionRevision: revision, selectionComplete: moduleSelectionComplete(publishedModules, serverSelection, 3) }));
   vi.mocked(saveModuleSelection).mockImplementation(persist);
@@ -55,6 +56,14 @@ beforeEach(() => {
   });
 });
 const page = () => <WizardProvider userId="41" board={board} isCommercial={false}><ProgrammeSuitabilityStep /></WizardProvider>;
+
+it('waits for a persisted programme confirmation before requesting modules', async () => {
+  mocks.pending = true;
+  render(page());
+  expect(await screen.findByRole('button', { name: 'Review and confirm programme' })).toBeInTheDocument();
+  expect(screen.getByText('Confirm your programme selection to load its modules.')).toBeInTheDocument();
+  expect(getModules).not.toHaveBeenCalled();
+});
 
 it('uses the assessment API when an older pinned wizard layout has no suitability metadata', async () => {
   mocks.olderPinnedLayout = true;

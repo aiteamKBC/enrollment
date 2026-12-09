@@ -2,7 +2,7 @@ import type { WizardDraft } from '../types';
 
 // These fields come from separate authoritative services and are never written
 // by saveIlr. Refreshing them must not turn an untouched wizard into a save.
-const derived = new Set(['programmeModules', 'programmeModulesCompletion', 'programmeSuitability', 'inclusion', 'contractOfServices', 'yourModulesProgrammeReviewRequired', 'wizardStepProgress']);
+const derived = new Set(['programmeModules', 'programmeModulesCompletion', 'programmeSuitability', 'inclusion', 'contractOfServices', 'yourModulesProgrammeReviewRequired', 'yourModulesReady', 'wizardStepProgress']);
 
 function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable);

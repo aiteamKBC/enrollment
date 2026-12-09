@@ -16,7 +16,9 @@ beforeEach(() => {
   const layout = defaultLayout();
   layout.steps = ['introduction', 'skills-radar', 'your-modules', 'inclusion'].map(slug => ({ ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [] }));
   layout.programmeSuitability = { ...layout.programmeSuitability, enabled: false };
-  state.wizard = { draft: { plr: {}, yourModulesSelectionRequired: true, yourModulesProposal: { complete: true } },
+  state.wizard = { draft: { plr: {}, skillsRadar: { assessments: {} },
+      completedContentSteps: { introduction: true, 'skills-radar': true, 'your-modules': true },
+      yourModulesReady: true, yourModulesSelectionRequired: true, yourModulesProposal: { complete: true } },
     hydrated: true, ready: true, layoutReady: true, layout, steps: visibleSteps(layout), saveIlr: vi.fn().mockResolvedValue(undefined), ilrSaving: false };
 });
 
@@ -31,8 +33,8 @@ it.each(['Back', 'Welcome'])('allows %s while the background module save is stil
   state.wizard.saveIlr.mockReturnValue(new Promise((_, failed) => { reject = failed; }));
   const navigate = page();
   fireEvent.click(action === 'Back' ? screen.getByRole('button', { name: action }) : screen.getByRole('tab', { name: action }));
-  expect(navigate).toHaveBeenCalledWith(action === 'Back' ? 1 : 0);
-  expect(state.wizard.saveIlr).toHaveBeenCalledWith({ skillsRadarCheckpoint: false });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(action === 'Back' ? 1 : 0));
+  expect(state.wizard.saveIlr).toHaveBeenCalledWith(expect.objectContaining({ skillsRadarCheckpoint: false }));
   await act(async () => reject(new Error('Temporary save failure')));
   expect(state.error).toHaveBeenCalledWith('Could not save your answers', 'Temporary save failure');
 });
@@ -64,11 +66,11 @@ it('does not bypass an incomplete delivery selection', () => {
   expect(state.wizard.saveIlr).not.toHaveBeenCalled();
 });
 
-it('preserves the required checkpoint when entering Skills Radar forwards', () => {
+it('preserves the required checkpoint when entering Skills Radar forwards', async () => {
   const navigate = page(0);
   fireEvent.click(screen.getByRole('tab', { name: 'Skills Radar' }));
-  expect(state.wizard.saveIlr).toHaveBeenCalledWith({ skillsRadarCheckpoint: true });
-  expect(navigate).toHaveBeenCalledWith(1);
+  expect(state.wizard.saveIlr).toHaveBeenCalledWith(expect.objectContaining({ skillsRadarCheckpoint: true }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(1));
 });
 
 it('compares persisted values rather than object references, key order or derived service state', () => {
@@ -104,7 +106,8 @@ function pathwayPage(complete = false) {
   }));
   layout.programmeSuitability = { ...layout.programmeSuitability, enabled: true };
   state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout), readOnly: false,
-    draft: { plr: {}, programmeSuitability: { status: 'SUBMITTED', selectionConfirmed: true, required: true },
+    draft: { plr: {}, skillsRadar: { assessments: {} }, completedContentSteps: { introduction: true },
+      programmeSuitability: { status: 'SUBMITTED', selectionConfirmed: true, required: true },
       programmeModulesCompletion: { required: true, complete } },
     suitability: { state: { selectedProgramme: 'PCP_L6', programmeSource: 'catalogue' }, selectionConfirmed: true },
     preparePathwayNavigation: vi.fn().mockResolvedValue(true),
@@ -115,7 +118,7 @@ function pathwayPage(complete = false) {
 it('Next saves the current pathway before the saved-choice completeness gate', async () => {
   const navigate = pathwayPage();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await waitFor(() => expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledExactlyOnceWith('skills-radar', expect.any(Function)));
+  await waitFor(() => expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledExactlyOnceWith('skills-radar'));
   expect(state.error).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled(); // Fresh page is loaded by the pathway save.
   expect(state.wizard.saveIlr).not.toHaveBeenCalled();
@@ -157,6 +160,6 @@ it('coalesces repeated Next clicks while saving a pathway', async () => {
 it('a changed pathway cannot jump past Skills Radar using the old completed answers', async () => {
   const navigate = pathwayPage(true);
   fireEvent.click(screen.getByRole('tab', { name: 'Your Modules' }));
-  await waitFor(() => expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledExactlyOnceWith('skills-radar', undefined));
+  await waitFor(() => expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledExactlyOnceWith('skills-radar'));
   expect(navigate).not.toHaveBeenCalled();
 });

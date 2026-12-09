@@ -2,7 +2,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { defaultLayout, visibleSteps } from '../layout/resolve';
-import { hasStepConfirmation } from '../progress';
 
 const state = vi.hoisted(() => ({ wizard: {} as any, error: vi.fn() }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => state.wizard }));
@@ -18,9 +17,12 @@ beforeEach(() => {
   }));
   layout.programmeSuitability = { ...layout.programmeSuitability, enabled: false };
   state.wizard = { layout, steps: visibleSteps(layout), ready: true, hydrated: true, layoutReady: true,
-    draft: { plr: {}, programmeChangeRevision: 1 }, saveIlr: vi.fn().mockResolvedValue(undefined),
-    confirmStep: vi.fn(async (slug: string) => { state.wizard.draft = { ...state.wizard.draft,
-      wizardStepProgress: { ...state.wizard.draft.wizardStepProgress, [slug]: { completedAt: '2026-12-05T12:00:00Z', programmeChangeRevision: 1 } } }; }) };
+    draft: { plr: {}, skillsRadar: { assessments: {} }, programmeChangeRevision: 1 },
+    setSection: vi.fn((key: string, value: unknown) => { state.wizard.draft = { ...state.wizard.draft, [key]: value }; }),
+    saveIlr: vi.fn(async (options: { completedStep?: string } = {}) => {
+      if (options.completedStep) state.wizard.draft = { ...state.wizard.draft,
+        completedContentSteps: { ...state.wizard.draft.completedContentSteps, [options.completedStep]: true } };
+    }) };
 });
 function Journey({ start = 0, mode = 'learner' as 'learner' | 'staff' }) {
   const [index, setIndex] = useState(start);
@@ -28,7 +30,7 @@ function Journey({ start = 0, mode = 'learner' as 'learner' | 'staff' }) {
 }
 const tab = (name: string) => within(screen.getByRole('tab', { name }));
 
-it('does not tick prefilled, informational, unopened or locked steps', () => {
+it('does not tick invalid or unopened content steps', () => {
   state.wizard.draft.plr = { loadError: 'PLR unavailable' };
   state.wizard.layout.steps[1].items = [{ key: 'block.plr', builtin: true }];
   render(<Journey />);
@@ -37,12 +39,16 @@ it('does not tick prefilled, informational, unopened or locked steps', () => {
   expect(screen.queryByText('Complete')).toBeNull();
 });
 
-it.each(['Next', 'Next step'])('only confirms the current step after %s saves, then retains it on Back and reload', async name => {
+it.each(['Next', 'Next step'])('records review after %s saves, then retains it on Back and reload', async name => {
   const page = render(<Journey />);
   let save!: () => void;
-  state.wizard.saveIlr.mockReturnValue(new Promise<void>(resolve => { save = resolve; }));
+  state.wizard.saveIlr.mockImplementationOnce(async (options: { completedStep?: string } = {}) => {
+    await new Promise<void>(resolve => { save = resolve; });
+    if (options.completedStep) state.wizard.draft = { ...state.wizard.draft,
+      completedContentSteps: { ...state.wizard.draft.completedContentSteps, [options.completedStep]: true } };
+  });
   fireEvent.click(screen.getByRole('button', { name }));
-  expect(state.wizard.confirmStep).not.toHaveBeenCalled();
+  expect(state.wizard.draft.completedContentSteps?.introduction).not.toBe(true);
   expect(tab('Welcome').queryByText('Complete')).toBeNull();
   await act(async () => save());
   expect(tab('Welcome').getByText('Complete')).toBeVisible();
@@ -52,16 +58,14 @@ it.each(['Next', 'Next step'])('only confirms the current step after %s saves, t
   await waitFor(() => expect(tab('Welcome').getByText('Complete')).toBeVisible());
   page.unmount(); render(<Journey />);
   expect(screen.getByText('1 of 4 steps complete')).toBeVisible();
-  expect(state.wizard.confirmStep).toHaveBeenCalledExactlyOnceWith('introduction');
+  expect(state.wizard.saveIlr).toHaveBeenCalledWith(expect.objectContaining({ completedStep: 'introduction' }));
 });
 
-it('does not confirm on tab clicks, Back, or merely visiting the final step', async () => {
+it('does not mark review on locked tab clicks or merely opening the wizard', async () => {
   render(<Journey />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Personal Learning Record' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   fireEvent.click(screen.getByRole('tab', { name: 'What Happens Now?' }));
   expect(screen.getByText('0 of 4 steps complete')).toBeVisible();
-  expect(state.wizard.confirmStep).not.toHaveBeenCalled();
+  expect(state.wizard.saveIlr).not.toHaveBeenCalledWith(expect.objectContaining({ completedStep: expect.any(String) }));
 });
 
 it('does not tick or advance if required inputs are incomplete', () => {
@@ -69,13 +73,12 @@ it('does not tick or advance if required inputs are incomplete', () => {
   state.wizard.draft.yourModulesProposal = { complete: false };
   render(<Journey start={2} />);
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-  expect(state.wizard.confirmStep).not.toHaveBeenCalled();
+  expect(state.wizard.saveIlr).not.toHaveBeenCalledWith(expect.objectContaining({ completedStep: 'your-modules' }));
   expect(tab('Your Modules').queryByText('Complete')).toBeNull();
 });
 
-it.each(['save', 'confirmation'])('a failed %s keeps the step incomplete and retryable', async failure => {
-  const request = failure === 'save' ? state.wizard.saveIlr : state.wizard.confirmStep;
-  request.mockRejectedValueOnce(new Error('Temporary failure'));
+it.each(['network error', 'validation error'])('a failed %s keeps the step incomplete and retryable', async failure => {
+  state.wizard.saveIlr.mockRejectedValueOnce(new Error(failure));
   render(<Journey />);
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(state.error).toHaveBeenCalled());
@@ -85,21 +88,16 @@ it.each(['save', 'confirmation'])('a failed %s keeps the step incomplete and ret
   await waitFor(() => expect(tab('Welcome').getByText('Complete')).toBeVisible());
 });
 
-it('requires a new review after a programme change and still validates saved receipts', () => {
-  const receipt = { completedAt: 'saved', programmeChangeRevision: 1 };
-  state.wizard.draft.wizardStepProgress = { introduction: receipt, 'your-modules': receipt };
-  state.wizard.draft.programmeChangeRevision = 2;
-  expect(hasStepConfirmation(state.wizard.draft, 'introduction')).toBe(true);
-  expect(hasStepConfirmation(state.wizard.draft, 'your-modules')).toBe(false);
-  state.wizard.draft.yourModulesSelectionRequired = true;
-  state.wizard.draft.yourModulesProposal = { complete: false };
+it('recalculates progress after programme-dependent review becomes outstanding', () => {
+  state.wizard.draft.completedContentSteps = { introduction: true, 'your-modules': true };
+  state.wizard.draft.yourModulesProgrammeReviewRequired = true;
   render(<Journey start={2} />);
   expect(screen.getByText('1 of 4 steps complete')).toBeVisible();
 });
 
-it('staff display the learner receipts but cannot create them with Next', async () => {
+it('staff can navigate but cannot create learner review markers with Next', async () => {
   render(<Journey mode="staff" />);
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  expect(state.wizard.confirmStep).not.toHaveBeenCalled();
+  expect(state.wizard.saveIlr).not.toHaveBeenCalledWith(expect.objectContaining({ completedStep: expect.any(String) }));
   expect(screen.getByText('0 of 4 steps complete')).toBeVisible();
 });

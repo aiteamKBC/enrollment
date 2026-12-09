@@ -4,8 +4,8 @@ import { StepHeading } from './fields';
 import { useText } from '../layout/textsContext';
 import { useShowStepErrors } from "../stepErrors.helpers";
 import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolmentPresentation';
-import { Check, FileText } from 'lucide-react';
 import styles from './policies.module.css';
+import { FieldError } from '../stepErrors';
 
 export default function Policies() {
   const { draft, setSection } = useWizard();
@@ -22,11 +22,7 @@ export default function Policies() {
 
   return (
     <div className={learner ? styles.policies : undefined}>
-      {learner ? <header className={styles.sectionHeader}>
-        <span className={styles.headingIcon} aria-hidden="true"><FileText size={27} strokeWidth={1.8} /></span>
-        <h2>{t('block.policies.title')}</h2>
-        <span className={styles.artwork} aria-hidden="true"><span className={styles.paper}><i /><i /><i /></span><span className={styles.paperCheck}><Check size={20} strokeWidth={3} /></span></span>
-      </header> : <StepHeading title={t('block.policies.title')} />}
+      <StepHeading title={t('block.policies.title')} />
 
       {/* Group A — KBC (with acknowledgement) */}
       <div className={learner ? styles.group : 'mb-6'}>
@@ -44,9 +40,10 @@ export default function Policies() {
                 <span className={learner ? styles.filename : 'break-all'}>{doc.label}</span>
               </a>
               <label className={learner ? styles.acknowledgement : 'flex items-center gap-1.5 text-[11px] text-foreground-600 cursor-pointer shrink-0'}>
-                <input type="checkbox" checked={!!acknowledged[doc.id]} onChange={() => toggle(doc.id)} aria-invalid={outstanding || undefined} className={learner ? styles.checkbox : 'accent-primary-500'} />
+                <input type="checkbox" checked={!!acknowledged[doc.id]} onChange={() => toggle(doc.id)} aria-invalid={outstanding || undefined} aria-describedby={outstanding ? `policy-${doc.id}-error` : undefined} className={learner ? styles.checkbox : 'accent-primary-500'} />
                 <span className={outstanding ? 'text-red-600' : undefined}>{t('block.policies.acknowledge')}</span>
               </label>
+              {outstanding && <div className="col-span-full"><FieldError id={`policy-${doc.id}-error`} message="Please acknowledge this document." /></div>}
             </div>
             );
           })}
