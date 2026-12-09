@@ -40,7 +40,9 @@ it('offers Type directly after the organisation name and saves the selected type
 
   const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
   const type = screen.getByRole('combobox', { name: /^Type/ });
-  const category = screen.getByRole('group', { name: /^Category/ });
+  const categoryTrigger = screen.getByText('--Select--', { selector: 'summary span' });
+  const categoryDropdown = categoryTrigger.closest('details');
+  expect(categoryDropdown).not.toHaveAttribute('open');
   const controls = Array.from(name.form?.elements ?? []);
   expect(controls[controls.indexOf(name) + 1]).toBe(type);
   const employerIdentifier = screen.getByRole('textbox', { name: /^EDRS\/ERN number/ });
@@ -48,6 +50,9 @@ it('offers Type directly after the organisation name and saves the selected type
   expect(controls[controls.indexOf(employerIdentifier) + 1]).toBe(reference);
   await within(type).findByRole('option', { name: 'Training Provider' });
   expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider']);
+  fireEvent.click(categoryTrigger);
+  expect(categoryDropdown).toHaveAttribute('open');
+  const category = screen.getByRole('group', { name: /^Category/ });
   const marketing = await within(category).findByRole('checkbox', { name: 'Marketing' });
   const projectManagement = within(category).getByRole('checkbox', { name: 'Project Management' });
   expect(Array.from(name.form?.elements ?? [])[controls.indexOf(type) + 1]).toBe(marketing);
@@ -64,6 +69,9 @@ it('offers Type directly after the organisation name and saves the selected type
   fireEvent.change(type, { target: { value: 'Training Provider' } });
   fireEvent.click(projectManagement);
   fireEvent.click(marketing);
+  expect(categoryTrigger).toHaveTextContent('Marketing, Project Management');
+  fireEvent.click(categoryTrigger);
+  expect(categoryDropdown).not.toHaveAttribute('open');
   fireEvent.change(reference, { target: { value: 'ORG-001' } });
   fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));

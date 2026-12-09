@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
+import { AppIcon } from '@/components/feature/AppIcon';
 import {
   createOrganisation,
   fetchEmployerOptions,
@@ -276,19 +277,31 @@ export function CreateOrganisationModal({
           : <label htmlFor={fieldId} className={labelClass}>{label}</label>}
         <div className="min-w-0">
           {isCategory ? (
-            <div role="group" aria-labelledby={fieldId} className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-2">
-              {list.map((choice) => (
-                <label key={choice} className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground-900">
-                  <input type="checkbox" name="categories" value={choice} checked={categories.includes(choice)}
-                    className="h-4 w-4 accent-primary-600"
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      setCategories((current) => list.filter((item) => item === choice ? checked : current.includes(item)));
-                    }} />
-                  {choice}
-                </label>
-              ))}
-            </div>
+            <details className="group min-w-0" onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}>
+              <summary tabIndex={0} aria-labelledby={`${fieldId} ${fieldId}-selection`}
+                className={`${inputClass} flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden`}>
+                <span id={`${fieldId}-selection`} className="min-w-0 break-words">
+                  {categories.length ? categories.join(', ') : '--Select--'}
+                </span>
+                <AppIcon className="ri-arrow-down-s-line shrink-0 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div role="group" aria-labelledby={fieldId}
+                className="mt-1 max-h-52 space-y-1 overflow-y-auto rounded-lg border border-foreground-200 bg-background-50 p-2">
+                {list.map((choice) => (
+                  <label key={choice} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground-900 hover:bg-background-100">
+                    <input type="checkbox" name="categories" value={choice} checked={categories.includes(choice)}
+                      className="h-4 w-4 shrink-0 accent-primary-600"
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        setCategories((current) => list.filter((item) => item === choice ? checked : current.includes(item)));
+                      }} />
+                    {choice}
+                  </label>
+                ))}
+              </div>
+            </details>
           ) : field.type === 'select' ? (
             <select
               id={fieldId}
