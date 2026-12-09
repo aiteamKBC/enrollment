@@ -162,6 +162,19 @@ def check_approval(before, after, approval):
     return diff
 
 
+def _same_module_keys(programme, before, after):
+    """Compare the module configuration this catalogue validation depends on."""
+    def definition(config):
+        return next((item for item in config.get('programmes', []) if item['id'] == programme), None)
+
+    if definition(before) == definition(after):
+        return True
+    try:
+        return allowed_keys(programme, before) == allowed_keys(programme, after)
+    except CatalogueError:
+        return False
+
+
 def integrate_layout(raw, previous, layout):
     if KEY not in raw and KEY not in (previous or {}):
         return
@@ -174,10 +187,29 @@ def integrate_layout(raw, previous, layout):
         raise CatalogueError('Invalid import confirmations.')
     from django.utils import timezone
     from programme_suitability.modules_configuration import defaults
+
+    previous_modules = (previous or {}).get('programmeModules') or defaults()
+    modules = layout.get('programmeModules') or defaults()
     result = {}
     for pid in PROGRAMMES:
-        value = validate(pid, incoming[pid], layout.get('programmeModules') or defaults(), old[pid])
-        check_approval(old[pid], value, approvals.get(pid))
+        candidate = incoming[pid]
+        # An unrelated wizard edit carries forward the published snapshot.
+        # Compare its content instead of trusting client-supplied version metadata.
+        if (previous and isinstance(candidate, dict) and candidate.get('programmeId') == pid
+                and candidate.get('records') == old[pid]['records']
+                and _same_module_keys(pid, previous_modules, modules)):
+            result[pid] = old[pid]
+            continue
+        try:
+            value = validate(pid, candidate, modules, old[pid])
+            check_approval(old[pid], value, approvals.get(pid))
+        except CatalogueError as exc:
+            label = pid.replace('_', ' ')
+            if exc.errors:
+                first = exc.errors[0]
+                code = f" ({first['code']})" if isinstance(first.get('code'), str) else ''
+                raise CatalogueError(f"Skills Radar {label}{code}. {first['message']}", exc.errors) from exc
+            raise CatalogueError(f"Skills Radar {label}. {exc}") from exc
         if value['version'] == old[pid]['version']:
             result[pid] = old[pid]
         else:
