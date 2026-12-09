@@ -30,8 +30,10 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
+    ORGANISATION_CATEGORY_CHOICES,
     DEFAULT_ORGANISATION_EDRS_ERN,
     LEVY_STATUS_CHOICES,
+    organisation_category,
     organisation_levy_status,
 )
 
@@ -1388,7 +1390,7 @@ def to_organisation_row(o, contact=None):
         "status": _s(o.status),
         "name": _s(o.name),
         "type": o.organisation_type,
-        "category": _s(o.category),
+        "category": organisation_category(_s(o.category)),
         "ukprn": _s(o.ukprn),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
@@ -1429,6 +1431,11 @@ def write_organisation_fields(payload, *, require_create=False):
         if key in payload:
             val = payload[key]
             fields[attr] = None if val is None else str(val).strip()
+    if fields.get("category"):
+        selected_categories = {value.strip() for value in organisation_category(fields["category"]).split(",")}
+        if not selected_categories.issubset(ORGANISATION_CATEGORY_CHOICES):
+            raise ValidationError("Select Marketing, Project Management, or both categories.")
+        fields["category"] = ", ".join(choice for choice in ORGANISATION_CATEGORY_CHOICES if choice in selected_categories)
     if "ukprn" in fields:
         ukprn = fields["ukprn"]
         if ukprn and not re.fullmatch(r"[0-9]{1,8}", ukprn):

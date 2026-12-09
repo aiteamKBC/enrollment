@@ -21,7 +21,7 @@ import { inputClass, btnPrimary, btnSecondary } from './ui';
 // picker reads, so an organisation created here is immediately selectable there.
 // ============================================================================
 
-type FieldType = 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'textarea';
+type FieldType = 'text' | 'email' | 'tel' | 'url' | 'number' | 'select' | 'checkbox-group' | 'textarea';
 
 interface FieldDef {
   name: keyof FormState;
@@ -46,6 +46,7 @@ interface FormState {
   status: string;
   name: string;
   type: string;
+  category: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -72,6 +73,7 @@ const SECTIONS: SectionDef[] = [
     fields: [
       { name: 'name', label: 'Name', type: 'text', required: true, placeholder: 'organisation name' },
       { name: 'type', label: 'Type', type: 'select', lookup: 'type', required: true },
+      { name: 'category', label: 'Category', type: 'checkbox-group', lookup: 'category' },
       { name: 'status', label: 'Status', type: 'select', lookup: 'status' },
       {
         name: 'edrsErnNumber',
@@ -118,7 +120,7 @@ const SECTIONS: SectionDef[] = [
 ];
 
 const EMPTY: FormState = {
-  status: '', name: '', type: '',
+  status: '', name: '', type: '', category: '',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: '', contactName: '', contactEmail: '',
   contactTelephone: '', contactRole: '', website: '', referenceNumber: '', ukprn: '',
@@ -250,6 +252,11 @@ export function CreateOrganisationModal({
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
     const original = initial[field.name];
     const digitLimit = field.name === 'edrsErnNumber' ? 9 : field.name === 'ukprn' ? 8 : undefined;
+    const fieldId = `co-${field.name}`;
+    const labelClass = 'text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug';
+    const label = <>{field.label}{field.required
+      ? <span className="text-red-500 ml-0.5">*</span>
+      : <span className="text-foreground-300 ml-1">(O)</span>}</>;
     return (
       <div
         key={field.name}
@@ -257,14 +264,30 @@ export function CreateOrganisationModal({
           index % 2 === 1 ? 'bg-background-100/40' : ''
         }`}
       >
-        <label htmlFor={`co-${field.name}`} className="text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug">
-          {field.label}
-          {field.required ? <span className="text-red-500 ml-0.5">*</span> : <span className="text-foreground-300 ml-1">(O)</span>}
-        </label>
+        {field.type === 'checkbox-group'
+          ? <span id={fieldId} className={labelClass}>{label}</span>
+          : <label htmlFor={fieldId} className={labelClass}>{label}</label>}
         <div className="min-w-0">
-          {field.type === 'select' ? (
+          {field.type === 'checkbox-group' ? (
+            <div role="group" aria-labelledby={fieldId} className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-2">
+              {list.map((choice) => {
+                const selected = value.split(',').map((item) => item.trim());
+                return (
+                  <label key={choice} className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground-900">
+                    <input type="checkbox" name={field.name} value={choice} checked={selected.includes(choice)}
+                      className="h-4 w-4 accent-primary-600"
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        set(field.name, list.filter((item) => item === choice ? checked : selected.includes(item)).join(', '));
+                      }} />
+                    {choice}
+                  </label>
+                );
+              })}
+            </div>
+          ) : field.type === 'select' ? (
             <select
-              id={`co-${field.name}`}
+              id={fieldId}
               name={field.name}
               required={field.required}
               value={value}
@@ -277,7 +300,7 @@ export function CreateOrganisationModal({
             </select>
           ) : (
             <input
-              id={`co-${field.name}`}
+              id={fieldId}
               name={field.name}
               type={field.type}
               inputMode={digitLimit ? 'numeric' : undefined}

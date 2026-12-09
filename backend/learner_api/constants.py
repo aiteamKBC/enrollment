@@ -171,8 +171,14 @@ ORGANISATION_STATUS_CHOICES = [
 ]
 
 ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider")
+ORGANISATION_CATEGORY_CHOICES = ("Marketing", "Project Management")
 DEFAULT_ORGANISATION_EDRS_ERN = "999999999"
 LEVY_STATUS_CHOICES = ("Levy", "Non levy")
+
+
+def organisation_category(value):
+    """Display historical Both selections as their two categories."""
+    return ", ".join(ORGANISATION_CATEGORY_CHOICES) if value == "Both" else value
 
 
 def organisation_levy_status(value):

@@ -5,7 +5,7 @@ from io import BytesIO
 
 from xlsxwriter import Workbook
 
-from .constants import organisation_levy_status
+from .constants import organisation_category, organisation_levy_status
 from .models import Organisation, OrganisationContact
 
 
@@ -14,6 +14,10 @@ EXPORT_FIELDS = (
     'address_1', 'address_2', 'city_town', 'county', 'country', 'website',
     'reference_number', 'levy_status', 'approx_no_of_employees',
 )
+EXPORT_FORMATTERS = {
+    'category': organisation_category,
+    'levy_status': organisation_levy_status,
+}
 
 
 def organisations_workbook(queryset):
@@ -41,7 +45,7 @@ def organisations_workbook(queryset):
 
         row_number = 0
         for organisation_id, *values in organisations:
-            values = [organisation_levy_status(value) if field == 'levy_status' else value
+            values = [EXPORT_FORMATTERS[field](value) if field in EXPORT_FORMATTERS else value
                       for field, value in zip(EXPORT_FIELDS, values)]
             for details in contacts.get(organisation_id, [empty_contact]):
                 row_number += 1

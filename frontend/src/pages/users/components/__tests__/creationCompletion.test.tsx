@@ -18,7 +18,10 @@ vi.mock('@/api/staffUsers', () => ({
 vi.mock('@/api/employers', () => ({
   createEmployer: mocks.createEmployer,
   createOrganisation: mocks.createOrganisation,
-  fetchEmployerOptions: async () => ({ type: ['Employer', 'Training Provider'], status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'] }),
+  fetchEmployerOptions: async () => ({
+    type: ['Employer', 'Training Provider'], category: ['Marketing', 'Project Management'],
+    status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'],
+  }),
   listEmployers: async () => ({ results: [] }),
   listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
 }));
@@ -37,6 +40,7 @@ it('offers Type directly after the organisation name and saves the selected type
 
   const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
   const type = screen.getByRole('combobox', { name: /^Type/ });
+  const category = screen.getByRole('group', { name: /^Category/ });
   const controls = Array.from(name.form?.elements ?? []);
   expect(controls[controls.indexOf(name) + 1]).toBe(type);
   const employerIdentifier = screen.getByRole('textbox', { name: /^EDRS\/ERN number/ });
@@ -44,6 +48,12 @@ it('offers Type directly after the organisation name and saves the selected type
   expect(controls[controls.indexOf(employerIdentifier) + 1]).toBe(reference);
   await within(type).findByRole('option', { name: 'Training Provider' });
   expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider']);
+  const marketing = await within(category).findByRole('checkbox', { name: 'Marketing' });
+  const projectManagement = within(category).getByRole('checkbox', { name: 'Project Management' });
+  expect(Array.from(name.form?.elements ?? [])[controls.indexOf(type) + 1]).toBe(marketing);
+  expect(within(category).getAllByRole('checkbox')).toHaveLength(2);
+  expect(marketing).not.toBeChecked();
+  expect(projectManagement).not.toBeChecked();
   expect(type).toBeRequired();
   for (const select of screen.getAllByRole<HTMLSelectElement>('combobox')) {
     expect(select).toHaveValue('');
@@ -52,11 +62,13 @@ it('offers Type directly after the organisation name and saves the selected type
 
   fireEvent.change(name, { target: { value: 'Example Training' } });
   fireEvent.change(type, { target: { value: 'Training Provider' } });
+  fireEvent.click(projectManagement);
+  fireEvent.click(marketing);
   fireEvent.change(reference, { target: { value: 'ORG-001' } });
   fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(mocks.createOrganisation).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', referenceNumber: 'ORG-001', contactRole: 'Director' }),
+    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', category: 'Marketing, Project Management', referenceNumber: 'ORG-001', contactRole: 'Director' }),
   ));
   expect(onSaved).toHaveBeenCalledOnce();
 });

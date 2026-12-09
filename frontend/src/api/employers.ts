@@ -73,6 +73,7 @@ export interface EmployerRow {
 export interface EmployerOptions {
   status: string[];
   type: string[];
+  category: string[];
   levyStatus: string[];
 }
 
