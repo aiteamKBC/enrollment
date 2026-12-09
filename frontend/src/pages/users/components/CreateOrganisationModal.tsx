@@ -169,7 +169,7 @@ export function CreateOrganisationModal({
   const [logoChange, setLogoChange] = useState<File | null>();
   const [logoPreview, setLogoPreview] = useState('');
   const [logoError, setLogoError] = useState('');
-  const isTrainingProvider = form.type === 'Training Provider';
+  const supportsUkprnAndLogo = ['Training Provider', 'Our Organisation'].includes(form.type);
   const logoSource = logoChange === undefined ? organisation?.logoImageUrl : logoPreview;
 
   // The option lists come from the same choices the API validates.
@@ -225,7 +225,7 @@ export function CreateOrganisationModal({
     }
     const payload: OrganisationInput = {};
     for (const field of FORM_FIELDS) {
-      if (field === 'ukprn' && !isTrainingProvider) continue;
+      if (field === 'ukprn' && !supportsUkprnAndLogo) continue;
       const value = form[field];
       // An older saved value can be invalid under current rules. Validate and
       // submit only the fields edited, so it cannot block unrelated changes.
@@ -244,7 +244,7 @@ export function CreateOrganisationModal({
       || categories.some((choice) => !initialCategories.includes(choice))) {
       payload.categories = categories;
     }
-    const logoChanged = isTrainingProvider && logoChange !== undefined;
+    const logoChanged = supportsUkprnAndLogo && logoChange !== undefined;
     if (organisation && !Object.keys(payload).length && !logoChanged) {
       onClose();
       return;
@@ -268,7 +268,7 @@ export function CreateOrganisationModal({
   /** One Aptem-style row: label on the left, control on the right. */
   const renderField = (field: FieldDef, index: number) => {
     const name = field.name;
-    if (name === 'ukprn' && !isTrainingProvider) return null;
+    if (name === 'ukprn' && !supportsUkprnAndLogo) return null;
     const isCategory = name === 'category';
     const value = isCategory ? '' : form[name];
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
@@ -374,7 +374,7 @@ export function CreateOrganisationModal({
             </header>
             <div className="divide-y divide-foreground-100">
               {section.fields.map(renderField)}
-              {section.title === 'Organisation' && isTrainingProvider && (
+              {section.title === 'Organisation' && supportsUkprnAndLogo && (
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5">
                   <span className="text-[12px] font-medium leading-snug text-foreground-600 sm:py-2">
                     Logo <span className="text-foreground-300">(O)</span>

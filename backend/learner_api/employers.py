@@ -22,7 +22,12 @@ or admin session. Legacy JSON writes use the ``X-Requested-With`` header and
 the SameSite=Lax session cookie. Organisation deletion requires an admin
 session and Django CSRF protection.
 """
-from django.db import DatabaseError, IntegrityError, transaction
+from hashlib import md5
+
+from django.db import DatabaseError, IntegrityError, connections, transaction
+from django.db.models import F
+from django.db.models.functions import MD5
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_http_methods
@@ -33,6 +38,8 @@ from .constants import (
     ORGANISATION_CATEGORY_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
+    ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO,
+    OUR_ORGANISATION,
     LEVY_STATUS_CHOICES,
 )
 from .mappers import (
@@ -43,7 +50,7 @@ from .mappers import (
     write_organisation_contact_fields,
     write_organisation_fields,
 )
-from login.permissions import staff_only
+from login.permissions import login_required, staff_only
 
 from .models import EnrolmentUser, Organisation, OrganisationContact
 from .organisation_contacts import (MANAGER, REPRESENTATIVE, lock_organisation,
@@ -57,12 +64,39 @@ from login.services import sync_account
 
 # The picker in the reference UI pages ten rows at a time.
 PAGE_SIZE = 10
+LAST_OUR_ORGANISATION = "At least one organisation must have the type Our Organisation. Set another organisation to this type first."
+
+
+def _our_organisations():
+    return Organisation.objects.filter(
+        organisation_type=OUR_ORGANISATION,
+        merged_into_organisation_id__isnull=True,
+    )
+
+
+def _lock_our_organisation_changes():
+    # Lock before reading or locking individual rows so concurrent requests
+    # cannot both remove one of the last two providers.
+    with connections["enrolment"].cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ["organisation-branding"])
+
+
+def _is_last_our_organisation(org):
+    return (
+        org.organisation_type == OUR_ORGANISATION
+        and org.merged_into_organisation_id is None
+        and not _our_organisations().exclude(pk=org.pk).exists()
+    )
+
+
+def _branding_provider():
+    return _our_organisations().order_by(F("our_organisation_since").asc(nulls_last=True), "pk")
 
 
 def _check_training_provider_fields(fields, current_type="Employer"):
-    if (fields.get("organisation_type", current_type) != "Training Provider"
+    if (fields.get("organisation_type", current_type) not in ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO
             and any(fields.get(field) is not None for field in ("ukprn", "logo"))):
-        raise ValidationError("Choose Training Provider to set a UKPRN or logo.")
+        raise ValidationError("Choose Training Provider or Our Organisation to set a UKPRN or logo.")
 
 
 def _resolve_groups(ids):
@@ -161,6 +195,9 @@ def organisations(request):
             return _error(str(exc), 400)
         try:
             with transaction.atomic(using="enrolment"):
+                if fields.get("organisation_type") == OUR_ORGANISATION:
+                    _lock_our_organisation_changes()
+                    fields["our_organisation_since"] = timezone.now()
                 org = Organisation.objects.create(**fields)
                 contact = None
                 if any(contact_fields.values()):
@@ -210,10 +247,20 @@ def organisation_detail(request, pk):
             return _error(str(exc), 400)
         try:
             with transaction.atomic(using="enrolment"):
+                if "organisation_type" in fields:
+                    _lock_our_organisation_changes()
                 org = Organisation.objects.select_for_update().get(pk=pk)
                 if org.merged_into_organisation_id is not None:
                     return _error("This organisation was merged. Edit its active target.", 409)
                 _check_training_provider_fields(fields, org.organisation_type)
+                next_type = fields.get("organisation_type", org.organisation_type)
+                if next_type != org.organisation_type:
+                    if _is_last_our_organisation(org):
+                        return _error(LAST_OUR_ORGANISATION, 409)
+                    if next_type == OUR_ORGANISATION:
+                        fields["our_organisation_since"] = timezone.now()
+                    elif org.organisation_type == OUR_ORGANISATION:
+                        fields["our_organisation_since"] = None
                 contacts = representative_contacts().filter(organisation_id=pk)
                 contact = contacts.filter(is_primary=True).select_for_update().first()
                 if contact_fields and contact:
@@ -253,7 +300,7 @@ def organisation_detail(request, pk):
 @staff_only()
 def organisation_logo(request, pk):
     try:
-        logo = Organisation.objects.filter(pk=pk, organisation_type="Training Provider").values_list("logo", flat=True).first()
+        logo = Organisation.objects.filter(pk=pk, organisation_type__in=ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO).values_list("logo", flat=True).first()
     except DatabaseError:
         return _error("Could not load the organisation logo. Try again.", 503)
     if logo is None:
@@ -262,6 +309,45 @@ def organisation_logo(request, pk):
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@require_GET
+@login_required
+def organisation_branding(request):
+    try:
+        provider = _branding_provider().annotate(logo_version=MD5("logo")).values_list(
+            "pk", "name", "logo_version",
+        ).first()
+    except DatabaseError:
+        return _error("Could not load organisation branding.", 503)
+    branding = None
+    if provider is not None:
+        pk, name, version = provider
+        if version:
+            branding = {
+                "name": name or "Our Organisation",
+                "logoUrl": reverse("organisation-branding-logo", kwargs={"pk": pk, "version": version}),
+            }
+    response = JsonResponse({"branding": branding})
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@require_GET
+@login_required
+def organisation_branding_logo(request, pk, version):
+    try:
+        provider = _branding_provider().values_list("pk", "logo").first()
+    except DatabaseError:
+        return _error("Could not load organisation branding.", 503)
+    if provider and provider[0] == pk and provider[1]:
+        logo = bytes(provider[1])
+        if md5(logo, usedforsecurity=False).hexdigest() == version:
+            response = HttpResponse(logo, content_type="image/webp")
+            response["Cache-Control"] = "private, max-age=31536000, immutable"
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+    return _error("Organisation logo not found.", 404)
 
 
 @require_GET
@@ -349,7 +435,10 @@ def delete_organisation(request, pk):
         return _error("Only a Super Admin can delete organisations.", 403)
     try:
         with transaction.atomic(using="enrolment"):
+            _lock_our_organisation_changes()
             org = Organisation.objects.select_for_update().get(pk=pk)
+            if _is_last_our_organisation(org):
+                return _error(LAST_OUR_ORGANISATION, 409)
             if org.merged_into_organisation_id or Organisation.objects.filter(merged_into_organisation_id=pk).exists():
                 return _error("This organisation is part of a merge history and cannot be deleted.", 409)
             if EnrolmentUser.all_learners.filter(organisation_id=pk).exists():
@@ -384,6 +473,7 @@ def merge_organisation(request, pk):
         return _error("An organisation cannot be merged into itself.", 400)
     try:
         with transaction.atomic(using="enrolment"):
+            _lock_our_organisation_changes()
             locked = {
                 org.pk: org for org in Organisation.objects.select_for_update()
                 .filter(pk__in=[pk, target_id]).order_by("pk")
@@ -393,6 +483,8 @@ def merge_organisation(request, pk):
                 return _error("Organisation not found.", 404)
             if source.merged_into_organisation_id or target.merged_into_organisation_id:
                 return _error("Both organisations must be active.", 409)
+            if _is_last_our_organisation(source):
+                return _error(LAST_OUR_ORGANISATION, 409)
             # Contact and learner changes are checked together at commit.
             contacts = OrganisationContact.objects.filter(organisation_id=pk)
             from enrolment_api.contracts.models import ManagerAssignment

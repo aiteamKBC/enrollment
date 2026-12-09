@@ -30,6 +30,7 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
+    ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO,
     ORGANISATION_CATEGORY_CHOICES,
     DEFAULT_ORGANISATION_EDRS_ERN,
     LEVY_STATUS_CHOICES,
@@ -1379,7 +1380,7 @@ def to_organisation_row(o, contact=None):
     """An organisation, shaped for the list table and the Employer Group picker."""
     has_logo = bool(vars(o).get("logo", getattr(o, "has_logo", False)))
     logo_image_url = ""
-    if has_logo and o.organisation_type == "Training Provider":
+    if has_logo and o.organisation_type in ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO:
         logo_image_url = reverse("organisation-logo", kwargs={"pk": o.pk})
     categories = organisation_categories(o.category)
     return {

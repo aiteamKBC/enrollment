@@ -1626,6 +1626,7 @@ class Organisation(models.Model):
 
     name = models.TextField(db_column="Name", null=True, blank=True)
     organisation_type = models.TextField(db_column="Type", default="Employer")
+    our_organisation_since = models.DateTimeField(db_column="Our_organisation_since", null=True)
     status = models.TextField(db_column="Status", null=True, blank=True)
     category = SafeJSONField(db_column="Category", default=list, blank=True)
     ukprn = models.CharField(db_column="UKPRN", max_length=8, null=True, blank=True)

@@ -12,6 +12,7 @@
 import type { InvitationOutcome } from '@/pages/users/types';
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 import { clearCachedResourcesContaining, createCachedResource } from './cachedRequest';
+import { refreshOrganisationBranding } from './organisationBranding';
 
 const ORGS = '/learner_api/organisations';
 const EMPLOYERS = '/learner_api/employers';
@@ -161,14 +162,17 @@ export async function exportOrganisations(filters: OrganisationFilters): Promise
   return response.blob();
 }
 
-export function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
-  return request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
+  const row = await request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
+  if (row.type === 'Our Organisation') refreshOrganisationBranding();
+  return row;
 }
 
 export async function updateOrganisation(id: string, patch: OrganisationInput): Promise<OrganisationRow> {
   const url = organisationPath(id);
   const row = await request<OrganisationRow>(url, { method: 'PATCH', body: JSON.stringify(patch) });
   clearCachedResourcesContaining(url);
+  if ('type' in patch || row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
 }
 
@@ -222,6 +226,7 @@ export async function deleteOrganisation(id: string): Promise<void> {
     headers: { 'X-CSRFToken': csrfToken },
   });
   clearCachedResourcesContaining(url);
+  refreshOrganisationBranding();
 }
 
 export function listOrganisationContacts(organisationId: string) {
