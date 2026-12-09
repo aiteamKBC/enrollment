@@ -56,6 +56,7 @@ urlpatterns = [
     path('organisations/export/', employers.export_organisations, name='organisations-export'),
     path('organisations/<int:pk>/', employers.organisation_detail, name='organisation-detail'),
     path('organisations/<int:pk>/profile/', employers.organisation_profile, name='organisation-profile'),
+    path('organisations/<int:pk>/logo/', employers.organisation_logo, name='organisation-logo'),
     path('organisations/<int:pk>/learners/', employers.organisation_learners, name='organisation-learners'),
     path('organisations/<int:pk>/delete/', employers.delete_organisation, name='organisation-delete'),
     path('organisations/<int:pk>/contacts/', employers.organisation_contacts, name='organisation-contacts'),

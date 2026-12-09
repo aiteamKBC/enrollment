@@ -58,6 +58,12 @@ from login.services import sync_account
 PAGE_SIZE = 10
 
 
+def _check_training_provider_fields(fields, current_type="Employer"):
+    if (fields.get("organisation_type", current_type) != "Training Provider"
+            and any(fields.get(field) is not None for field in ("ukprn", "logo"))):
+        raise ValidationError("Choose Training Provider to set a UKPRN or logo.")
+
+
 def _resolve_groups(ids):
     """{organisation id: current name} for the ids that actually exist.
 
@@ -149,6 +155,7 @@ def organisations(request):
             payload = _parse_body(request)
             fields = write_organisation_fields(payload, require_create=True)
             contact_fields = write_organisation_contact_fields(payload)
+            _check_training_provider_fields(fields)
         except ValidationError as exc:
             return _error(str(exc), 400)
         try:
@@ -205,6 +212,7 @@ def organisation_detail(request, pk):
                 org = Organisation.objects.select_for_update().get(pk=pk)
                 if org.merged_into_organisation_id is not None:
                     return _error("This organisation was merged. Edit its active target.", 409)
+                _check_training_provider_fields(fields, org.organisation_type)
                 contacts = representative_contacts().filter(organisation_id=pk)
                 contact = contacts.filter(is_primary=True).select_for_update().first()
                 if contact_fields and contact:
@@ -227,6 +235,8 @@ def organisation_detail(request, pk):
                 row = to_organisation_row(org, contact)
         except Organisation.DoesNotExist:
             return _error("Organisation not found.", 404)
+        except ValidationError as exc:
+            return _error(str(exc), 400)
         except ProfileEmailInUse as exc:
             return _error(str(exc), 409)
         except DatabaseError as exc:
@@ -236,6 +246,21 @@ def organisation_detail(request, pk):
         return JsonResponse(row)
 
     return _error("Method not allowed.", 405)
+
+
+@require_GET
+@staff_only()
+def organisation_logo(request, pk):
+    try:
+        logo = Organisation.objects.filter(pk=pk, organisation_type="Training Provider").values_list("logo", flat=True).first()
+    except DatabaseError:
+        return _error("Could not load the organisation logo. Try again.", 503)
+    if logo is None:
+        return _error("Organisation logo not found.", 404)
+    response = HttpResponse(bytes(logo), content_type="image/webp")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @require_GET

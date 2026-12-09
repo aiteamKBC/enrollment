@@ -13,9 +13,11 @@ import logging
 import re
 
 from django.db import DatabaseError
+from django.urls import reverse
 
 from .student_activity_access import student_activity_available
 from .aptem_status import programme_status
+from .organisation_logo import normalize_organisation_logo
 from .constants import (
     ACCESS_CHOICES,
     ACCESS_SUPER_ADMIN,
@@ -1336,6 +1338,7 @@ ORGANISATION_WRITABLE_FIELDS = {
     "name": "name",
     "type": "organisation_type",
     "category": "category",
+    "ukprn": "ukprn",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
     "postCode": "post_code",
@@ -1373,6 +1376,10 @@ def write_organisation_contact_fields(payload):
 
 def to_organisation_row(o, contact=None):
     """An organisation, shaped for the list table and the Employer Group picker."""
+    has_logo = bool(vars(o).get("logo", getattr(o, "has_logo", False)))
+    logo_image_url = ""
+    if has_logo and o.organisation_type == "Training Provider":
+        logo_image_url = reverse("organisation-logo", kwargs={"pk": o.pk})
     return {
         "id": str(o.id),
         "mergedIntoOrganisationId": str(o.merged_into_organisation_id) if o.merged_into_organisation_id else None,
@@ -1382,6 +1389,7 @@ def to_organisation_row(o, contact=None):
         "name": _s(o.name),
         "type": o.organisation_type,
         "category": _s(o.category),
+        "ukprn": _s(o.ukprn),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
         "postCode": _s(o.post_code),
@@ -1396,6 +1404,7 @@ def to_organisation_row(o, contact=None):
         "levyStatus": organisation_levy_status(o.levy_status),
         "approxNoOfEmployees": o.approx_no_of_employees,
         "logoUrl": _s(o.logo_url),
+        "logoImageUrl": logo_image_url,
     }
 
 
@@ -1420,6 +1429,16 @@ def write_organisation_fields(payload, *, require_create=False):
         if key in payload:
             val = payload[key]
             fields[attr] = None if val is None else str(val).strip()
+    if "ukprn" in fields:
+        ukprn = fields["ukprn"]
+        if ukprn and not re.fullmatch(r"[0-9]{1,8}", ukprn):
+            raise ValidationError("UKPRN must contain no more than 8 digits.")
+        fields["ukprn"] = ukprn or None
+    if "logoUpload" in payload:
+        try:
+            fields["logo"] = None if payload["logoUpload"] is None else normalize_organisation_logo(payload["logoUpload"])
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
     if "edrsErnNumber" in payload:
         employer_identifier = _s(payload.get("edrsErnNumber"))
         if employer_identifier and not re.fullmatch(r"[0-9]{9}", employer_identifier):

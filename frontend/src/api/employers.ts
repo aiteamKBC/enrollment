@@ -27,6 +27,7 @@ export interface OrganisationRow {
   name: string;
   type: string;
   category: string;
+  ukprn: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -44,6 +45,7 @@ export interface OrganisationRow {
   levyStatus: string;
   approxNoOfEmployees: number | null;
   logoUrl: string;
+  logoImageUrl: string;
 }
 
 export interface EmployerRow {
@@ -74,7 +76,7 @@ export interface EmployerOptions {
   levyStatus: string[];
 }
 
-export type OrganisationInput = Partial<Omit<OrganisationRow, 'id'>>;
+export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & { logoUpload?: string | null };
 export type EmployerInput = Partial<
   Omit<EmployerRow, 'id' | 'name' | 'employerGroupNames' | 'invitation'>
 >;

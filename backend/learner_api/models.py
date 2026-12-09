@@ -1595,6 +1595,18 @@ class UlnPrivacyReviewDetail(_ReviewDetail):
         return f"ULN privacy review {self.event_key}"
 
 
+class OrganisationManager(models.Manager):
+    def get_queryset(self):
+        # Directory and profile reads only need to know whether a logo exists.
+        return super().get_queryset().defer("logo").annotate(
+            has_logo=models.Case(
+                models.When(logo__isnull=False, then=models.Value(True)),
+                default=models.Value(False),
+                output_field=models.BooleanField(),
+            )
+        )
+
+
 class Organisation(models.Model):
     """Unmanaged mapping of enrolment."Organisations" — the employing companies.
 
@@ -1616,6 +1628,7 @@ class Organisation(models.Model):
     organisation_type = models.TextField(db_column="Type", default="Employer")
     status = models.TextField(db_column="Status", null=True, blank=True)
     category = models.TextField(db_column="Category", null=True, blank=True)
+    ukprn = models.CharField(db_column="UKPRN", max_length=8, null=True, blank=True)
 
     edrs_ern_number = models.TextField(db_column="EDRS_ERN_number", null=True, blank=True)
     apprenticeship_agreement_id = models.TextField(
@@ -1636,14 +1649,17 @@ class Organisation(models.Model):
         db_column="Approx_no_of_employees", null=True, blank=True
     )
     logo_url = models.TextField(db_column="Logo_url", null=True, blank=True)
+    logo = models.BinaryField(db_column="Logo", null=True, blank=True)
 
     created_at = models.DateTimeField(db_column="Created_at", auto_now_add=True)
     updated_at = models.DateTimeField(db_column="Updated_at", auto_now=True)
+    objects = OrganisationManager()
 
     class Meta:
         managed = False
         # Emitted by Django as "enrolment"."Organisations".
         db_table = 'enrolment"."Organisations'
+        base_manager_name = "objects"
 
     def __str__(self):
         return f"{self.name or 'Unnamed organisation'} [{self.status or 'no status'}]"

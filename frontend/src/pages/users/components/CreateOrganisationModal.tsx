@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   createOrganisation,
@@ -60,6 +60,7 @@ interface FormState {
   contactRole: string;
   website: string;
   referenceNumber: string;
+  ukprn: string;
   levyStatus: string;
   approxNoOfEmployees: string;
 }
@@ -80,6 +81,7 @@ const SECTIONS: SectionDef[] = [
       },
       { name: 'referenceNumber', label: 'Reference number', type: 'text' },
       { name: 'apprenticeshipAgreementId', label: 'Apprenticeship agreement id', type: 'text', hint: 'Official AgreemId default for this employer relationship: 1-7 alphanumeric characters.' },
+      { name: 'ukprn', label: 'UKPRN', type: 'text', hint: 'Up to 8 digits.' },
     ],
   },
   {
@@ -119,11 +121,22 @@ const EMPTY: FormState = {
   status: '', name: '', type: '',
   edrsErnNumber: '', apprenticeshipAgreementId: '', postCode: '', address1: '', address2: '',
   cityTown: '', county: '', country: '', contactName: '', contactEmail: '',
-  contactTelephone: '', contactRole: '', website: '', referenceNumber: '',
+  contactTelephone: '', contactRole: '', website: '', referenceNumber: '', ukprn: '',
   levyStatus: '', approxNoOfEmployees: '',
 };
 
 const FORM_FIELDS = Object.keys(EMPTY) as (keyof FormState)[];
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+function readLogo(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('The logo could not be read. Choose the file again.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export function CreateOrganisationModal({
   organisation,
@@ -146,6 +159,11 @@ export function CreateOrganisationModal({
   const [form, setForm] = useState(initial);
   const [options, setOptions] = useState<EmployerOptions | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [logoChange, setLogoChange] = useState<File | null>();
+  const [logoPreview, setLogoPreview] = useState('');
+  const [logoError, setLogoError] = useState('');
+  const isTrainingProvider = form.type === 'Training Provider';
+  const logoSource = logoChange === undefined ? organisation?.logoImageUrl : logoPreview;
 
   // The option lists come from the same choices the API validates.
   useEffect(() => {
@@ -156,7 +174,29 @@ export function CreateOrganisationModal({
     return () => { live = false; };
   }, []);
 
+  useEffect(() => {
+    const url = logoChange ? URL.createObjectURL(logoChange) : '';
+    setLogoPreview(url);
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [logoChange]);
+
   const set = (name: keyof FormState, value: string) => setForm((f) => ({ ...f, [name]: value }));
+
+  const chooseLogo = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (!LOGO_TYPES.includes(file.type)) {
+      setLogoError('Choose a PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setLogoError('The logo must be 2 MB or smaller.');
+      return;
+    }
+    setLogoError('');
+    setLogoChange(file);
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -167,6 +207,7 @@ export function CreateOrganisationModal({
     }
     const payload: OrganisationInput = {};
     for (const field of FORM_FIELDS) {
+      if (field === 'ukprn' && !isTrainingProvider) continue;
       const value = form[field];
       // An older saved value can be invalid under current rules. Validate and
       // submit only the fields edited, so it cannot block unrelated changes.
@@ -181,12 +222,14 @@ export function CreateOrganisationModal({
         payload[field] = value;
       }
     }
-    if (organisation && !Object.keys(payload).length) {
+    const logoChanged = isTrainingProvider && logoChange !== undefined;
+    if (organisation && !Object.keys(payload).length && !logoChanged) {
       onClose();
       return;
     }
     setSubmitting(true);
     try {
+      if (logoChanged) payload.logoUpload = logoChange ? await readLogo(logoChange) : null;
       const row = organisation
         ? await updateOrganisation(organisation.id, payload)
         : await createOrganisation(payload);
@@ -202,10 +245,11 @@ export function CreateOrganisationModal({
 
   /** One Aptem-style row: label on the left, control on the right. */
   const renderField = (field: FieldDef, index: number) => {
+    if (field.name === 'ukprn' && !isTrainingProvider) return null;
     const value = String(form[field.name] ?? '');
     const list = field.lookup ? options?.[field.lookup] ?? [] : field.options ?? [];
     const original = initial[field.name];
-    const isEmployerIdentifier = field.name === 'edrsErnNumber';
+    const digitLimit = field.name === 'edrsErnNumber' ? 9 : field.name === 'ukprn' ? 8 : undefined;
     return (
       <div
         key={field.name}
@@ -236,14 +280,14 @@ export function CreateOrganisationModal({
               id={`co-${field.name}`}
               name={field.name}
               type={field.type}
-              inputMode={isEmployerIdentifier ? 'numeric' : undefined}
-              maxLength={isEmployerIdentifier ? 9 : undefined}
-              pattern={isEmployerIdentifier ? '[0-9]{9}' : undefined}
+              inputMode={digitLimit ? 'numeric' : undefined}
+              maxLength={digitLimit}
+              pattern={field.name === 'ukprn' ? '[0-9]{1,8}' : digitLimit ? '[0-9]{9}' : undefined}
               value={value}
               placeholder={field.placeholder}
               onChange={(e) => {
                 const value = e.target.value;
-                set(field.name, isEmployerIdentifier ? value.replace(/[^0-9]/g, '').slice(0, 9) : value);
+                set(field.name, digitLimit ? value.replace(/[^0-9]/g, '').slice(0, digitLimit) : value);
               }}
               className={inputClass}
             />
@@ -278,6 +322,33 @@ export function CreateOrganisationModal({
             </header>
             <div className="divide-y divide-foreground-100">
               {section.fields.map(renderField)}
+              {section.title === 'Organisation' && isTrainingProvider && (
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5">
+                  <label htmlFor={`${formId}-logo`} className="text-[12px] font-medium text-foreground-600 sm:py-2">
+                    Logo <span className="text-foreground-300">(O)</span>
+                  </label>
+                  <div className="min-w-0 space-y-2">
+                    {logoSource && (
+                      <div className="flex aspect-[11/5] w-55 max-w-full items-center justify-center rounded-lg bg-[#3e194c] p-2">
+                        <img src={logoSource} alt="Organisation logo preview" className="max-h-full max-w-full object-contain" />
+                      </div>
+                    )}
+                    <input id={`${formId}-logo`} type="file" accept={LOGO_TYPES.join(',')} disabled={submitting}
+                      aria-describedby={`${formId}-logo-hint`} onChange={chooseLogo}
+                      className={`${inputClass} file:mr-3 file:rounded-md file:border-0 file:bg-primary-100 file:px-3 file:py-1 file:font-medium file:text-primary-800`} />
+                    <p id={`${formId}-logo-hint`} className="text-[11px] text-foreground-600">
+                      PNG, JPEG or WebP, up to 2 MB. A wide logo around 2.2:1 fits best.
+                    </p>
+                    {logoError && <p role="alert" className="text-xs text-red-700">{logoError}</p>}
+                    {logoSource && (
+                      <button type="button" className={btnSecondary} disabled={submitting}
+                        onClick={() => { setLogoChange(null); setLogoError(''); }}>
+                        Remove logo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         ))}
