@@ -13,7 +13,8 @@ from .ilr_finalisation import legacy_review_required, signed_snapshot, validate_
 
 
 PERSONAL = {
-    'title': 'Ms', 'currentPostcode': 'CT1 1AA',
+    'title': 'Ms', 'currentPostcode': 'CT1 1AA', 'country': 'United Kingdom',
+    'addressLine1': '1 High Street', 'addressLine3': 'Canterbury', 'phone': '07123456789',
     'signature': 'data:image/png;base64,TEST',
     'signatureDeclaration': {
         'text': 'I certify that the information contained on this form is correct\n'
@@ -22,10 +23,12 @@ PERSONAL = {
     },
 }
 DETAILS = {
+    'yearsAtAddress': 3, 'pronouns': 'she/her',
     'legalSex': 'Female', 'ethnicity': 'Irish', 'longTermDisability': False,
     'niNumber': 'AB 12 34 56 C', 'niApplied': None, 'workingHoursPerWeek': '37.5',
     'highestQualification': 'Full level 3', 'employmentStatus': 'In paid employment',
-    'employmentStartDate': '2024-01-15', 'fullTimeEducation': False,
+    'employmentStartDate': '2024-01-15', 'jobTitle': 'Marketing Assistant', 'selfEmployed': False,
+    'fullTimeEducation': False, 'stateBenefits': 'None',
 }
 SNAPSHOT = {'personalDetails': PERSONAL, 'ilrDetails': DETAILS,
             'finalisedAt': '2026-11-04T12:00:00Z', 'ilrCustom': {}}
@@ -33,7 +36,7 @@ SNAPSHOT = {'personalDetails': PERSONAL, 'ilrDetails': DETAILS,
 
 class FinalisationValidationTests(SimpleTestCase):
     def setUp(self):
-        self.learner = SimpleNamespace(title='Ms', current_postcode='CT1 1AA')
+        self.learner = SimpleNamespace(title='Ms', current_postcode='CT1 1AA', date_of_birth='1991-06-12')
 
     def check(self, draft):
         with patch('enrolment_api.ilr_finalisation.read_current', return_value=None), \
@@ -43,6 +46,59 @@ class FinalisationValidationTests(SimpleTestCase):
 
     def test_complete_and_explicitly_confirmed(self):
         self.check({'personalDetails': PERSONAL, 'ilrDetails': DETAILS})
+
+    def test_missing_date_of_birth_blocks_signing_until_entered(self):
+        self.learner.date_of_birth = ''
+        with self.assertRaisesMessage(ValueError, 'Date of birth'):
+            self.check({'personalDetails': PERSONAL, 'ilrDetails': DETAILS})
+        self.check({'personalDetails': {**PERSONAL, 'dob': '1991-06-12'}, 'ilrDetails': DETAILS})
+        with self.assertRaisesMessage(ValueError, 'valid date of birth'):
+            self.check({'personalDetails': {**PERSONAL, 'dob': '1991-02-30'}, 'ilrDetails': DETAILS})
+
+    def test_postcode_is_still_required_before_signing(self):
+        self.learner.current_postcode = ''
+        with self.assertRaisesMessage(ValueError, 'Current postcode'):
+            self.check({'personalDetails': {**PERSONAL, 'currentPostcode': ''}, 'ilrDetails': DETAILS})
+
+    def test_each_visible_ilr_answer_is_required_before_signing(self):
+        cases = [
+            ({'yearsAtAddress': None}, 'How long'),
+            ({'jobTitle': ''}, 'Job title'),
+            ({'selfEmployed': None}, 'self employed'),
+            ({'stateBenefits': ''}, 'State benefits'),
+            ({'fullTimeEducation': True, 'expectedLeavingDate': ''}, 'Expected leaving date'),
+            ({'stateBenefits': 'Universal Credit', 'benefitClaimBasis': ''}, 'Benefit claim basis'),
+            ({'employmentStatus': 'Not in paid employment, looking for work and available to start work',
+              'workingHoursPerWeek': '', 'lengthOfUnemployment': ''}, 'Length of unemployment'),
+            ({'employmentStatus': 'Not in paid employment, looking for work and available to start work',
+              'workingHoursPerWeek': '', 'lengthOfUnemployment': 'Learner has been unemployed for less than 6 months',
+              'volunteers': None}, 'Do you volunteer?'),
+            ({'longTermDisability': True, 'healthConditionCodes': ['93'],
+              'primaryHealthConditionCode': '93', 'additionalSupportDetails': ''}, 'Additional support details'),
+        ]
+        for changes, label in cases:
+            with self.subTest(label=label), self.assertRaisesMessage(ValueError, label):
+                self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, **changes}})
+
+    def test_residential_and_contact_answers_are_required(self):
+        for key, label in [('country', 'Country of residence'), ('addressLine1', 'Address line 1'),
+                           ('addressLine3', 'Address line 3'),
+                           ('phone', 'Telephone number')]:
+            with self.subTest(key=key), self.assertRaisesMessage(ValueError, label):
+                self.check({'personalDetails': {**PERSONAL, key: ''}, 'ilrDetails': DETAILS})
+
+    def test_optional_address_lines_do_not_block_finalisation(self):
+        self.check({'personalDetails': {**PERSONAL, 'addressLine2': '', 'addressLine4': ''}, 'ilrDetails': DETAILS})
+
+    def test_explicitly_cleared_town_blocks_even_if_old_record_had_one(self):
+        self.learner.address_line_3 = 'Canterbury'
+        with self.assertRaisesMessage(ValueError, 'Address line 3'):
+            self.check({'personalDetails': {**PERSONAL, 'addressLine3': ''}, 'ilrDetails': DETAILS})
+        without_draft_town = {key: value for key, value in PERSONAL.items() if key != 'addressLine3'}
+        self.check({'personalDetails': without_draft_town, 'ilrDetails': DETAILS})
+
+    def test_pronouns_remain_optional(self):
+        self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, 'pronouns': ''}})
 
     def test_missing_required_or_signature_does_not_finalise(self):
         with self.assertRaisesMessage(ValueError, 'Employment status'):
@@ -76,6 +132,14 @@ class FinalisationValidationTests(SimpleTestCase):
 
 
 class FinalisationEndpointTests(SimpleTestCase):
+    def setUp(self):
+        stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
+        stale_draft.start()
+        self.addCleanup(stale_draft.stop)
+        plr = patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []})
+        plr.start()
+        self.addCleanup(plr.stop)
+
     def request(self, draft, finalise=False):
         request = RequestFactory().put('/enrolment_api/extended-ilr/apprenticeship/41/',
                                        data=json.dumps({'draft': draft, **({'finalizeIlr': True} if finalise else {})}),
@@ -157,7 +221,7 @@ class FinalisationEndpointTests(SimpleTestCase):
     def test_signed_ilr_does_not_block_later_extended_ilr_answers(self):
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic Learner')
-        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner')
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner', programme_status='Onboarding')
         row = MagicMock()
         previous = SimpleNamespace(wizard_draft={'personalDetails': {'staff': 'retained'}})
         request = self.request({'personalDetails': PERSONAL, 'ilrDetails': DETAILS, 'policies': {'acknowledged': {}}})

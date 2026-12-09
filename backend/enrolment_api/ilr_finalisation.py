@@ -3,6 +3,7 @@ from django.db import DatabaseError, connections
 
 from .models import ExtendedIlr, WizardIlrLearnerDetails, WizardPersonalDetails
 from .ilr_health import validate_ilr_additions
+from .learner_profile_fields import valid_date_of_birth
 from .wizard_layout import read_current
 
 SCOPE = 'apprenticeship'
@@ -69,20 +70,51 @@ def validate_finalisation(draft, learner):
         raise ValueError('Complete the ILR before signing and continuing.')
     validate_ilr_additions(details, finalise=True)
     required = {
+        'Date of birth': personal.get('dob') or learner.date_of_birth,
         'Title': personal.get('title') or learner.title,
         'Current postcode': personal.get('currentPostcode') or learner.current_postcode,
+        'Country of residence': personal.get('country') or getattr(learner, 'country', ''),
+        'Address line 1': personal.get('addressLine1') if 'addressLine1' in personal else getattr(learner, 'address_line_1', ''),
+        'Address line 3': personal.get('addressLine3') if 'addressLine3' in personal else getattr(learner, 'address_line_3', ''),
+        'Telephone number': personal.get('phone') or getattr(learner, 'phone_number', ''),
         'Legal sex': details.get('legalSex'),
         'Ethnicity': details.get('ethnicity'),
         'Highest qualification': details.get('highestQualification'),
         'Employment status': details.get('employmentStatus'),
+        'State benefits': details.get('stateBenefits'),
     }
     missing = [name for name, value in required.items() if not str(value or '').strip()]
+    if required['Date of birth'] and not valid_date_of_birth(str(required['Date of birth'])):
+        raise ValueError('Enter a valid date of birth in the past.')
     if not isinstance(details.get('longTermDisability'), bool):
         missing.append('Long-term disability')
     if not isinstance(details.get('fullTimeEducation'), bool):
         missing.append('Full-time education or training')
-    if details.get('employmentStatus') == 'In paid employment' and not details.get('employmentStartDate'):
-        missing.append('Start date with employer')
+    if details.get('yearsAtAddress') is None and details.get('sinceBirth') is not True:
+        missing.append('How long have you been at this address (years)?')
+    if details.get('employmentStatus') == 'In paid employment':
+        if not details.get('employmentStartDate'):
+            missing.append('Start date with employer')
+        if not str(details.get('jobTitle') or '').strip():
+            missing.append('Job title')
+        if not isinstance(details.get('selfEmployed'), bool):
+            missing.append('Are you self employed?')
+    if details.get('fullTimeEducation') is True and not details.get('expectedLeavingDate'):
+        missing.append('Expected leaving date')
+    if details.get('employmentStatus') in {
+        'Not in paid employment, looking for work and available to start work',
+        'Not in paid employment, not looking for work and/or not available to start work',
+    }:
+        if not details.get('lengthOfUnemployment'):
+            missing.append('Length of unemployment')
+        if not isinstance(details.get('volunteers'), bool):
+            missing.append('Do you volunteer?')
+    if details.get('stateBenefits') and details['stateBenefits'] != 'None' and not details.get('benefitClaimBasis'):
+        missing.append('Benefit claim basis')
+    if details.get('longTermDisability') is True and any(
+        code in {'93', '94', '95', '96', '97'} for code in details.get('healthConditionCodes') or []
+    ) and not str(details.get('additionalSupportDetails') or '').strip():
+        missing.append('Additional support details')
     if missing:
         raise ValueError('Complete these ILR fields before signing: ' + ', '.join(missing) + '.')
 

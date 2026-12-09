@@ -1,12 +1,10 @@
 import { EMAIL_RE, PHONE_RE, digitsOf, formatError } from './fields.helpers';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { FieldRow, inputClass } from '../../components/ui';
 import { SignaturePad } from './SignaturePad';
 import { FieldError, invalidClass } from '../stepErrors';
 import { missingMessage, useMissing } from "../stepErrors.helpers";
-import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
-import { StepArtwork } from '@/features/learner-enrolment/LearnerStepContent';
-import learnerStyles from '@/features/learner-enrolment/learnerSteps.module.css';
+import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 import { DatePickerField } from '@/components/feature/DatePickerField';
 
 
@@ -21,6 +19,7 @@ export function LabeledInput({
   readOnly,
   missingKey,
   maxLength,
+  layout,
 }: {
   label: string;
   type?: string;
@@ -34,10 +33,12 @@ export function LabeledInput({
   /** This field's label in the step's validation list: red once Next is pressed while it is outstanding. */
   missingKey?: string;
   maxLength?: number;
+  layout?: 'standard' | 'short' | 'wide' | 'long';
 }) {
   // Complain only after the learner has left the field, so an address isn't
   // marked invalid while it is still being typed — or once they press Next.
   const [touched, setTouched] = useState(false);
+  const errorId = useId();
   const missing = useMissing(missingKey);
   // A derived value is never the learner's mistake to fix, so it is never flagged.
   const error = readOnly
@@ -45,11 +46,12 @@ export function LabeledInput({
     : ((touched || missing) && formatError(type, value)) || (missing ? missingMessage(missing, missingKey!, label, 'enter') : '');
 
   return (
-    <FieldRow label={label} required={required}>
+    <FieldRow label={label} required={required} layout={layout}>
       {type === 'date' ? (
         <DatePickerField label={label} hideLabel value={value} onChange={onChange} required={required} disabled={readOnly} error={error} />
       ) : <input
         type={type}
+        aria-label={label}
         value={value}
         readOnly={readOnly}
         // readOnly alone still leaves number inputs stepper-adjustable and the
@@ -62,13 +64,14 @@ export function LabeledInput({
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => setTouched(true)}
         aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         // `!` so the grey wins over inputClass's own white background — without
         // it a prefilled, read-only value looked exactly like an empty field
         // waiting to be typed into. No focus highlight either, since there is
         // nothing to type; the text can still be selected and copied.
         className={`${inputClass}${error ? invalidClass : ''}${readOnly ? ' !bg-background-200 !border-foreground-200 !text-foreground-600 cursor-default focus:!border-foreground-200 focus:!ring-0' : ''}`}
       />}
-      {error && type !== 'date' && <FieldError message={error} />}
+      {error && type !== 'date' && <FieldError id={errorId} message={error} />}
       {helper && !error && <p className="text-[11px] text-foreground-400 mt-1">{helper}</p>}
     </FieldRow>
   );
@@ -83,6 +86,8 @@ export function LabeledSelect({
   placeholder = 'Select…',
   missingKey,
   ariaLabel,
+  displayOption,
+  layout,
 }: {
   label: string;
   value: string;
@@ -92,23 +97,28 @@ export function LabeledSelect({
   placeholder?: string;
   missingKey?: string;
   ariaLabel?: string;
+  /** Render a friendly option without changing the stored value. */
+  displayOption?: (value: string) => string;
+  layout?: 'standard' | 'short' | 'wide' | 'long';
 }) {
+  const errorId = useId();
   const missing = useMissing(missingKey);
   return (
-    <FieldRow label={label} required={required}>
+    <FieldRow label={label} required={required} layout={layout}>
       <select
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={missing ? true : undefined}
+        aria-describedby={missing ? errorId : undefined}
         className={`${inputClass} cursor-pointer${missing ? invalidClass : ''}`}
       >
         <option value="">{placeholder}</option>
         {options.map((o) => (
-          <option key={o} value={o}>{o}</option>
+          <option key={o} value={o}>{displayOption ? displayOption(o) : o}</option>
         ))}
       </select>
-      {missing && <FieldError message={missingMessage(missing, missingKey!, label, 'select')} />}
+      {missing && <FieldError id={errorId} message={missingMessage(missing, missingKey!, label, 'select')} />}
     </FieldRow>
   );
 }
@@ -122,6 +132,7 @@ export function LabeledTextarea({
   missingKey,
   helper,
   maxLength,
+  layout,
 }: {
   label: string;
   value: string;
@@ -131,19 +142,23 @@ export function LabeledTextarea({
   missingKey?: string;
   helper?: ReactNode;
   maxLength?: number;
+  layout?: 'standard' | 'short' | 'wide' | 'long';
 }) {
+  const errorId = useId();
   const missing = useMissing(missingKey);
   return (
-    <FieldRow label={label} required={required}>
+    <FieldRow label={label} required={required} layout={layout}>
       <textarea
+        aria-label={label}
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         maxLength={maxLength}
         aria-invalid={missing ? true : undefined}
+        aria-describedby={missing ? errorId : undefined}
         className={`${inputClass}${missing ? invalidClass : ''}`}
       />
-      {missing && <FieldError message={missingMessage(missing, missingKey!, label, 'enter')} />}
+      {missing && <FieldError id={errorId} message={missingMessage(missing, missingKey!, label, 'enter')} />}
       {helper && !missing && <p className="text-[11px] text-foreground-400 mt-1">{helper}</p>}
     </FieldRow>
   );
@@ -267,11 +282,8 @@ export function SignatureField({
 }
 
 export function StepHeading({ title, subtitle }: { title: string; subtitle?: string }) {
-  const step = useLearnerStepPresentation();
-  if (step) return <div className={learnerStyles.stepIntro}>
-    <StepArtwork slug={step} />
-    <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-  </div>;
+  const compactLearnerHeader = useCompactLearnerStepHeader();
+  if (compactLearnerHeader) return null;
   return (
     <div className="mb-5">
       <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground-900 sm:text-[20px]">{title}</h2>

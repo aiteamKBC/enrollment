@@ -35,7 +35,8 @@ vi.mock('@/api/wizardLayout', () => ({
 import { ToastProvider } from '@/hooks/useToast';
 import { WizardProvider } from '../WizardContext';
 import { WizardShell } from '../WizardShell';
-import { DEFAULT_LAYOUT, defaultLayout, layoutForLearner, missingForLayoutStep, resolveLayout, visibleSteps } from '../layout/resolve';
+import { DEFAULT_LAYOUT, defaultLayout, isRequired, layoutForLearner, missingForLayoutStep, resolveLayout,
+  SYSTEM_OPTIONAL_ILR_ITEMS, SYSTEM_REQUIRED_ILR_ITEMS, visibleSteps } from '../layout/resolve';
 import { missingForStep } from '../validation';
 import { WIZARD_STEPS, type EnrolmentBoard, type WizardDraft } from '../../types';
 import type { LayoutItem, WizardLayout } from '../layout/types';
@@ -90,6 +91,18 @@ beforeEach(() => {
 });
 
 describe('resolving a layout', () => {
+  it('keeps the address requirement inside the existing published ILR record block', () => {
+    const published = defaultLayout();
+    const resolved = layoutForLearner(resolveLayout(published), false);
+    const ilr = resolved.steps.find((step) => step.slug === 'ilr-details')!;
+    const draft = draftWith({ personalDetails: { ...COMPLETE_PD, country: 'United Kingdom', addressLine1: '1 High Street',
+      addressLine2: '', addressLine3: '', addressLine4: '' } as WizardDraft['personalDetails'] });
+    const missing = missingForLayoutStep(ilr, draft, resolved);
+    expect(missing).toContain('Address line 3');
+    expect(missing).not.toContain('Address line 2');
+    expect(missing).not.toContain('Address line 4');
+  });
+
   it('is the standard wizard when nothing is published', () => {
     expect(visibleSteps(layoutForLearner(resolveLayout(null), false)).map((s) => s.slug)).toEqual(
       WIZARD_STEPS.filter(step => step.slug !== 'contract-of-services').map((s) => s.slug));
@@ -141,12 +154,47 @@ describe('validation against a layout', () => {
     expect(missingForLayoutStep(step(layout), badEmail, layout)[0]).toMatch(/^Email — /);
   });
 
-  it('requires an optional built-in question once it is made mandatory', () => {
-    const layout = defaultLayout();
-    const ild = layout.steps.find((s) => s.slug === 'ilr-details')!;
-    ild.items = ild.items.map((i) => (i.key === 'ild.pronouns' ? { ...i, required: true } : i));
+  it('keeps pronouns optional for learners even on a published layout that requires them', () => {
+    const published = defaultLayout();
+    const ilr = published.steps.find(step => step.slug === 'ilr-details')!;
+    ilr.items = ilr.items.map(item => item.key === 'ild.pronouns' ? { ...item, required: true } : item);
+    const learnerLayout = layoutForLearner(published, false);
+    const learnerIlr = learnerLayout.steps.find(step => step.slug === 'ilr-details')!;
     const draft = { ...draftWith({}), ilrDetails: { pronouns: '' } } as unknown as WizardDraft;
-    expect(missingForLayoutStep(ild, draft, layout)).toContain('What pronouns do you use?');
+    expect(missingForLayoutStep(learnerIlr, draft, learnerLayout)).not.toContain('What pronouns do you use?');
+    expect(ilr.items.find(item => item.key === 'ild.pronouns')?.required).toBe(true);
+    expect(isRequired(learnerIlr.items.find(item => item.key === 'ild.pronouns')!)).toBe(false);
+  });
+
+  it('keeps only the enumerated compliance questions mandatory in old optional publications', () => {
+    const published = defaultLayout();
+    const ilr = published.steps.find(step => step.slug === 'ilr-details')!;
+    ilr.items = ilr.items.map(item => SYSTEM_REQUIRED_ILR_ITEMS.has(item.key)
+      ? { ...item, required: false, hidden: true } : item);
+    const learner = layoutForLearner(resolveLayout(published), false);
+    const items = learner.steps.find(step => step.slug === 'ilr-details')!.items;
+    for (const key of SYSTEM_REQUIRED_ILR_ITEMS) {
+      const item = items.find(candidate => candidate.key === key)!;
+      expect(item, key).toBeDefined();
+      expect(item.hidden, key).toBe(false);
+      expect(isRequired(item), key).toBe(true);
+    }
+    expect(SYSTEM_OPTIONAL_ILR_ITEMS).toEqual(new Set(['ild.pronouns']));
+    expect(published.steps.find(step => step.slug === 'ilr-details')!.items.find(item => item.key === 'ild.ethnicity')?.required).toBe(false);
+  });
+
+  it('follows published optional and mandatory choices for other ILR questions', () => {
+    const published = defaultLayout();
+    const ilr = published.steps.find(step => step.slug === 'ilr-details')!;
+    const draft = { ...draftWith({}), ilrDetails: { postcodePriorToEnrolment: '', niNumber: '', niApplied: true } } as unknown as WizardDraft;
+    for (const required of [false, true]) {
+      ilr.items = ilr.items.map(item => ['ild.postcodePrior', 'ild.ni'].includes(item.key) ? { ...item, required } : item);
+      const learner = layoutForLearner(resolveLayout(published), true);
+      const learnerIlr = learner.steps.find(step => step.slug === 'ilr-details')!;
+      const missing = missingForLayoutStep(learnerIlr, draft, learner);
+      expect(missing.includes('National Insurance number')).toBe(required);
+      expect(missing.includes('Postcode prior to enrolment')).toBe(required);
+    }
   });
 
   it('asks a follow-up only for the answer it belongs to', () => {

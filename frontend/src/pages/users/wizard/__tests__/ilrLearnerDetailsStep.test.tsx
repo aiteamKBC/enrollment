@@ -11,9 +11,7 @@ import { WIZARD_STEPS } from '../../types';
 import { missingForStep } from '../validation';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
-
-// The existing ILR component distinguishes learner and staff identity.
-vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'learner' } } }) }));
+import { StepErrorsContext } from '../stepErrors.helpers';
 
 const RECORD = {
   familyName: 'Learner', givenNames: 'Test', dateOfBirth: '1991-06-12', currentPostcode: 'BR8 7EU',
@@ -22,22 +20,27 @@ const RECORD = {
 };
 const fetchIlrLearnerRecord = vi.fn();
 vi.mock('@/api/ilrLearnerRecord', () => ({ fetchIlrLearnerRecord: (...a: unknown[]) => fetchIlrLearnerRecord(...a) }));
+const authState = vi.hoisted(() => ({ role: 'learner', isAdmin: false }));
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: authState.role } }, isAdmin: authState.isAdmin }) }));
 
 const BLANK: Details = {
   yearsAtAddress: null, sinceBirth: null, postcodePriorToEnrolment: '', niNumber: '', niApplied: null,
   legalSex: '', pronouns: '', ethnicity: '', longTermDisability: null, highestQualification: '',
-  employmentStatus: '', fullTimeEducation: null, stateBenefits: 'None', signature: null, signatureDate: '',
+  employmentStatus: '', fullTimeEducation: null, stateBenefits: '', signature: null, signatureDate: '',
 };
 /** Every required answer the learner gives, except the signature. */
 const ANSWERED: Details = {
-  ...BLANK, postcodePriorToEnrolment: 'BR8 7EU', niNumber: 'AB 12 34 56 C', legalSex: 'Female', ethnicity: 'Irish',
+  ...BLANK, yearsAtAddress: 3, pronouns: 'she/her', postcodePriorToEnrolment: 'BR8 7EU', niNumber: 'AB 12 34 56 C', legalSex: 'Female', ethnicity: 'Irish',
   longTermDisability: false, highestQualification: 'Full level 3', employmentStatus: 'In paid employment',
-  employmentStartDate: '2024-01-15', fullTimeEducation: false, workingHoursPerWeek: '37.5',
+  employmentStartDate: '2024-01-15', jobTitle: 'Marketing Assistant', selfEmployed: false,
+  fullTimeEducation: false, workingHoursPerWeek: '37.5', stateBenefits: 'None',
 };
 const wizard = vi.hoisted(() => ({
   details: {} as Record<string, unknown>,
   personalSignature: undefined as string | undefined,
   title: undefined as string | undefined,
+  dob: '1991-06-12',
+  commercial: false,
   finalisedAt: undefined as string | undefined,
   setSection: vi.fn(),
 }));
@@ -45,8 +48,8 @@ vi.mock("../WizardContext.helpers", async (importOriginal) => ({
   ...(await importOriginal<typeof import('../WizardContext')>()),
   useWizard: () => ({
     userId: '41',
-    isCommercial: false,
-    draft: { ilrDetails: wizard.details, personalDetails: { signature: wizard.personalSignature, title: wizard.title } },
+    isCommercial: wizard.commercial,
+    draft: { ilrDetails: wizard.details, personalDetails: { signature: wizard.personalSignature, title: wizard.title, dob: wizard.dob } },
     setSection: wizard.setSection,
     board: { contact: { savedSignature: undefined } },
     ilrFinalisedAt: wizard.finalisedAt,
@@ -63,11 +66,36 @@ beforeEach(() => {
   wizard.details = { ...BLANK };
   wizard.personalSignature = undefined;
   wizard.title = undefined;
+  wizard.dob = '1991-06-12';
+  wizard.commercial = false;
   wizard.finalisedAt = undefined;
+  authState.role = 'learner';
+  authState.isAdmin = false;
   fetchIlrLearnerRecord.mockResolvedValue(RECORD);
 });
 
 describe('ILR Learner Details step', () => {
+  it('shows coded employment options without changing their saved values or exposing admin dates to learners', async () => {
+    wizard.details = { ...ANSWERED, dateLevelAppliesFrom: '2026-09-01', dateStatusApplies: '2026-09-02' };
+    render(<IlrLearnerDetails />);
+    const select = await screen.findByDisplayValue('10 - In paid employment');
+    expect(Array.from(select.querySelectorAll('option')).map(option => [option.value, option.textContent])).toContainEqual([
+      'In paid employment', '10 - In paid employment',
+    ]);
+    expect(screen.queryByText('Date Level Applies From')).not.toBeInTheDocument();
+    expect(screen.queryByText('Date Status Applies')).not.toBeInTheDocument();
+  });
+  it('shows separate saved admin effective dates next to the existing fields', async () => {
+    authState.role = 'admin';
+    authState.isAdmin = true;
+    wizard.details = { ...ANSWERED, dateLevelAppliesFrom: '2026-09-01', dateStatusApplies: '2026-09-02' };
+    render(<IlrLearnerDetails />);
+    expect(await screen.findByText('Date Level Applies From')).toBeInTheDocument();
+    expect(screen.getByText('Date Status Applies')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Date Level Applies From' })).toHaveValue('01/09/2026');
+    expect(screen.getByRole('combobox', { name: 'Date Status Applies' })).toHaveValue('02/09/2026');
+    expect(screen.getByRole('combobox', { name: 'Start date with Employer' })).toHaveValue('15/01/2024');
+  });
   it('renders a finalised apprenticeship ILR without active editing or signature replacement', async () => {
     wizard.title = 'Ms';
     wizard.personalSignature = 'data:image/png;base64,AAAA';
@@ -88,6 +116,30 @@ describe('ILR Learner Details step', () => {
     expect(wizard.setSection).toHaveBeenLastCalledWith('personalDetails', expect.objectContaining({ title: 'Ms' }));
     expect(Array.from(select.querySelectorAll('option')).map(option => option.value)).toEqual(['', 'Mr', 'Mrs', 'Miss', 'Ms', 'Mx', 'Dr', 'Prof']);
   });
+  it('shows address placeholders and stars only on lines 1 and 3', async () => {
+    fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, addressLine1: '', addressLine2: '', addressLine3: '', addressLine4: '' });
+    render(<IlrLearnerDetails />);
+    for (const placeholder of ['Street Address', 'Address Line 2', 'Town or City', 'County']) {
+      expect(await screen.findByPlaceholderText(placeholder)).toHaveValue('');
+      expect(screen.getByPlaceholderText(placeholder)).toHaveClass('text-foreground-900');
+    }
+    for (const [label, required] of [['Current address line 1', true], ['Current address line 2', false],
+      ['Current address line 3', true], ['Current address line 4', false]] as const) {
+      expect(Boolean(screen.getByText(label).querySelector('span.text-red-500'))).toBe(required);
+    }
+    fireEvent.change(screen.getByPlaceholderText('Town or City'), { target: { value: 'Canterbury' } });
+    expect(wizard.setSection).toHaveBeenLastCalledWith('personalDetails', expect.objectContaining({ addressLine3: 'Canterbury' }));
+  });
+  it('highlights a missing Town or City answer at its own input', async () => {
+    fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, addressLine3: '' });
+    render(<StepErrorsContext.Provider value={{ show: true, missing: ['Address line 3'] }}>
+      <IlrLearnerDetails />
+    </StepErrorsContext.Provider>);
+    const town = await screen.findByPlaceholderText('Town or City');
+    expect(town).toHaveAttribute('aria-invalid', 'true');
+    expect(town).toHaveClass('!border-red-500');
+    expect(screen.getByText('Please enter current address line 3.')).toBeInTheDocument();
+  });
   it('retains a historical Title outside the current list', async () => {
     wizard.title = 'Reverend';
     render(<IlrLearnerDetails />);
@@ -101,6 +153,38 @@ describe('ILR Learner Details step', () => {
     expect(screen.getByDisplayValue('12/06/1991')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('learner@example.test')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('Swanley')).not.toHaveAttribute('readonly');
+  });
+
+  it('requires and accepts a date of birth when the learner record has none', async () => {
+    wizard.dob = '';
+    fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, dateOfBirth: '' });
+    render(<IlrLearnerDetails />);
+    const input = await screen.findByRole('combobox', { name: /Date of birth/ });
+    expect(input).not.toBeDisabled();
+    expect(input).toBeRequired();
+    fireEvent.change(input, { target: { value: '12/06/1991' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(wizard.setSection).toHaveBeenCalledWith('personalDetails', expect.objectContaining({
+      dob: '1991-06-12', age: ageFromDob('1991-06-12'),
+    })));
+  });
+
+  it('keeps a missing date of birth locked after the ILR has been signed', async () => {
+    wizard.dob = '';
+    wizard.finalisedAt = '2026-11-04T12:00:00Z';
+    fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, dateOfBirth: '' });
+    render(<IlrLearnerDetails />);
+    expect(await screen.findByRole('combobox', { name: /Date of birth/ })).toBeDisabled();
+  });
+
+  it('allows a commercial learner to enter a telephone number when the record lacks one', async () => {
+    wizard.commercial = true;
+    fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, telephone: '' });
+    render(<IlrLearnerDetails />);
+    await screen.findByDisplayValue('Learner');
+    const telephone = screen.getByText('Telephone number').parentElement?.querySelector('input');
+    expect(telephone).toBeTruthy();
+    expect(telephone).not.toHaveAttribute('readonly');
   });
 
   it('starts the prior postcode as the current one, in a single update', async () => {
@@ -130,6 +214,14 @@ describe('ILR Learner Details step', () => {
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
     expect(screen.queryByText(/apply for one by phoning/i)).not.toBeInTheDocument();
+  });
+
+  it('shows a short NI validation message without an example', async () => {
+    wizard.details = { ...ANSWERED, niNumber: 'QQ123456C' };
+    render(<IlrLearnerDetails />);
+    await screen.findByDisplayValue('1 Waterton');
+    expect(screen.getByText('Enter a valid National Insurance number')).toBeInTheDocument();
+    expect(screen.queryByText(/for example AB 12 34 56 C/i)).not.toBeInTheDocument();
   });
 
   it('fills the years with the learner’s age when they have lived there since birth', async () => {
@@ -189,19 +281,22 @@ describe('ILR Learner Details step', () => {
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
 
-    const draft = { ilrDetails: wizard.details, personalDetails: { currentPostcode: 'BR8 7EU', signature: wizard.personalSignature } } as unknown as WizardDraft;
+    const draft = { ilrDetails: wizard.details, personalDetails: { title: 'Ms', dob: wizard.dob, currentPostcode: 'BR8 7EU',
+      country: 'United Kingdom', addressLine1: '1 Waterton', addressLine3: 'Swanley', phone: '07123456789', signature: wizard.personalSignature } } as unknown as WizardDraft;
     const missing = missingForStep(WIZARD_STEPS.findIndex(step => step.slug === 'ilr-details'), draft);
     expect(missing).toEqual(['Ethnicity', 'Full-time education or training', 'Your signature']);
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
 
-  it('does not wait on optional questions before the signature', async () => {
+  it('requires all visible learner questions before the signature', async () => {
     wizard.personalSignature = 'data:image/png;base64,PERSONAL';
     wizard.details = { ...ANSWERED, pronouns: '', yearsAtAddress: null, sinceBirth: null };
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
 
-    expect(screen.getByRole('button', { name: /confirm signature for this declaration/i })).toBeInTheDocument();
+    const draft = { ilrDetails: wizard.details, personalDetails: { dob: wizard.dob, currentPostcode: 'BR8 7EU' } } as unknown as WizardDraft;
+    expect(missingForStep(WIZARD_STEPS.findIndex(step => step.slug === 'ilr-details'), draft)).toContain('How long have you been at this address (years)?');
+    expect(missingForStep(WIZARD_STEPS.findIndex(step => step.slug === 'ilr-details'), draft)).not.toContain('What pronouns do you use?');
   });
 
   it('still offers the drawing pad when no signature is saved', async () => {
@@ -217,6 +312,7 @@ describe('ILR Learner Details step', () => {
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
 
+    expect(screen.getByText('What pronouns do you use?').querySelector('span.text-red-500')).toBeNull();
     // Each Yes/No renders its question twice (visible text + fieldset legend).
     expect(screen.getAllByText(/long-term disability, health problem or any learning difficulties\? \*/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/full-time education or training\? \*/).length).toBeGreaterThan(0);
@@ -237,7 +333,7 @@ describe('ILR follow-up questions', () => {
 
     expect(screen.getByText('Start date with Employer')).toBeInTheDocument();
     expect(screen.getByText('Job title')).toBeInTheDocument();
-    expect(screen.getAllByText('Are you self employed?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Are you self employed\? \*/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Length of unemployment')).not.toBeInTheDocument();
   });
 
@@ -248,7 +344,7 @@ describe('ILR follow-up questions', () => {
     await renderWith({ employmentStatus: status });
 
     expect(screen.getByText('Length of unemployment')).toBeInTheDocument();
-    expect(screen.getAllByText('Do you volunteer?').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Do you volunteer\? \*/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Start date with Employer')).not.toBeInTheDocument();
   });
 
@@ -259,17 +355,17 @@ describe('ILR follow-up questions', () => {
     expect(screen.queryByText('Length of unemployment')).not.toBeInTheDocument();
   });
 
-  it('preselects under six months and clears the job answers when moving out of paid employment', async () => {
+  it('asks for unemployment length and clears the job answers when moving out of paid employment', async () => {
     const user = userEvent.setup();
     await renderWith({ employmentStatus: 'In paid employment', employmentStartDate: '2024-01-15', jobTitle: 'Assistant', selfEmployed: false });
 
     // The Status dropdown, found by the answer it currently shows.
-    await user.selectOptions(screen.getByDisplayValue('In paid employment'), 'Not in paid employment, looking for work and available to start work');
+    await user.selectOptions(screen.getByDisplayValue('10 - In paid employment'), 'Not in paid employment, looking for work and available to start work');
 
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({
       employmentStatus: 'Not in paid employment, looking for work and available to start work',
       employmentStartDate: '', jobTitle: '', selfEmployed: null,
-      lengthOfUnemployment: 'Learner has been unemployed for less than 6 months',
+      lengthOfUnemployment: '',
     }));
   });
 
@@ -360,7 +456,7 @@ describe('Apprenticeship ILR health and hours', () => {
     expect(hours).toHaveValue(37.5);
     fireEvent.change(hours, { target: { value: '24.25' } });
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({ workingHoursPerWeek: '24.25' }));
-    await userEvent.selectOptions(screen.getByDisplayValue('In paid employment'), 'Not known / not provided');
+    await userEvent.selectOptions(screen.getByDisplayValue('10 - In paid employment'), 'Not known / not provided');
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({ workingHoursPerWeek: '' }));
   });
 });
@@ -368,16 +464,23 @@ describe('Apprenticeship ILR health and hours', () => {
 describe('ILR Learner Details completeness', () => {
   const index = WIZARD_STEPS.findIndex((s) => s.slug === 'ilr-details');
   const draftWith = (details: Partial<Details> | undefined) =>
-    ({ personalDetails: { currentPostcode: 'CT1 1AA', signature: 'data:image/png;base64,SAVED', signatureDeclaration: { text: signatureDeclaration(), confirmedAt: '2026-11-03T10:00:00Z' } }, ilrDetails: details === undefined ? undefined : { ...BLANK, ...details } }) as unknown as WizardDraft;
+    ({ personalDetails: { title: 'Ms', dob: '1991-06-12', currentPostcode: 'CT1 1AA', country: 'United Kingdom',
+      addressLine1: '1 High Street', addressLine3: 'Canterbury', phone: '07123456789', signature: 'data:image/png;base64,SAVED',
+      signatureDeclaration: { text: signatureDeclaration(), confirmedAt: '2026-11-03T10:00:00Z' } },
+      ilrDetails: details === undefined ? undefined : { ...BLANK, ...details } }) as unknown as WizardDraft;
   const complete: Partial<Details> = {
+    yearsAtAddress: 3, pronouns: 'she/her', stateBenefits: 'None',
     postcodePriorToEnrolment: 'CT1 1AA', niNumber: 'AB 12 34 56 C', legalSex: 'Female', ethnicity: 'Irish',
     longTermDisability: false, highestQualification: 'Full level 3', employmentStatus: 'In paid employment',
-    employmentStartDate: '2024-01-15', fullTimeEducation: false, workingHoursPerWeek: '37.5',
+    employmentStartDate: '2024-01-15', jobTitle: 'Marketing Assistant', selfEmployed: false,
+    fullTimeEducation: false, workingHoursPerWeek: '37.5',
   };
-  it('requires Title for a new learner only at ILR and retains historical completion compatibility', () => {
+  it('requires Title at ILR even when the draft has no title key', () => {
     const draft = draftWith(complete);
     expect(missingForStep(index, draft)).toEqual([]);
     draft.personalDetails.title = '';
+    expect(missingForStep(index, draft)).toEqual(['Title']);
+    delete draft.personalDetails.title;
     expect(missingForStep(index, draft)).toEqual(['Title']);
     draft.personalDetails.title = 'Ms';
     expect(missingForStep(index, draft)).toEqual([]);
@@ -395,11 +498,34 @@ describe('ILR Learner Details completeness', () => {
     expect(missingForStep(index, draftWith(complete))).toEqual([]);
   });
 
+  it('requires address lines 1 and 3 but accepts empty lines 2 and 4', () => {
+    const draft = draftWith(complete);
+    draft.personalDetails.addressLine2 = '';
+    draft.personalDetails.addressLine4 = '';
+    expect(missingForStep(index, draft)).toEqual([]);
+    draft.personalDetails.addressLine3 = '   ';
+    expect(missingForStep(index, draft)).toContain('Address line 3');
+    draft.personalDetails.addressLine3 = 'Canterbury';
+    draft.personalDetails.addressLine1 = '';
+    expect(missingForStep(index, draft)).toContain('Address line 1');
+  });
+
+  it('blocks an empty, impossible, or non-past date of birth', () => {
+    const draft = draftWith(complete);
+    draft.personalDetails.dob = '';
+    expect(missingForStep(index, draft)).toContain('Date of birth');
+    draft.personalDetails.dob = '1991-02-30';
+    expect(missingForStep(index, draft)).toContain('Date of birth — enter a valid date in the past');
+    draft.personalDetails.dob = '2099-01-01';
+    expect(missingForStep(index, draft)).toContain('Date of birth — enter a valid date in the past');
+  });
+
   it('names every unanswered required question', () => {
     const draft = draftWith({});
     draft.personalDetails.currentPostcode = '';
     expect(missingForStep(index, draft)).toEqual([
       'Current postcode',
+      'How long have you been at this address (years)?',
       'NI number application confirmation',
       'Legal Sex',
       'Ethnicity',
@@ -407,6 +533,7 @@ describe('ILR Learner Details completeness', () => {
       'Highest qualification achieved',
       'Employment status',
       'Full-time education or training',
+      'State benefits',
     ]);
   });
 
@@ -418,13 +545,32 @@ describe('ILR Learner Details completeness', () => {
     expect(missingForStep(index, draftWith({ ...complete, employmentStatus: 'Not known / not provided' }))).toEqual([]);
   });
 
+  it.each([
+    [{ yearsAtAddress: null, sinceBirth: null }, 'How long have you been at this address (years)?'],
+    [{ jobTitle: '' }, 'Job title'],
+    [{ selfEmployed: null }, 'Are you self employed?'],
+    [{ stateBenefits: '' }, 'State benefits'],
+    [{ fullTimeEducation: true, expectedLeavingDate: '' }, 'Expected leaving date'],
+    [{ stateBenefits: 'Universal Credit', benefitClaimBasis: '' }, 'Benefit claim basis'],
+    [{ longTermDisability: true, healthConditionCodes: ['93'], primaryHealthConditionCode: '93', additionalSupportDetails: '' }, 'Additional support details'],
+  ] as const)('requires the applicable answer %s', (changes, label) => {
+    expect(missingForStep(index, draftWith({ ...complete, ...(changes as Partial<Details>) }))).toContain(label);
+  });
+
+  it('requires unemployment answers only for learners outside paid employment', () => {
+    const unemployed = { ...complete, employmentStatus: 'Not in paid employment, looking for work and available to start work',
+      workingHoursPerWeek: '', lengthOfUnemployment: '', volunteers: null };
+    expect(missingForStep(index, draftWith(unemployed))).toEqual(['Length of unemployment', 'Do you volunteer?']);
+    expect(missingForStep(index, draftWith({ ...unemployed, lengthOfUnemployment: 'Learner has been unemployed for less than 6 months', volunteers: false }))).toEqual([]);
+  });
+
   it('accepts confirmation of an NI application in place of the number', () => {
     expect(missingForStep(index, draftWith({ ...complete, niNumber: '', niApplied: true }))).toEqual([]);
   });
 
   it('rejects a malformed NI number', () => {
     expect(missingForStep(index, draftWith({ ...complete, niNumber: 'QQ123456C' }))).toEqual([
-      'National Insurance number — enter a valid number, for example AB 12 34 56 C',
+      'National Insurance number — enter a valid National Insurance number',
     ]);
   });
 

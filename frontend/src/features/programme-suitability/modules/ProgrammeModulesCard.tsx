@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, useId, useState } from 'react';
 import { useWizard } from '@/pages/users/wizard/WizardContext.helpers';
 import { btnSecondary } from '@/pages/users/components/ui';
-import { completion, selectionConfirmed } from '../useSuitability';
+import { selectionConfirmed } from '../useSuitability';
 import type { ProgrammeId } from '../types';
 import { ordered, isModuleGroup, selectableModules, selectedModuleIds, mandatoryIds, pathwaySelectionError, selectionFingerprint, moduleSelectionComplete, type ProgrammeModule, type ProgrammeModuleSelection, type ModulesConfiguration, type HomeCohort } from './configuration';
 import { useModuleSelectionSave } from './useModuleSelectionSave';
@@ -163,11 +163,10 @@ export function ProgrammeModulesCard() {
   const state = suitability?.state;
   const confirmed = selectionConfirmed(state ?? null);
   const resolvedProgramme = state?.selectedProgramme || modules?.data?.selectedProgramme;
-  const preview = Boolean(resolvedProgramme && completion(state) === 'SUBMITTED');
-  const fallback = useModulesConfiguration(isCommercial ? 'commercial' : 'apprenticeship', userId, (confirmed || preview) && !modules);
+  const fallback = useModulesConfiguration(isCommercial ? 'commercial' : 'apprenticeship', userId, confirmed && !modules);
   const { data, error, retry } = modules ?? fallback;
   if (!resolvedProgramme) return null;
-  if (!confirmed && !preview) return <p role="status" className="mt-6 text-sm text-foreground-600">Confirm your programme selection to load its modules.</p>;
+  if (!confirmed) return <p role="status" className="mt-6 text-sm text-foreground-600">Confirm your programme selection to load its modules.</p>;
   if (error) return <div role="alert" className="mt-6 text-sm text-red-700">{error}<button type="button" className={`${btnSecondary} ml-3`} onClick={retry}>Retry loading modules</button></div>;
   if (!data) return <p role="status" className="mt-6 text-sm">Loading programme modules…</p>;
   if (data.source === 'programme_catalogue') {
@@ -182,5 +181,5 @@ export function ProgrammeModulesCard() {
   // Bypass the save-queue component entirely: sample session clicks cannot enqueue writes.
   if (confirmed && schedulingPreviewEnabled()) return <ProgrammeModulesView configuration={data.configuration} programmeId={resolvedProgramme}
     version={data.configurationVersion} selection={draft.programmeModules} homeCohort={data.homeCohort} showHomeCohort schedulingPreview readOnly />;
-  return <SavedModules key={userId} configuration={data.configuration} programmeId={resolvedProgramme} version={data.configurationVersion} previewOnly={!confirmed} homeCohort={data.homeCohort} />;
+  return <SavedModules key={userId} configuration={data.configuration} programmeId={resolvedProgramme} version={data.configurationVersion} homeCohort={data.homeCohort} />;
 }

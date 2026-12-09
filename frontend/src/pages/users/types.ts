@@ -427,6 +427,8 @@ export interface IlrLearnerDetails {
   employmentStatus: string;
   /** Staff-managed official DateEmpStatApp; learner views it but cannot edit it. */
   dateStatusApplies?: string;
+  /** Staff-managed Prior Attainment effective date; kept outside learner-owned answers. */
+  dateLevelAppliesFrom?: string;
   /** Staff-managed official AgreemId (1-7 alphanumeric). */
   agreementIdentifier?: string;
   /** Organisation-level employer identifier resolved by the server. */
@@ -541,6 +543,8 @@ export interface IlrForm {
     countryOfResidence: string;
     ukEeaNational: boolean | null;
     nationality: string;
+    /** Eligibility Form answer, also used to select supporting residency evidence. */
+    residencyStatus?: string;
     residentPrev3Years: boolean | null;
     yearsInUk?: number;
     requiresWorkPermit: boolean | null;
@@ -650,12 +654,16 @@ export interface PoliciesState {
 export interface WizardDraft {
   /** Learner Next receipts. Display only; never substitutes for required validation. */
   wizardStepProgress?: Record<string, { completedAt: string; programmeChangeRevision: number | null }>;
+  /** Content steps explicitly reviewed by the learner (saved with the wizard draft). */
+  completedContentSteps?: Record<string, boolean>;
   /** Provisional learner choices; verified against Programme Structure at save and Finish. */
   yourModulesProposal?: import('@/features/programme-suitability/your-modules/model').YourModulesProposal | null;
   programmeChangeRevision?: number;
   yourModulesProgrammeReviewRequired?: boolean;
   /** Navigation hint from verified screening; Finish independently recomputes it. */
   yourModulesSelectionRequired?: boolean;
+  /** Current Your Modules data load; never persisted as an answer. */
+  yourModulesReady?: boolean;
   /** Server-derived contract prerequisite, never persisted as a wizard answer. */
   contractOfServices?: { complete: boolean; loading?: boolean; error?: string };
   /** Derived from published rules and the last successful wizard save. */

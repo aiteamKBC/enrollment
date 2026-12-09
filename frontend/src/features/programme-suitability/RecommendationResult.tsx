@@ -12,10 +12,11 @@ export function RecommendationResult({ state, mode = 'summary', onSelect }: Resu
   const recommended = recommendedProgramme(state);
   const alternative = alternativeProgramme(state);
   const selected = state.configuration?.programmes.find((p) => p.id === state.selectedProgramme);
-  const confirmedAlternative = selectionConfirmed(state) && recommended && recommended.catalogueAvailable !== false && selected && selected.id !== recommended.id ? selected : null;
+  const confirmedAlternative = selectionConfirmed(state) && recommended && selected && selected.id !== recommended.id ? selected : null;
   return <section aria-label="Assessment recommendation result" className="space-y-4" data-recommendation-result>
     <p className="text-sm font-semibold text-primary-700" data-assessment-status>Assessment Completed</p>
-    {recommended?.catalogueAvailable === false ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The programme indicated by your assessment is not currently available in Programme Structure. You can choose an available alternative below or contact admissions.</p> : recommended ? <div className="space-y-4 rounded-2xl border border-primary-300 bg-primary-50/60 p-5 md:p-6" data-recommended-programme>
+    {recommended?.catalogueAvailable === false && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The programme indicated by your assessment is not currently available in Programme Structure. {selectionConfirmed(state) ? 'Your confirmed selection remains recorded.' : 'You can choose an available alternative below or contact admissions.'}</p>}
+    {recommended ? <div className="space-y-4 rounded-2xl border border-primary-300 bg-primary-50/60 p-5 md:p-6" data-recommended-programme>
       <h3 className="text-lg font-semibold">Your Recommended Programme</h3>
       <h4 className="text-2xl font-bold text-primary-800">{recommended.title} — Level {recommended.level}</h4>
       <p className="text-sm text-foreground-600">Based on your answers and current job responsibilities.</p>
@@ -38,10 +39,10 @@ export function RecommendationResult({ state, mode = 'summary', onSelect }: Resu
     </p>}
     {mode === 'confirmation' && completion(state) === 'SUBMITTED' && !selectionConfirmed(state) && alternative && <div className="space-y-2">
       <p className="text-sm">Interested in {alternative.title} Level {alternative.level} instead?</p>
-      <button type="button" disabled={recommended?.level !== 6 || !onSelect}
+      <button type="button" disabled={!onSelect}
         className={`${btnSecondary} disabled:cursor-not-allowed disabled:opacity-50`}
-        onClick={() => { if (recommended?.level === 6) onSelect?.(alternative.id); }}>
-        {recommended?.level === 6 ? `Choose ${alternative.title} L${alternative.level}` : `${alternative.title} L${alternative.level} — Not Available`}
+        onClick={() => onSelect?.(alternative.id)}>
+        Choose {alternative.title} L{alternative.level}
       </button>
     </div>}
   </section>;

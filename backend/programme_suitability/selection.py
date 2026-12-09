@@ -46,9 +46,9 @@ def allowed_selections(configuration, pathway, result):
     if recommended is None:
         return []
     allowed = [recommended["id"]]
-    if recommended["level"] == 6:
-        allowed.extend(p["id"] for p in configuration["programmes"]
-                       if p["active"] and p["pathway"] == pathway and p["level"] == 4)
+    allowed.extend(p["id"] for p in configuration["programmes"]
+                   if p["id"] != recommended["id"] and p["active"]
+                   and p["pathway"] == pathway and p["level"] in (4, 6))
     available = {p['id'] for p in configuration['programmes'] if p.get('catalogueAvailable', True)}
     return [identifier for identifier in allowed if identifier in available]
 

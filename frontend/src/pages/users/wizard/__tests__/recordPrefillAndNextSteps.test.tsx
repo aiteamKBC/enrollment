@@ -89,6 +89,19 @@ beforeEach(() => {
 });
 
 describe('legacy PLR enrolment regression', () => {
+  it('does not retain a PLR review marker when its save fails', async () => {
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { plr: { uln: '', records: [] } },
+      meta: { updatedAt: 'saved' } });
+    saveExtendedIlr.mockRejectedValueOnce(new Error('offline'));
+    const currentIndex = visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'plr');
+    renderWizard(board(), { currentIndex });
+    await waitFor(() => expect(latest?.hydrated).toBe(true));
+    await act(async () => {
+      await expect(latest!.saveIlr({ completedStep: 'plr' })).rejects.toThrow('offline');
+    });
+    expect(latest!.draft.completedContentSteps?.plr).not.toBe(true);
+  });
+
   it('imports from the preview, fills ULN automatically and preserves pending manual additions', async () => {
     const existing = { id: 'manual', subject: 'Existing manual award', placeOfStudy: 'Synthetic College', qualificationType: 'GCSE', grade: '5', credits: 0, recordType: 'Manual' };
     const imported = { id: 'imported', subject: 'Imported withdrawn event', credits: null, recordType: 'Imported',
@@ -214,7 +227,7 @@ describe('legacy PLR enrolment regression', () => {
     fireEvent.change(input, { target: { value: '' } });
     await act(async () => { await latest!.saveIlr(); });
     expect(saveExtendedIlr.mock.calls[2][4].ulnUpdate).toEqual({ value: '', expected: '0012345678' });
-    expect(missingForStep(currentIndex, latest!.draft)).toEqual([]);
+    expect(missingForStep(currentIndex, latest!.draft)).toEqual(['Review Personal Learning Record and continue']);
   });
 
   it('shows an empty Admin ULN without making it or qualifications mandatory', async () => {
@@ -223,7 +236,7 @@ describe('legacy PLR enrolment regression', () => {
     const currentIndex = visibleSteps(DEFAULT_LAYOUT).findIndex((step) => step.slug === 'plr');
     renderWizard(board(), { currentIndex, mode: 'staff' });
     expect(await screen.findByRole('textbox', { name: 'ULN' })).toHaveValue('');
-    expect(missingForStep(currentIndex, latest!.draft)).toEqual([]);
+    expect(missingForStep(currentIndex, latest!.draft)).toEqual(['Review Personal Learning Record and continue']);
   });
 
   for (const mode of ['learner', 'staff'] as const) {
@@ -272,7 +285,7 @@ describe('legacy PLR enrolment regression', () => {
       expect(fetchExtendedIlr).toHaveBeenLastCalledWith('apprenticeship', '20', { force: true });
       expect(latest!.draft.personalDetails.firstName).toBe('Edited elsewhere');
       expect(latest!.draft.plr.loadError).toBeUndefined();
-      expect(missingForStep(currentIndex, latest!.draft)).toEqual([]);
+      expect(missingForStep(currentIndex, latest!.draft)).toEqual(['Review Personal Learning Record and continue']);
     });
     it(`loads existing qualifications and saves through Extended ILR in the ${mode} wizard`, async () => {
       const plr = { uln: '0123456789', records: [{
@@ -363,6 +376,36 @@ describe('Personal Details pre-fill from the learner record', () => {
 });
 
 describe('Next Steps in the step rail', () => {
+  it('shows 2 of 14 after an Admin-created learner reviews the first two pages', async () => {
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+      completedContentSteps: { introduction: true, 'before-you-begin': true },
+    }, meta: { updatedAt: 'saved' } });
+    renderWizard(board());
+    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('14%')).toBeInTheDocument();
+    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
+      expect(within(screen.getByRole('tab', { name })).getByText('Locked')).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the Eligibility prefill path measurable without empty steps counting as done', async () => {
+    renderWizard(board(FROM_FIRST_SIGN_IN));
+    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Locked')).toBeInTheDocument();
+  });
+
+  it('retains reviewed content for a submitted draft saved before review markers existed', async () => {
+    const submitted = board();
+    submitted.programme.onboardingStatus = 'Submitted';
+    renderWizard(submitted);
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    expect(latest!.draft.completedContentSteps).toEqual(expect.objectContaining({
+      introduction: true, 'before-you-begin': true, plr: true,
+      'initial-assessments': true, 'next-steps': true,
+    }));
+    expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).not.toBeInTheDocument();
+  });
+
   it('is locked and not counted as complete before the earlier steps are done', async () => {
     renderWizard(board());
     const tab = await screen.findByRole('tab', { name: 'What Happens Now?' });
@@ -370,11 +413,7 @@ describe('Next Steps in the step rail', () => {
     await waitFor(() => expect(within(tab).getByText('Locked')).toBeInTheDocument());
     expect(within(tab).queryByText('Complete')).toBeNull();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
-    // Only the Introduction, Before You Begin, the Personal Learning Record
-    // (nothing required) and the Skills Radar (no competencies on this
-    // programme), plus unconfigured suitability and informational Your Modules,
-    // count so far. The Inclusion
-    // assessment is not answered.
+    // Opening an empty wizard does not complete any content step.
     expect(screen.getByText('0 of 14 steps complete')).toBeInTheDocument();
   });
 

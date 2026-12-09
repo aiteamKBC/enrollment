@@ -45,7 +45,7 @@ it.each([textFor(undefined, 'block.beforeYouBegin.body'), '## Published heading\
   const { container } = render(<WizardTextsContext.Provider value={{ 'block.beforeYouBegin.title': 'Existing heading', 'block.beforeYouBegin.body': source }}>
     {wrap('before-you-begin', <BeforeYouBegin />)}
   </WizardTextsContext.Provider>);
-  container.querySelector('h2')!.remove();
+  expect(screen.queryByRole('heading', { name: 'Existing heading' })).toBeNull();
   expect(container.textContent).toBe(text);
   expect(screen.queryByRole('button')).toBeNull();
 });
@@ -61,7 +61,9 @@ it('shows Assess for the seeded unanswered row and Edit for the saved lowest rat
   const { view, draft, setSection } = radar();
   const before = structuredClone(draft); render(view);
   expect(screen.getByText('1 of 2')).toBeVisible();
+  await userEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(screen.getByRole('button', { name: 'Assess' })).toBeVisible();
+  await userEvent.click(screen.getByRole('tab', { name: 'Knowledge' }));
   await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.queryByDisplayValue('Stored note')).toBeNull();
   expect(screen.getByRole('radio', { name: /^Never/ })).toBeChecked();
@@ -73,6 +75,8 @@ it('shows Assess for the seeded unanswered row and Edit for the saved lowest rat
 it('keeps staff Skills Radar read-only and outside the new content presentation', () => {
   const { view } = radar(true); const { container } = render(view);
   expect(container.querySelector('[data-enrolment-step]')).toBeNull();
-  expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(1);
+  screen.getByRole('tab', { name: 'Skills' }).click();
+  expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Assess' })).toBeNull();
 });

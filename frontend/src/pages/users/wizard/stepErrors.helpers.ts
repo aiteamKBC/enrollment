@@ -12,6 +12,7 @@ import { createContext, useContext } from 'react';
 export interface StepErrors {
   show: boolean;
   missing: string[];
+  attempt?: number;
 }
 
 
@@ -42,6 +43,11 @@ export function useMissingCheck(): (key: string) => string | null {
 export function useShowStepErrors(): boolean {
   const { show, missing } = useContext(StepErrorsContext);
   return show && missing.length > 0;
+}
+
+/** Increments for each refused navigation, including a repeated Next click. */
+export function useValidationAttempt(): number {
+  return useContext(StepErrorsContext).attempt ?? 0;
 }
 
 
@@ -77,4 +83,9 @@ export function missingMessage(entry: string, key: string, label: string, verb: 
   const why = entry.slice(key.length + 3).trim();
   const sentence = why.charAt(0).toUpperCase() + why.slice(1);
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+}
+
+/** Keep specialised prompts for missing answers, but show the server's reason when supplied. */
+export function fieldMessage(entry: string | null, key: string, fallback: string): string {
+  return entry && entry !== key ? missingMessage(entry, key, key, 'enter') : fallback;
 }

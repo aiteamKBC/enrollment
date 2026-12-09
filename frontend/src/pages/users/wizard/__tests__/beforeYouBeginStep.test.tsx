@@ -29,6 +29,8 @@ describe('Before You Begin step', () => {
       personalDetails: { firstName: '', lastName: '', email: '', phone: '', address: '', dob: '', sex: '' },
     } as unknown as WizardDraft;
 
+    expect(missingForStep(index('before-you-begin'), draft)).toEqual(['Review Before You Begin and continue']);
+    draft.completedContentSteps = { 'before-you-begin': true };
     expect(missingForStep(index('before-you-begin'), draft)).toEqual([]);
     expect(missingForStep(index('ilr-details'), draft)).toContain('Your signature');
   });

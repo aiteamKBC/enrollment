@@ -4,7 +4,6 @@ import {
   fetchExtendedIlr,
   peekExtendedIlr,
   saveExtendedIlr,
-  confirmWizardStep,
   type ExtendedIlrResponse,
   type LearnerKind,
 } from '@/api/extendedIlr';
@@ -41,7 +40,7 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
     contact: { byPost: null, byPhone: null, byEmail: null },
     nextOfKin: { fullName: '', relationship: '', email: '', phone: '', sameAddressAsLearner: null, postcode: '', address: '' },
     eligibility: {
-      employedInEngland: null, countryOfResidence: '', ukEeaNational: null, nationality: '',
+      employedInEngland: null, countryOfResidence: '', ukEeaNational: null, nationality: '', residencyStatus: '',
       residentPrev3Years: null, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: '', evidenceFiles: [],
     },
     employer: { organisationName: '', postcode: '', address: '', city: '', lineManagerName: '', lineManagerEmail: '', lineManagerPhone: '' },
@@ -68,6 +67,14 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
   const last = parts.slice(1).join(' ');
   const iso = ddmmToIso(b.contact.dob);
   return {
+    // Older submitted drafts predate per-step review markers. Submission is
+    // evidence that these content pages were passed in the saved journey.
+    ...(['submitted', 'completed'].includes(String(b.programme?.onboardingStatus).toLowerCase()) ? {
+      completedContentSteps: Object.fromEntries([
+        'introduction', 'before-you-begin', 'plr', 'skills-radar', 'your-modules',
+        'initial-assessments', 'next-steps', 'programme-suitability',
+      ].map(slug => [slug, true])),
+    } : {}),
     // Age is derived from the DOB, so a learner whose record already carries one
     // arrives with the field filled — it is read-only and could not be answered
     // by hand otherwise.
@@ -82,8 +89,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       dob: iso, age: ageFromDob(iso), sex: '',
       ...(!isCommercial && (b.contact.title || b.contact.titleRequired !== false) ? { title: b.contact.title || '' } : {}),
     },
-    // ILR Learner Details. State benefits start at 'None', the answer most
-    // learners give, as on the paper form.
+    // ILR Learner Details. Benefits require an explicit learner answer.
     ilrDetails: {
       yearsAtAddress: null, sinceBirth: null, postcodePriorToEnrolment: '', niNumber: '', niApplied: null,
       legalSex: '', pronouns: '', ethnicity: '', longTermDisability: null,
@@ -92,7 +98,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       employmentStatus: '', employmentStartDate: '', jobTitle: '', selfEmployed: null,
       fullTimeEducation: null, ...(!isCommercial ? { workingHoursPerWeek: '' } : {}),
       expectedLeavingDate: '', lengthOfUnemployment: '', volunteers: null,
-      stateBenefits: 'None', benefitClaimBasis: '', signature: null, signatureDate: '',
+      stateBenefits: '', benefitClaimBasis: '', signature: null, signatureDate: '',
     },
     // The standard is resolved from the learner's own programme by the Skills
     // Radar step (curriculum.ksb_profiles), so it isn't seeded to a fixed one.
@@ -171,6 +177,7 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   next.programmeSuitability = prev.programmeSuitability;
   next.programmeModulesCompletion = prev.programmeModulesCompletion;
   next.contractOfServices = prev.contractOfServices;
+  next.yourModulesReady = false;
   // Likewise the programme's KSB list: read from the curriculum, never saved.
   if (next.skillsRadar) next.skillsRadar = { ...next.skillsRadar, programmeKsbIds: prev.skillsRadar?.programmeKsbIds };
   return next;
@@ -336,7 +343,7 @@ export function WizardProvider({
     steps.some(step => step.slug === 'programme-suitability'));
   const suitability = useSuitability(kindForSeed, userId, loadSuitability, publishedVersion,
     ['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) || layout.programmeSuitability?.enabled === false);
-  const modules = useModulesConfiguration(kindForSeed, userId, Boolean(suitability.selectionConfirmed || suitability.state?.selectedProgramme || suitability.status === 'SUBMITTED'), publishedVersion, false);
+  const modules = useModulesConfiguration(kindForSeed, userId, suitability.selectionConfirmed, publishedVersion, false);
   const apmStaffReview = isApmStaffReview(readOnlyLearnerSteps, board.programme.name || '', suitability.state);
   // Unconfirmed staff reviews cannot use the learner modules endpoint (which
   // requires confirmation and may pin a snapshot). Read published metadata only.
@@ -717,17 +724,15 @@ export function WizardProvider({
       },
       registerPathwayNavigation,
       preparePathwayNavigation,
-      confirmStep: async (slug) => {
-        if (readOnlyLearnerSteps || layoutOverride) return;
-        if (!hydrated || loadFailed.current) throw new Error('Your enrolment is still loading. Please retry.');
-        const progress = await confirmWizardStep(kind, userId, slug);
-        setDraft(previous => ({ ...previous, wizardStepProgress: progress }));
-      },
       saveIlr: async (options = {}) => {
         if (!hydrated || loadFailed.current) throw new Error('Your saved answers could not be loaded. Refresh and try again before saving.');
         if (options.submitted && draft.plr.loadError) throw new Error(draft.plr.loadError);
         if (options.plrRecordChange && (!canEditUln || draft.plr.loadError)) throw new Error('PLR records cannot be changed right now.');
-        const saving = draft;
+        const saving = options.completedStep ? {
+          ...draft,
+          completedContentSteps: { ...draft.completedContentSteps, [options.completedStep]: true },
+        } : draft;
+        if (options.completedStep) setDraft(saving);
         const requestedUlnBaseline = ulnBaseline.current;
         const operation = saveQueue.current.catch(() => {}).then(async () => {
           const ulnUpdate = canEditUln && !saving.plr.loadError && saving.plr.uln !== requestedUlnBaseline && saving.plr.uln !== ulnBaseline.current
@@ -759,6 +764,7 @@ export function WizardProvider({
             delete rest.programmeModules;
             delete rest.yourModulesProgrammeReviewRequired;
             delete rest.wizardStepProgress;
+            delete rest.yourModulesReady;
             if ((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial) {
               delete rest.personalDetails;
               delete rest.ilrDetails;
@@ -808,8 +814,13 @@ export function WizardProvider({
             setIlrSaving(false);
           }
         });
-        saveQueue.current = operation;
-        return operation;
+        const committed = options.completedStep ? operation.catch((reason) => {
+          setDraft((current) => current.completedContentSteps === saving.completedContentSteps
+            ? { ...current, completedContentSteps: draft.completedContentSteps } : current);
+          throw reason;
+        }) : operation;
+        saveQueue.current = committed;
+        return committed;
       },
       ilrSaving,
       ilrSavedAt,

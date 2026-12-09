@@ -10,6 +10,7 @@ import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/us
 import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
 import { createCachedResource } from './cachedRequest';
 import type { LearnerKind } from './learnerDetail';
+import { fieldValidationError } from './fieldValidation';
 
 export type { LearnerKind } from './learnerDetail';
 
@@ -74,7 +75,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     try { data = JSON.parse(text) as { error?: string }; } catch { /* A malformed response is never shown to a learner. */ }
   }
   if (text && !data) throw new Error('The server returned an unexpected response. Please refresh and try again.');
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  if (!res.ok) throw fieldValidationError((data && data.error) || `Request failed (${res.status})`, data);
   return data as T;
 }
 
