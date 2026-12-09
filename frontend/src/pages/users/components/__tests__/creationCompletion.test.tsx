@@ -67,10 +67,17 @@ it('offers Type directly after the organisation name and saves the selected type
 
   fireEvent.change(name, { target: { value: 'Example Training' } });
   fireEvent.change(type, { target: { value: 'Training Provider' } });
-  fireEvent.click(projectManagement);
-  fireEvent.click(marketing);
+  const projectManagementRow = within(category).getByText('Project Management', { selector: 'label' });
+  fireEvent.pointerDown(projectManagementRow);
+  fireEvent.blur(categoryTrigger.closest('summary')!, { relatedTarget: null });
+  fireEvent.click(projectManagementRow);
+  expect(projectManagement).toBeChecked();
+  expect(categoryDropdown).toHaveAttribute('open');
+  fireEvent.click(within(category).getByText('Marketing', { selector: 'label' }));
+  expect(marketing).toBeChecked();
+  expect(categoryDropdown).toHaveAttribute('open');
   expect(categoryTrigger).toHaveTextContent('Marketing, Project Management');
-  fireEvent.click(categoryTrigger);
+  fireEvent.pointerDown(reference);
   expect(categoryDropdown).not.toHaveAttribute('open');
   fireEvent.change(reference, { target: { value: 'ORG-001' } });
   fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });

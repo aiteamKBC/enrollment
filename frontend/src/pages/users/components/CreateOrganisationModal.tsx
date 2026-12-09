@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { AppIcon } from '@/components/feature/AppIcon';
 import {
@@ -151,6 +151,7 @@ export function CreateOrganisationModal({
 }) {
   const { success, error } = useToast();
   const formId = useId();
+  const categoryDropdown = useRef<HTMLDetailsElement>(null);
   const [initial] = useState(() => {
     const values = { ...EMPTY };
     if (organisation) {
@@ -176,6 +177,17 @@ export function CreateOrganisationModal({
       .then((o) => { if (live) setOptions(o); })
       .catch(() => { /* selects fall back to their current value only */ });
     return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      const dropdown = categoryDropdown.current;
+      if (dropdown?.open && event.target instanceof Node && !dropdown.contains(event.target)) {
+        dropdown.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePress);
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePress);
   }, []);
 
   useEffect(() => {
@@ -277,9 +289,7 @@ export function CreateOrganisationModal({
           : <label htmlFor={fieldId} className={labelClass}>{label}</label>}
         <div className="min-w-0">
           {isCategory ? (
-            <details className="group min-w-0" onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-            }}>
+            <details ref={categoryDropdown} className="group min-w-0">
               <summary tabIndex={0} aria-labelledby={`${fieldId} ${fieldId}-selection`}
                 className={`${inputClass} flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden`}>
                 <span id={`${fieldId}-selection`} className="min-w-0 break-words">
@@ -290,7 +300,7 @@ export function CreateOrganisationModal({
               <div role="group" aria-labelledby={fieldId}
                 className="mt-1 max-h-52 space-y-1 overflow-y-auto rounded-lg border border-foreground-200 bg-background-50 p-2">
                 {list.map((choice) => (
-                  <label key={choice} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground-900 hover:bg-background-100">
+                  <label key={choice} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground-900 hover:bg-background-100">
                     <input type="checkbox" name="categories" value={choice} checked={categories.includes(choice)}
                       className="h-4 w-4 shrink-0 accent-primary-600"
                       onChange={(event) => {
