@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation, useRoutes } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation, useParams, useRoutes } from 'react-router-dom';
 import type { AuthUser } from '@/api/auth';
 import { AuthProvider } from '@/hooks/useAuth';
 import { useAuth } from '@/hooks/useAuth.helpers';
@@ -21,6 +21,15 @@ function Console() {
 }
 vi.mock('@/pages/users/page', () => ({ default: Console }));
 vi.mock('@/pages/users/BoardPage', () => ({ default: Console }));
+vi.mock('@/pages/users/organisations/page', () => ({
+  default: () => <Link to="/users/organisations/8">Sample organisation</Link>,
+}));
+vi.mock('@/pages/users/organisations/OrganisationProfilePage', () => ({
+  default: function OrganisationProfile() {
+    const { organisationId } = useParams();
+    return <h1>Organisation profile {organisationId}</h1>;
+  },
+}));
 vi.mock('@/pages/continue-lms/page', () => ({ default: () => <h1>Continue your learning</h1> }));
 
 const admin = { id: 9, role: 'admin', subjectType: 'staff', subjectId: 9,
@@ -72,6 +81,25 @@ it('does not redirect an already authenticated admin away from a learner profile
   api.me.mockResolvedValue(admin); open('/users/1601?tab=suitability-rpl');
   await screen.findByRole('heading', { name: 'Users console' });
   expect(screen.getByRole('status')).toHaveTextContent('/users/1601?tab=suitability-rpl');
+});
+
+it('opens the organisation profile from the Super Admin directory', async () => {
+  api.me.mockResolvedValue(admin);
+  open('/users/organisations');
+  fireEvent.click(await screen.findByRole('link', { name: 'Sample organisation' }));
+  expect(await screen.findByRole('heading', { name: 'Organisation profile 8' })).toBeInTheDocument();
+});
+
+it('opens the Super Admin organisation profile from a direct link', async () => {
+  api.me.mockResolvedValue(admin);
+  open('/users/organisations/8');
+  expect(await screen.findByRole('heading', { name: 'Organisation profile 8' })).toBeInTheDocument();
+});
+
+it('returns an unrecognised organisation URL to the directory', async () => {
+  api.me.mockResolvedValue(admin);
+  open('/users/organisations/8/missing');
+  expect(await screen.findByRole('link', { name: 'Sample organisation' })).toBeInTheDocument();
 });
 
 it('keeps the old admin workspace inaccessible to learners', async () => {

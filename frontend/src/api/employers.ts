@@ -10,6 +10,7 @@
 // ============================================================================
 
 import type { InvitationOutcome } from '@/pages/users/types';
+import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 
 const ORGS = '/learner_api/organisations';
 const EMPLOYERS = '/learner_api/employers';
@@ -165,6 +166,38 @@ export interface OrganisationContactRow {
   phone: string | null;
   type: 'EMPLOYER_REPRESENTATIVE' | 'LINE_MANAGER' | 'BOTH';
   organisationId: string;
+}
+
+export interface OrganisationProfile {
+  organisation: OrganisationRow;
+  contacts: (OrganisationContactRow & { role: string | null; isPrimary: boolean })[];
+  learners: {
+    results: {
+      id: string;
+      name: string;
+      source: 'apprenticeship' | 'commercial';
+      programme: string;
+      status: string;
+      representativeName: string;
+      lineManagerName: string;
+    }[];
+    count: number;
+    page: number;
+    pageSize: number;
+  };
+  canDelete: boolean;
+}
+
+export function fetchOrganisationProfile(id: string, page: number, signal: AbortSignal) {
+  return request<OrganisationProfile>(`${ORGS}/${encodeURIComponent(id)}/profile/?learnerPage=${page}`, { signal });
+}
+
+export async function deleteOrganisation(id: string): Promise<void> {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  await requestResponse(`${ORGS}/${encodeURIComponent(id)}/delete/`, {
+    method: 'DELETE',
+    headers: { 'X-CSRFToken': csrfToken },
+  });
 }
 
 export function listOrganisationContacts(organisationId: string) {

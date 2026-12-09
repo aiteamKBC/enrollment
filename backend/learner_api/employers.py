@@ -5,6 +5,8 @@ Routes (mounted under /learner_api/ in config/urls.py):
     POST  /learner_api/organisations/         -> create; returns the new row
     GET   /learner_api/organisations/<id>/    -> one organisation
     PATCH /learner_api/organisations/<id>/    -> update; returns the row
+    GET   /learner_api/organisations/<id>/profile/ -> company, contacts and learners
+    DELETE /learner_api/organisations/<id>/delete/ -> permanently delete an unlinked company
     GET   /learner_api/employers/             -> {count, results:[employer rows]}
     POST  /learner_api/employers/             -> create; returns the new row
     GET   /learner_api/employers/<id>/        -> one employer
@@ -15,16 +17,17 @@ Each contact belongs to one organisation. The employer routes keep their
 existing URLs and read/write line manager contacts.
 
 Authentication follows views.py: write methods require an authenticated staff
-or admin session (``@staff_only(writes_only=True)``). Django's CSRF middleware
-is exempted because these are JSON endpoints; cross-site protection is the
-``X-Requested-With`` header plus the SameSite=Lax session cookie.
+or admin session. Legacy JSON writes use the ``X-Requested-With`` header and
+the SameSite=Lax session cookie. Organisation deletion requires an admin
+session and Django CSRF protection.
 """
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
+from django.views.decorators.http import require_GET, require_http_methods
 from django.http import HttpResponse, JsonResponse
 
+from .aptem_status import programme_status, with_aptem_status
 from .constants import (
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
@@ -223,6 +226,85 @@ def organisation_detail(request, pk):
         return JsonResponse(row)
 
     return _error("Method not allowed.", 405)
+
+
+@require_GET
+@staff_only()
+def organisation_profile(request, pk):
+    """Read one organisation and its directly linked contacts and learners."""
+    try:
+        page = max(1, int(request.GET.get("learnerPage", "1")))
+    except ValueError:
+        return _error("learnerPage must be a whole number.", 400)
+
+    try:
+        org = Organisation.objects.get(pk=pk)
+        contacts = list(OrganisationContact.objects.filter(organisation_id=pk).only(
+            "organisation_id", "contact_name", "contact_email", "contact_phone",
+            "contact_role", "contact_type", "is_primary",
+        ).order_by("-is_primary", "contact_name", "pk"))
+        primary = next((contact for contact in contacts if contact.is_primary), None)
+        contacts_by_id = {contact.pk: contact.contact_name for contact in contacts}
+
+        learners = EnrolmentUser.all_learners.filter(organisation_id=pk)
+        count = learners.count()
+        page = min(page, max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE))
+        start = (page - 1) * PAGE_SIZE
+        learners = with_aptem_status(learners.order_by("username", "pk").only(
+            "id", "username", "learner_type", "programme", "programme_status",
+            "representative_contact_id", "line_manager_contact_id",
+        ))[start:start + PAGE_SIZE]
+        learner_rows = [{
+            "id": str(learner.pk),
+            "name": (learner.username or "").strip(),
+            "source": "commercial" if (learner.learner_type or "").strip().casefold() == "commercial" else "apprenticeship",
+            "programme": learner.programme or "",
+            "status": programme_status(learner),
+            "representativeName": contacts_by_id.get(learner.representative_contact_id) or "",
+            "lineManagerName": contacts_by_id.get(learner.line_manager_contact_id) or "",
+        } for learner in learners]
+    except Organisation.DoesNotExist:
+        return _error("Organisation not found.", 404)
+    except DatabaseError:
+        return _error("Could not load this organisation profile. Try again.", 503)
+
+    actor = getattr(request, "login_account", None)
+    response = JsonResponse({
+        "organisation": to_organisation_row(org, primary),
+        "contacts": [{
+            **_contact_row(contact), "role": contact.contact_role, "isPrimary": contact.is_primary,
+        } for contact in contacts],
+        "learners": {"results": learner_rows, "count": count, "page": page, "pageSize": PAGE_SIZE},
+        "canDelete": actor is not None and actor.role == "admin",
+    })
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@require_http_methods(["DELETE"])
+@csrf_protect
+@staff_only()
+def delete_organisation(request, pk):
+    actor = getattr(request, "login_account", None)
+    if actor is None or actor.role != "admin":
+        return _error("Only a Super Admin can delete organisations.", 403)
+    try:
+        with transaction.atomic(using="enrolment"):
+            org = Organisation.objects.select_for_update().get(pk=pk)
+            if org.merged_into_organisation_id or Organisation.objects.filter(merged_into_organisation_id=pk).exists():
+                return _error("This organisation is part of a merge history and cannot be deleted.", 409)
+            if EnrolmentUser.all_learners.filter(organisation_id=pk).exists():
+                return _error("This organisation has linked learners. You can archive it from Edit organisation.", 409)
+            if OrganisationContact.objects.filter(organisation_id=pk).exists():
+                return _error("This organisation has linked contacts. You can archive it from Edit organisation.", 409)
+            org.delete(using="enrolment")
+    except Organisation.DoesNotExist:
+        return _error("Organisation not found.", 404)
+    except IntegrityError:
+        return _error("Other records still link to this organisation. You can archive it from Edit organisation.", 409)
+    except DatabaseError:
+        return _error("Could not delete this organisation. Try again.", 503)
+    return HttpResponse(status=204)
 
 
 @csrf_exempt

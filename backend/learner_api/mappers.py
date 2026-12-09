@@ -28,6 +28,7 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
+    DEFAULT_ORGANISATION_EDRS_ERN,
     LEVY_STATUS_CHOICES,
     organisation_levy_status,
 )
@@ -1423,6 +1424,8 @@ def write_organisation_fields(payload, *, require_create=False):
         employer_identifier = _s(payload.get("edrsErnNumber"))
         if employer_identifier and not re.fullmatch(r"[0-9]{9}", employer_identifier):
             raise ValidationError("EDRS/ERN number must contain exactly 9 digits.")
+    if require_create and not fields.get("edrs_ern_number"):
+        fields["edrs_ern_number"] = DEFAULT_ORGANISATION_EDRS_ERN
     if "apprenticeshipAgreementId" in payload:
         agreement = _s(payload.get("apprenticeshipAgreementId"))
         if agreement and not re.fullmatch(r"[A-Za-z0-9]{1,7}", agreement):

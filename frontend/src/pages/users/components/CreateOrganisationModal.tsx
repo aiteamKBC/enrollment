@@ -76,7 +76,7 @@ const SECTIONS: SectionDef[] = [
         name: 'edrsErnNumber',
         label: 'EDRS/ERN number',
         type: 'text',
-        hint: 'Official Employer Identifier: exactly 9 digits. Use 999999999 only where the ILR rules genuinely permit it.',
+        hint: 'Enter the 9-digit Employer Identifier. New organisations default to 999999999 if left blank. For ILR reporting, use this value only if the employer is absent from the Employer Data Service.',
       },
       { name: 'apprenticeshipAgreementId', label: 'Apprenticeship agreement id', type: 'text', hint: 'Official AgreemId default for this employer relationship: 1-7 alphanumeric characters.' },
     ],

@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { type RouteObject } from 'react-router-dom';
+import { Navigate, type RouteObject } from 'react-router-dom';
 import { AccessGate, Home, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
 import { contractSigningUiEnabled, contractUiEnabled } from '@/features/contracts/featureFlags';
 
@@ -9,6 +9,7 @@ const SetPassword = lazy(() => import('@/pages/set-password/page'));
 const Application = lazy(() => import('@/pages/apprenticeship-application/page'));
 const Users = lazy(() => import('@/pages/users/page'));
 const Organisations = lazy(() => import('@/pages/users/organisations/page'));
+const OrganisationProfile = lazy(() => import('@/pages/users/organisations/OrganisationProfilePage'));
 const Board = lazy(() => import('@/pages/users/BoardPage'));
 const Wizard = lazy(() => import('@/pages/users/wizard/WizardPage'));
 const WizardBuilder = lazy(() => import('@/pages/users/wizard-builder/page'));
@@ -64,7 +65,11 @@ export const enrollmentRoutes: RouteObject[] = [
     // Keep its admin-only AccessGate rule, but open the Enrolment admin console.
     { path: '/workspace/admin', element: <Home /> },
     { path: '/users', element: <Users /> },
-    { path: '/users/organisations', element: <Organisations /> },
+    { path: '/users/organisations', children: [
+      { index: true, element: <Organisations /> },
+      { path: ':organisationId', element: <OrganisationProfile /> },
+      { path: '*', element: <Navigate to="/users/organisations" replace /> },
+    ] },
     { path: '/users/wizard-builder', element: <WizardBuilder /> },
     { path: '/users/programme-structure', element: <ProgrammeStructure /> },
     ...(import.meta.env.DEV ? [{ path: '/users/programme-structure/preview', element: <ProgrammeCataloguePreview /> }] : []),

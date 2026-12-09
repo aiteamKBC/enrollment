@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Building2, Download, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { DataPanel, Pager, StatusBadge } from '@/pages/admin/_shared/AdminPage';
@@ -8,6 +9,7 @@ import { exportOrganisations, listOrganisations, type OrganisationPage, type Org
 import { useToast } from '@/hooks/useToast.helpers';
 import { CreateOrganisationModal } from '../components/CreateOrganisationModal';
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
+import { OrganisationBanner } from './OrganisationBanner';
 import './organisations.css';
 
 type Filters = {
@@ -124,21 +126,7 @@ export default function OrganisationsPage() {
       pageSubtitle="Directory of employing organisations"
     >
       <div className="organisations-page admin-console-page min-w-0">
-        <section className="od-hero" aria-labelledby="organisations-title">
-          <svg className="od-hero-wave" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="organisations-wave-fill"><stop stopColor="#f5eafa" /><stop offset="1" stopColor="#dfc1f7" /></linearGradient></defs>
-            <path fill="url(#organisations-wave-fill)" d="M0 0H800C940 0 930 120 1110 120C1340 120 1390 -25 1550 30Q1600 45 1600 80V120H0Z" />
-            <path fill="none" stroke="#e9bd43" strokeWidth="1.5" d="M630 0H800C940 0 930 120 1110 120" />
-          </svg>
-          <div className="od-hero-copy">
-            <span className="od-hero-icon" aria-hidden="true"><Building2 className="h-[1.2em] w-[1.2em]" strokeWidth={1.6} /></span>
-            <div>
-              <h1 id="organisations-title">Organisations</h1>
-              <p>Find employing organisations and create a new organisation profile.</p>
-            </div>
-          </div>
-          <img className="od-hero-image" src="/images/organisations-hero.webp" alt="" />
-        </section>
+        <OrganisationBanner title="Organisations" subtitle="Find employing organisations and create a new organisation profile." />
         <div className="od-create-row">
           <button type="button" className={`${btnPrimary} od-button`} onClick={() => setEditor('create')}>
             <AppIcon className="ri-add-line" />Create organisation
@@ -242,7 +230,11 @@ export default function OrganisationsPage() {
                   <tbody>
                     {result.results.map((organisation) => (
                       <tr key={organisation.id}>
-                        <td className="od-org-name">{organisation.name}</td>
+                        <td className="od-org-name">
+                          <Link className="od-profile-link" to={`/users/organisations/${organisation.id}`}>
+                            {organisation.name || 'Unnamed organisation'}
+                          </Link>
+                        </td>
                         <td>{organisation.type || '—'}</td>
                         <td className="od-status"><StatusBadge status={organisation.mergedIntoOrganisationId ? 'Merged' : organisation.status || 'Unknown'} tone={organisation.mergedIntoOrganisationId ? 'neutral' : organisation.status === 'Confirmed' ? 'ok' : organisation.status === 'Archived' ? 'neutral' : 'warn'} /></td>
                         <td>

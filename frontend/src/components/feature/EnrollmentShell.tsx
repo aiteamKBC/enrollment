@@ -166,7 +166,9 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
               <li key={to}>
                 <NavLink
                   to={to}
-                  end={!brandedLearner || to === '/learner/onboarding' && pathname.startsWith('/learner/onboarding/reviews')}
+                  end={brandedLearner
+                    ? to === '/learner/onboarding' && pathname.startsWith('/learner/onboarding/reviews')
+                    : to !== '/users/organisations'}
                   onClick={() => closeNavigation(false)}
                   className={({ isActive }) => brandedLearner ? `${learnerStyles.navItem} ${isActive ? learnerStyles.navItemActive : ''}` : `flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-primary-100 font-semibold text-primary-800' : 'hover:bg-background-200'}`}
                 >
