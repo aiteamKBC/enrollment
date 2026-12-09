@@ -207,6 +207,7 @@ export function CreateOrganisationModal({
     const original = initial[field.name];
     const isLevyStatus = field.name === 'levyStatus';
     const isOrganisationType = field.name === 'type';
+    const isEmployerIdentifier = field.name === 'edrsErnNumber';
     return (
       <div
         key={field.name}
@@ -238,9 +239,15 @@ export function CreateOrganisationModal({
               id={`co-${field.name}`}
               name={field.name}
               type={field.type}
+              inputMode={isEmployerIdentifier ? 'numeric' : undefined}
+              maxLength={isEmployerIdentifier ? 9 : undefined}
+              pattern={isEmployerIdentifier ? '[0-9]{9}' : undefined}
               value={value}
               placeholder={field.placeholder}
-              onChange={(e) => set(field.name, e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                set(field.name, isEmployerIdentifier ? value.replace(/[^0-9]/g, '').slice(0, 9) : value);
+              }}
               className={inputClass}
             />
           )}
