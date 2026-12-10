@@ -1,88 +1,368 @@
-/* Eligibility list only. Shared chrome and application-detail presentation are untouched. */
+/* The applications queue follows the layout and measurements of the
+   Organisations directory and Eligibility Form Builder. */
 .enrolment-admin-content:has(> .eligibility-applications-page) {
-  background: radial-gradient(ellipse at 72% 15%, #ecdefb99, transparent 62%), linear-gradient(135deg, #fbf8ff, #f0e9fa);
-  color: #29104d;
+  background: radial-gradient(ellipse at 70% 15%, #f0e7fc80, transparent 65%), #f7f2fc;
 }
-.enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child { padding: 18px 16px 0; }
-.enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child h1 { color: #2e0d59; font: 700 40px/1.1 Georgia, 'Times New Roman', serif; }
-.enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child p { margin-top: 5px; color: #68508b; font-size: 18px; font-weight: 600; line-height: 24px; }
-.eligibility-applications-page { display: flex; min-width: 0; flex-direction: column; gap: 20px; padding: 40px 22px 24px; }
-.eligibility-applications-page > :not([hidden]) ~ :not([hidden]) { margin-block: 0; }
-.eligibility-applications-page .ea-disclaimer { order: 1; padding: 9px 12px; border: 1px solid #ded0ec; border-radius: 10px; background: #f9f5fe; color: #67507e; font-size: 11px; line-height: 17px; }
-.ea-hero { position: relative; isolation: isolate; min-height: 120px; border-radius: 22px; background: linear-gradient(100deg, #f7edfd, #f2e7fb 65%, #ead5fb); }
-.ea-hero-wave { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.ea-hero-copy { display: flex; align-items: center; gap: 24px; min-height: 120px; width: calc(100% - 340px); padding: 20px 32px; }
-.ea-hero-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 80px; height: 80px; flex-shrink: 0; border-radius: 21px; color: #fff; background: linear-gradient(135deg, #d3afe9, #7c31ab 65%, #551a7f); box-shadow: 0 4px 8px #50207133, inset 0 1px 1px #ffffff60; }
-.ea-hero-icon > span { position: absolute; right: -6px; bottom: 6px; display: grid; place-items: center; width: 33px; height: 33px; border: 1px solid #ffe8a3; border-radius: 50%; color: #fff; background: linear-gradient(#ffda55, #f5a820); box-shadow: 0 2px 5px #a4612640; }
-.ea-hero-copy > div { padding-left: 18px; border-left: 1px solid #9a62bd; }
-.ea-hero h2 { margin: 0; color: #2b0d55; font: 700 26px/1.2 Georgia, 'Times New Roman', serif; }
-.ea-hero p { margin-top: 10px; color: #39235c; font-size: 13px; line-height: 19px; }
-.ea-hero-illustration { position: absolute; right: 75px; bottom: 0; width: 340px; height: 188px; object-fit: contain; object-position: center bottom; pointer-events: none; }
-.ea-statistics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.ea-stat { position: relative; display: flex; align-items: center; gap: 20px; min-width: 0; min-height: 98px; overflow: hidden; padding: 15px 26px; border: 1px solid #dcc4f4; border-radius: 17px; background: linear-gradient(125deg, #fdfbff, #f5edfd); box-shadow: 0 5px 10px #6e3b8a15; }
-.ea-stat:first-child { border-color: #edc45e; background: linear-gradient(110deg, #fffcf7, #f8effb); }
-.ea-stat-icon { display: flex; align-items: center; justify-content: center; width: 62px; height: 62px; flex-shrink: 0; border-radius: 17px; color: #6e16b7; background: linear-gradient(145deg, #f4e9ff, #e6d1f8); box-shadow: 0 3px 7px #50207116; }
-.ea-stat-value { color: #2e0b59; font: 700 36px/1 Georgia, 'Times New Roman', serif; }
-.ea-stat h2 { position: relative; margin-top: 4px; color: #29104d; font-size: 16px; font-weight: 650; line-height: 21px; }
-.ea-stat-laurel { position: absolute; right: 20px; bottom: 10px; width: 64px; height: 78px; color: #f0c57e; opacity: .48; pointer-events: none; }
-.ea-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .36fr) 138px; align-items: end; gap: 24px; padding: 16px 28px; border: 1px solid #ffffffd9; border-radius: 17px; background: linear-gradient(110deg, #ffffffdf, #faf6ff); box-shadow: 0 5px 12px #69359012; }
-.ea-search label { display: block; margin-bottom: 7px; color: #28114b; font-size: 14px; font-weight: 700; line-height: 18px; }
-.ea-search-field, .ea-status-field { min-width: 0; }
+
+.eligibility-applications-page {
+  --ea-ink: #27104f;
+  --ea-text: #221337;
+  --ea-muted: #493760;
+  --ea-border: #e2d3f0;
+  --ea-divider: #efe6fa;
+  --ea-purple: #602195;
+  --ea-focus: #ab6edf;
+  --ea-radius: 16px;
+  --ea-control-height: 42px;
+  --ea-label-size: 14px;
+  --ea-body-size: 13px;
+  --ea-small-size: 12px;
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding: 20px 32px 28px;
+  color: var(--ea-ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.ea-hero {
+  position: relative;
+  min-height: 142px;
+  margin-top: 12px;
+  border-radius: 20px;
+  background: linear-gradient(100deg, #f5ebfb, #f4eafb80);
+}
+
+.ea-hero-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ea-hero-copy {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 142px;
+  width: min(62%, 960px);
+  padding: 18px 28px;
+}
+
+.ea-hero-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 72px;
+  height: 72px;
+  border-radius: 16px;
+  color: white;
+  font-size: 36px;
+  background: linear-gradient(145deg, #dcadef, #62189c 80%);
+  box-shadow: 0 5px 8px #57227d26;
+}
+
+.ea-hero-copy > div {
+  flex: 1;
+  min-width: 0;
+  border-left: 1px solid var(--ea-focus);
+  padding-left: 22px;
+}
+
+.ea-hero h1 {
+  margin: 0 0 8px;
+  color: #160a25;
+  font: 700 28px/1.2 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+
+.ea-hero p {
+  max-width: 800px;
+  color: #342348;
+  font-size: var(--ea-body-size);
+  line-height: 1.5;
+}
+
+.ea-hero-illustration {
+  position: absolute;
+  right: 3%;
+  bottom: 0;
+  width: clamp(230px, 16vw, 310px);
+  height: 158px;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+}
+
+.ea-panel {
+  min-width: 0;
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius);
+  background: #ffffffdf;
+  box-shadow: 0 4px 12px #54237f12;
+}
+
+.ea-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--ea-divider);
+}
+
+.ea-panel-heading h2 {
+  color: var(--ea-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ea-panel-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid #eadcf5;
+  border-radius: 10px;
+  color: var(--ea-purple);
+  background: #f2e8fc;
+}
+
+.ea-statistics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.ea-stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.ea-stat h2 {
+  color: var(--ea-muted);
+  font-size: var(--ea-label-size);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.ea-stat-value {
+  margin-top: 3px;
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ea-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, .45fr) auto;
+  align-items: end;
+  gap: 12px 28px;
+  padding: 14px 28px 16px;
+}
+
+.ea-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ea-text);
+  font-size: var(--ea-label-size);
+  font-weight: 600;
+}
+
 .ea-search-input { position: relative; }
-.ea-search-input > svg { position: absolute; left: 17px; top: 50%; margin-top: -10.5px; color: #4d178a; pointer-events: none; }
-.ea-search #application-search, .ea-search #assessment-filter { height: 42px; min-height: 42px; border: 1px solid #cfb6ee; border-radius: 24px; background: #fcf9ff; color: #301454; font-size: 14px; line-height: 20px; box-shadow: inset 0 1px 2px #63348c05; }
-.ea-search #application-search { padding: 9px 18px 9px 47px; }
-.ea-search #application-search::placeholder { color: #796494; opacity: 1; }
-.ea-search #assessment-filter { padding: 9px 17px; font-weight: 600; }
-.ea-status-field { position: relative; margin-left: 8px; padding-left: 24px; border-left: 1px solid #e7c867; }
-.eligibility-applications-page .ea-search .ea-search-submit.primary-action { display: flex; align-items: center; justify-content: center; gap: 10px; height: 42px; min-height: 42px; padding: 8px 16px; border: 1px solid #8a40d6 !important; border-radius: 24px; color: #fff !important; background: linear-gradient(#8424d0, #510cad) !important; font-size: 15px; font-weight: 650; box-shadow: 0 4px 8px #5f22ab26 !important; }
-.eligibility-applications-page .ea-search .ea-search-submit.primary-action:not(:disabled):hover { background: linear-gradient(#9035da, #6117ba) !important; }
-.ea-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 350px; padding: 18px 20px 20px; border: 1px solid #ffffffc9; border-radius: 18px; background: linear-gradient(120deg, #ffffffed, #faf7ff); box-shadow: 0 8px 18px #80539b0c; text-align: center; }
-.ea-empty > img { width: 350px; max-width: 100%; height: 160px; object-fit: contain; }
-.ea-empty h2 { margin-top: 17px; color: #2a0c54; font: 700 26px/1.25 Georgia, 'Times New Roman', serif; }
-.ea-empty p { margin-top: 8px; color: #6b538c; font-size: 16px; line-height: 23px; }
-.ea-clear { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; margin-top: 20px; padding: 9px 28px; border: 1px solid #b58aea; border-radius: 25px; color: #6318bd; background: #fcf9ff; font-size: 15px; font-weight: 650; cursor: pointer; }
-.ea-clear:hover { background: #f0e4fc; }
-.eligibility-applications-page :is(input, select, button):focus-visible { outline: 2px solid #8d52c0; outline-offset: 3px; }
-@media (max-width: 1279px) {
-  .ea-hero-copy { width: calc(100% - 260px); padding-inline: 24px; gap: 18px; }
-  .ea-hero-illustration { right: 18px; width: 260px; height: 170px; }
-  .ea-hero h2 { font-size: 23px; }
-  .ea-stat { padding-inline: 18px; gap: 14px; }
-  .ea-stat-icon { width: 50px; height: 50px; }
-  .ea-stat h2 { font-size: 14px; }
-  .ea-stat-laurel { opacity: .22; right: 8px; }
-  .ea-search { grid-template-columns: minmax(0, 1fr) minmax(210px, .6fr) 118px; gap: 16px; padding-inline: 20px; }
-  .ea-status-field { margin-left: 0; padding-left: 16px; }
+
+.ea-search-input > svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ea-purple);
+  pointer-events: none;
 }
+
+.eligibility-applications-page .ea-input {
+  height: var(--ea-control-height);
+  min-width: 0;
+  padding: 9px 12px;
+  border-color: #d9c6eb;
+  border-radius: 10px;
+  background: #fdfbff;
+  color: var(--ea-text);
+  font-size: var(--ea-body-size);
+  font-weight: 400;
+  box-shadow: 0 1px 3px #5c298a0b;
+}
+
+.eligibility-applications-page .ea-search-input .ea-input { padding-inline-start: 39px; }
+.eligibility-applications-page .ea-input::placeholder { color: #665876; }
+.eligibility-applications-page .ea-input:focus {
+  border-color: var(--ea-focus);
+  box-shadow: 0 0 0 2px #ab6edf26;
+}
+
+.eligibility-applications-page .ea-button {
+  min-height: 40px;
+  justify-content: center;
+  padding: 9px 16px;
+  border-radius: 22px;
+  font-size: var(--ea-body-size);
+  line-height: 1.35;
+  font-weight: 600;
+  box-shadow: 0 3px 7px #63249a12;
+}
+
+.eligibility-applications-page .ea-search-submit { min-height: var(--ea-control-height); }
+
+.eligibility-applications-page :is(.ea-button, .ea-applicant-link, .ea-pagination :is(button, input)):focus-visible {
+  outline: 2px solid var(--ea-focus);
+  outline-offset: 2px;
+}
+
+.ea-empty {
+  display: grid;
+  justify-items: center;
+  padding: 24px 18px 28px;
+  text-align: center;
+}
+
+.ea-empty > img {
+  width: min(280px, 100%);
+  height: 142px;
+  object-fit: contain;
+}
+
+.ea-empty h2 {
+  margin-top: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ea-empty p {
+  margin-top: 5px;
+  color: var(--ea-muted);
+  font-size: var(--ea-body-size);
+}
+
+.eligibility-applications-page .ea-clear {
+  margin-top: 14px;
+  border-color: var(--ea-divider);
+  background: #f5edfc;
+  color: var(--ea-ink);
+}
+
+.eligibility-applications-page .ea-clear:hover { background: #eee0fc; }
+
+.ea-results { overflow: hidden; }
+.ea-table-scroll { overflow-x: auto; }
+.ea-table-scroll:focus-visible { outline: 2px solid var(--ea-focus); outline-offset: -2px; }
+
+/* Match the directory table while retaining all screening columns. */
+body .eligibility-applications-page .ea-table {
+  width: 100%;
+  min-width: 1080px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-align: left;
+}
+
+body .eligibility-applications-page .ea-table thead th {
+  height: 42px;
+  padding: 9px 14px;
+  border-radius: 0;
+  border-bottom-color: var(--ea-border) !important;
+  background: #eadff6 !important;
+  color: #351162 !important;
+  font-size: var(--ea-small-size);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+body .eligibility-applications-page .ea-table tbody tr { background: #fdfbff !important; }
+body .eligibility-applications-page .ea-table tbody tr:nth-child(even) { background: #f8f3fd !important; }
+body .eligibility-applications-page .ea-table tbody tr:is(:hover, :focus-within) { background: #f0e6fa !important; }
+
+body .eligibility-applications-page .ea-table tbody td {
+  padding: 10px 14px;
+  border-bottom-color: var(--ea-divider) !important;
+  color: var(--ea-text);
+  font-size: var(--ea-body-size);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+body .eligibility-applications-page .ea-table :is(th, td):first-child { padding-inline-start: 18px; }
+body .eligibility-applications-page .ea-table :is(th, td):last-child { padding-inline-end: 18px; }
+
+.ea-assessment-reason { min-width: 205px; white-space: pre-wrap; }
+.ea-table .ea-assessment-badge { border-radius: 20px; }
+.ea-applicant-link { color: #571d84; font-weight: 650; }
+.ea-applicant-link:hover { color: #391158; text-decoration: underline; text-underline-offset: 3px; }
+
+.ea-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 18px;
+  border-top: 1px solid var(--ea-divider);
+}
+
+.ea-disclaimer {
+  padding: 9px 12px;
+  border: 1px solid var(--ea-border);
+  border-radius: 10px;
+  background: #f9f5fe;
+  color: var(--ea-muted);
+  font-size: var(--ea-small-size);
+}
+
+@media (max-width: 1400px) {
+  .ea-hero-illustration { right: 16px; width: clamp(200px, 20vw, 250px); }
+  .ea-hero-copy { width: calc(100% - 275px); max-width: 760px; gap: 16px; padding-left: 22px; }
+}
+
 @media (max-width: 1023px) {
-  .ea-hero-copy { width: 100%; padding-right: 24px; padding-bottom: 155px; }
-  .ea-hero-illustration { width: 240px; height: 150px; }
-  .ea-statistics { grid-template-columns: 1fr; }
-  .ea-stat { min-height: 90px; }
-  .ea-stat-laurel { opacity: .4; }
-  .ea-search { grid-template-columns: minmax(0, 1fr) 138px; }
+  .eligibility-applications-page { padding-inline: 24px; }
+  .ea-hero-copy { width: 70%; }
+  .ea-hero-icon { flex-basis: 58px; height: 64px; font-size: 30px; }
+  .ea-hero-illustration { width: 27%; right: 1%; height: 150px; }
+  .ea-statistics { gap: 12px; }
+  .ea-stat { padding-inline: 14px; }
+  .ea-search { grid-template-columns: minmax(0, 1fr) auto; }
   .ea-search-field { grid-column: 1 / -1; }
-  .ea-status-field { padding-left: 0; border-left: 0; }
 }
-@media (max-width: 767px) {
-  .enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child { padding-inline: 14px; }
-  .enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child h1 { font-size: 31px; }
-  .enrolment-admin-content:has(> .eligibility-applications-page) > div:first-child p { font-size: 16px; }
-  .eligibility-applications-page { gap: 16px; padding: 28px 12px 20px; }
-  .ea-hero-copy { align-items: flex-start; gap: 14px; padding: 22px 18px 165px; }
-  .ea-hero-icon { width: 54px; height: 54px; border-radius: 15px; }
-  .ea-hero-icon > svg { width: 31px; height: 31px; }
-  .ea-hero-icon > span { width: 26px; height: 26px; right: -5px; bottom: 0; }
+
+@media (min-width: 768px) and (max-width: 930px), (max-width: 540px) {
+  .ea-statistics { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .eligibility-applications-page { padding: 16px; gap: 14px; }
+  .ea-hero { padding-top: 126px; }
+  .ea-hero-illustration { top: 0; right: 10%; width: 80%; height: 134px; }
+  .ea-hero-copy { width: 100%; min-height: auto; padding: 16px; gap: 12px; }
   .ea-hero-copy > div { padding-left: 12px; }
-  .ea-hero h2 { font-size: 22px; }
-  .ea-hero p { font-size: 12px; line-height: 18px; }
-  .ea-hero-illustration { right: 14px; }
-  .ea-search { padding: 18px 16px; gap: 16px 12px; grid-template-columns: minmax(0, 1fr) 104px; }
-  .ea-search label { font-size: 12px; }
-  .ea-search #assessment-filter, .ea-search #application-search { font-size: 12px; }
-  .eligibility-applications-page .ea-search .ea-search-submit.primary-action { padding-inline: 12px; font-size: 13px; }
-  .ea-empty { min-height: 340px; padding-inline: 18px; }
-  .ea-empty h2 { font-size: 23px; }
-  .ea-empty p { font-size: 14px; }
+  .ea-hero h1 { font-size: 23px; }
+  .ea-panel-heading, .ea-search, .ea-pagination { padding-inline: 14px; }
+  .eligibility-applications-page .ea-button { padding-inline: 12px; }
+}
+
+@media (max-width: 480px) {
+  .ea-search { grid-template-columns: minmax(0, 1fr); }
+  .ea-search-submit { justify-self: end; }
 }
