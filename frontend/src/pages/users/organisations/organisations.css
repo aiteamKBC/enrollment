@@ -39,8 +39,8 @@
 .od-hero-copy { position: relative; display: flex; align-items: center; gap: 20px; min-height: 142px; width: min(62%, 960px); padding: 18px 28px; }
 .od-hero-icon { display: grid; place-items: center; flex: 0 0 72px; height: 72px; border-radius: 16px; color: white; font-size: 36px; background: linear-gradient(145deg, #dcadef, #62189c 80%); box-shadow: 0 5px 8px #57227d26; }
 .od-hero-copy > div { flex: 1; min-width: 0; max-width: 960px; border-left: 1px solid #ab6edf; padding-left: 22px; }
-.od-hero h1 { font: 700 28px/1.2 Georgia, 'Times New Roman', serif; margin-bottom: 8px; }
-.od-hero p { max-width: 800px; color: #342348; font-size: var(--od-description); line-height: 1.5; }
+.od-hero h1 { font: 700 28px/1.2 Georgia, 'Times New Roman', serif; margin-bottom: 8px; overflow-wrap: anywhere; }
+.od-hero-subtitle { max-width: 800px; color: #342348; font-size: var(--od-description); line-height: 1.5; }
 .od-hero-image { position: absolute; width: clamp(260px, 17vw, 340px); height: auto; object-fit: contain; right: 3%; bottom: -10px; z-index: 1; pointer-events: none; }
 
 .od-create-row { display: flex; justify-content: flex-end; align-items: center; min-height: 40px; margin: 22px 0 12px; }
@@ -54,15 +54,17 @@
 .od-panel { overflow: hidden; border: 1px solid var(--od-border); border-radius: var(--od-panel-radius); background: #ffffffdf; box-shadow: 0 4px 12px #54237f12; }
 .od-directory { margin-top: 16px; }
 .od-panel-heading { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--od-divider); }
-.od-panel-heading h2 { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
+.od-panel-heading h2,
+.od-disclosure-title { color: var(--od-ink); font-size: 16px; font-weight: 700; line-height: 1.35; }
 .od-panel-heading p { color: var(--od-muted); font-size: var(--od-description); line-height: 1.45; }
 .od-panel-icon { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 1px solid #eadcf5; border-radius: 10px; color: #602195; background: #f2e8fc; font-size: 18px; }
-.od-filter-fields { gap: 12px 20px; padding: 14px 18px 12px; }
+.od-filter-fields { gap: 12px 28px; padding: 14px 28px 12px; }
+.od-panel.od-filter-panel { overflow: visible; }
 .od-field { display: grid; gap: 5px; min-width: 0; color: #221337; font-size: var(--od-label); line-height: 1.45; font-weight: 600; }
 .organisations-page .od-input { height: var(--od-control-height); min-width: 0; border-color: #d9c6eb; background: #fdfbff; color: #221337; box-shadow: 0 1px 3px #5c298a0b; border-radius: 10px; padding: 9px 12px; font-size: var(--od-description); font-weight: 400; }
 .organisations-page .od-input::placeholder { color: #665876; }
 .organisations-page .od-input:focus { border-color: #ab6edf; box-shadow: 0 0 0 2px #ab6edf26; }
-.od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 16px; }
+.od-filter-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 28px 16px; }
 .od-checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: #221337; font-size: var(--od-description); }
 .od-checkbox input { accent-color: #7823bc; }
 
@@ -92,10 +94,38 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
 .od-pager > div { border-color: var(--od-divider); padding-inline: 18px; }
 .od-pager p, .od-pager span { color: var(--od-muted); font-size: var(--od-small); }
 
+.od-profile-link { color: #571d84; text-decoration: underline; text-decoration-color: #b187d0; text-underline-offset: 3px; }
+.od-profile-link:hover { color: #391158; text-decoration-color: currentColor; }
+.od-profile-link:focus-visible { outline: 2px solid #ab6edf; outline-offset: 3px; border-radius: 2px; }
+.od-org-name .od-profile-link,
+.od-profile-table .od-profile-link.od-contact-name { text-decoration: none; }
+.od-profile { display: grid; gap: 16px; }
+.od-profile .od-hero { margin-top: 0; margin-bottom: 9px; }
+.od-back-link { display: inline-flex; align-items: center; gap: 7px; justify-self: start; font-size: var(--od-description); font-weight: 600; }
+.od-profile-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.od-profile-delete { display: flex; justify-content: flex-end; }
+.od-profile-merged { color: var(--od-muted); font-size: var(--od-description); }
+.od-disclosure > summary { cursor: pointer; list-style: none; border-bottom: 0; }
+.od-disclosure > summary::-webkit-details-marker { display: none; }
+.od-disclosure > summary:hover { background: #f8f3fd; }
+.od-disclosure > summary:focus-visible { outline: 2px solid #ab6edf; outline-offset: -2px; }
+.od-disclosure[open] > summary { border-bottom: 1px solid var(--od-divider); }
+.od-disclosure-chevron { margin-left: auto; color: #602195; font-size: 20px; }
+.od-disclosure[open] .od-disclosure-chevron { transform: rotate(180deg); }
+.od-profile-fields {
+  display: grid;
+  padding: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px 24px;
+}
+.od-profile-fields dt { color: var(--od-muted); font-size: var(--od-small); font-weight: 650; }
+.od-profile-fields dd { margin-top: 4px; font-size: var(--od-description); overflow-wrap: anywhere; }
+body .organisations-page .od-table.od-profile-table { min-width: 650px; table-layout: auto; }
+
 @media (max-width: 1400px) {
   .od-hero-image { right: 16px; bottom: -8px; width: clamp(220px, 22vw, 280px); }
   .od-hero-copy { width: calc(100% - 330px); max-width: 760px; gap: 16px; padding-left: 22px; }
-  .od-hero p { max-width: min(100%, 430px); }
+  .od-hero-subtitle { max-width: min(100%, 430px); }
 }
 @media (max-width: 1023px) {
   .organisations-page { padding-inline: 24px; }
@@ -112,5 +142,6 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
   .od-hero h1 { font-size: 23px; }
   .organisations-page .od-button { padding: 8px 12px; }
   .od-panel-heading, .od-filter-fields, .od-filter-actions { padding-inline: 14px; }
+  .od-profile-fields { padding-inline: 14px; }
   .od-filter-actions > div { margin-left: auto; }
 }

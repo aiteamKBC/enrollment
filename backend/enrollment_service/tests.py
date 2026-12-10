@@ -14,7 +14,7 @@ from .lms_receiver import application
 
 
 def payload():
-    return {'version': 1, 'rows': {
+    return {'version': 2, 'rows': {
         'enrolment.Created_users': [{'id': 101, 'uuid': '09874f06-87ec-464b-ad39-9cefdd935126', 'Email': 'synthetic@example.invalid', 'Learner_type': 'apprenticeship'}],
         'login.Login_accounts': [{'id': 202, 'Subject_type': 'learner', 'Subject_id': 101, 'Email': 'synthetic@example.invalid', 'Role': 'learner'}],
     }}
@@ -23,7 +23,6 @@ def payload():
 class HandoffContractTests(SimpleTestCase):
     def test_v2_transfers_only_contacts_assigned_to_this_learner(self):
         snapshot = payload()
-        snapshot["version"] = 2
         rows = snapshot["rows"]
         rows["enrolment.Created_users"][0].update(
             Organisation_id=3, Representative_contact_id=7, Line_manager_contact_id=7,

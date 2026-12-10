@@ -10,7 +10,8 @@ import { PendingSignatureBadge, SignatureNotifications } from '@/features/pendin
 import { LearnerNavIcon } from '@/features/learner-enrolment/EnrolmentVisuals';
 import { enrolmentAsset } from '@/features/learner-enrolment/enrolmentPresentation';
 import learnerStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
-import { UsersPortalArtwork, UsersPortalBrand, UsersPortalBreadcrumb, UsersPortalNavIcon, UsersPortalSidebarBrand } from './UsersPortalVisuals';
+import { OrganisationLogo, UsersPortalArtwork, UsersPortalBrand, UsersPortalBreadcrumb, UsersPortalNavIcon, UsersPortalSidebarBrand } from './UsersPortalVisuals';
+import { organisationBrandingChanged, peekOrganisationBranding, readOrganisationBranding } from '@/api/organisationBranding';
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 
 interface Props {
@@ -41,6 +42,29 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
   const adminChrome = !learner && !employer;
   const commercial = (auth.account?.role === 'learner' ? auth.account.learnerType : auth.account?.learnerRecordKind) === 'commercial';
   const brandedLearner = auth.account?.role === 'learner' && !commercial;
+  const showProviderBranding = Boolean(auth.account && (adminChrome || brandedLearner));
+  const [branding, setBranding] = useState(() => peekOrganisationBranding() ?? null);
+  useEffect(() => {
+    if (!showProviderBranding) return;
+    let currentRequest = 0;
+    function loadBranding(revalidate = false) {
+      const request = ++currentRequest;
+      void readOrganisationBranding(revalidate).then(
+        (value) => { if (request === currentRequest) setBranding(value); },
+        () => { /* Keep the current logo until the next successful read. */ },
+      );
+    }
+    const refresh = () => loadBranding(true);
+    loadBranding();
+    window.addEventListener(organisationBrandingChanged, refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      currentRequest++;
+      window.removeEventListener(organisationBrandingChanged, refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [showProviderBranding]);
+  const providerBranding = showProviderBranding ? branding : null;
   const links = learner ? [
     ...(!commercial ? [['/learner/onboarding', 'My enrolment'], ['/learner/onboarding/reviews', 'Reviews'], ['/learner/compliance-documents', 'Compliance documents']] : []),
     ['/learner/learning-calendar', 'Learning calendar'],
@@ -113,7 +137,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
   return (
     <div className={`min-h-screen bg-background-200 text-foreground-900 ${adminChrome ? 'enrolment-admin-shell' : ''} ${usersPortal ? 'users-portal' : ''} ${brandedLearner ? learnerStyles.theme : ''}`}>
       <header className={`flex items-center justify-between gap-4 border-b border-foreground-200 bg-background-50 px-5 py-4 ${brandedLearner ? learnerStyles.header : ''}`} inert={open}>
-        {!adminChrome && <Link to="/enrollment" aria-label="Enrolment Corner" className={brandedLearner ? learnerStyles.brand : 'font-heading text-lg font-semibold text-primary-700'}>{brandedLearner && <><img src={enrolmentAsset('assets/document-branding/kbc-logo.png')} alt="Kent Business College" /><span className={learnerStyles.brandDivider} aria-hidden="true" /></>}Enrolment Corner</Link>}
+        {!adminChrome && <Link to="/enrollment" aria-label="Enrolment Corner" className={brandedLearner ? learnerStyles.brand : 'font-heading text-lg font-semibold text-primary-700'}>{brandedLearner && <><OrganisationLogo branding={providerBranding} fallback={enrolmentAsset('assets/document-branding/kbc-logo.png')} /><span className={learnerStyles.brandDivider} aria-hidden="true" /></>}Enrolment Corner</Link>}
         <div className="flex items-center gap-3">
           {auth.account?.role === 'learner' && <SignatureNotifications {...signatures} />}
           <div ref={accountRef} className={`relative ${brandedLearner ? learnerStyles.account : ''}`}>
@@ -158,7 +182,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
       {open && <div className={`${styles.backdrop} ${brandedLearner ? learnerStyles.portalBackdrop : ''}`} aria-hidden="true" onClick={() => closeNavigation()} />}
       <div className={`md:flex ${adminChrome ? 'enrolment-admin-body' : ''} ${brandedLearner ? learnerStyles.portalLayout : ''}`}>
         <nav id="enrolment-navigation" aria-label="Enrolment navigation" data-open={open} className={`${styles.navigation} shrink-0 border-r border-foreground-200 bg-background-50 p-4 ${adminChrome ? 'up-navigation' : ''} ${brandedLearner ? learnerStyles.navigation : ''}`}>
-          {adminChrome && <><Link to="/enrollment" aria-label="Enrolment Corner" className="up-sidebar-logo" onClick={() => closeNavigation(false)}><UsersPortalBrand /></Link><UsersPortalSidebarBrand /></>}
+          {adminChrome && <><Link to="/enrollment" aria-label="Enrolment Corner" className="up-sidebar-logo" onClick={() => closeNavigation(false)}><UsersPortalBrand branding={providerBranding} /></Link><UsersPortalSidebarBrand /></>}
           <div className={adminChrome ? `${styles.drawerHeader} up-drawer-header` : `${styles.drawerHeader} ${brandedLearner ? learnerStyles.portalDrawerHeader : ''}`}>
             <span className="font-heading text-lg font-semibold text-primary-700">Enrolment Corner</span>
             <button type="button" ref={drawerCloseRef} className={styles.drawerCloseButton} aria-label="Close navigation" onClick={() => closeNavigation()}><X size={20} aria-hidden="true" /></button>
@@ -170,7 +194,9 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
                   to={to}
                   aria-label={brandedLearner ? label : undefined}
                   title={brandedLearner ? label : undefined}
-                  end={!brandedLearner || to === '/learner/onboarding' && pathname.startsWith('/learner/onboarding/reviews')}
+                  end={brandedLearner
+                    ? to === '/learner/onboarding' && pathname.startsWith('/learner/onboarding/reviews')
+                    : to !== '/users/organisations'}
                   onClick={() => closeNavigation(false)}
                   className={({ isActive }) => brandedLearner ? `${learnerStyles.navItem} ${isActive ? learnerStyles.navItemActive : ''}` : `flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-primary-100 font-semibold text-primary-800' : 'hover:bg-background-200'}`}
                 >

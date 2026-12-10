@@ -205,3 +205,14 @@ class IlrIdentifierValidationTests(SimpleTestCase):
             write_organisation_fields({"edrsErnNumber": "123"})
         with self.assertRaises(ValidationError):
             write_organisation_fields({"apprenticeshipAgreementId": "ABC-1"})
+
+    def test_organisation_identifier_default_applies_only_on_creation(self):
+        for values in ({}, {"edrsErnNumber": None}, {"edrsErnNumber": "  "}):
+            with self.subTest(values=values):
+                fields = write_organisation_fields({"name": "Employer", **values}, require_create=True)
+                self.assertEqual(fields["edrs_ern_number"], "999999999")
+        self.assertEqual(write_organisation_fields(
+            {"name": "Employer", "edrsErnNumber": "012345678"}, require_create=True
+        )["edrs_ern_number"], "012345678")
+        self.assertNotIn("edrs_ern_number", write_organisation_fields({"name": "Employer"}))
+        self.assertEqual(write_organisation_fields({"edrsErnNumber": ""})["edrs_ern_number"], "")

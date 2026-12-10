@@ -69,8 +69,8 @@ def validate_staff_record(details, learner):
         raise ValueError("Agreement Identifier is required for an employed apprenticeship status.")
 
     employer_identifier = _s(getattr(organisation, "edrs_ern_number", ""))
-    # 999999999 is accepted only when staff have deliberately stored it on the
-    # organisation. We never manufacture the fallback for a missing employer.
+    # Snapshot the organisation's stored identifier, including the creation
+    # default when no identifier was supplied.
     if employer_identifier and not EMPLOYER_RE.fullmatch(employer_identifier):
         raise ValueError("The learner's organisation EDRS/ERN must contain exactly 9 digits.")
     if paid and not employer_identifier:

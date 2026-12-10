@@ -8,8 +8,9 @@
 }
 .up-sidebar-logo { display: flex; flex-shrink: 0; align-items: center; height: 84px; padding-top: 12px; color: #fff; }
 .up-sidebar-logo .up-brand-divider { display: none; }
-.up-college-lockup { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.up-college-lockup { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
 .up-college-lockup > img { display: block; width: auto; height: 72px; object-fit: contain; mix-blend-mode: screen; }
+.up-college-lockup > img[data-provider-logo] { max-width: 100%; mix-blend-mode: normal; }
 .up-brand-divider { height: 36px; width: 1px; margin-left: 42px; background: #ffffff58; }
 .enrolment-admin-shell > header button[aria-haspopup='menu'] { width: auto; height: 43px; gap: 13px; border-radius: 8px; color: #fff; background: transparent; box-shadow: none; --tw-ring-color: transparent; }
 .enrolment-admin-shell > header button[aria-haspopup='menu']:focus-visible { outline: 2px solid #ead184; outline-offset: 3px; }

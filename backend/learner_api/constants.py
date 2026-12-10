@@ -170,8 +170,21 @@ ORGANISATION_STATUS_CHOICES = [
     "Archived",
 ]
 
-ORGANISATION_TYPE_CHOICES = ("Employer", "Training Provider")
+OUR_ORGANISATION = "Our Organisation"
+ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO = ("Training Provider", OUR_ORGANISATION)
+ORGANISATION_TYPE_CHOICES = ("Employer", *ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO)
+ORGANISATION_CATEGORY_CHOICES = ("Marketing", "Project Management")
+DEFAULT_ORGANISATION_EDRS_ERN = "999999999"
 LEVY_STATUS_CHOICES = ("Levy", "Non levy")
+
+
+def organisation_categories(value):
+    """Read stored lists and accept category strings from earlier clients."""
+    if isinstance(value, list):
+        return value
+    if value == "Both":
+        return ["Marketing", "Project Management"]
+    return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
 def organisation_levy_status(value):
