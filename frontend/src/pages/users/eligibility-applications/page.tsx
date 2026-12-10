@@ -14,12 +14,13 @@ import { WORKPLACE_LABELS } from '@/api/apprenticeshipApplication';
 import { btnPrimary, btnSecondary, FieldRow, inputClass, Pagination } from '../components/ui';
 import { ExceptionPanel } from './ExceptionPanel';
 import { IpcFundRecommendation } from '@/pages/apprenticeship-application/IpcFundRecommendation';
-import { Search } from 'lucide-react';
+import { ClipboardList, Funnel, Search } from 'lucide-react';
 import { EligibilityEmptyState, EligibilityHero, EligibilityStatistics } from './EligibilityApplicationsPresentation';
 import './eligibilityApplications.css';
 
 const BASE = '/users/eligibility-applications';
 const DEFAULTS = { search: '', status: 'pending_assessment', page: 1 };
+const SCREENING_NOTICE = 'Screening evidence does not confirm government funding eligibility. Evidence uploads are not available here.';
 const STATUS_LABELS: Record<string, string> = {
   pending_assessment: 'Pending assessment', provisional_eligible: 'Provisional screening pass', not_eligible: 'Not eligible',
 };
@@ -35,7 +36,7 @@ const dateTime = (value: string | null) => value && Number.isFinite(Date.parse(v
   ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }).format(new Date(value)) : show(value);
 
 function AssessmentBadge({ status }: { status: string | null }) {
-  return <span className={`inline-block rounded-lg px-2 py-1 text-xs font-semibold ${status === 'pending_assessment' ? 'bg-amber-50 text-amber-800' : 'bg-background-200 text-foreground-700'}`}>
+  return <span className={`ea-assessment-badge inline-block rounded-lg px-2 py-1 text-xs font-semibold ${status === 'pending_assessment' ? 'bg-amber-50 text-amber-800' : 'bg-background-200 text-foreground-700'}`}>
     {status == null ? 'Legacy / not assessed' : STATUS_LABELS[status] || 'Unrecognised assessment status'}
   </span>;
 }
@@ -63,31 +64,50 @@ function ApplicationsList() {
   return <>
     <EligibilityHero />
     <EligibilityStatistics data={data} search={appliedSearch} status={status} />
-    <form onSubmit={submitSearch} className="ea-search">
-      <div className="ea-search-field"><label htmlFor="application-search">Search applications</label>
-        <div className="ea-search-input"><Search size={21} aria-hidden="true" /><input id="application-search" className={inputClass} value={draft} maxLength={200} onChange={e => setDraft(e.target.value)} placeholder="Name, email, employer or postcode" /></div></div>
-      <div className="ea-status-field"><label htmlFor="assessment-filter">Assessment status</label>
-        <select id="assessment-filter" className={inputClass} value={status} onChange={e => setValues({ status: e.target.value }, { resetPage: true })}>
-          <option value="pending_assessment">Pending assessment</option><option value="all">All applications</option>
-          <option value="provisional_eligible">Provisional screening pass</option><option value="not_eligible">Not eligible</option>
-          <option value="legacy">Legacy / not assessed</option>
-        </select></div>
-      <button type="submit" className={`${btnPrimary} ea-search-submit`}><Search size={21} aria-hidden="true" />Search</button>
+    <form onSubmit={submitSearch} className="ea-panel" aria-labelledby="eligibility-filters-title">
+      <div className="ea-panel-heading">
+        <span className="ea-panel-icon" aria-hidden="true"><Funnel size={19} strokeWidth={1.7} /></span>
+        <h2 id="eligibility-filters-title">Filter applications</h2>
+      </div>
+      <div className="ea-search">
+        <div className="ea-field ea-search-field">
+          <label htmlFor="application-search">Search applications</label>
+          <div className="ea-search-input">
+            <Search size={17} aria-hidden="true" />
+            <input id="application-search" className={`${inputClass} ea-input`} value={draft} maxLength={200} onChange={e => setDraft(e.target.value)} placeholder="Name, email, employer or postcode" />
+          </div>
+        </div>
+        <div className="ea-field">
+          <label htmlFor="assessment-filter">Assessment status</label>
+          <select id="assessment-filter" className={`${inputClass} ea-input`} value={status} onChange={e => setValues({ status: e.target.value }, { resetPage: true })}>
+            <option value="pending_assessment">Pending assessment</option><option value="all">All applications</option>
+            <option value="provisional_eligible">Provisional screening pass</option><option value="not_eligible">Not eligible</option>
+            <option value="legacy">Legacy / not assessed</option>
+          </select>
+        </div>
+        <button type="submit" className={`${btnPrimary} ea-button ea-search-submit`}><Search size={16} aria-hidden="true" />Search</button>
+      </div>
     </form>
     <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)}>
-      {data?.applications.length === 0 ? <EligibilityEmptyState onClear={() => { setDraft(''); reset(); }} /> : data && <><p className="mb-3 text-sm text-foreground-500" aria-live="polite">{data.total} application{data.total === 1 ? '' : 's'}</p>
-        <div className="overflow-x-auto rounded-xl border border-foreground-200 bg-background-50"><table className="w-full text-left text-sm">
+      {data?.applications.length === 0 ? <EligibilityEmptyState onClear={() => { setDraft(''); reset(); }} /> : data && <section className="ea-panel ea-results" aria-labelledby="eligibility-results-title">
+        <div className="ea-panel-heading">
+          <span className="ea-panel-icon" aria-hidden="true"><ClipboardList size={19} strokeWidth={1.7} /></span>
+          <h2 id="eligibility-results-title" aria-live="polite">{data.total} application{data.total === 1 ? '' : 's'}</h2>
+        </div>
+        <div className="ea-table-scroll" role="region" aria-label="Screening results table" tabIndex={0}><table className="ea-table">
           <caption className="sr-only">Eligibility applications</caption>
-          <thead className="bg-background-100 text-xs text-foreground-600"><tr>{['Applicant', 'Email', 'Submitted (UK time)', 'Employer', 'Employer postcode', 'Main workplace postcode', 'Workplace arrangement', 'Assessment status', 'Assessment reason'].map(label => <th scope="col" className="px-4 py-3" key={label}>{label}</th>)}</tr></thead>
-          <tbody>{data.applications.map(row => <tr key={row.id} className="border-t border-foreground-100 align-top">
-            <td className="px-4 py-3"><Link className="font-semibold text-primary-700 hover:underline" to={`${BASE}/${row.id}${search}`}>{[row.first_name, row.surname].filter(Boolean).join(' ') || 'Unnamed applicant'}</Link></td>
-            {[row.work_email, dateTime(row.submitted_at), row.employer_name, row.employer_postcode, row.main_workplace_postcode, arrangement(row.workplace_arrangement)].map((value, i) => <td key={i} className="px-4 py-3">{show(value)}</td>)}
-            <td className="px-4 py-3"><AssessmentBadge status={row.assessment_status} /></td>
-            <td className="min-w-64 whitespace-pre-wrap px-4 py-3">{show(row.assessment_reason)}</td>
+          <thead><tr>{['Applicant', 'Email', 'Submitted (UK time)', 'Employer', 'Employer postcode', 'Main workplace postcode', 'Workplace arrangement', 'Assessment status', 'Assessment reason'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{data.applications.map(row => <tr key={row.id}>
+            <td><Link className="ea-applicant-link" to={`${BASE}/${row.id}${search}`}>{[row.first_name, row.surname].filter(Boolean).join(' ') || 'Unnamed applicant'}</Link></td>
+            {[row.work_email, dateTime(row.submitted_at), row.employer_name, row.employer_postcode, row.main_workplace_postcode, arrangement(row.workplace_arrangement)].map((value, i) => <td key={i}>{show(value)}</td>)}
+            <td><AssessmentBadge status={row.assessment_status} /></td>
+            <td className="ea-assessment-reason">{show(row.assessment_reason)}</td>
           </tr>)}</tbody>
         </table></div>
-        <Pagination page={data.page} totalPages={Math.max(1, Math.ceil(data.total / data.pageSize))} onChange={next => setValues({ page: next })} />
-      </>}
+        <div className="ea-pagination">
+          <Pagination page={data.page} totalPages={Math.max(1, Math.ceil(data.total / data.pageSize))} onChange={next => setValues({ page: next })} />
+        </div>
+      </section>}
     </DataPanel>
   </>;
 }
@@ -173,10 +193,13 @@ export default function EligibilityApplicationsPage() {
   const { applicationId } = useParams();
   if (!auth.account || !canManageEnrolment(auth.account)) return <p role="alert" className="p-6">Your account does not have access to eligibility applications.</p>;
   const nav = roleNavMap.apprentice;
-  return <WorkspaceShell role="compliance" roleLabel={nav.label} navItems={nav.items} workspaceLabel={nav.workspaceLabel} pageTitle="Eligibility applications" pageSubtitle="Screening results">
-    <div className={`admin-console-page min-w-0 space-y-4 p-3 md:p-6 ${applicationId ? '' : 'eligibility-applications-page'}`}>
-      <p className="ea-disclaimer rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800">Screening evidence does not confirm government funding eligibility. Evidence uploads are not available here.</p>
-      {applicationId ? <ApplicationDetails id={applicationId} /> : <ApplicationsList />}
-    </div>
+  return <WorkspaceShell role="compliance" roleLabel={nav.label} navItems={nav.items} workspaceLabel={nav.workspaceLabel} pageTitle="Eligibility applications" pageSubtitle="Screening results" hidePageHeading={!applicationId}>
+    {applicationId ? <div className="admin-console-page min-w-0 space-y-4 p-3 md:p-6">
+      <p className="rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800">{SCREENING_NOTICE}</p>
+      <ApplicationDetails id={applicationId} />
+    </div> : <div className="eligibility-applications-page">
+      <ApplicationsList />
+      <p className="ea-disclaimer">{SCREENING_NOTICE}</p>
+    </div>}
   </WorkspaceShell>;
 }
