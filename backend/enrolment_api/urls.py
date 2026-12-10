@@ -1,12 +1,15 @@
 import os
 from django.urls import include, path
 from .pending_signatures import pending_signatures
+from .wizard_progress import complete_wizard_step
 from .plr_pdf_preview import plr_pdf_preview
 from .plr_pdf_import import plr_pdf_import
 from . import eligibility_applications, eligibility_exception, programme_catalog, programme_structure_views
-from . import bksb, cv_job_documents, documents, eligibility_form, eligibility_layout, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
+from programme_delivery_sessions.views import delivery_schedule
+from . import bksb, cv_job_documents, documents, education_level_date, eligibility_form, eligibility_layout, employment_status_records, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
 
 urlpatterns = [
+    path('wizard/<str:kind>/<int:learner_id>/complete-step/', complete_wizard_step, name='wizard-complete-step'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-import/', plr_pdf_import, name='plr-pdf-import'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-preview/', plr_pdf_preview, name='plr-pdf-preview'),
     path('pending-signatures/', pending_signatures, name='learner-pending-signatures'),
@@ -35,6 +38,7 @@ urlpatterns = [
     path('programme-structure/catalog/programmes/<uuid:programme_id>/', programme_catalog.programme_detail, name='programme-catalog-programme'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/pricing/', programme_catalog.programme_pricing, name='programme-catalog-pricing'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/reviews/', programme_catalog.programme_reviews, name='programme-catalog-reviews'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/deliveries/<uuid:delivery_id>/session-schedule/', delivery_schedule, name='programme-delivery-session-schedule'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/details/', programme_catalog.programme_details, name='programme-catalog-details'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/cohorts/<uuid:cohort_id>/intake/', programme_catalog.cohort_intake, name='programme-catalog-cohort-intake'),
     path('programme-structure/catalog/programmes/<uuid:programme_id>/cohorts/<uuid:cohort_id>/verify-memberships/', programme_catalog.cohort_membership_verification, name='programme-catalog-verify-memberships'),
@@ -57,6 +61,8 @@ urlpatterns = [
     path('eligibility-form-layout/publish/', eligibility_layout.publish_eligibility_form_layout, name='eligibility-form-layout-publish'),
     # Extended ILR questionnaire (kind: apprenticeship | commercial)
     path('extended-ilr/<str:kind>/<int:learner_id>/', extended_ilr.extended_ilr, name='extended-ilr'),
+    path('employment-status/<str:kind>/<int:learner_id>/', employment_status_records.employment_status_records, name='employment-status-records'),
+    path('education-level-date/<str:kind>/<int:learner_id>/', education_level_date.education_level_date, name='education-level-date'),
     # Eligibility proof of identification/residency (Azure-backed, path on the ILR row)
     path('extended-ilr/<str:kind>/<int:learner_id>/eligibility-evidence/', ilr_eligibility_evidence.eligibility_evidence, name='extended-ilr-eligibility-evidence'),
     path('extended-ilr/<str:kind>/<int:learner_id>/eligibility-evidence/<uuid:file_id>/', ilr_eligibility_evidence.delete_eligibility_evidence, name='extended-ilr-eligibility-evidence-delete'),

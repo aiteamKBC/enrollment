@@ -1,0 +1,39 @@
+Monthly Coaching start-date correction ? 5 December 2026
+
+The previous coaching loop used academic.period.start, the official home-cohort start. For the affected learner this was 15 January 2027, creating an inappropriate January meeting before the first module began on 1 February 2027.
+
+The new coaching_period helper reads the earliest start among academic.deliveries only. The existing read-only academic adapter already supplies home deliveries without potential prior learning, fixed/selected deliveries for a provisional proposal, and authoritative assigned deliveries after the existing RPL workflow completes. Omitted modules, original compatibility schedules and unselected alternatives do not contribute. Missing current delivery dates never fall back to the cohort/enrolment/assessment date. An approved full exemption has no invented coaching start.
+
+Coaching requirements run from the month containing the first current module start through the official programme end, retaining existing future-date handling. Candidate dates are days 20 through the month's valid last day, bounded by the exact module start and programme end. Mid-month starts and partial final months are supported. The existing exception for a month with no valid future candidate remains explicit.
+
+The official academic period is unchanged. A separate coachingPeriod is returned to the frontend and bounds the Personal Learning Calendar view; Month controls, meeting count, day/time coverage and monthly preview share the corrected requirements. Progress Review calculation code is byte-for-byte unchanged, checked against its pre-change SHA256.
+
+Existing preferences
+
+Only calendar-owned preferences/history are reconciled. A coaching preference outside the corrected module-start/programme-end interval becomes superseded before active-calendar projection, including an out-of-scope past unverified preference. Dates/times and earlier LearningCalendarRevision rows remain intact. Valid unaffected preferences are retained. A regular learner calendar reconciliation persists this state idempotently; no assignment, wizard, academic or signed-document write is involved.
+
+For the affected learner, the actual Enrolment-only reconciliation completed:
+- Official cohort period remains 15 January 2027 through 31 January 2028.
+- Coaching period is 1 February 2027 through 31 January 2028.
+- Exactly 12 meeting requirements, February 2027 through January 2028.
+- Old coaching:2027-01 preference is superseded and absent from active events.
+- All 16 valid unaffected preferences retain their dates/times.
+- Existing revision history remains unchanged; a new calendar revision records the correction.
+- Four Progress Review identities and windows remain unchanged: Planning March/May 2027, selected MarTech July/September 2027.
+- Full learner-row hash and eight protected Programme Structure table hashes remain unchanged. backend/.env is unchanged. LMS was not queried.
+
+Evidence: private/coaching-start-applied.json and private/coaching-start-reconciliation.log.
+
+Verification
+
+299 isolated backend regression tests passed, including original RPL standard/full/partial outcomes, alternative-delivery changes, pending academic decisions, coaching preferences/history, mid-month and final-month date boundaries, no-delivery states, and unchanged Progress Reviews. The previously documented independent SQLite concurrency fixture remains separately audited; 12 original RPL HTTP SQLite fixture/schema errors were not included as passing tests.
+104 focused frontend tests passed across the calendar, Programme Structure, Your Modules, Module Timeline and route guards. TypeScript and the production frontend build passed. 128 protected academic files passed the original protection checks. No new application changes were made when resuming; completed code was preserved.
+
+Running application verification completed successfully and is recorded in private/coaching-start-running-app/results.json. The real Your Modules page showed 12 applicable future months and a saved 22nd-of-month / 11:30 preference for February 2027 through January 2028. The preview excludes January 2027, and every time option reports coverage against 12 months. January is absent from the calendar month selector and active events; its saved preference remains superseded. A subsequent actual backend read returned identical persisted preferences. The four Progress Reviews and 24 teaching sessions remained present, with zero duplicate session identities and zero page errors. No requests were mocked. The temporary staff session made no learner/academic write requests and was revoked.
+
+Actual application screenshots:
+private/coaching-start-running-app/07-twelve-month-coaching-preferences.png
+private/coaching-start-running-app/01-your-modules-calendar-month.png
+private/coaching-start-running-app/05-progress-reviews.png
+
+No migration, LMS change, RPL/assignment/Programme Structure/Training Plan logic change, Microsoft Calendar/Teams connection, booking, commit or push.

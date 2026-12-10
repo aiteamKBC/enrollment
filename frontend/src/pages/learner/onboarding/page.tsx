@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
@@ -14,6 +14,8 @@ import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { useWizard } from "@/pages/users/wizard/WizardContext.helpers";
 import { WizardShell } from '@/pages/users/wizard/WizardShell';
+import { serverFieldEntries, type ServerFieldEntry } from '@/pages/users/wizard/backendValidation';
+import { FieldValidationError } from '@/api/fieldValidation';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
 import { ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { markEnrolmentSubmitted, syncLearnerStatus } from '@/hooks/useLearnerNavGate';
@@ -35,9 +37,11 @@ const learnerNav = roleNavMap.learner;
  * instead of complete (staff still verify evidence and countersign).
  */
 function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onDone: () => void }) {
-  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps } = useWizard();
+  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps, suitability } = useWizard();
   const navigate = useNavigate();
   const { success, error } = useToast();
+  const [validationRequest, setValidationRequest] = useState<{ stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null>(null);
+  const validationToken = useRef(0);
 
   // Resolved against the published layout's steps (see the wizard builder).
   const idx = steps.findIndex((s) => s.slug === stepSlug);
@@ -47,7 +51,11 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   const localContractPreview = import.meta.env.DEV && import.meta.env.VITE_CONTRACT_PREVIEW === '1'
     && stepSlug === 'contract-of-services'
     && new URLSearchParams(window.location.search).get('phase9Preview') === '1';
-  const goTo = (i: number) => navigate(`/learner/onboarding/${steps[i].slug}`);
+  const goTo = (i: number) => { setValidationRequest(null); navigate(`/learner/onboarding/${steps[i].slug}`); };
+  const showErrorsOn = (i: number, entries?: ServerFieldEntry[]) => {
+    setValidationRequest({ stepIndex: i, token: ++validationToken.current, entries });
+    navigate(`/learner/onboarding/${steps[i].slug}`);
+  };
 
   // The step tabs are gated, but the URL is not — typing a later step's slug
   // would otherwise walk straight past the steps in between. Held until the
@@ -57,13 +65,17 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   const reachable = maxReachableStep(draft, steps.length, layout);
   const reachableSlug = steps[reachable]?.slug;
   const currentSlug = steps[currentIndex]?.slug;
+  // The preserved assessment result remains readable after a controlled change.
+  // All forward/finish gates still enforce the newly outstanding answers.
+  const changedProgrammeResult = currentSlug === 'programme-suitability' && suitability?.selectionConfirmed
+    && Boolean(suitability.state?.review?.programmeChange);
   useEffect(() => {
     if (ready && idx === -1 && steps[0]) {
       navigate(`/learner/onboarding/${steps[0].slug}`, { replace: true });
-    } else if (!localContractPreview && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
+    } else if (!localContractPreview && !changedProgrammeResult && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
       navigate(`/learner/onboarding/${reachableSlug}`, { replace: true });
     }
-  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, navigate]);
+  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, navigate]);
 
   const finish = async () => {
     // Backstop to the step gating: completeness is judged live, so the whole
@@ -75,7 +87,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
         'Your enrolment isn’t complete',
         `${gaps.length} ${gaps.length === 1 ? 'answer is' : 'answers are'} still outstanding, starting with “${first.label}” on ${steps[first.stepIndex].label}.`
       );
-      goTo(first.stepIndex);
+      showErrorsOn(first.stepIndex);
       return;
     }
 
@@ -108,6 +120,13 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       success('Enrolment submitted', 'Thank you — your enrolment has been sent to the team for review.');
       onDone();
     } catch (err) {
+      if (err instanceof FieldValidationError) {
+        const entries = serverFieldEntries(err, draft, layout);
+        const first = entries.reduce<number>((index, entry) => entry.stepIndex === null ? index : Math.min(index, entry.stepIndex), currentIndex);
+        showErrorsOn(first, entries);
+        error('Could not submit your enrolment', err.message);
+        return;
+      }
       if (err && typeof err === 'object' && 'code' in err &&
           (err.code === 'cohort_changed' || err.code === 'cohort_review_required')) {
         error('Your cohort has changed', err instanceof Error ? err.message : 'Review Skills Radar and Your Modules for your new cohort.');
@@ -123,7 +142,9 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       currentIndex={currentIndex}
       mode="learner"
       onNavigateStep={goTo}
+      onValidationNavigate={showErrorsOn}
       onFinish={finish}
+      validationRequest={validationRequest}
       finishLabel="Submit enrolment"
       header={<EnrolmentHero />}
     />
@@ -195,6 +216,7 @@ export default function LearnerOnboardingPage() {
       workspaceLabel={learnerNav.workspaceLabel}
       pageTitle="My Enrolment"
       pageSubtitle="Complete your onboarding"
+      hidePageHeading
       userName={board?.user.name || 'Learner'}
       userRole="Learner"
       showBackButton={false}

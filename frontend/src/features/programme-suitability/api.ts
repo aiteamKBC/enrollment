@@ -3,10 +3,12 @@ import type { AssessmentChanges, AssessmentState, Configuration, Pathway, Progra
 import { createCachedResource } from '@/api/cachedRequest';
 import { invalidateWizardCacheById } from '@/api/extendedIlr';
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
+import { fieldValidationError } from '@/api/fieldValidation';
 
 const BASE = '/enrolment_api/programme-suitability';
 
 export interface CohortReview {
+  reason?: string;
   status: 'none' | 'pending' | 'reviewed';
   current?: { cohortId: string; cohortName: string };
   previous?: { cohortId: string; cohortName: string };
@@ -16,8 +18,12 @@ export interface CohortReview {
 
 export const getCohortReview = (learnerId: string) =>
   request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`);
-export const acknowledgeCohortReview = (learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) =>
-  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+export async function acknowledgeCohortReview(learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) {
+  const result = await request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+  assessments.invalidate();
+  window.dispatchEvent(new CustomEvent('programme-curriculum-reviewed', { detail: learnerId }));
+  return result;
+}
 
 const csrf = createCachedResource<{ csrfToken: string }>('suitability-csrf', async () => {
   const response = await fetch('/learner_api/enrollment-csrf/', { credentials: 'include' });
@@ -42,10 +48,10 @@ export async function request<T>(url: string, data?: unknown, retryCsrf = true):
     csrf.invalidate();
     return request<T>(url, data, false);
   }
-  if (!response.ok) throw Object.assign(new Error(payload?.error || (rejectedCsrf
+  if (!response.ok) throw Object.assign(fieldValidationError(payload?.error || (rejectedCsrf
     ? 'The security token or page origin was rejected. Retry the request; if it continues, check the development CSRF origin configuration.'
     : response.status === 401 ? 'Your session has expired. Sign in again to continue your assessment.'
-    : `The assessment request failed (${response.status}). Please retry.`)), { status: response.status });
+    : `The assessment request failed (${response.status}). Please retry.`), payload), { status: response.status });
   if (!payload || typeof payload !== 'object') throw new Error('The server returned an invalid assessment response. Please retry.');
   return payload as T;
 }

@@ -46,7 +46,29 @@ def learner_modules(request, kind, learner_id):
             row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).first()
             if not row or not row.confirmed_at or not row.selection_confirmed_at or not row.selected_programme:
                 return JsonResponse({'error': 'Confirm your programme before loading its modules.'}, status=409)
-            response = JsonResponse(enrolment_catalogue.programme_modules(row))
+            from .pathway_catalogue import pcp
+            version, config = row.modules_configuration_version, row.modules_configuration
+            if row.selected_programme == 'PCP_L6' and not pcp(config).get('catalogueSnapshot'):
+                version, config = published_modules()
+            if row.selected_programme == 'PCP_L6' and pcp(config).get('cohortPathwaysVersion'):
+                # Route pending cohorts through the controlled choice interface,
+                # which explains the missing publication without global fallback.
+                response = JsonResponse({'source': 'programme_catalogue', 'selectedProgramme': 'PCP_L6',
+                    'configuration': config, 'configurationVersion': version, 'savedSelection': row.modules_selection,
+                    'selectionRevision': row.modules_revision, 'selectionComplete': False, 'pathwayBindings': True})
+                response['Cache-Control'] = 'private, no-store'
+                return response
+            if row.selected_programme == 'PCP_L6' and pcp(config).get('catalogueSnapshot'):
+                # Before the first pathway selection there are deliberately no
+                # selected deliveries. The choice UI must still be loadable.
+                result = {'source': 'programme_catalogue', 'selectedProgramme': 'PCP_L6',
+                          'configuration': config, 'configurationVersion': version,
+                          'savedSelection': row.modules_selection, 'selectionRevision': row.modules_revision,
+                          'selectionComplete': bool(pcp(row.modules_configuration).get('catalogueSnapshot')) and selection_complete(row, row.modules_selection),
+                          'pathwayBindings': True}
+            else:
+                result = enrolment_catalogue.programme_modules(row)
+            response = JsonResponse(result)
             response['Cache-Control'] = 'private, no-store'
             return response
         if request.method == 'PUT':
@@ -119,8 +141,12 @@ def modules_draft(request):
     try:
         if request.method == 'GET':
             draft = ModuleConfigurationDraft.objects.filter(pk=actor).first()
-            return JsonResponse({'configuration': draft.configuration if draft else None,
-                                 'baseVersion': draft.base_version if draft else None})
+            configuration = draft.configuration if draft else None
+            from .cohort_pathways import draft_list
+            _, published = published_modules(validate_rules=False)
+            return JsonResponse({'configuration': configuration,
+                                 'baseVersion': draft.base_version if draft else None,
+                                 'cohortDrafts': draft_list(actor, published)})
         if request.method == 'DELETE':
             ModuleConfigurationDraft.objects.filter(pk=actor).delete()
             return JsonResponse({'deleted': True})

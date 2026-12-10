@@ -110,7 +110,7 @@ function CustomChoiceField({ item, label, required, helper }: { item: LayoutItem
   };
 
   return (
-    <fieldset className="grid grid-cols-1 gap-2 border-b border-foreground-100 py-2.5 last:border-0 sm:grid-cols-[minmax(0,240px)_1fr] sm:gap-4">
+    <fieldset data-enrolment-choice="" className="grid grid-cols-1 gap-2 border-b border-foreground-100 py-2.5 last:border-0 sm:grid-cols-[minmax(0,240px)_1fr] sm:gap-4">
       <legend className="text-[12px] font-medium text-foreground-500 sm:pt-1.5">
         {label}{required && <span className="ml-0.5 text-red-500">*</span>}
       </legend>

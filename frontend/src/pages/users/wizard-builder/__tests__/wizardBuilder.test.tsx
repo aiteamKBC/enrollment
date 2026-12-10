@@ -387,6 +387,33 @@ describe('the builder page', () => {
     expect(screen.getByRole('button', { name: 'Remove Skills Radar step' })).toBeDisabled();
   });
 
+  it('shows administrators when saved ILR flags are overridden by system requirements', async () => {
+    const layout = defaultLayout();
+    const ilr = layout.steps.find(step => step.slug === 'ilr-details')!;
+    ilr.items = ilr.items.map(item => item.key === 'ild.ethnicity' ? { ...item, required: false }
+      : item.key === 'ild.pronouns' || item.key === 'ild.signature' ? { ...item, required: true } : item);
+    fetchWizardLayout.mockResolvedValue({ layout, version: 3, updatedAt: '', updatedBy: 'Admin' });
+    renderBuilder();
+    await openStep('ILR');
+    const ethnicity = screen.getByRole('button', { name: 'Remove Ethnicity' }).closest('.wb-block')!;
+    expect(within(ethnicity as HTMLElement).getByText('System mandatory')).toBeInTheDocument();
+    expect(within(ethnicity as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).toBeChecked();
+    expect(within(ethnicity as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).toBeDisabled();
+    expect(within(ethnicity as HTMLElement).getByText(/This version stores optional/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Ethnicity' })).toBeDisabled();
+    const pronouns = screen.getByRole('button', { name: 'Remove What pronouns do you use?' }).closest('.wb-block')!;
+    expect(within(pronouns as HTMLElement).getByText('System optional')).toBeInTheDocument();
+    expect(within(pronouns as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).not.toBeChecked();
+    expect(within(pronouns as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).toBeDisabled();
+    expect(within(pronouns as HTMLElement).getByText(/This version stores mandatory/)).toBeInTheDocument();
+    const legacySignature = screen.getByRole('button', { name: 'Remove Declaration signature' }).closest('.wb-block')!;
+    expect(within(legacySignature as HTMLElement).getByText(/Declaration text only/)).toBeInTheDocument();
+    expect(within(legacySignature as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).toBeDisabled();
+    expect(within(legacySignature as HTMLElement).getByText(/This version stores mandatory/)).toBeInTheDocument();
+    const priorPostcode = screen.getByRole('button', { name: 'Remove Postcode prior to enrolment' }).closest('.wb-block')!;
+    expect(within(priorPostcode as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).not.toBeDisabled();
+  });
+
   it('offers separate single-line and multi-line text fields', async () => {
     renderBuilder();
     await openStep('CV/Job Description');

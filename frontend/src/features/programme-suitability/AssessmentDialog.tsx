@@ -8,31 +8,42 @@ import { completion, selectionConfirmed } from './useSuitability';
 import { SubmittedAnswers } from './SubmittedAnswers';
 import { alternativeProgramme, recommendedProgramme } from './recommendation';
 import type { AssessmentChanges, AssessmentState, Pathway, ProgrammeId } from './types';
+import { FieldValidationError } from '@/api/fieldValidation';
+import { focusFirstInvalid } from '@/pages/users/wizard/validationFocus';
 
-export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirmed, onSubmitted, onSaved, loading = false, loadError = '', onRetry, readOnly = false }: {
+export function AssessmentDialog({ initial, initialAlternative, kind, learnerId, onClose, onConfirmed, onSubmitted, onSaved, loading = false, loadError = '', onRetry, readOnly = false }: {
   readOnly?: boolean;
+  initialAlternative?: ProgrammeId | null;
   initial: AssessmentState | null; kind: LearnerKind; learnerId: string; onClose: () => void;
   onConfirmed: (state: AssessmentState) => void; onSubmitted?: (state: AssessmentState) => void;
   onSaved?: (state: AssessmentState) => void; loading?: boolean; loadError?: string; onRetry?: () => Promise<AssessmentState | null> | void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState(initial);
-  const [stage, setStage] = useState<'pathway' | 'questions' | 'result' | 'answers' | 'reason'>(initial?.pathway ? (completion(initial) === 'SUBMITTED' ? 'result' : 'questions') : 'pathway');
-  const [alternativeId, setAlternativeId] = useState<ProgrammeId | null>(null);
+  const [stage, setStage] = useState<'pathway' | 'questions' | 'result' | 'answers' | 'reason'>(initialAlternative && initial && completion(initial) === 'SUBMITTED' && !selectionConfirmed(initial) ? 'reason' : initial?.pathway ? (completion(initial) === 'SUBMITTED' ? 'result' : 'questions') : 'pathway');
+  const [alternativeId, setAlternativeId] = useState<ProgrammeId | null>(initialAlternative ?? null);
   const [selectionReason, setSelectionReason] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState<string[]>([]);
+  const [fieldMessages, setFieldMessages] = useState<Record<string, string>>({});
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const inFlight = useRef(false);
   const retry = useRef<(() => void) | null>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
+    if (!validationAttempt) return;
+    const timer = window.setTimeout(() => focusFirstInvalid(dialog.current), 0);
+    return () => window.clearTimeout(timer);
+  }, [validationAttempt]);
+  useEffect(() => {
     if (!state && initial) {
       setState(initial);
-      setStage(initial.pathway ? (completion(initial) === 'SUBMITTED' ? 'result' : 'questions') : 'pathway');
+      setStage(initialAlternative && completion(initial) === 'SUBMITTED' && !selectionConfirmed(initial)
+        ? 'reason' : initial.pathway ? (completion(initial) === 'SUBMITTED' ? 'result' : 'questions') : 'pathway');
     }
-  }, [initial, state]);
+  }, [initial, initialAlternative, state]);
   const config = state?.configuration;
   const questions = config?.questions.filter((q) => q.pathway === state?.pathway) ?? [];
   const canConfirm = !readOnly && completion(state) === 'SUBMITTED' && !selectionConfirmed(state);
@@ -56,6 +67,19 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
       return saved;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save the assessment.');
+      if (e instanceof FieldValidationError) {
+        const messages = Object.fromEntries(Object.entries(e.fields).flatMap(([key, value]) => {
+          const id = key.replace(/^(responses|questions)\./, '');
+          return questions.some((question) => question.id === id)
+            ? [[id, Array.isArray(value) ? value.join(' ') : value]] : [];
+        }));
+        if (Object.keys(messages).length) {
+          setStage('questions');
+          setFieldMessages(messages);
+          setMissing(Object.keys(messages));
+          setValidationAttempt((n) => n + 1);
+        }
+      }
       if (e instanceof Error && 'status' in e && e.status === 409) retry.current = () => {
         void Promise.resolve(onRetry?.()).then((fresh) => { if (fresh) { setState(fresh); if (completion(fresh) === 'SUBMITTED') setStage('result'); setError(''); retry.current = null; } });
       };
@@ -67,7 +91,7 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
     if (!state) return;
     const unanswered = questions.filter((q) => q.required && !(q.id in state.responses)).map((q) => q.id);
     setMissing(unanswered);
-    if (unanswered.length) { setError('Answer each required question or choose none apply.'); return; }
+    if (unanswered.length) { setError('Answer each required question or choose none apply.'); setValidationAttempt((n) => n + 1); return; }
     void persist({ action: 'submit', confirm: true, selectedProgramme: '' }, (saved) => {
       if (completion(saved) !== 'SUBMITTED') throw new Error('The server has not confirmed your assessment submission. Please retry.');
       setStage('result'); onSubmitted?.(saved);
@@ -82,7 +106,7 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
     });
   };
   const requestAlternative = (id: ProgrammeId) => {
-    if (!canConfirm || !state || recommended?.level !== 6 || alternativeProgramme(state)?.id !== id) return;
+    if (!canConfirm || !state || alternativeProgramme(state)?.id !== id) return;
     setAlternativeId(id); setSelectionReason(''); setReasonError(''); setError(''); retry.current = null;
     setStage('reason');
   };
@@ -111,8 +135,12 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
           {pathway === 'marketing' ? 'Marketing' : 'Project Controls'}
         </button>)}</div>}
       {!readOnly && stage === 'questions' && <>
-        <AssessmentQuestions questions={questions} responses={state.responses} missing={missing}
-          onChange={(responses) => { void persist({ responses }); }} />
+        <AssessmentQuestions questions={questions} responses={state.responses} missing={missing} fieldMessages={fieldMessages}
+          onChange={(responses) => {
+            setMissing((current) => current.filter((id) => !(id in responses)));
+            setFieldMessages((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !(id in responses))));
+            void persist({ responses });
+          }} />
         <p className="text-xs text-foreground-500">Each answer is saved to your assessment as you select it. Selecting none apply is valid and contributes no programme points.</p>
         <div className="flex flex-wrap justify-between gap-3">
           <button type="button" className={btnSecondary} onClick={() => setStage('pathway')}>Back to pathways</button>
@@ -135,7 +163,7 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
         <label className="block space-y-2 text-sm">
           <span>Please explain your reason for choosing this programme.</span>
           <textarea required autoFocus rows={5} maxLength={1000} value={selectionReason} aria-invalid={Boolean(reasonError)}
-            aria-describedby={reasonError ? 'alternative-reason-error' : undefined} className={inputClass}
+            aria-describedby={reasonError ? 'alternative-reason-error' : undefined} className={`${inputClass}${reasonError ? ' !border-red-500' : ''}`}
             placeholder="Tell us why you feel this programme is more suitable for your goals and current role..."
             onChange={(e) => { setSelectionReason(e.target.value); setReasonError(''); }} />
         </label>
@@ -143,7 +171,7 @@ export function AssessmentDialog({ initial, kind, learnerId, onClose, onConfirme
         <div className="flex flex-wrap justify-between gap-3">
           <button type="button" className={btnSecondary} onClick={cancelReason}>Cancel</button>
           <button type="button" className={btnPrimary} onClick={() => {
-            if (!selectionReason.trim() || selectionReason.length > 1000) { setReasonError('Please explain your reason for choosing this programme (maximum 1000 characters).'); return; }
+            if (!selectionReason.trim() || selectionReason.length > 1000) { setReasonError('Please explain your reason for choosing this programme (maximum 1000 characters).'); setValidationAttempt((n) => n + 1); return; }
             confirmProgramme(alternative.id, selectionReason);
           }}>Submit Reason &amp; Continue</button>
         </div>

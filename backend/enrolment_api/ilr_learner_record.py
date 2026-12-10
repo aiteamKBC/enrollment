@@ -1,10 +1,10 @@
-"""The learner-record values the ILR Learner Details step shows read-only.
+"""The learner-record values the ILR Learner Details step prefills.
 
 The step asks only what the record does not already hold (ethnicity, prior
 address, employment…). Everything the record does hold — name, date of birth,
 current postcode and address lines, phone, email — is displayed from
-enrolment."Created_users" rather than retyped, so the ILR can never disagree
-with the record the enrolment team maintains.
+enrolment."Created_users". Missing DOB can be entered in the ILR and written
+back to the same learner record.
 
     GET /enrolment_api/ilr-learner-record/<kind>/<learner_id>/
 

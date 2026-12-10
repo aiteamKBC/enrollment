@@ -3,6 +3,7 @@ import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTa
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
+import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
 import { FunctionalSkillsSummary } from '@/features/learner-enrolment/FunctionalSkillsSummary';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
@@ -21,6 +22,8 @@ import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgree
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerHeaderDates } from './components/LearnerHeaderDates';
+import { EmploymentStatusCard } from './components/EmploymentStatusCard';
+import { EducationLevelDateCard } from './components/EducationLevelDateCard';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
@@ -1840,7 +1843,10 @@ function BoardView({
             <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
 
-          {tab === 'modules' && (board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />)}
+          {tab === 'modules' && <>
+            {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}
+            <PersonalLearningCalendar kind={kind} learnerId={userId} readOnly staff />
+          </>}
 
           {tab === 'overview' && (
             <>
@@ -1901,6 +1907,8 @@ function BoardView({
                 <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
                 <EmploymentDetailsCard details={board.employmentDetails} />
               </div>
+              {isAdmin && <EducationLevelDateCard kind={kind} learnerId={userId} />}
+              {isAdmin && <EmploymentStatusCard kind={kind} learnerId={userId} />}
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>

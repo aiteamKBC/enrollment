@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, 
 import { useToast } from "@/hooks/useToast.helpers";
 import { WIZARD_STEPS } from '../types';
 import { btnDestructive, btnPrimary, btnSuccess, btnSecondary } from '../components/ui';
-import { isStepComplete, missingForStep } from './validation';
+import { canCompleteOnNext, isStepComplete, isStepPassable, missingForStep } from './validation';
 import { useWizard } from "./WizardContext.helpers";
 import { StepErrorsContext } from "./stepErrors.helpers";
+import { focusFirstInvalid } from './validationFocus';
+import { activeServerEntries, serverFieldEntries, type ServerFieldEntry } from './backendValidation';
 import Introduction from './steps/Introduction';
 import BeforeYouBegin from './steps/BeforeYouBegin';
 import PersonalDetails from './steps/PersonalDetails';
@@ -26,10 +28,11 @@ import ProgrammeSuitabilityStep from '@/features/programme-suitability/Programme
 import { SUITABILITY_STEP } from '@/features/programme-suitability/wizardStep';
 import { canPreviewIlrStep } from '@/lib/localIlrPreview';
 import { EnrolmentStepIcon } from '@/features/learner-enrolment/EnrolmentVisuals';
-import { LearnerEnrolmentVisualContext } from '@/features/learner-enrolment/enrolmentPresentation';
+import { CompactLearnerStepHeaderContext, LearnerEnrolmentVisualContext } from '@/features/learner-enrolment/enrolmentPresentation';
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
 import { Check } from 'lucide-react';
 import { LearnerStepContent } from '@/features/learner-enrolment/LearnerStepContent';
+import { EnrolmentSupportCard } from '@/features/learner-enrolment/EnrolmentSupportCard';
 
 /**
  * The step bodies are mode-agnostic — every one reads and writes only through
@@ -99,7 +102,9 @@ export function WizardShell({
   currentIndex,
   mode,
   onNavigateStep,
+  onValidationNavigate,
   onFinish,
+  validationRequest,
   finishLabel = 'Finish',
   header,
   sidebar,
@@ -107,12 +112,14 @@ export function WizardShell({
   currentIndex: number;
   mode: 'staff' | 'learner';
   onNavigateStep: (index: number) => void;
+  onValidationNavigate?: (index: number, entries?: ServerFieldEntry[]) => void;
   onFinish: () => Promise<void>;
+  validationRequest?: { stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null;
   finishLabel?: string;
   header?: ReactNode;
   sidebar?: ReactNode;
 }) {
-  const { draft, hydrated, ready, layoutReady, saveIlr, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep } = useWizard();
+  const { draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, preparePathwayNavigation, readOnly } = useWizard();
   const learningStepSlug = steps[currentIndex]?.slug;
   useEffect(() => {
     if (learningStepSlug === 'skills-radar' || learningStepSlug === 'your-modules') refreshLearningStep?.();
@@ -131,12 +138,13 @@ export function WizardShell({
   const showSaveButton = mode === 'staff';
   const tabScrollRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [compactStepsOpen, setCompactStepsOpen] = useState(false);
 
   /**
    * Learners work through the steps in order: a step only opens once every step
-   * before it is complete. Completeness is judged against the draft in hand, not
-   * against what has landed on the server — moving on no longer waits for the
-   * write (see navigateTo). Staff are not gated — they dip into whichever step
+   * before it is complete. Completeness is judged against the draft in hand;
+   * Next waits for the save so server field errors can hold the learner here.
+   * Staff are not gated — they dip into whichever step
    * they need to check or correct.
    *
    * Gating waits for `ready`; before the saved answers arrive every step looks
@@ -151,16 +159,17 @@ export function WizardShell({
       ? true : isStepComplete(i, draft, layout)),
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly]
   );
-  /** First step before `target` that is still unfilled, or -1 if the path is clear. */
-  const blockingStep = (target: number) => stepComplete.slice(0, target).findIndex((c) => !c);
+  const stepPassable = useMemo(() => steps.map((step, i) =>
+    mode === 'learner' && !isCommercial && (ilrFinalisedAt || ilrLegacyReadOnly) && step.slug === 'ilr-details'
+      ? true : isStepPassable(i, draft, layout)),
+    [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly]);
+  /** First step before `target` that cannot yet be passed. */
+  const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
     && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
 
-  // What the rail and the progress count call complete. Next Steps has nothing
-  // to answer, so validation always passes it — which ticked it off before the
-  // learner had done anything. Here it only counts once every earlier step is
-  // finished and it has actually been opened; until then it reads like any
-  // other step (locked, then "Not started"). Gating still uses stepComplete.
+  // Count Next Steps only after the learner opens it with all earlier steps
+  // complete. The rail and Finish use the same completion requirements.
   const lastIndex = steps.length - 1;
   const earlierStepsComplete = stepComplete.slice(0, lastIndex).every(Boolean);
   const [reachedLastStep, setReachedLastStep] = useState(false);
@@ -169,26 +178,71 @@ export function WizardShell({
   }, [currentIndex, lastIndex, earlierStepsComplete]);
   const shownComplete = stepComplete.map((complete, i) =>
     i === lastIndex ? complete && earlierStepsComplete && reachedLastStep
-      : steps[i]?.slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
+      : steps[i].slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
         ? complete && Boolean(draft.contractOfServices?.complete) : complete
   );
+  useEffect(() => {
+    if (mode !== 'learner' || !ready || currentIndex !== lastIndex || !earlierStepsComplete || draft.completedContentSteps?.['next-steps']) return;
+    setSection('completedContentSteps', { ...draft.completedContentSteps, 'next-steps': true });
+  }, [mode, ready, currentIndex, lastIndex, earlierStepsComplete, draft.completedContentSteps, setSection]);
 
   // What the current step is still missing, recomputed live so the list shrinks
   // as the learner fills it in. Only shown once they've tried to move on.
   const [showErrors, setShowErrors] = useState(false);
-  const currentMissing = mode === 'learner' && !(steps[currentIndex]?.slug === 'ilr-details' && (ilrFinalisedAt || ilrLegacyReadOnly))
-    ? missingForStep(currentIndex, draft, layout) : [];
-  useEffect(() => setShowErrors(false), [currentIndex]);
+  const [serverEntries, setServerEntries] = useState<ServerFieldEntry[]>([]);
+  const frontendMissing = useMemo(() => mode === 'learner' && !(steps[currentIndex]?.slug === 'ilr-details' && (ilrFinalisedAt || ilrLegacyReadOnly))
+    ? missingForStep(currentIndex, draft, layout) : [],
+  [mode, steps, currentIndex, ilrFinalisedAt, ilrLegacyReadOnly, draft, layout]);
+  const currentMissing = [...frontendMissing, ...activeServerEntries(serverEntries, draft, currentIndex)];
+  useEffect(() => { setShowErrors(false); setServerEntries((entries) => entries.filter((entry) => entry.stepIndex === currentIndex)); }, [currentIndex]);
   // Each refused Next brings the first red box into view — it may be far above
   // the footer the learner just clicked.
   const [blockedAttempt, setBlockedAttempt] = useState(0);
+  const [revealStep, setRevealStep] = useState<number | null>(null);
+  useEffect(() => {
+    if (validationRequest?.stepIndex !== currentIndex) return;
+    if (validationRequest.entries) setServerEntries(validationRequest.entries);
+    setShowErrors(true);
+    setBlockedAttempt((n) => n + 1);
+  }, [validationRequest, currentIndex]);
+  useEffect(() => {
+    if (revealStep !== currentIndex) return;
+    setRevealStep(null);
+    setShowErrors(true);
+    setBlockedAttempt((n) => n + 1);
+  }, [revealStep, currentIndex]);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!blockedAttempt) return;
-    const first = bodyRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    first?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-    first?.focus({ preventScroll: true });
+    // The step can reveal a category or disclosure in its own effect. Wait for
+    // that render before locating the first invalid control in DOM order.
+    const timer = window.setTimeout(() => {
+      if (!focusFirstInvalid(bodyRef.current)) {
+        const summary = summaryRef.current;
+        summary?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        summary?.focus({ preventScroll: true });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [blockedAttempt]);
+
+  const reportSaveError = useCallback((title: string, reason: unknown) => {
+    const fields = serverFieldEntries(reason, draft, layout);
+    if (fields.length || frontendMissing.length) {
+      setServerEntries(fields);
+      const earlier = fields.filter((entry) => entry.stepIndex !== null && entry.stepIndex < currentIndex)
+        .sort((a, b) => a.stepIndex! - b.stepIndex!)[0]?.stepIndex;
+      if (earlier !== undefined && earlier !== null) {
+        if (onValidationNavigate) onValidationNavigate(earlier, fields);
+        else { setRevealStep(earlier); onNavigateStep(earlier); }
+      } else {
+        setShowErrors(true);
+        setBlockedAttempt((n) => n + 1);
+      }
+    }
+    error(title, reason instanceof Error ? reason.message : 'Unexpected error');
+  }, [draft, layout, frontendMissing, currentIndex, onNavigateStep, onValidationNavigate, error]);
 
   const save = async () => {
     try {
@@ -207,47 +261,67 @@ export function WizardShell({
    * never left behind unwritten. Staff keep an unwritten Back, since they have
    * an explicit Save progress button.
    *
-   * Content steps save in the background. Leaving the learner's ILR waits for
-   * persistence because that page now carries their paperwork signature.
+   * Forward learner navigation waits for persistence, including the ILR
+   * signature. Back and staff navigation keep their background save behaviour.
    * The provider serializes writes to prevent older drafts overwriting it.
    */
   const navigatingSignature = useRef(false);
+  const [advancing, setAdvancing] = useState(false);
   const navigateTo = useCallback(async (target: number, viaNext = false) => {
     if (target < 0 || target >= steps.length) return;
     if (navigatingSignature.current) return;
+    if (mode === 'learner' && viaNext && !ready) {
+      error('Loading enrolment', 'Please wait for your saved enrolment information to finish loading.');
+      return;
+    }
     const leavingUnsignedIlr = mode === 'learner' && !isCommercial && !ilrFinalisedAt && !ilrLegacyReadOnly
       && steps[currentIndex]?.slug === 'ilr-details' && target > currentIndex;
     if (leavingUnsignedIlr && !viaNext) {
       error('Sign your ILR to continue', 'Review the ILR and use Next to sign and submit it.');
       return;
     }
+    const completedStep = mode === 'learner' && viaNext && target === currentIndex + 1 &&
+      canCompleteOnNext(currentIndex, draft, layout) ? steps[currentIndex]?.slug : undefined;
     const leaveStep = async () => {
+      const learnerNext = mode === 'learner' && viaNext && target > currentIndex;
+      if (learnerNext) { navigatingSignature.current = true; setAdvancing(true); }
+      try {
       // A signature must reach storage before leaving ILR. The provider queues
       // full-draft writes so an older background save cannot overwrite it.
       if (mode === 'learner' && steps[currentIndex]?.slug === 'ilr-details') {
         if ((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial) { onNavigateStep(target); return; }
         navigatingSignature.current = true;
         try { await saveIlr({ finalizeIlr: leavingUnsignedIlr }); onNavigateStep(target); }
-        catch (reason) { error('Could not save your answers', reason instanceof Error ? reason.message : 'Unexpected error'); }
+        catch (reason) { reportSaveError('Could not save your answers', reason); }
         finally { navigatingSignature.current = false; }
       } else if (mode === 'learner' && steps[currentIndex]?.slug === 'skills-radar' &&
                  steps[target]?.slug === 'your-modules') {
         // The next page screens the saved answers. Wait for that write before
         // requesting its catalogue context, or it could show yesterday's result.
-        try { await saveIlr(); onNavigateStep(target); }
-        catch (reason) { error('Could not save Skills Radar', reason instanceof Error ? reason.message : 'Unexpected error'); }
-      } else if (mode === 'learner' && steps[currentIndex]?.slug === 'your-modules') {
+        try { await saveIlr({ completedStep }); onNavigateStep(target); }
+        catch (reason) { reportSaveError('Could not save Skills Radar', reason); }
+      } else if (mode === 'learner' && steps[currentIndex]?.slug === 'your-modules' && target > currentIndex) {
         // Selection validation happens server-side; do not advance on a failed save.
-        try { await saveIlr(); onNavigateStep(target); }
-        catch (reason) { error('Could not save Your Modules', reason instanceof Error ? reason.message : 'Unexpected error'); }
+        try { await saveIlr({ completedStep }); onNavigateStep(target); }
+        catch (reason) { reportSaveError('Could not save Your Modules', reason); }
       } else {
-        saveInBackground();
-        onNavigateStep(target);
+        if (mode === 'learner' && target > currentIndex) {
+          // A backend field rejection must keep the learner on the step whose
+          // answer needs correction. Back remains an unrestricted save.
+          try { await saveIlr({ completedStep, skillsRadarCheckpoint: steps[target]?.slug === 'skills-radar' }); onNavigateStep(target); }
+          catch (reason) { reportSaveError('Could not save your answers', reason); }
+        } else {
+          saveInBackground();
+          onNavigateStep(target);
+        }
+      }
+      } finally {
+        if (learnerNext) { navigatingSignature.current = false; setAdvancing(false); }
       }
     };
     /** Write this step behind the move; a failure is reported, never blocking. */
     const saveInBackground = () =>
-      saveIlr({ skillsRadarCheckpoint: mode === 'learner' && steps[target]?.slug === 'skills-radar' }).catch((e: unknown) =>
+      saveIlr({ completedStep, skillsRadarCheckpoint: mode === 'learner' && target > currentIndex && steps[target]?.slug === 'skills-radar' }).catch((e: unknown) =>
         error('Could not save your answers', e instanceof Error ? e.message : 'Unexpected error')
       );
 
@@ -269,16 +343,42 @@ export function WizardShell({
 
     if (mode === 'learner' && assessmentIndex >= 0 && target > assessmentIndex && assessmentMissing) {
       setShowErrors(true);
+      setBlockedAttempt((n) => n + 1);
       error('Assessment required', REQUIRED_MESSAGE);
       if (currentIndex === assessmentIndex) suitability?.start();
       return;
     }
+    if (mode === 'learner' && !readOnly && currentIndex === assessmentIndex && preparePathwayNavigation &&
+        suitability?.state?.selectedProgramme === 'PCP_L6' && suitability.state.programmeSource === 'catalogue') {
+      // Validate the rest of the wizard first. PCP completeness is checked by
+      // its authoritative preference save, rather than by the old saved choice.
+      const withoutPendingChoice = { ...draft, programmeModulesCompletion: { required: false, complete: false } };
+      const radarIndex = steps.findIndex(step => step.slug === 'skills-radar');
+      // A changed pathway must revisit Skills Radar before a later destination.
+      // Check prerequisites up to that redirect, not the stale radar answers.
+      const destination = radarIndex > assessmentIndex && target > radarIndex ? radarIndex : target;
+      const blocking = gated ? stepPassable.slice(0, destination).findIndex((complete, index) =>
+        !(index === assessmentIndex ? isStepPassable(index, withoutPendingChoice, layout) : complete) && !(index === currentIndex && completedStep)) : -1;
+      if (blocking >= 0) {
+        setShowErrors(true); setBlockedAttempt(n => n + 1);
+        error('This step isn’t finished', `Please finish “${steps[blocking].label}” before continuing.`);
+        return;
+      }
+      navigatingSignature.current = true;
+      try {
+        if (await preparePathwayNavigation(steps[destination].slug)) return;
+      } catch (reason) {
+        setShowErrors(true);
+        error('Could not save pathway choices', reason instanceof Error ? reason.message : 'Please retry.');
+        return;
+      } finally { navigatingSignature.current = false; }
+    }
     if (mode === 'learner' && assessmentIndex >= 0 && target > assessmentIndex && modulesMissing) {
-      setShowErrors(true); error('Module choices required', moduleMessage); return;
+      setShowErrors(true); setBlockedAttempt((n) => n + 1); error('Module choices required', moduleMessage); return;
     }
 
     if (gated) {
-      const blocking = stepComplete.slice(0, target).findIndex((complete) => !complete);
+      const blocking = stepPassable.slice(0, target).findIndex((complete, i) => !complete && !(i === currentIndex && completedStep));
       if (blocking === currentIndex) {
         setShowErrors(true);
         setBlockedAttempt((n) => n + 1);
@@ -294,7 +394,7 @@ export function WizardShell({
     }
 
     await leaveStep();
-  }, [steps, saveIlr, error, currentIndex, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepComplete, onNavigateStep, previewIlr]);
+  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation]);
 
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
   const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? BODIES_BY_SLUG[currentStep.slug] : undefined;
@@ -310,11 +410,8 @@ export function WizardShell({
   // than the step they happen to be looking at, so flicking backwards to re-read
   // the Introduction doesn't appear to undo their progress.
   //
-  // Derived live from the draft in both modes. The staff view once read a
-  // `completed[]` array whose only mutator was never called, so an admin opening
-  // a learner's wizard always saw 0% regardless of what the learner had filled
-  // in; deriving from the loaded answers shows the learner's real progress — the
-  // same measure the learner sees.
+  // Both staff and learner views derive progress from current validated content,
+  // including saved and prefilled answers.
   //
   // Held behind `ready`, not merely `hydrated`, for both modes: the draft starts
   // as a blank seeded form, and the programme's competencies arrive in a second
@@ -333,18 +430,22 @@ export function WizardShell({
     try {
       if (mode === 'learner' && assessmentMissing && assessmentIndex >= 0) {
         error('Assessment required', REQUIRED_MESSAGE);
-        if (currentIndex === assessmentIndex) suitability?.start();
-        else onNavigateStep(assessmentIndex);
+        if (currentIndex === assessmentIndex) { setShowErrors(true); setBlockedAttempt((n) => n + 1); suitability?.start(); }
+        else if (onValidationNavigate) onValidationNavigate(assessmentIndex);
+        else { setRevealStep(assessmentIndex); onNavigateStep(assessmentIndex); }
         return;
       }
       if (mode === 'learner' && modulesMissing && assessmentIndex >= 0) {
-        error('Module choices required', moduleMessage); onNavigateStep(assessmentIndex); return;
+        error('Module choices required', moduleMessage);
+        if (onValidationNavigate) onValidationNavigate(assessmentIndex);
+        else { setRevealStep(assessmentIndex); onNavigateStep(assessmentIndex); }
+        return;
       }
       await onFinish();
     } finally {
       setSubmitting(false);
     }
-  }, [mode, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onFinish]);
+  }, [mode, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish]);
 
   useEffect(() => {
     const token = suitability?.continueToken ?? 0;
@@ -374,19 +475,17 @@ export function WizardShell({
 
   return (
     <div className={mode === 'staff' ? 'min-h-full bg-background-200' : enrolmentStyles.wizard}>
+      {mode === 'learner' && <EnrolmentSupportCard />}
       <div className={mode === 'staff' ? 'max-w-6xl mx-auto px-6 py-6' : ''}>
-        {header}
+        {mode === 'staff' && header}
 
-        {/* Rail | body | optional staff sidebar. The rail is a real column rather
-            than a scrolling tab strip: eight steps never fitted across the top,
-            so the labels were clipped to "Personal Learning …" and two arrow
-            buttons were needed to reach the rest. Down the side every step reads
-            in full and the wide dead space beside the form is what pays for it. */}
+        {/* Learners use a centred form and a separate right progress column.
+            Staff keep their existing wizard layout. */}
         <div className={`flex flex-col gap-4 lg:flex-row lg:items-start ${mode === 'learner' ? enrolmentStyles.wizardLayout : ''}`}>
           {/* Step rail — lg and up. Below that the same list would push the form
               off the fold, so small screens get the compact header inside the
               card instead (both drive the same navigateTo). */}
-          <nav className={`hidden shrink-0 lg:block lg:w-64 xl:w-72 ${mode === 'learner' ? enrolmentStyles.progressRail : ''}`}>
+          <nav aria-label="Enrolment progress" className={`hidden shrink-0 lg:block lg:w-64 xl:w-72 ${mode === 'learner' ? enrolmentStyles.progressRail : ''}`}>
             <div className={`overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 shadow-sm ${mode === 'learner' ? enrolmentStyles.progressPanel : ''}`}>
               <div className={`border-b border-foreground-100 px-4 py-3.5 ${mode === 'learner' ? enrolmentStyles.progressHeading : ''}`}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -472,16 +571,38 @@ export function WizardShell({
             </div>
           </nav>
 
+          <div className={mode === 'learner' ? enrolmentStyles.formColumn : 'contents'}>
+          {mode === 'learner' && header}
           {/* Main panel */}
           <div style={mode === 'staff' && currentStep?.slug === SUITABILITY_STEP.slug ? { container: 'enrolment-wizard / inline-size' } : undefined} className={`min-w-0 flex-1 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 shadow-sm ${mode === 'learner' ? enrolmentStyles.wizardCard : ''}`}>
-            {/* Compact step header — below lg, where the rail is hidden. Keeps a
-                horizontal step list so narrow screens can still jump between
-                steps; the rail above owns the tablist role. */}
+            {/* Compact progress and step navigation when the side panel is hidden. */}
             <div className={`border-b border-foreground-100 px-3 py-3 sm:px-4 lg:hidden ${mode === 'learner' ? enrolmentStyles.compactSteps : ''}`}>
               <div className="mb-2 flex items-center justify-between gap-3">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Step {currentIndex + 1} of {steps.length}</span>
-                <span className="truncate text-xs font-semibold text-primary-700">{currentStep?.label}</span>
+                {mode === 'learner'
+                  ? <h1 className="truncate text-xs font-semibold text-primary-700">{currentStep?.label}</h1>
+                  : <span className="truncate text-xs font-semibold text-primary-700">{currentStep?.label}</span>}
               </div>
+              {mode === 'learner' && (
+                <button type="button" aria-controls="compact-enrolment-steps" aria-expanded={compactStepsOpen} onClick={() => setCompactStepsOpen(value => !value)} className={enrolmentStyles.compactStepToggle}>
+                  {compactStepsOpen ? 'Hide enrolment steps' : 'View all enrolment steps'}
+                </button>
+              )}
+              {mode === 'learner' && <nav id="compact-enrolment-steps" aria-label="Enrolment steps" hidden={!compactStepsOpen} className={enrolmentStyles.compactStepList}>
+                {steps.map((step, i) => {
+                  const active = i === currentIndex;
+                  const isLocked = locked(i);
+                  const done = statusKnown && shownComplete[i];
+                  return <button key={step.slug} type="button" aria-current={active ? 'step' : undefined} aria-disabled={isLocked || undefined}
+                    title={isLocked ? `${step.label} — complete the earlier steps first` : step.label} onClick={() => navigateTo(i)}
+                    className={`${enrolmentStyles.compactStepItem} ${active ? enrolmentStyles.compactStepItemActive : ''}`}>
+                    <span className={enrolmentStyles.timelineIcon}><EnrolmentStepIcon slug={step.slug} locked={isLocked} /></span>
+                    <span className={enrolmentStyles.compactStepText}><strong>{step.label}</strong><small>{done ? 'Complete' : active ? 'In progress' : !statusKnown ? '' : isLocked ? 'Locked' : 'Not started'}</small></span>
+                    {done && <span className={enrolmentStyles.timelineDone}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>}
+                  </button>;
+                })}
+              </nav>}
+              {mode === 'staff' && <div>
               <div className="flex items-center gap-2">
                 <button onClick={() => scrollTabs(-1)} aria-label="Scroll tabs left" className="hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-foreground-200 text-foreground-500 hover:bg-background-100 sm:flex">
                   <AppIcon className="ri-arrow-left-s-line" />
@@ -524,8 +645,13 @@ export function WizardShell({
                   <AppIcon className="ri-arrow-right-s-line" />
                 </button>
               </div>
+              </div>}
+              {mode === 'learner' && <div className={enrolmentStyles.compactProgressText}>
+                <span>{statusKnown ? `Completed: ${doneCount} / ${steps.length}` : 'Loading saved progress…'}</span>
+                <strong>{statusKnown ? `${pct}%` : '—'}</strong>
+              </div>}
               <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-background-200">
-                <div className="h-full rounded-full bg-primary-500 transition-all duration-300" style={{ width: `${steps.length ? ((currentIndex + 1) / steps.length) * 100 : 0}%` }} />
+                <div className="h-full rounded-full bg-primary-500 transition-all duration-300" style={{ width: `${statusKnown ? pct : 0}%` }} />
               </div>
             </div>
 
@@ -536,11 +662,13 @@ export function WizardShell({
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">
                   Step {currentIndex + 1} of {steps.length}
                 </p>
-                <p className="truncate text-[15px] font-heading font-semibold text-foreground-900">{currentStep?.label}</p>
+                {mode === 'learner'
+                  ? <h1 className="truncate text-[15px] font-heading font-semibold text-foreground-900">{currentStep?.label}</h1>
+                  : <p className="truncate text-[15px] font-heading font-semibold text-foreground-900">{currentStep?.label}</p>}
               </div>
               {/* Same gate as the footer Next — this arrow is a second way
                   forward, so it cannot be allowed to skip the check. */}
-              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
+              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || advancing || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
                 <AppIcon className="ri-arrow-right-line" />
               </button>
             </div>
@@ -551,17 +679,19 @@ export function WizardShell({
                 switch a fresh mount, so the entrance has to be cheap — a 0.7s
                 slide-from-invisible replayed here read as a page reload. */}
             <div key={currentIndex} ref={bodyRef} className={`animate-step-in p-4 sm:p-5 md:p-6 lg:px-8 lg:py-7 ${mode === 'learner' ? enrolmentStyles.wizardBody : ''}`}>
-              <StepErrorsContext.Provider value={{ show: showErrors, missing: currentMissing }}>
-                <LearnerEnrolmentVisualContext.Provider value={mode === 'learner' || currentStep?.slug === SUITABILITY_STEP.slug}>
-                  <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
-                </LearnerEnrolmentVisualContext.Provider>
+              <StepErrorsContext.Provider value={{ show: showErrors, missing: currentMissing, attempt: blockedAttempt }}>
+                <CompactLearnerStepHeaderContext.Provider value={mode === 'learner'}>
+                  <LearnerEnrolmentVisualContext.Provider value={mode === 'learner' || currentStep?.slug === SUITABILITY_STEP.slug}>
+                    <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
+                  </LearnerEnrolmentVisualContext.Provider>
+                </CompactLearnerStepHeaderContext.Provider>
               </StepErrorsContext.Provider>
             </div>
 
             {/* Outstanding answers on this step, once the learner has tried to
                 move on. Listed by field so they know exactly what to go back to. */}
             {showErrors && currentMissing.length > 0 && (
-              <div className="mx-4 mb-4 rounded-xl border border-red-200 bg-red-50 p-3.5 sm:mx-5 lg:mx-8">
+              <div ref={summaryRef} tabIndex={-1} className="mx-4 mb-4 rounded-xl border border-red-200 bg-red-50 p-3.5 sm:mx-5 lg:mx-8">
                 <p className="text-[13px] font-semibold text-red-700">
                   <AppIcon className="ri-error-warning-line mr-1.5" />
                   Please complete this step before continuing
@@ -597,11 +727,12 @@ export function WizardShell({
                   {submitting ? <><AppIcon className="ri-loader-4-line animate-spin" />Submitting…</> : <><AppIcon className="ri-check-double-line" />{finishLabel}</>}
                 </button>
               ) : (
-                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || moduleNextDisabled} className={btnPrimary}>
+                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || advancing || moduleNextDisabled} className={btnPrimary}>
                   Next<AppIcon className="ri-arrow-right-line" />
                 </button>
               )}
             </div>
+          </div>
           </div>
 
           {/* Right sidebar */}

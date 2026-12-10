@@ -116,9 +116,7 @@ Date last updated: January 2026`;
 const COLLEGE_DECLARATION = `**How we use your personal information**
 The information I have given on this form is correct. I agree that my admission as a student to Kent Business College is subject to regulations. I agree to provide any additional information which may be required and to inform the training provider of any alteration to the information provided. I agree to Kent Business College storing, processing and sharing (with external parties associated with the learning programme detailed in this agreement) personal data contained in this form, or other data including electronic photographic images, which the training provider may obtain from me or other people, whilst I am a student. I agree to being contacted by SMS/Email and to the processing of data for any purposes connected with my studies or my health and safety whilst on the premises or for any other legitimate reason. I agree to conduct myself at all times in a manner which upholds the good reputation of the training provider and which does not obstruct the administration and work of the training provider, of the learning or enjoyment of its students and to abide at all times by all Kent Business College values, rules, regulations, policies and procedures.`;
 
-const EVIDENCE_INSTRUCTIONS = `Please upload a copy of your proof of identification and residency using the ‘Add evidence’ button below. In the text box, please provide written information about the evidence provided (for example, passport, Application Registration Card).
-
-For UK nationals: valid proof of identification and residency — passport or birth certificate. For non-UK nationals: passport or birth certificate for identification, and for residency a valid visa, Home Office letter, Immigration and Nationality Department letter or Application Registration Card (ARC), with the start of UK residency 3 years prior to the enrolment date. For EEA nationals: proof of pre-settled or settled status under the EU Settlement Scheme.`;
+const EVIDENCE_INSTRUCTIONS = `Please upload a copy of your proof of identification and residency using the ‘Add evidence’ button below. In the text box, please provide written information about the evidence provided (for example, passport, Application Registration Card).`;
 
 const FIELD_HINT = 'The standard wording names the learner’s programme field (marketing, project management…). Write {field} where the field should go; it reads “your programme” for other programmes.';
 
@@ -281,6 +279,7 @@ const SLOTS: Record<string, Def[]> = {
   'xilr.resident3Years': [['xilr.resident3Years.label', 'Question', 'line', 'Have you been resident in the UK/EEA for the previous 3 years?']],
   'xilr.yearsInUk': [['xilr.yearsInUk.label', 'Question', 'line', 'How many full years have you lived in the UK?']],
   'xilr.workPermit': [['xilr.workPermit.label', 'Question', 'line', 'Do you require a Work Permit?']],
+  'xilr.residencyStatus': [['xilr.residencyStatus.label', 'Question', 'line', 'Residency status']],
   'xilr.evidence': [
     ['xilr.evidence.instructions', 'Instructions', 'rich', EVIDENCE_INSTRUCTIONS],
     ['xilr.evidence.placeholder', 'Text box placeholder', 'line', 'Describe the evidence provided…'],

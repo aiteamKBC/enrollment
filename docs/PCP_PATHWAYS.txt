@@ -1,0 +1,297 @@
+PCP Pathways — editable names and home-cohort matching
+5 December 2026
+
+SUPERSEDED SELECTION RULES: see PCP_WHOLE_PATHWAYS.txt for the current
+implementation. The latest user instruction requires selecting an entire
+pathway with every active module included. The optional-module/six-credit
+selection and rules-repair descriptions below are historical, not the current
+new-configuration workflow.
+
+The latest user clarification replaces the previous manual UUID-mapping editor.
+Existing work and historical explicit-ID snapshots remain intact.
+
+Programme Structure
+
+Pathways appears beside Overview for PCP only. Three purple/gold cards show
+editable module names and credits, including the nested Chartered PMO modules.
+There are no manual identity selectors, technical IDs, binding buttons or
+per-module mapping checklists. Each path has Add module (name and credits,
+optional by default) and up/down arrows beside each module. Nested modules move
+within their group; a group can also move as a whole. First/last arrows are
+disabled. Existing IDs, credits and mandatory flags survive reordering.
+Save draft uses the existing per-administrator
+ModuleConfigurationDraft, with publication-version and timestamp concurrency
+checks. Other programmes in the shared draft are preserved. Saving never
+publishes. Reading the screen does not create or change a draft.
+
+Matching and downstream behaviour
+
+New drafts use catalogueMatching=home_cohort_name. On a complete eligible learner
+preference save, the backend reads the learner's existing home curriculum group
+and scheduled deliveries through the existing Your Modules read service. It
+matches each selected module's complete name, ignoring case, whitespace and
+Unicode presentation variants. It does not guess abbreviations, strip tutor
+names, use partial/fuzzy matches, or search another cohort to fill a missing name.
+
+Exactly one matching home delivery is required for each selected module. Missing
+or ambiguous names produce a clear module/cohort-specific error before any
+preference change is saved. An unselected optional module need not have a match.
+Different cohorts can resolve the same pathway name to different local module
+and curriculum revision IDs. The existing reference/assigned-group resolver is
+reused, not replaced.
+
+Matches become server-owned internal module/revision references in the learner's
+existing pinned modules_configuration. Cohort-specific KSB coverage is stored
+there separately from the immutable global KSB snapshot. The selected local
+revisions determine Skills Radar coverage and Potential Prior Learning inputs.
+All required programme KSB questions remain available, including uncovered ones
+with a warning. Existing scoring and screening algorithms remain unchanged.
+
+Your Modules, the Module Timeline and Personal Learning Calendar consume the
+matched delivery identities and existing Programme Structure session records.
+Existing alternative-delivery eligibility and equivalence remain authoritative;
+a pathway name match cannot approve academic equivalence or assign modules.
+
+The existing mandatory/optional rules and six-credit validation remain intact.
+Changing a pathway reuses the completed safe preference-change workflow: archived
+evidence and choices, retention of compatible answers/deliveries/appointments,
+review of affected answers, and reconciliation of calendar preferences only.
+Finalised reports and protected academic records still block preference changes.
+
+Draft and publication
+
+Module names, duplicate names within each pathway, established rules and the
+programme KSB library are checked before publication. Manual UUID bindings are
+no longer a publication prerequisite for name-based configurations. Matching to
+actual deliveries is learner/cohort specific and runs when the learner saves.
+Existing explicit-ID publications and learner snapshots stay readable unchanged.
+
+Activation: edit the names to match the intended cohort's Programme Structure
+module names, save the draft, then review and publish through Enrolment Form
+Builder after explicit approval. Historical pinned evidence is not silently
+upgraded. No live draft save or publication was performed in this verification.
+No migration is needed or was applied.
+
+Additional optional modules are permitted in name-based configurations. They do
+not change the established required modules, required optional count, or target
+credits. Existing selection validation still requires six credits; invalid names
+or credit combinations cannot complete a learner selection. Add/order changes
+are persisted in the same shared draft and still require publication approval.
+
+Verification of this revision
+
+- 139 backend integration tests passed: 24 pathway tests (10 name/cohort tests),
+  Safe Programme Change, Your Modules/proposals and Personal Learning Calendar.
+- 132 existing backend academic/module tests passed: RPL reports/review, approved
+  plans, programme assignment, RPL workflow regressions and module configuration.
+- 45 Skills Radar catalogue, impact and screening tests passed using the existing
+  isolated runner with complete SQLite URL/database-alias wiring.
+- Total: 316 backend tests passed. No live databases were used for these tests.
+- 132 frontend tests in 10 files passed, covering names-only editing, three paths,
+  six credits, cohort-specific KSB coverage, module selection, calendar and wizard.
+- TypeScript and production build passed. Vite reports an informational plugin
+  timing warning; Node's test localStorage warning did not fail tests.
+- Protected-file verification checked 128 baseline files and 15 formal academic,
+  scoring and import files against HEAD. No change to RPL decisions, assignments,
+  Training Plan, Programme Structure storage, pinned revisions, KSB/OTJ formulae
+  or signed documents. git diff --check passed.
+
+Browser verification
+
+Actual local application: 19 editable names across the three PCP cards; no
+manual mapping controls; Pathways absent for Marketing Executive. Publication
+and all drafts compared equal before/after; temporary UI session revoked.
+
+State-changing learner checks used real frontend/backend feature services with
+isolated in-memory records, now using name matching rather than explicit fixture
+bindings. Each of the three pathways saved at six credits and survived reload.
+Skills Radar, Your Modules and six selected Chartered teaching sessions rendered;
+home cohort unchanged; no JavaScript or HTTP errors. These demonstrate the
+implementation, not a new live publication or live learner activation.
+
+Evidence
+
+private/pcp-pathways-screenshots/01-admin-actual-draft.png
+private/pcp-pathways-screenshots/02-learner-pathways-isolated.png
+private/pcp-pathways-screenshots/03-skills-radar-isolated.png
+private/pcp-pathways-screenshots/04-your-modules-isolated.png
+private/pcp-pathways-screenshots/actual-admin-results.json
+
+Six-credit draft repair follow-up (5 December 2026)
+
+The actual private Chartered draft had its original certified-pmo group inactive,
+with the four required entries still nested inside it. Four new top-level rows
+had been added with custom IDs and optional flags. The previous upgrade changed
+the target and optional count but did not move the required roles to these new
+rows. As a result only AI contributed one mandatory credit; one optional module
+could not bring the selection to six. The schema-1 upgrade control disappeared
+after upgrade, and the catalogue editor hid the underlying rule controls.
+
+Programme Modules now offers Review PCP draft rules for catalogue drafts,
+including invalid schema-2 drafts. It displays the established 4+2 / 4+2 / 5+1
+credit rules and asks the administrator explicitly which existing draft row
+fulfils each missing requirement. It never guesses by name. Applying the reviewed
+choices keeps names, display order, extra optional choices and other programmes.
+It moves the existing requirement IDs out of inactive groups without duplicating
+them, restores the existing flags/credit/count settings and edits only the current
+browser draft. Save Draft and the existing publication action remain separate.
+The old generic upgrade and academic/learner rule implementations are unchanged.
+Credit errors now include the affected pathway title.
+
+Verification: 30 frontend tests passed across draft repair, module administration,
+pathway editing and six-credit selection. The six repair tests were rerun with
+the actual inactive-group shape and all passed. Twenty-eight backend pathway
+regressions passed. A local copy of the actual saved draft was processed with
+explicit unsaved review choices and passed both frontend and backend publication
+rule validation while preserving names/order and other programmes. This is not
+live publication or confirmation that source names match the learner's cohort.
+
+Evidence: private/pcp-draft-rule-tests.log;
+private/pcp-draft-rule-review-final.log; private/pcp-draft-rule-backend.log;
+private/pcp-rule-draft-before.json; private/pcp-rule-reviewed-candidate.json.
+
+Final checks for the repair: TypeScript passed; production build passed in
+9.94 seconds; protected-file and whitespace checks passed. The actual running
+Form Builder loaded the real private draft. Unsaved explicit review choices
+enabled Save Draft, and its Chartered preview showed five mandatory modules
+plus one optional module at six credits. Private drafts and published settings
+were compared unchanged afterwards and the temporary staff session was revoked.
+Browser selectors were corrected for the Programme Modules tab; the selects now
+have explicit accessible labels. No production draft was saved or published.
+Screenshots: private/pcp-pathways-screenshots/07-draft-rules-actual-review.png;
+private/pcp-pathways-screenshots/08-chartered-six-credits-actual-preview.png.
+Results: private/pcp-draft-rule-browser-final.log;
+private/pcp-pathways-screenshots/draft-rule-review-results.json;
+private/pcp-draft-rule-typecheck-final.log; private/pcp-draft-rule-build-final.log.
+private/pcp-pathways-screenshots/isolated-browser-results.json
+private/pcp-name-integration-tests.log
+private/pcp-name-academic-tests.log
+private/pcp-name-radar-tests.log
+private/pcp-name-frontend-tests.log
+private/pcp-name-typecheck.log
+private/pcp-name-build.log
+private/pcp-name-live.log
+private/pcp-protected-results.json
+
+Earlier SQLite investigation remains valid: three legacy Skills Radar harness
+failures were reproduced against HEAD (two missing full URL roots, one omitted
+database alias); only isolated test wiring is adapted by the existing runner.
+
+No LMS connection was added; LMS remained read-only. No Microsoft Calendar/Teams
+connection, invitation, migration, academic publication, commit or push occurred.
+
+Add/order follow-up verification
+
+26 backend pathway tests passed, including draft add/reorder/reload, subsequent
+cohort-name resolution and rejection of changes to required modules or rules.
+17 frontend pathway/credit tests passed; the final 8-test UI file was rerun after
+test typing corrections. Checks cover each path, duplicates, cancel, nested
+reordering, stable module IDs, save/reload and unchanged other paths.
+TypeScript and production build checked; protected-file verification unchanged.
+Actual browser add/up/down checks exercise all three cards without saving any
+synthetic names. Screenshot: private/pcp-pathways-screenshots/05-add-and-order-actual.png.
+Logs: private/pcp-add-order-{backend-tests,frontend-tests,ui-final,typecheck,build,browser,protection}.log.
+
+Next-button follow-up (5 December 2026)
+
+Learner Next now waits for the controlled pathway preference endpoint to save
+the current six-credit choice. Earlier wizard saves drain first; a fresh page
+and cleared request cache then load the saved module identities and home-group
+KSB coverage. A failed match/save stays on the choice page and retains inputs.
+Back remains usable; repeated Next clicks do not create competing saves. An
+unchanged complete saved choice continues without rewriting evidence. A changed
+choice cannot use old completion state to jump past Skills Radar.
+
+The live selection issue is an activation blocker, not a radio styling problem:
+published wizard version 27 has no catalogue pathway snapshot. The learner API
+therefore returns editable=false. The administrator's existing draft is based
+on version 8. None of its displayed module names matches an active PCP delivery
+name exactly. No draft/publication or live learner was changed in this work.
+The user chose to edit the pathway names themselves. Publication still requires
+their explicit approval. Detailed actual names and prerequisites are recorded
+in docs/PCP_PATHWAY_ACTIVATION_REVIEW.md. Existing Form Builder controls can load
+the older modules draft for review against the current version before saving.
+
+Verification for this follow-up:
+- 52 backend pathway and Safe Programme Change tests passed.
+- 92 of 94 frontend wizard/pathway/radar regressions pass after updating the
+  superseded catalogue-PCP test to require published pathway choices. The updated
+  persistence file was rerun: all 11 tests passed. Eight additional pathway UI
+  tests passed separately.
+- Two old PCP radar display assertions also fail unchanged against the isolated
+  HEAD sources: 72 rows expected while the Knowledge tab has 32, and obsolete
+  per-module "KSBs assessed" text. Working behavior/academic scoring was not
+  changed to satisfy these stale assertions. Evidence:
+  private/pcp-next-head-radar-baseline.log.
+- All three paths saved through Next in the actual frontend with isolated backend
+  learners; Skills Radar loaded, choices survived reload, and Your Modules and
+  six selected teaching sessions remained scoped to the same home cohort.
+  No browser or HTTP errors. This is isolated verification, not live activation.
+- TypeScript and the production build passed; protected academic-file and
+  diff-whitespace checks passed. No migration, LMS write, academic publication,
+  Microsoft integration, commit or push.
+
+Evidence: private/pcp-next-{backend-tests,frontend-tests,modules-persistence,
+typecheck,build,browser}.log; private/pcp-pathway-activation-audit.json;
+private/pcp-pathways-screenshots/isolated-browser-results.json;
+private/pcp-pathways-screenshots/02-learner-pathways-isolated.png;
+private/pcp-pathways-screenshots/03-skills-radar-isolated.png.
+
+Draft save and exact-name selection follow-up (5 December 2026)
+
+The Pathways draft endpoint now checks the version of the private draft being
+edited, rather than requiring that draft to have the current publication's
+version. This allows the existing version-8 draft to be saved without publishing,
+rebasing, or discarding unrelated draft edits. Its original base is preserved for
+publication review. A changed draft timestamp or base still rejects stale edits.
+Draft validation permits incomplete publication settings; publication validation
+and all six-credit/mandatory/optional requirements remain enforced separately.
+
+Each editable module name now offers "Choose from Programme Structure". This
+lists exact current module names with active cohort/group deliveries from the
+local catalogue. Selecting an entry copies that name only. No academic identities
+are inferred and no assignments or source data are changed. The learner's existing
+exact home-cohort/group resolution remains authoritative at preference save.
+
+The editor explicitly distinguishes Save draft from Publish. After saving,
+"Review and publish saved draft" opens the existing Enrolment Form Builder at
+Programme Suitability / PCP. The administrator must load the saved modules draft,
+review it against the current publication, and use the existing publication flow.
+No automatic publication or approval bypass was added.
+
+Live read-only check: both existing private configurations pass the revised draft
+validation. The version-8 configuration still needs the current mandatory,
+optional and six-credit settings reviewed for all three paths before publication.
+The version-24 legacy draft has no PCP paths. These issues were not silently
+repaired or published. Correct source names must also be chosen for the learner's
+home cohort; selecting an unrelated cohort's name cannot create a valid match.
+
+Verification:
+- 28 backend pathway tests passed, including older draft save/reload, preservation
+  of its base and other programmes, concurrency rejection and active name options.
+- 49 frontend tests passed across the pathway editor, modules admin and wizard
+  builder. The new picker test had two test-selection issues corrected; its final
+  nine-test file passed, and the other 40 tests had already passed unchanged.
+- TypeScript passed and the final production build completed (10.51 seconds).
+  The restricted sandbox initially blocked Vite's subprocess with EPERM; the
+  approved local build completed outside that restriction. Only the existing
+  informational Vite plugin timing warning remained.
+- Actual application browser verification found 18 source-name options and
+  verified explicit selection, plus add/order controls in all three cards.
+  No JavaScript errors. All browser edits were discarded without saving, and
+  publication and private drafts were compared unchanged. The temporary staff
+  session was revoked. State-changing persistence tests used isolated data.
+- Protected-file verification checked 128 baseline files and 15 academic/scoring
+  files; git diff --check passed. No academic workflow, LMS, migration,
+  publication, Microsoft integration, commit or push changes were made.
+
+Evidence:
+private/pcp-draft-names-backend.log
+private/pcp-draft-names-frontend.log
+private/pcp-draft-names-picker-tests.log
+private/pcp-draft-names-typecheck.log
+private/pcp-draft-names-build-final.log
+private/pcp-draft-names-browser.log
+private/pcp-draft-names-actual-validation.json
+private/pcp-pathways-screenshots/06-source-names-actual.png
+private/pcp-pathways-screenshots/actual-admin-results.json

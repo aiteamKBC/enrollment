@@ -28,7 +28,7 @@ beforeEach(() => {
   };
 });
 
-it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('shows only catalogue programme/modules for %s without scheduling or allocation', id => {
+it.each(['ME_L4', 'MM_L6', 'APM_L4'] as ProgrammeId[])('shows only catalogue programme/modules for %s without scheduling or allocation', id => {
   mock.wizard.suitability.state.selectedProgramme = id;
   mock.wizard.modules.data.catalogueProgramme.id = id;
   render(<ProgrammeModulesCard />);
@@ -48,6 +48,15 @@ it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('shows only cat
   expect(mock.schedules).not.toHaveBeenCalled();
   expect(mock.save).not.toHaveBeenCalled();
   expect(mock.wizard.draft.cvJob.experienceText).toBe('Preserved CV');
+});
+
+it('leaves PCP to the dedicated pathway interface instead of rendering a second generic module card', () => {
+  mock.wizard.suitability.state.selectedProgramme = 'PCP_L6';
+  mock.wizard.modules.data.catalogueProgramme.id = 'PCP_L6';
+  render(<ProgrammeModulesCard />);
+  expect(screen.queryByRole('region', { name: 'Programme Modules' })).toBeNull();
+  expect(mock.schedules).not.toHaveBeenCalled();
+  expect(mock.save).not.toHaveBeenCalled();
 });
 
 it('does not invent a cohort when no saved placement is returned', () => {

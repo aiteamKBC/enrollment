@@ -20,7 +20,8 @@ DRAFT_FIELDS = {
 }
 ANSWER_FIELDS = {
     'eligibility.countryOfResidence': 'country_of_residence', 'eligibility.ukEeaNational': 'lives_in_uk',
-    'eligibility.nationality': 'nationality', 'eligibility.residentPrev3Years': 'resident_prev_3_years',
+    'eligibility.nationality': 'nationality', 'eligibility.residencyStatus': 'residency_status',
+    'eligibility.residentPrev3Years': 'resident_prev_3_years',
     'employer.organisationName': 'employer_name',
     'otherTraining.attended12m': 'attended_funded_training', 'otherTraining.completedWhen': 'funded_training_completed_on',
 }

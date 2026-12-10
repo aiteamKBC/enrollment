@@ -98,7 +98,8 @@ describe('Skills Radar completeness', () => {
   it('lets a learner who rated every question move on, despite rows from an old profile', async () => {
     renderWizard();
     const radar = await screen.findByRole('tab', { name: 'Skills Radar' });
-    await waitFor(() => expect(within(radar).getByText('Complete')).toBeInTheDocument());
+    await waitFor(() => expect(latest!.draft.skillsRadar.programmeKsbIds).toEqual(['k1', 'k2']));
+    expect(within(radar).getByText('Complete')).toBeInTheDocument();
     expect(latest!.draft.skillsRadar.programmeKsbIds).toEqual(['k1', 'k2']);
     expect(skillsRadarMissing(latest!.draft)).toEqual([]);
   });

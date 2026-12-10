@@ -32,6 +32,11 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
     finally { setLoading(false); }
   }, [kind, learnerId, version, accept]);
   useEffect(() => {
+    const reviewed = (event: Event) => { if ((event as CustomEvent<string>).detail === learnerId) void refresh(); };
+    window.addEventListener('programme-curriculum-reviewed', reviewed);
+    return () => window.removeEventListener('programme-curriculum-reviewed', reviewed);
+  }, [learnerId, refresh]);
+  useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     setLoading(!peekAssessment(kind, learnerId, version)); setError('');

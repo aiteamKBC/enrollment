@@ -140,8 +140,10 @@ def derive_learner_details(learner):
     details = _wizard_ilr_details(learner.pk)
     plr = _wizard_plr(learner.pk)
     extended = _extended_ilr(learner.pk)
-    from enrolment_api.employment_status_history import HISTORY_KEY, effective_record
-    history = ((getattr(extended, "wizard_draft", None) or {}).get(HISTORY_KEY) or [])
+    from enrolment_api.employment_status_history import HISTORY_KEY, STATUS_CODES, effective_record, ilr_records
+    from enrolment_api.ilr_effective_dates import EDUCATION_KEY, education_date
+    saved_draft = getattr(extended, "wizard_draft", None) or {}
+    history = saved_draft.get(HISTORY_KEY) or []
     employment = effective_record(history)
 
     # The wizard's own name/DOB win: the learner entered them on their own
@@ -184,15 +186,21 @@ def derive_learner_details(learner):
         "longTermDisability": getattr(details, "long_term_disability", None),
         "priorAttainment": _s(getattr(rpl, "reported_attainment", ""))
         or _s(getattr(details, "highest_qualification", "")),
+        "dateLevelAppliesFrom": education_date(saved_draft.get(EDUCATION_KEY)),
         "employmentStatus": _s(employment.get("employmentStatus")) or _s(getattr(details, "employment_status", "")),
-        "employmentStartDate": _iso(getattr(details, "employment_start_date", None)),
+        "employmentStatusCode": STATUS_CODES.get(_s(employment.get("employmentStatus")) or _s(getattr(details, "employment_status", "")), ""),
+        "employmentStatusRecords": ilr_records(history),
+        "employmentStartDate": _s(employment.get("employmentStartDate")) if "employmentStartDate" in employment else _iso(getattr(details, "employment_start_date", None)),
         "dateStatusApplies": _s(employment.get("dateStatusApplies")),
         "agreementIdentifier": _s(employment.get("agreementIdentifier")),
-        "jobTitle": _s(getattr(details, "job_title", "")),
+        "jobTitle": _s(employment.get("jobTitle")) if "jobTitle" in employment else _s(getattr(details, "job_title", "")),
         "edrsErn": _s(employment.get("employerIdentifier")),
-        "selfEmployed": getattr(details, "self_employed", None),
-        "fullTimeEducationPrior": getattr(details, "full_time_education", None),
-        "workingHoursPerWeek": working_hours_per_week(details),
+        "selfEmployed": employment.get("selfEmployed") if "selfEmployed" in employment else getattr(details, "self_employed", None),
+        "fullTimeEducationPrior": employment.get("fullTimeEducation") if "fullTimeEducation" in employment else getattr(details, "full_time_education", None),
+        "workingHoursPerWeek": _s(employment.get("workingHoursPerWeek")) if "workingHoursPerWeek" in employment else working_hours_per_week(details),
+        "lengthOfUnemployment": _s(employment.get("lengthOfUnemployment")) if "lengthOfUnemployment" in employment else _s(getattr(details, "length_of_unemployment", "")),
+        "stateBenefits": _s(employment.get("stateBenefits")) if "stateBenefits" in employment else _s(getattr(details, "state_benefits", "")),
+        "benefitClaimBasis": _s(employment.get("benefitClaimBasis")) if "benefitClaimBasis" in employment else _s(getattr(details, "benefit_claim_basis", "")),
         # Historical templates used these keys. Keep their original blank
         # semantics: working hours are not silently re-described as contracted
         # hours, and the retired small-employer question has no current source.

@@ -10,7 +10,7 @@ const sectionHeading = 'font-heading text-[15px] font-semibold text-primary-600 
 export default function BeforeYouBegin() {
   const t = useText();
   const learnerStep = useLearnerStepPresentation();
-  if (learnerStep) return <BeforeYouBeginContent title={t('block.beforeYouBegin.title')} source={t('block.beforeYouBegin.body')} />;
+  if (learnerStep) return <BeforeYouBeginContent source={t('block.beforeYouBegin.body')} />;
   return (
     <div>
       <StepHeading title={t('block.beforeYouBegin.title')} />

@@ -25,6 +25,7 @@ from django.views.decorators.csrf import csrf_exempt
 from learner_api.models import CommercialUser, EnrolmentUser
 
 from .auth import enrolment_login_required
+from .wizard_progress import preserve_progress
 from .plr_uln import can_edit_uln, valid_uln, reserve_uln, UlnAssignmentError
 from .plr_record_changes import DELETED_KEY, SERVER_PLR_KEYS, RecordChangeError, apply_change
 from .models import ExtendedIlr, WizardIlrLearnerDetails
@@ -50,6 +51,11 @@ from .employment_status_history import (
     apply_effective,
     staff_record_for_write,
     strip_staff_fields,
+    public_history,
+)
+from .ilr_effective_dates import (
+    EDUCATION_KEY, EMPLOYMENT_FIRST_SAVED_KEY, SERVER_DATE_KEYS,
+    correct_education_date, education_date, employment_first_saved_date, first_save_updates,
 )
 
 KINDS = {"apprenticeship": EnrolmentUser, "commercial": CommercialUser}
@@ -139,7 +145,8 @@ def _empty_payload(kind, learner_id, learner_name):
     }
 
 
-def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False, learner=None):
+def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False, learner=None,
+                      show_admin_dates=False):
     """The GET payload, as a plain dict.
 
     Split out from the view so the wizard-bootstrap endpoint can compose this
@@ -155,9 +162,15 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
     details = read_ilr_details(kind, int(learner_id))
     if details is not None:
         history = (payload.get("draft") or {}).get(HISTORY_KEY) or []
+        effective = dict(apply_effective(details, history))
+        if show_admin_dates and not show_signed_snapshot:
+            effective["dateLevelAppliesFrom"] = education_date((payload.get("draft") or {}).get(EDUCATION_KEY))
+            if not effective.get("dateStatusApplies"):
+                effective["dateStatusApplies"] = employment_first_saved_date(
+                    (payload.get("draft") or {}).get(EMPLOYMENT_FIRST_SAVED_KEY))
         payload["draft"] = {
             **(payload.get("draft") or {}),
-            ILR_DETAILS_KEY: apply_effective(details, history),
+            ILR_DETAILS_KEY: effective,
         }
     if kind == 'apprenticeship' and show_signed_snapshot:
         snapshot = signed_snapshot(int(learner_id))
@@ -170,6 +183,10 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
             custom = dict((payload['draft'].get('custom') or {}))
             custom.update(snapshot.get('ilrCustom') or {})
             payload['draft']['custom'] = custom
+    if HISTORY_KEY in (payload.get('draft') or {}):
+        payload['draft'] = {**payload['draft'], HISTORY_KEY: public_history(payload['draft'][HISTORY_KEY])}
+    if payload.get('draft'):
+        payload['draft'] = {key: value for key, value in payload['draft'].items() if key not in SERVER_DATE_KEYS}
     from .eligibility_prefill import add_defaults
     add_defaults(payload, kind, int(learner_id))
     return payload
@@ -227,7 +244,11 @@ def extended_ilr(request, kind, learner_id):
     if request.method == "GET":
         try:
             own = getattr(getattr(request, 'login_account', None), 'role', None) == 'learner'
-            payload = read_extended_ilr(kind, learner_id, learner_name, own, learner)
+            account = getattr(request, 'login_account', None)
+            admin_dates = bool(account and account.role == 'admin' and account.subject_type == 'staff'
+                               and account.is_active) or bool(getattr(getattr(request, 'user', None), 'is_superuser', False))
+            payload = read_extended_ilr(kind, learner_id, learner_name, own, learner,
+                                        show_admin_dates=admin_dates)
             payload['meta']['canEditUln'] = can_edit_uln(request)
             return JsonResponse(payload)
         except DatabaseError:
@@ -284,7 +305,8 @@ def extended_ilr(request, kind, learner_id):
         if draft is not None and not isinstance(draft, dict):
             return _error("'draft' must be a JSON object.", 400)
         if draft is not None:
-            draft = {key: value for key, value in draft.items() if key not in SERVER_PLR_KEYS}
+            reserved = set(SERVER_PLR_KEYS) | SERVER_DATE_KEYS
+            draft = {key: value for key, value in draft.items() if key not in reserved}
 
         layout_version = body.get("layoutVersion")
         if layout_version is not None and (not isinstance(layout_version, int) or isinstance(layout_version, bool) or layout_version < 1):
@@ -314,6 +336,7 @@ def extended_ilr(request, kind, learner_id):
                 return _error(str(exc), 400)
 
         account = getattr(request, 'login_account', None)
+        learner_owner_write = bool(account and account.role == 'learner')
         learner_write = bool(account and account.role == 'learner' and kind == 'apprenticeship')
         if draft is not None and 'yourModulesProposal' in draft:
             if not learner_write:
@@ -342,10 +365,12 @@ def extended_ilr(request, kind, learner_id):
                     return _error(str(exc), 409)
                 except DatabaseError:
                     return _error('Could not verify Your Modules. Please retry.', 503)
-        if learner_write and draft is not None and isinstance(draft.get(ILR_DETAILS_KEY), dict):
+        if learner_owner_write and draft is not None and isinstance(draft.get(ILR_DETAILS_KEY), dict):
             # Never accept staff-owned funding identifiers back from a learner's
             # browser, including a stale copy returned by an earlier GET.
-            draft = {**draft, ILR_DETAILS_KEY: strip_staff_fields(draft[ILR_DETAILS_KEY])}
+            draft = {**draft, ILR_DETAILS_KEY: {
+                key: value for key, value in strip_staff_fields(draft[ILR_DETAILS_KEY]).items()
+                if key != 'dateLevelAppliesFrom'}}
         finalise = body.get('finalizeIlr') is True
         if finalise and not learner_write:
             return _error('Only the apprenticeship learner can finalise their ILR.', 403)
@@ -398,6 +423,10 @@ def extended_ilr(request, kind, learner_id):
                 # Main's catalogue pinning also requires this lock for drafts.
                 if learner_write or draft is not None:
                     learner = model.objects.select_for_update().get(pk=learner_id)
+                    from programme_suitability.programme_change import stale_draft_message
+                    stale = stale_draft_message(kind, int(learner_id), draft)
+                    if stale:
+                        return _error(stale, 409)
                 signed = signed_snapshot(int(learner_id)) if learner_write else None
                 legacy = bool(learner_write and not signed and legacy_review_required(learner, int(learner_id)))
                 if signed:
@@ -433,10 +462,13 @@ def extended_ilr(request, kind, learner_id):
                         return _error(str(exc), 400)
 
                 profile = {}
-                if kind == 'apprenticeship' and isinstance((draft or {}).get('personalDetails'), dict) and not signed and not legacy:
+                if isinstance((draft or {}).get('personalDetails'), dict) and not signed and not legacy:
                     personal = draft['personalDetails']
                     try:
-                        profile = clean_profile(personal, learner)
+                        profile = clean_profile(personal if kind == 'apprenticeship' else {
+                            key: personal[key] for key in ('dob', 'phone') if key in personal
+                            and (key != 'phone' or not str(learner.phone_number or '').strip())
+                        }, learner)
                     except ValueError as exc:
                         return _error(str(exc), 400)
                     draft = {**draft, 'personalDetails': without_profile_fields(personal)}
@@ -448,13 +480,43 @@ def extended_ilr(request, kind, learner_id):
                 if draft is not None:
                     stored_row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
                     previous = (stored_row.wizard_draft or {}) if stored_row else {}
+                    incoming_details = draft.get(ILR_DETAILS_KEY) if isinstance(draft.get(ILR_DETAILS_KEY), dict) else None
+                    first_dates = first_save_updates(
+                        previous, read_ilr_details(kind, int(learner_id)) if learner_owner_write and incoming_details is not None else None,
+                        incoming_details, learner_write=learner_owner_write, now=timezone.now())
+                    if incoming_details is not None and 'dateLevelAppliesFrom' in incoming_details:
+                        admin_account = getattr(request, 'login_account', None)
+                        admin_write = bool(admin_account and admin_account.role == 'admin'
+                                           and admin_account.subject_type == 'staff') or bool(
+                            getattr(getattr(request, 'user', None), 'is_superuser', False))
+                        if admin_write:
+                            try:
+                                first_dates[EDUCATION_KEY] = correct_education_date(
+                                    previous.get(EDUCATION_KEY) or first_dates.get(EDUCATION_KEY),
+                                    incoming_details['dateLevelAppliesFrom'],
+                                    actor_id=getattr(admin_account, 'subject_id', None)
+                                    or getattr(getattr(request, 'user', None), 'pk', None),
+                                    actor=str(getattr(admin_account, 'email', '')
+                                              or getattr(getattr(request, 'user', None), 'username', '')),
+                                    now=timezone.now())
+                            except ValueError as exc:
+                                return _error(str(exc), 400)
+                        draft = {**draft, ILR_DETAILS_KEY: {
+                            key: value for key, value in incoming_details.items() if key != 'dateLevelAppliesFrom'}}
+                    for key in SERVER_DATE_KEYS:
+                        if key in previous:
+                            draft[key] = previous[key]
+                        elif key in first_dates:
+                            draft[key] = first_dates[key]
+                    if EDUCATION_KEY in first_dates:
+                        draft[EDUCATION_KEY] = first_dates[EDUCATION_KEY]
                     deleted_records = previous.get(DELETED_KEY) or {}
                     # PLR has its own savepoint. A failed read/write must never
                     # turn an unavailable collection into a replacement list.
                     if isinstance(draft.get('plr'), dict) and draft['plr'].get('loadError'):
                         plr_error = PLR_LOAD_ERROR
                     history = previous.get(HISTORY_KEY) or []
-                    if not learner_write and isinstance(draft.get(ILR_DETAILS_KEY), dict):
+                    if not learner_owner_write and isinstance(draft.get(ILR_DETAILS_KEY), dict):
                         try:
                             managed_record = staff_record_for_write(
                                 draft[ILR_DETAILS_KEY], learner, history
@@ -462,7 +524,7 @@ def extended_ilr(request, kind, learner_id):
                             history = append_record(history, managed_record)
                         except ValueError as exc:
                             return _error(str(exc), 400)
-                    # Reserved, append-only server data survives every whole
+                    # Reserved staff history survives every whole
                     # draft replacement. It is not a learner layout item.
                     if history or HISTORY_KEY in previous:
                         draft = {**draft, HISTORY_KEY: history}
@@ -516,6 +578,7 @@ def extended_ilr(request, kind, learner_id):
                             defaults['wizard_draft'] = {**defaults['wizard_draft'], key: previous[key]}
                     if deleted_records:
                         defaults['wizard_draft'] = {**defaults['wizard_draft'], DELETED_KEY: deleted_records}
+                    defaults['wizard_draft'] = preserve_progress(defaults['wizard_draft'], previous)
                 row, _ = ExtendedIlr.objects.update_or_create(
                     learner_kind=kind,
                     learner_id=learner_id,
@@ -577,6 +640,10 @@ def extended_ilr(request, kind, learner_id):
             return _error(str(exc), 409)
 
         response = _payload(row)
+        response['draft'] = {key: value for key, value in (response.get('draft') or {}).items()
+                             if key not in SERVER_DATE_KEYS}
+        if HISTORY_KEY in response['draft']:
+            response['draft'][HISTORY_KEY] = public_history(response['draft'][HISTORY_KEY])
         response['meta']['canEditUln'] = can_edit_uln(request)
         if 'meta' in response and learner_write:
             response['meta']['ilrFinalisedAt'] = (snapshot['finalisedAt'] if finalise
@@ -591,6 +658,15 @@ def extended_ilr(request, kind, learner_id):
                         draft[ILR_DETAILS_KEY], stored.get(HISTORY_KEY) or []
                     ),
                 }
+                admin_account = getattr(request, 'login_account', None)
+                if (admin_account and admin_account.role == 'admin') or getattr(
+                        getattr(request, 'user', None), 'is_superuser', False):
+                    details_response = stored[ILR_DETAILS_KEY]
+                    details_response['dateLevelAppliesFrom'] = education_date(
+                        (row.wizard_draft or {}).get(EDUCATION_KEY))
+                    if not details_response.get('dateStatusApplies'):
+                        details_response['dateStatusApplies'] = employment_first_saved_date(
+                            (row.wizard_draft or {}).get(EMPLOYMENT_FIRST_SAVED_KEY))
             if profile:
                 stored = {**stored, 'personalDetails': {**(stored.get('personalDetails') or {}),
                                                        **transport_profile(profile)}}

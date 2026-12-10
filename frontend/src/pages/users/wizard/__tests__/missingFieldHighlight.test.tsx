@@ -49,7 +49,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+    completedContentSteps: { introduction: true, 'before-you-begin': true },
+  }, meta: { updatedAt: '' } });
 });
 
 describe('missing answers after Next', () => {
@@ -72,6 +74,19 @@ describe('missing answers after Next', () => {
     expect(screen.getByText('Please select sex.')).toBeInTheDocument();
     expect(screen.getByText('Please sign here.')).toBeInTheDocument();
     expect(onNavigateStep).not.toHaveBeenCalled();
+  });
+
+  it('scrolls to and focuses the first invalid answer after Next', async () => {
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scroll;
+    renderPersonalDetails('learner');
+    await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    const first = document.querySelector<HTMLElement>('[aria-invalid="true"]')!;
+    await waitFor(() => expect(first).toHaveFocus());
+    expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
   });
 
   it('clears a box’s red as soon as it is filled in', async () => {

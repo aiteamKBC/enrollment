@@ -17,7 +17,7 @@ import { fetchEnrolmentUsers } from '@/api/enrolmentUsers';
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { UserListRow } from '@/pages/users/types';
 import { btnPrimary, btnSecondary, btnDestructive, iconBtn, inputClass } from '../components/ui';
-import { builtinDef, isRequired, itemLabel, resolveLayout } from '../wizard/layout/resolve';
+import { builtinDef, isRequired, itemLabel, resolveLayout, SYSTEM_DISPLAY_ONLY_ILR_ITEMS, SYSTEM_VISIBLE_ILR_ITEMS, systemRequirement } from '../wizard/layout/resolve';
 import { isChoiceFieldType, isContentFieldType, type LayoutItem, type LayoutStep, type WizardLayout, type WizardLayoutResponse } from '../wizard/layout/types';
 import { FieldEditor } from './FieldEditor';
 import { TextEditor } from './TextEditor';
@@ -90,7 +90,7 @@ export default function WizardBuilderPage() {
   const [updatedBy, setUpdatedBy] = useState('');
   const [published, setPublished] = useState<WizardLayout | null>(null);
   const [layout, setLayout] = useState<WizardLayout | null>(null);
-  const [selected, setSelected] = useState<string>('');
+  const [selected, setSelected] = useState<string>(() => new URLSearchParams(window.location.search).get('step') ?? '');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -537,6 +537,9 @@ function StepEditor({
       {step.slug === 'ilr-details' && <p className="mx-5 mt-4 rounded-lg border border-foreground-200 p-3 text-[12px] text-foreground-600">
         Apprenticeships have one required Your signature field at the end of ILR. The legacy Declaration signature item displays the accuracy declaration only; publishing or restoring it cannot add another signing box. Historical signatures are preserved and require explicit confirmation for the combined wording.
       </p>}
+      {step.slug === 'ilr-details' && <p className="mx-5 mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] text-amber-900">
+        System ILR rules control the mandatory fields marked below and keep pronouns optional. Existing published optional or mandatory flags for these items are retained for history, but the learner form and final signing use the system rule. Other questions follow this published configuration.
+      </p>}
       {(TEXT_SLOTS_BY_ITEM[`step:${step.slug}`] ?? []).length > 0 && (
         <div className="space-y-3 border-b border-foreground-100 px-5 py-4">
           {TEXT_SLOTS_BY_ITEM[`step:${step.slug}`].map((slot) => (
@@ -644,7 +647,8 @@ function StepEditor({
             <ul className="mt-2 space-y-1.5">
               {removed.map((item) => (
                 <li key={item.key} className="flex items-center justify-between gap-3 rounded-lg border border-foreground-100 px-3 py-2">
-                  <span className="min-w-0 truncate text-[12px] text-foreground-500">{itemLabel(item)}</span>
+                  <span className="min-w-0 text-[12px] text-foreground-500">{itemLabel(item)}{(systemRequirement(item) === 'required' || SYSTEM_VISIBLE_ILR_ITEMS.has(item.key) || SYSTEM_DISPLAY_ONLY_ILR_ITEMS.has(item.key)) &&
+                    <span className="ml-2 text-amber-800">System-controlled: still shown to learners. Restore this item in the published layout.</span>}</span>
                   <button type="button" className="shrink-0 cursor-pointer text-[12px] font-medium text-primary-600 hover:underline" onClick={() => edit((l) => updateItem(l, item.key, { hidden: false }))}>
                     Restore
                   </button>
@@ -680,6 +684,8 @@ function ItemRow({
 }) {
   const def = builtinDef(item);
   const label = itemLabel(item);
+  const system = systemRequirement(item);
+  const displayOnly = SYSTEM_DISPLAY_ONLY_ILR_ITEMS.has(item.key);
   const requirable = item.builtin ? Boolean(def?.requirable) : true;
   const required = isRequired(item);
   const onIlr = Boolean(def?.onIlrDocument);
@@ -726,7 +732,10 @@ function ItemRow({
                 Shown when “{itemLabel(trigger)}” is {condition.values.join(' / ')}
               </span>
             )}
-            {item.builtin && def?.kind === 'field' && <span className="text-foreground-400">{def.defaultRequired ? 'Mandatory by default' : 'Optional by default'}</span>}
+            {system && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">{system === 'required' ? 'System mandatory' : 'System optional'}</span>}
+            {displayOnly && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">Declaration text only; signing uses Your signature</span>}
+            {SYSTEM_VISIBLE_ILR_ITEMS.has(item.key) && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">System visible: NI or application confirmation</span>}
+            {item.builtin && def?.kind === 'field' && !system && <span className="text-foreground-400">{def.defaultRequired ? 'Mandatory by default' : 'Optional by default'}</span>}
             {editedCount > 0 && <span className="rounded-full bg-primary-100 px-2 py-0.5 text-primary-700">Wording edited</span>}
           </div>
         </div>
@@ -737,11 +746,14 @@ function ItemRow({
               type="checkbox"
               className="accent-primary-500"
               checked={required}
+              disabled={Boolean(system) || displayOnly}
               onChange={(e) => edit((l) => updateItem(l, item.key, { required: e.target.checked }))}
             />
             Mandatory
           </label>
         )}
+        {(system || displayOnly) && item.required !== undefined && item.required !== required &&
+          <p className="basis-full text-[11px] text-amber-800">This version stores {item.required ? 'mandatory' : 'optional'}; the system rule shown above applies to learners.</p>}
         {canChangeStep(item) && otherSteps.length > 0 && (
           <select
             aria-label={`Move ${label} to another step`}
@@ -776,7 +788,8 @@ function ItemRow({
               </button>
             </>
           )}
-          <button type="button" className={`${iconBtn} hover:!text-red-600`} aria-label={`Remove ${label}`} onClick={remove}>
+          <button type="button" className={`${iconBtn} hover:!text-red-600`} aria-label={`Remove ${label}`} disabled={system === 'required' || SYSTEM_VISIBLE_ILR_ITEMS.has(item.key) || displayOnly}
+            title={system === 'required' || SYSTEM_VISIBLE_ILR_ITEMS.has(item.key) || displayOnly ? 'System-controlled ILR items remain in the learner form' : undefined} onClick={remove}>
             <AppIcon className="ri-delete-bin-line" />
           </button>
         </div>

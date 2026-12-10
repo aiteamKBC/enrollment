@@ -16,6 +16,7 @@ import { importPlrPdf } from '@/api/plrPdfPreview';
 import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
+import { samePersistedWizardDraft } from './persistedDraft';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
 import { type EnrolmentBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
@@ -39,7 +40,7 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
     contact: { byPost: null, byPhone: null, byEmail: null },
     nextOfKin: { fullName: '', relationship: '', email: '', phone: '', sameAddressAsLearner: null, postcode: '', address: '' },
     eligibility: {
-      employedInEngland: null, countryOfResidence: '', ukEeaNational: null, nationality: '',
+      employedInEngland: null, countryOfResidence: '', ukEeaNational: null, nationality: '', residencyStatus: '',
       residentPrev3Years: null, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: '', evidenceFiles: [],
     },
     employer: { organisationName: '', postcode: '', address: '', city: '', lineManagerName: '', lineManagerEmail: '', lineManagerPhone: '' },
@@ -66,6 +67,14 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
   const last = parts.slice(1).join(' ');
   const iso = ddmmToIso(b.contact.dob);
   return {
+    // Older submitted drafts predate per-step review markers. Submission is
+    // evidence that these content pages were passed in the saved journey.
+    ...(['submitted', 'completed'].includes(String(b.programme?.onboardingStatus).toLowerCase()) ? {
+      completedContentSteps: Object.fromEntries([
+        'introduction', 'before-you-begin', 'plr', 'skills-radar', 'your-modules',
+        'initial-assessments', 'next-steps', 'programme-suitability',
+      ].map(slug => [slug, true])),
+    } : {}),
     // Age is derived from the DOB, so a learner whose record already carries one
     // arrives with the field filled — it is read-only and could not be answered
     // by hand otherwise.
@@ -80,8 +89,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       dob: iso, age: ageFromDob(iso), sex: '',
       ...(!isCommercial && (b.contact.title || b.contact.titleRequired !== false) ? { title: b.contact.title || '' } : {}),
     },
-    // ILR Learner Details. State benefits start at 'None', the answer most
-    // learners give, as on the paper form.
+    // ILR Learner Details. Benefits require an explicit learner answer.
     ilrDetails: {
       yearsAtAddress: null, sinceBirth: null, postcodePriorToEnrolment: '', niNumber: '', niApplied: null,
       legalSex: '', pronouns: '', ethnicity: '', longTermDisability: null,
@@ -90,7 +98,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       employmentStatus: '', employmentStartDate: '', jobTitle: '', selfEmployed: null,
       fullTimeEducation: null, ...(!isCommercial ? { workingHoursPerWeek: '' } : {}),
       expectedLeavingDate: '', lengthOfUnemployment: '', volunteers: null,
-      stateBenefits: 'None', benefitClaimBasis: '', signature: null, signatureDate: '',
+      stateBenefits: '', benefitClaimBasis: '', signature: null, signatureDate: '',
     },
     // The standard is resolved from the learner's own programme by the Skills
     // Radar step (curriculum.ksb_profiles), so it isn't seeded to a fixed one.
@@ -169,6 +177,7 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   next.programmeSuitability = prev.programmeSuitability;
   next.programmeModulesCompletion = prev.programmeModulesCompletion;
   next.contractOfServices = prev.contractOfServices;
+  next.yourModulesReady = false;
   // Likewise the programme's KSB list: read from the curriculum, never saved.
   if (next.skillsRadar) next.skillsRadar = { ...next.skillsRadar, programmeKsbIds: prev.skillsRadar?.programmeKsbIds };
   return next;
@@ -230,6 +239,15 @@ export function WizardProvider({
   const moduleSavedEditRef = useRef(0);
   const moduleRevisionRef = useRef(0);
   const moduleServerLoaded = useRef(false);
+  const pathwayNavigation = useRef<((targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) | null>(null);
+  const registerPathwayNavigation = useCallback((handler: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) => {
+    pathwayNavigation.current = handler;
+    return () => { if (pathwayNavigation.current === handler) pathwayNavigation.current = null; };
+  }, []);
+  const preparePathwayNavigation = useCallback((targetSlug: string, afterSave?: () => Promise<void>) => {
+    if (!pathwayNavigation.current) return Promise.reject(new Error('Pathway choices are still loading. Please retry.'));
+    return pathwayNavigation.current(targetSlug, afterSave);
+  }, []);
   const moduleWriter = useRef<(selection: ProgrammeModuleSelection) => Promise<void>>(async () => {});
   const [moduleSaveQueue] = useState(() => new ModuleSaveQueue((selection) => moduleWriter.current(selection), () => {}));
   useEffect(() => () => { moduleSaveQueue.flushOnLeave(); }, [moduleSaveQueue]);
@@ -325,7 +343,7 @@ export function WizardProvider({
     steps.some(step => step.slug === 'programme-suitability'));
   const suitability = useSuitability(kindForSeed, userId, loadSuitability, publishedVersion,
     ['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) || layout.programmeSuitability?.enabled === false);
-  const modules = useModulesConfiguration(kindForSeed, userId, Boolean(suitability.selectionConfirmed || suitability.state?.selectedProgramme || suitability.status === 'SUBMITTED'), publishedVersion, false);
+  const modules = useModulesConfiguration(kindForSeed, userId, suitability.selectionConfirmed, publishedVersion, false);
   const apmStaffReview = isApmStaffReview(readOnlyLearnerSteps, board.programme.name || '', suitability.state);
   // Unconfirmed staff reviews cannot use the learner modules endpoint (which
   // requires confirmation and may pin a snapshot). Read published metadata only.
@@ -348,7 +366,7 @@ export function WizardProvider({
     setDraft((previous) => selectionFingerprint(previous.programmeModules) === selectionFingerprint(saved)
       ? previous : { ...previous, programmeModules: saved });
   }, [modules.data]);
-  const modulesRequired = suitability.state?.programmeSource !== 'catalogue' && !['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) && suitability.selectionConfirmed && suitability.state?.selectedProgramme === 'PCP_L6';
+  const modulesRequired = !['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) && suitability.selectionConfirmed && suitability.state?.selectedProgramme === 'PCP_L6';
   const modulesComplete = Boolean(modules.data && modules.data.selectionComplete && !modules.error && savedModuleChoice && moduleEditVersion === savedModuleEditVersion &&
     selectionFingerprint(modules.data.savedSelection ?? undefined) === selectionFingerprint(savedModuleChoice) &&
     selectionFingerprint(draft.programmeModules) === selectionFingerprint(savedModuleChoice) &&
@@ -634,7 +652,9 @@ export function WizardProvider({
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
-      draft: { ...draft, ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
+      draft: { ...draft,
+        yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
+        ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
         programmeModulesCompletion: { required: modulesRequired, complete: modulesComplete } } : {}),
         skillsRadar: radarGrouping ? { ...draft.skillsRadar,
           ...(effectiveRadarIds ? { programmeKsbIds: effectiveRadarIds } : {}),
@@ -702,11 +722,17 @@ export function WizardProvider({
         setDraft((previous) => selectionFingerprint(previous.programmeModules) === selectionFingerprint(selection)
           ? { ...previous, programmeModules: committed.selection } : previous);
       },
+      registerPathwayNavigation,
+      preparePathwayNavigation,
       saveIlr: async (options = {}) => {
         if (!hydrated || loadFailed.current) throw new Error('Your saved answers could not be loaded. Refresh and try again before saving.');
         if (options.submitted && draft.plr.loadError) throw new Error(draft.plr.loadError);
         if (options.plrRecordChange && (!canEditUln || draft.plr.loadError)) throw new Error('PLR records cannot be changed right now.');
-        const saving = draft;
+        const saving = options.completedStep ? {
+          ...draft,
+          completedContentSteps: { ...draft.completedContentSteps, [options.completedStep]: true },
+        } : draft;
+        if (options.completedStep) setDraft(saving);
         const requestedUlnBaseline = ulnBaseline.current;
         const operation = saveQueue.current.catch(() => {}).then(async () => {
           const ulnUpdate = canEditUln && !saving.plr.loadError && saving.plr.uln !== requestedUlnBaseline && saving.plr.uln !== ulnBaseline.current
@@ -717,8 +743,8 @@ export function WizardProvider({
           // Nothing has changed since the last write — moving off a step the
           // learner didn't touch costs no request and shows no spinner.
           const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.submitted);
-          if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current && Object.keys(saving).every((key) =>
-            key === 'programmeModules' || key === 'programmeModulesCompletion' || saving[key as keyof WizardDraft] === lastSavedDraft.current?.[key as keyof WizardDraft])) return;
+          if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current &&
+              samePersistedWizardDraft(saving, lastSavedDraft.current, Boolean((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial))) return;
           // Captured before the await: the learner can keep typing while the
           // request is in flight, and marking *that* newer draft saved would
           // silently drop the edits made during the round-trip.
@@ -736,6 +762,9 @@ export function WizardProvider({
             delete rest.programmeModulesCompletion;
             delete rest.contractOfServices;
             delete rest.programmeModules;
+            delete rest.yourModulesProgrammeReviewRequired;
+            delete rest.wizardStepProgress;
+            delete rest.yourModulesReady;
             if ((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial) {
               delete rest.personalDetails;
               delete rest.ilrDetails;
@@ -785,8 +814,13 @@ export function WizardProvider({
             setIlrSaving(false);
           }
         });
-        saveQueue.current = operation;
-        return operation;
+        const committed = options.completedStep ? operation.catch((reason) => {
+          setDraft((current) => current.completedContentSteps === saving.completedContentSteps
+            ? { ...current, completedContentSteps: draft.completedContentSteps } : current);
+          throw reason;
+        }) : operation;
+        saveQueue.current = committed;
+        return committed;
       },
       ilrSaving,
       ilrSavedAt,
@@ -818,7 +852,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError]
+    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

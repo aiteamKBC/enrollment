@@ -59,6 +59,12 @@ export const EMPLOYMENT_STATUS_OPTIONS: IlrOption[] = [
   { code: '98', label: 'Not known / not provided' },
 ];
 
+/** Visible ILR code and description; the existing description stays the saved value. */
+export const employmentStatusOptionText = (value: string): string => {
+  const option = EMPLOYMENT_STATUS_OPTIONS.find(candidate => candidate.label === value);
+  return option ? `${option.code} - ${option.label}` : value;
+};
+
 /** The EmpStat answer that asks about the job itself. */
 export const IN_PAID_EMPLOYMENT = 'In paid employment';
 
@@ -80,16 +86,16 @@ export const LENGTH_OF_UNEMPLOYMENT_OPTIONS: IlrOption[] = [
 /** Whether a claimed benefit is the learner's own, or shared (not as a dependant). */
 export const BENEFIT_CLAIM_BASIS_OPTIONS = ['In my own right', 'As part a joint claim'];
 
-/** The "no benefits" answer, which the form preselects. */
+/** The explicit "no benefits" answer. */
 export const NO_BENEFITS = 'None';
 
 /** ILR Employment Status Monitoring "BSI" — benefit status indicator. */
 export const STATE_BENEFIT_OPTIONS: IlrOption[] = [
   { code: '', label: NO_BENEFITS },
   { code: '1', label: 'Jobseeker’s Allowance (JSA)' },
-  { code: '2', label: 'Employment and Support Allowance – Work Related Activity Group (ESA WRAG)' },
+  { code: '5', label: 'Employment and Support Allowance – Work Related Activity Group (ESA WRAG)' },
   { code: '4', label: 'Universal Credit' },
-  { code: '3', label: 'Another state benefit' },
+  { code: '6', label: 'Another state benefit' },
 ];
 
 /** ILR "Sex". */

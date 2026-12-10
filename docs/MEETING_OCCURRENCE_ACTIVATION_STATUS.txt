@@ -1,0 +1,143 @@
+MCM / Progress Review persistence activation - STOPPED BEFORE LIVE WRITES
+8 December 2026
+
+RESULT
+
+The user's approval was accepted, but the explicit stop condition was triggered
+by an existing, unrelated authoritative learner model/schema mismatch discovered
+during rehearsal against a restored copy of the actual data.
+
+Applied live migrations: NONE.
+Migrated live meeting records: ZERO.
+New meeting tables in curriculum/public/enrolment: NONE.
+No existing live table was relocated, altered or recreated.
+
+VERIFIED TARGET
+
+Neon project: frosty-hall-78301843
+Branch: production / br-wild-rain-aqcd99bk
+Database: neondb
+Direct endpoint: ep-delicate-lab-aqejxa89.c-8.us-east-1.aws.neon.tech
+Source server: PostgreSQL 18.7
+curriculum exists in this Enrolment database, with the migration role's USAGE
+and CREATE access. This is separate from the LMS database.
+search_path remains "$user", public; no global/session search_path change made.
+
+MIGRATION REVIEW
+
+The actual pending plan consists of ONLY:
+  personal_calendar.0002_occurrence_storage_version
+  personal_calendar.0003_meeting_occurrences
+  personal_calendar.0004_monthlycoachingmeeting_pc_mcm_original_month_and_more
+
+0002 adds the prepared occurrence_storage_version calendar column.
+0003 checks the existing curriculum schema and creates only:
+  curriculum.personal_calendar_monthly_coaching_meetings
+  curriculum.personal_calendar_progress_reviews
+0004 adds the previously reviewed original-month and PR reference/window checks.
+
+Dependencies were checked against the existing learner/catalogue migration
+state. Reviewed generated SQL contains no table relocation, search_path change,
+database/role alteration, schema creation or table drop. No additional migration
+was proposed or run. Per-file SHA-256 values and reviewed SQL are retained in:
+  private/meeting-occurrence-activation/preflight.json
+  private/meeting-occurrence-activation/reviewed-migrations.sql
+
+RECOVERY POINT
+
+The connected Neon snapshot creation tool was unavailable. Existing full Neon
+snapshots remain available, including the 7 December contract-history snapshot.
+A fresh consistent read-only logical recovery archive was therefore exported
+before activation, using PostgreSQL 18 pg_dump and an exported MVCC snapshot.
+
+Archive: private/meeting-occurrence-activation/pre-activation.dump
+Size: 19,169,164 bytes
+SHA-256: 8f596623710d3d05307450519856d0b927904f1c95de0b2b13045459f42505d6
+
+It contains all 28 existing public application tables, django_migrations and the
+authoritative enrolment.Created_users reference table, with data and original
+DDL/sequence/constraint definitions. The dump is in the ignored private directory;
+no credentials or private row contents were printed in reports.
+
+Actual restoration into a disposable local PostgreSQL 18 database succeeded.
+Row counts and row-content hashes of all 30 exported tables matched live source
+values. Local restore used --no-owner/--no-acl and omitted four existing learner
+FK constraints referencing non-exported, unchanged Learner/organisation tables.
+Those four original FK definitions remain in the recovery archive; no source
+constraint was removed. All meeting-related constraints were included in the
+subsequent rehearsal. See private/meeting-occurrence-activation/recovery.json.
+
+ACTUAL EXISTING-DATA BACKFILL PLAN
+
+One calendar has 17 saved preferences:
+  5 unverified_preference
+  11 needs_rescheduling (already in this state before activation)
+  1 superseded legacy record
+
+The approved reconciliation plan retains all 17 preference keys/statuses, with
+16 current required occurrences and 2 contingent PR requirements. Existing
+intervals include sixteen 50-minute records and one superseded 30-minute record.
+The superseded interval must be preserved as historical evidence. There were
+no confirmed preference entries in this JSON calendar; existing operational
+coach calendar records are outside the backfill write scope.
+
+The dry-run plan succeeded. Full migrations plus backfill were then rehearsed
+inside one transaction on the local restored data, before any live schema write.
+The rehearsal failed on an ORM SELECT during backfill and was rolled back.
+
+EXACT BLOCKER
+
+The EnrolmentUser ORM expects the column Employer_id in
+enrolment."Created_users". The live table does not have that column.
+
+Error: column Created_users.Employer_id does not exist
+
+The persistence adapter currently fetches the learner ORM record during FK/type
+validation. That fetch includes Employer_id and therefore fails even though the
+calendar's learner ID exists. A fresh read-only comparison against the actual
+live table confirmed that Employer_id is the only missing concrete learner-model
+column. This is an authoritative learner mapping/schema issue, not a proposed
+meeting-table relocation or a missing meeting-table FK.
+
+No Employer_id column was added, no unrelated migration was run, and learner
+validation was not bypassed. The existing persistence model fields, scheduling
+rules, 50-minute policy, history, UUID logic and calendar integration were retained.
+
+FINAL LIVE READ-ONLY VERIFICATION
+
+All three approved migrations remain pending.
+Both new occurrence tables remain absent in all three candidate schemas.
+All 28 existing application tables remain in public with their original OIDs.
+The original calendar remains present; no preferences were adopted or cleared.
+No duplicate meeting tables were created.
+No live database schema/data writes were performed by this task.
+
+Evidence: private/meeting-occurrence-activation/activation-stopped.json.
+
+REQUESTED POST-ACTIVATION CHECKS
+
+Live meeting FK validation, UUID stability, duplicate-active-row checks,
+50-minute provisional checks and persisted-calendar rendering cannot be marked
+as live activation successes because activation was stopped. The previously
+passed isolated regression tests remain valid, but do not override this actual
+data/schema blocker. No claim of a successful live backfill is made.
+
+REQUIRED NEXT STEP
+
+Review the authoritative EnrolmentUser-to-Created_users mapping and its intended
+Employer_id dependency. Prepare a compatible correction or a separately reviewed
+learner schema migration as appropriate, without altering academic assignments,
+RPL or Training Plan logic. No extra learner-schema change is authorized by the
+three-migration approval and none has been executed.
+
+After that mismatch is resolved, repeat the restored-data rehearsal, refresh or
+validate the recovery point, recheck the exact three-migration plan and complete
+the approved activation/verification. Do not force the backfill through with
+fake migration state, invented learner rows or weakened learner relationships.
+
+CLEANUP AND RESTRICTIONS
+
+The disposable local recovery container was stopped/removed; the private archive
+and verification artifacts remain. Existing unrelated local services were left
+running. No LMS modifications, Graph connections, staff assignments, calendar
+bookings, Teams meetings, invitations, commits or pushes were performed.

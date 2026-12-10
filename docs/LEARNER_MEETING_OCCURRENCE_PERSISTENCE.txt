@@ -1,0 +1,489 @@
+SCHEMA CORRECTION (8 December 2026): Only the two new meeting tables target
+curriculum in Enrolment Corner. All 28 existing tables remain in public.
+See docs/MEETING_OCCURRENCE_SCHEMA_PLAN.txt for the current migration plan and
+verification; it supersedes earlier table-location/activation instructions.
+
+Learner MCM and Progress Review persistence
+Verification date: 8 December 2026
+
+RESULT AND RELEASE STATE
+
+Implemented and verified individual learner-linked MCM/PR persistence. The live
+Enrolment Corner database has NOT been migrated. This is a prepared storage
+change, not a live deployment, booking integration or permission change.
+
+AUDIT OF THE ORIGINAL STORAGE
+
+public.personal_calendar_learningcalendar (LearningCalendar): recurring settings
+in academic_snapshot._recurringPreferences, individual preference values in the
+preferences JSON document. learner_kind + learner_id were unique, but learner_id
+was a plain bigint, not a learner foreign key. JSON requirement keys identified
+requirements but were not independent meeting rows or meeting UUIDs.
+
+public.personal_calendar_learningcalendarrevision (LearningCalendarRevision):
+revision history with calendar FK and frozen JSON preferences/academic snapshot.
+
+public.personal_calendar_programmesessionsnapshot (ProgrammeSessionSnapshot):
+programme FK and teaching-session snapshot; not learner support meetings.
+
+The separate existing CoachCalendarEvent model / "Coach".coach_calendar_event
+table is an operational calendar used by other workflows. Its learner_id is
+not a database FK. The read-only audit found 70 rows across eligibility review,
+first session, training plan, ULN privacy and workspace event types, with no
+MCM/PR type. It does not supply this recurring learner preference calendar.
+It was left untouched; there is no equivalent normalized occurrence store to
+reuse for these preferences.
+
+Read-only live audit found one LearningCalendar with 17 JSON preference entries.
+The typed tables below were absent. The final read-only check retained those
+same counts. Successful reloads previously demonstrated JSON persistence, not
+independent learner-FK-linked MCM/PR records.
+
+NEW MODELS AND AUTHORITATIVE STORAGE
+
+MeetingOccurrence is abstract; no third meeting table is created.
+MonthlyCoachingMeeting -> curriculum.personal_calendar_monthly_coaching_meetings
+ProgressReview -> curriculum.personal_calendar_progress_reviews
+LearningCalendar gains occurrence_storage_version (default 0).
+
+Each occurrence has a UUID PK and a NOT NULL, enforced integer learner_id FK to
+the existing authoritative enrolment."Created_users"(id), via EnrolmentUser.
+All four isolated programme fixtures verified that every row belongs to its
+expected learner. The unmanaged learner table is referenced, never recreated
+or altered by these migrations.
+
+Both types reference LearningCalendar, the exact LearningCalendarRevision that
+saved their recurring preference, CatalogProgramme and CatalogCohort. PR also
+references the actual CatalogModule and CatalogDelivery, independently of its
+stable academic requirement identity. Delivery/cohort and programme consistency
+is checked before saving. No academic records are written by this adapter.
+
+Programme/cohort/preference_revision and PR module/delivery/window fields allow
+NULL for incomplete legacy/historical or unscheduled evidence. A newly saved
+provisional preference requires a programme and interval; PR additionally
+requires actual module/delivery references, ordinal 1/2 and review windows.
+New writes populate preference_revision. Cohort is populated when applicable.
+
+coaching_month stores the FIRST DAY OF THE ORIGINAL COACHING MONTH, not the
+actual meeting date. A February requirement scheduled on 3 March remains
+coaching_month=February 1. An explicit test covers this and approved exceptions.
+
+The full actual column types, FK definitions, constraints, indexes and synthetic
+example records appear in the generated schema appendix below. The ER diagram
+is docs/LEARNER_MEETING_OCCURRENCES_ER.mmd.
+
+SAVE, HISTORY AND RECONCILIATION
+
+All valid generated selections are saved transactionally as individual rows.
+Recurring preference specifications remain on LearningCalendar; exact earlier
+specifications and occurrence states remain in immutable revision history.
+Candidate options are not saved as occurrence state.
+
+Version 0 calendars retain legacy JSON until successfully adopted. Adoption
+archives the original legacy JSON first, including older 30/60-minute evidence,
+then writes typed rows and advances occurrence_storage_version to 1 in the same
+transaction. A missing learner or invalid FK rolls back the operation and
+retains the original source. No parallel current JSON store is maintained:
+after adoption LearningCalendar.preferences is empty. Revision JSON is audit
+history, not a second current scheduling source.
+
+Saved retrieval, saved previews, support calendar events and reconciliation
+read these same typed rows. Unsaved generated projections remain internal
+planning data and are not displayed as persisted calendar events. Calendar
+events expose occurrenceId. Purple teaching, blue MCM and gold PR remain.
+
+An unchanged learner/requirement retains its UUID; identical repeated saves do
+not add rows or revisions. Updates retain previous evidence in revision history.
+Removed future unconfirmed requirements become superseded rather than deleted;
+restoring a requirement reuses its UUID. Unscheduled required rows use
+needs_rescheduling with NULL intervals. Contingent PR rows remain separate,
+required=false with their academic status and actual delivery reference. They
+cannot overwrite a required review of an alternative delivery.
+
+Existing confirmed/historical/cancelled and externally linked evidence is
+protected from automatic rewriting. Previous confirmed durations are retained.
+Current provisional intervals are exactly 50 minutes from the centralized
+SUPPORT_MEETING_MINUTES policy; the database also checks duration and interval.
+
+The Safe Programme Change storage adapter archives typed support occurrences
+without changing academic decision logic. Programme change, PPL, alternative
+delivery and requirement removal/restoration are covered in isolated tests.
+All four existing programme rules, teaching conflict checks, boundaries,
+recurring preferences, PR windows and notifications remain in the scheduling
+engine. No authoritative assignments, RPL logic, Training Plan or signed
+documents were modified.
+
+DATABASE GUARDS AND INDEXES
+
+Both tables: unique (learner_id, requirement_id), UUID PK, interval completeness,
+end > start, valid status, 50-minute provisional interval and duration checks.
+Historical/confirmed/cancelled/superseded evidence is exempt from the duration
+rewrite requirement so legacy evidence is not silently changed.
+MCM: partial unique (learner_id, coaching_month) for active requirement statuses;
+coaching_month must be the first day of the month.
+PR: partial unique (learner_id, academic_module_id, review_number) for active
+required reviews; provisional reference checks and ordered review-window check.
+Separate review requirements are retained even in the same month.
+Both tables index (learner_id, status, actual_date), plus FK indexes and unique
+indexes. Referenced models use Django PROTECT and actual PostgreSQL foreign keys.
+
+STATUS AND FUTURE INTEGRATION
+
+Saved preferences are unverified_preference with booking_status=preference and
+sync_status=not_connected. Other defined states distinguish availability_verified,
+confirmed, cancelled, superseded, needs_rescheduling, historical and contingent.
+This phase never newly certifies availability or books meetings.
+
+outlook_event_id, calendar_owner and teams_url are prepared but remain blank for
+new preferences. Current model history can retain cancellation/reschedule
+evidence; no cancellation API or external integration was added.
+Required participant roles are exposed as Learner + Skills Coach for MCM and
+Learner + Skills Coach + Manager for PR. These are role requirements, not staff
+assignments. Coach/tutor and participant FK architecture remains deferred until
+the separately supplied assignment design. No duplicate participant model or
+staff assignment was introduced. No Microsoft Graph calls were made.
+
+MIGRATIONS AND SAFE ACTIVATION PLAN (NOT EXECUTED LIVE)
+
+0002_occurrence_storage_version: add the authority-version flag.
+0003_meeting_occurrences: create the two FK-linked tables and main constraints.
+0004_monthlycoachingmeeting_pc_mcm_original_month_and_more: additional original
+month and provisional PR reference/window checks. No RunPython data mutation.
+
+Activation requires explicit approval for live Enrolment migrations:
+1. Back up LearningCalendar, its revision history and relevant migration state.
+2. Verify the approved connection targets Enrolment Corner neondb with the
+   existing enrolment.Created_users and catalogue tables, not LMS. Use the
+   project's approved migration connection/procedure.
+3. Inspect the migration plan; confirm only the intended personal_calendar
+   migrations/dependencies are pending. Investigate other pending migrations
+   before running any broad migrate command. Do not fake learner migrations or
+   create/alter the authoritative learner table.
+4. Apply the reviewed 0002/0003/0004 migrations on the approved database, then
+   deploy the matched backend/frontend. Calendar readiness checks require 0004
+   when normalized storage is enabled. Do not deploy against an old schema.
+5. Run manage.py backfill_calendar_occurrences --calendar-id <id> first WITHOUT
+   --apply. This defaults to a read-only plan over the frozen academic snapshot;
+   it does not query LMS/Graph or invent saved choices. Review affected counts,
+   missing authoritative learners, ambiguous programme codes and invalid refs.
+6. After reviewing the plan, run the same command with --apply on selected
+   calendars. Each calendar is locked and converted atomically. Re-running
+   skips adopted calendars. Blocked calendars retain their legacy JSON and
+   require explicit correction; never delete or invent an authoritative learner.
+7. Verify learner FK counts, active requirements, 50-minute intervals, original
+   month/delivery references, history and calendar output. Confirm no duplicate
+   active rows. Monitor reconciliationRequired / needs_rescheduling outcomes.
+
+Individual legacy calendars can also be adopted by the next valid save after
+schema activation. It uses the same transactional baseline/history protection.
+Existing frozen historical JSON is intentionally retained as evidence.
+
+VERIFICATION RESULTS
+
+New real PostgreSQL tests: 15 passed. They cover four programmes, learner/FK
+integrity and delete protection, actual delivery/window references, 50 minutes,
+repeat saves/stable UUIDs, database uniqueness checks, history, PPL/removal/
+restoration, contingent requirements, unchanged confirmed 30-minute evidence,
+transaction rollback on academic concurrency, programme-change archive,
+cross-month identity/exception, backfill/default dry-run and orphan rejection,
+learner HTTP isolation, authoritative calendar reads and legacy-baseline adoption.
+
+Existing focused backend regression run: 132 passed (146 discovered, 14 skipped
+because the PostgreSQL-only class was excluded in the SQLite regression run at
+that point; the subsequently added 15th PostgreSQL test passed in PostgreSQL).
+Focused frontend regression suites: 150 passed. TypeScript check and production
+build passed. Django check, makemigrations --check --dry-run and git diff --check
+passed (Git emits Windows line-ending notices, not whitespace errors).
+
+Independent durability evidence: four synthetic learners, one per ME_L4,
+MM_L6, PCP_L6 and APM_L4, each with 12 active MCM + 4 active PR rows (64 total).
+Every occurrence has its correct learner FK and a 50-minute interval. The
+same records/UUIDs were read from a new Python process after restarting the
+isolated PostgreSQL container. The evidence file records
+stableIdsAcrossProcesses=true. This checks actual rows, not just page reloads.
+
+Test boundaries: academic resolution and teaching projection inputs were
+synthetic/mocked at their existing boundaries; migrations, PostgreSQL
+constraints, persistence services, calendar output and FK lookups were real.
+No claim of live deployment, real staff availability or real bookings is made.
+
+Known broader-suite baseline limitations from the preceding scheduling work:
+48 pathway/cohort fixture errors from ambiguous confirmed catalogue mapping,
+and SafeProgrammeChangeRunner's pre-existing SQLite cross-schema FK setup error.
+These were separately reproduced on the original baseline. This phase does
+not fix those academic/test-runner issues; its typed programme-change archive
+adapter was tested directly on isolated PostgreSQL. Relevant passing regression
+suites include Your Modules proposal, approved plan and wizard progress.
+
+ISOLATED REPRODUCTION
+
+postgres_test_settings targets only 127.0.0.1:55439 / occurrence_isolated, never
+loads .env and enables typed storage. The test runner guards that endpoint,
+creates a fresh occurrence_suite_<uuid> database and removes only its own test
+database. The synthetic authoritative learner table is created only there.
+
+Container used: codex-enrolment-occurrence-20261208, postgres:17-alpine, loopback
+port 55439, trust authentication only for this disposable local fixture.
+After verification this task's container was stopped/removed; artifacts remain.
+
+Run backend/manage.py test personal_calendar.test_occurrences
+  --settings=personal_calendar.postgres_test_settings
+against an equivalent isolated container. tools/verify_occurrence_storage.py
+--seed seeds four synthetic fixtures; a later invocation without --seed checks
+durability and exports actual schema/example evidence. Restart that dedicated
+container between invocations to repeat the database-restart check.
+
+Artifacts:
+  docs/LEARNER_MEETING_OCCURRENCES_ER.mmd
+  private/occurrence-storage-verification.json (synthetic data only)
+  tools/verify_occurrence_storage.py
+
+No live migrations, .env edits, LMS writes, Graph requests, staff assignments,
+Outlook/Teams bookings, invitations, commits or pushes were performed.
+
+ACTUAL POSTGRESQL SCHEMA AND SYNTHETIC EXAMPLES
+Extracted from the latest isolated PostgreSQL verification. Synthetic data only.
+
+TABLE: curriculum.personal_calendar_monthly_coaching_meetings
+
+Columns: name | PostgreSQL type | nullable
+id | uuid | NO
+preference_key | character varying | NO
+requirement_id | character varying | NO
+confirmed_programme_id | character varying | NO
+actual_date | date | YES
+start_at | timestamp with time zone | YES
+end_at | timestamp with time zone | YES
+timezone | character varying | NO
+duration_minutes | smallint | NO
+status | character varying | NO
+required | boolean | NO
+academic_status | character varying | NO
+approved_exception | jsonb | NO
+requirement_snapshot | jsonb | NO
+metadata | jsonb | NO
+outlook_event_id | character varying | NO
+calendar_owner | character varying | NO
+teams_url | character varying | NO
+sync_status | character varying | NO
+booking_status | character varying | NO
+created_at | timestamp with time zone | NO
+updated_at | timestamp with time zone | NO
+coaching_month | date | NO
+calendar_id | bigint | NO
+cohort_id | uuid | YES
+learner_id | integer | NO
+preference_revision_id | bigint | YES
+programme_id | uuid | YES
+
+Constraints and foreign keys:
+monthlycoachingmeeting_duration
+  CHECK ((((status)::text = ANY ((ARRAY['historical'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying])::text[])) OR (duration_minutes = 50)))
+monthlycoachingmeeting_fifty_minutes
+  CHECK (((start_at IS NULL) OR ((status)::text = ANY ((ARRAY['historical'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying])::text[])) OR (end_at = (start_at + '00:50:00'::interval))))
+monthlycoachingmeeting_interval
+  CHECK ((((actual_date IS NULL) AND (end_at IS NULL) AND (start_at IS NULL)) OR ((actual_date IS NOT NULL) AND (end_at > start_at) AND (end_at IS NOT NULL) AND (start_at IS NOT NULL))))
+monthlycoachingmeeting_learner_requirement
+  UNIQUE (learner_id, requirement_id)
+monthlycoachingmeeting_provisional
+  CHECK (((NOT ((status)::text = 'unverified_preference'::text)) OR ((programme_id IS NOT NULL) AND (start_at IS NOT NULL))))
+monthlycoachingmeeting_status
+  CHECK (((status)::text = ANY ((ARRAY['unverified_preference'::character varying, 'availability_verified'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying, 'needs_rescheduling'::character varying, 'historical'::character varying, 'contingent'::character varying])::text[])))
+pc_mcm_original_month
+  CHECK ((EXTRACT(day FROM coaching_month) = (1)::numeric))
+personal_calendar_mo_calendar_id_8f876309_fk_personal_
+  FOREIGN KEY (calendar_id) REFERENCES personal_calendar_learningcalendar(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_mo_cohort_id_c0a57f95_fk_programme
+  FOREIGN KEY (cohort_id) REFERENCES programme_suitability_catalogcohort(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_mo_learner_id_193b1466_fk_Created_u
+  FOREIGN KEY (learner_id) REFERENCES enrolment."Created_users"(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_mo_preference_revision__2a6cd38b_fk_personal_
+  FOREIGN KEY (preference_revision_id) REFERENCES personal_calendar_learningcalendarrevision(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_mo_programme_id_9303a9ed_fk_programme
+  FOREIGN KEY (programme_id) REFERENCES programme_suitability_catalogprogramme(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_monthly_coaching_meeti_duration_minutes_check
+  CHECK ((duration_minutes >= 0))
+personal_calendar_monthly_coaching_meetings_pkey
+  PRIMARY KEY (id)
+
+Indexes:
+monthlycoachingmeeting_learner_requirement
+  CREATE UNIQUE INDEX monthlycoachingmeeting_learner_requirement ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (learner_id, requirement_id)
+pc_mcm_active_month
+  CREATE UNIQUE INDEX pc_mcm_active_month ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (learner_id, coaching_month) WHERE ((status)::text = ANY ((ARRAY['unverified_preference'::character varying, 'availability_verified'::character varying, 'confirmed'::character varying, 'needs_rescheduling'::character varying])::text[]))
+pc_monthlycoachingmeeting_date
+  CREATE INDEX pc_monthlycoachingmeeting_date ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (learner_id, status, actual_date)
+personal_calendar_monthly__calendar_id_8f876309
+  CREATE INDEX personal_calendar_monthly__calendar_id_8f876309 ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (calendar_id)
+personal_calendar_monthly__preference_revision_id_2a6cd38b
+  CREATE INDEX personal_calendar_monthly__preference_revision_id_2a6cd38b ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (preference_revision_id)
+personal_calendar_monthly__programme_id_9303a9ed
+  CREATE INDEX personal_calendar_monthly__programme_id_9303a9ed ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (programme_id)
+personal_calendar_monthly_coaching_meetings_cohort_id_c0a57f95
+  CREATE INDEX personal_calendar_monthly_coaching_meetings_cohort_id_c0a57f95 ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (cohort_id)
+personal_calendar_monthly_coaching_meetings_learner_id_193b1466
+  CREATE INDEX personal_calendar_monthly_coaching_meetings_learner_id_193b1466 ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (learner_id)
+personal_calendar_monthly_coaching_meetings_pkey
+  CREATE UNIQUE INDEX personal_calendar_monthly_coaching_meetings_pkey ON curriculum.personal_calendar_monthly_coaching_meetings USING btree (id)
+
+Synthetic example:
+{
+  "id": "9d0d1fe1-8ff1-4299-88ee-4f319c965982",
+  "calendar": 1,
+  "learner": 6001,
+  "programme": "bf3fccf7-0e5c-4a44-8088-d12ea7bf2825",
+  "cohort": "ccd6ea1d-dca8-4740-b52c-6e02da1346d4",
+  "preference_revision": 1,
+  "preference_key": "coaching",
+  "requirement_id": "coaching:2027-02",
+  "confirmed_programme_id": "ME_L4",
+  "actual_date": "2027-02-25",
+  "start_at": "2027-02-25 11:00:00+00:00",
+  "end_at": "2027-02-25 11:50:00+00:00",
+  "timezone": "Europe/London",
+  "duration_minutes": 50,
+  "status": "unverified_preference",
+  "required": true,
+  "academic_status": "provisional",
+  "approved_exception": {},
+  "outlook_event_id": "",
+  "calendar_owner": "",
+  "teams_url": "",
+  "sync_status": "not_connected",
+  "booking_status": "preference",
+  "created_at": "2027-01-01 08:00:00+00:00",
+  "updated_at": "2027-01-01 08:00:00+00:00",
+  "coaching_month": "2027-02-01"
+}
+
+TABLE: curriculum.personal_calendar_progress_reviews
+
+Columns: name | PostgreSQL type | nullable
+id | uuid | NO
+preference_key | character varying | NO
+requirement_id | character varying | NO
+confirmed_programme_id | character varying | NO
+actual_date | date | YES
+start_at | timestamp with time zone | YES
+end_at | timestamp with time zone | YES
+timezone | character varying | NO
+duration_minutes | smallint | NO
+status | character varying | NO
+required | boolean | NO
+academic_status | character varying | NO
+approved_exception | jsonb | NO
+requirement_snapshot | jsonb | NO
+metadata | jsonb | NO
+outlook_event_id | character varying | NO
+calendar_owner | character varying | NO
+teams_url | character varying | NO
+sync_status | character varying | NO
+booking_status | character varying | NO
+created_at | timestamp with time zone | NO
+updated_at | timestamp with time zone | NO
+review_number | smallint | YES
+window_start | date | YES
+window_end | date | YES
+academic_module_id | uuid | YES
+calendar_id | bigint | NO
+cohort_id | uuid | YES
+learner_id | integer | NO
+module_delivery_id | uuid | YES
+preference_revision_id | bigint | YES
+programme_id | uuid | YES
+
+Constraints and foreign keys:
+pc_pr_provisional_refs
+  CHECK (((NOT ((status)::text = 'unverified_preference'::text)) OR ((academic_module_id IS NOT NULL) AND (module_delivery_id IS NOT NULL) AND (review_number = ANY (ARRAY[1, 2])) AND (window_end IS NOT NULL) AND (window_start IS NOT NULL))))
+pc_pr_window_order
+  CHECK (((window_start IS NULL) OR (window_end >= window_start)))
+personal_calendar_pr_academic_module_id_3ed9cf4a_fk_programme
+  FOREIGN KEY (academic_module_id) REFERENCES programme_suitability_catalogmodule(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_calendar_id_f48c16f2_fk_personal_
+  FOREIGN KEY (calendar_id) REFERENCES personal_calendar_learningcalendar(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_cohort_id_9f51fc47_fk_programme
+  FOREIGN KEY (cohort_id) REFERENCES programme_suitability_catalogcohort(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_learner_id_4153ca15_fk_Created_u
+  FOREIGN KEY (learner_id) REFERENCES enrolment."Created_users"(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_module_delivery_id_4873519b_fk_programme
+  FOREIGN KEY (module_delivery_id) REFERENCES programme_suitability_catalogdelivery(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_preference_revision__deb1131a_fk_personal_
+  FOREIGN KEY (preference_revision_id) REFERENCES personal_calendar_learningcalendarrevision(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_pr_programme_id_3fa97c10_fk_programme
+  FOREIGN KEY (programme_id) REFERENCES programme_suitability_catalogprogramme(id) DEFERRABLE INITIALLY DEFERRED
+personal_calendar_progress_reviews_duration_minutes_check
+  CHECK ((duration_minutes >= 0))
+personal_calendar_progress_reviews_pkey
+  PRIMARY KEY (id)
+personal_calendar_progress_reviews_review_number_check
+  CHECK ((review_number >= 0))
+progressreview_duration
+  CHECK ((((status)::text = ANY ((ARRAY['historical'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying])::text[])) OR (duration_minutes = 50)))
+progressreview_fifty_minutes
+  CHECK (((start_at IS NULL) OR ((status)::text = ANY ((ARRAY['historical'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying])::text[])) OR (end_at = (start_at + '00:50:00'::interval))))
+progressreview_interval
+  CHECK ((((actual_date IS NULL) AND (end_at IS NULL) AND (start_at IS NULL)) OR ((actual_date IS NOT NULL) AND (end_at > start_at) AND (end_at IS NOT NULL) AND (start_at IS NOT NULL))))
+progressreview_learner_requirement
+  UNIQUE (learner_id, requirement_id)
+progressreview_provisional
+  CHECK (((NOT ((status)::text = 'unverified_preference'::text)) OR ((programme_id IS NOT NULL) AND (start_at IS NOT NULL))))
+progressreview_status
+  CHECK (((status)::text = ANY ((ARRAY['unverified_preference'::character varying, 'availability_verified'::character varying, 'confirmed'::character varying, 'cancelled'::character varying, 'superseded'::character varying, 'needs_rescheduling'::character varying, 'historical'::character varying, 'contingent'::character varying])::text[])))
+
+Indexes:
+pc_pr_active_requirement
+  CREATE UNIQUE INDEX pc_pr_active_requirement ON curriculum.personal_calendar_progress_reviews USING btree (learner_id, academic_module_id, review_number) WHERE (required AND ((status)::text = ANY ((ARRAY['unverified_preference'::character varying, 'availability_verified'::character varying, 'confirmed'::character varying, 'needs_rescheduling'::character varying])::text[])))
+pc_progressreview_date
+  CREATE INDEX pc_progressreview_date ON curriculum.personal_calendar_progress_reviews USING btree (learner_id, status, actual_date)
+personal_calendar_progress_preference_revision_id_deb1131a
+  CREATE INDEX personal_calendar_progress_preference_revision_id_deb1131a ON curriculum.personal_calendar_progress_reviews USING btree (preference_revision_id)
+personal_calendar_progress_reviews_academic_module_id_3ed9cf4a
+  CREATE INDEX personal_calendar_progress_reviews_academic_module_id_3ed9cf4a ON curriculum.personal_calendar_progress_reviews USING btree (academic_module_id)
+personal_calendar_progress_reviews_calendar_id_f48c16f2
+  CREATE INDEX personal_calendar_progress_reviews_calendar_id_f48c16f2 ON curriculum.personal_calendar_progress_reviews USING btree (calendar_id)
+personal_calendar_progress_reviews_cohort_id_9f51fc47
+  CREATE INDEX personal_calendar_progress_reviews_cohort_id_9f51fc47 ON curriculum.personal_calendar_progress_reviews USING btree (cohort_id)
+personal_calendar_progress_reviews_learner_id_4153ca15
+  CREATE INDEX personal_calendar_progress_reviews_learner_id_4153ca15 ON curriculum.personal_calendar_progress_reviews USING btree (learner_id)
+personal_calendar_progress_reviews_module_delivery_id_4873519b
+  CREATE INDEX personal_calendar_progress_reviews_module_delivery_id_4873519b ON curriculum.personal_calendar_progress_reviews USING btree (module_delivery_id)
+personal_calendar_progress_reviews_pkey
+  CREATE UNIQUE INDEX personal_calendar_progress_reviews_pkey ON curriculum.personal_calendar_progress_reviews USING btree (id)
+personal_calendar_progress_reviews_programme_id_3fa97c10
+  CREATE INDEX personal_calendar_progress_reviews_programme_id_3fa97c10 ON curriculum.personal_calendar_progress_reviews USING btree (programme_id)
+progressreview_learner_requirement
+  CREATE UNIQUE INDEX progressreview_learner_requirement ON curriculum.personal_calendar_progress_reviews USING btree (learner_id, requirement_id)
+
+Synthetic example:
+{
+  "id": "0aecf226-692d-4e20-aae0-ea76612c09f0",
+  "calendar": 1,
+  "learner": 6001,
+  "programme": "bf3fccf7-0e5c-4a44-8088-d12ea7bf2825",
+  "cohort": "ccd6ea1d-dca8-4740-b52c-6e02da1346d4",
+  "preference_revision": 1,
+  "preference_key": "progress",
+  "requirement_id": "progress:516f30d5-d889-49f5-900b-738ee4ed4127:1",
+  "confirmed_programme_id": "ME_L4",
+  "actual_date": "2027-03-02",
+  "start_at": "2027-03-02 13:00:00+00:00",
+  "end_at": "2027-03-02 13:50:00+00:00",
+  "timezone": "Europe/London",
+  "duration_minutes": 50,
+  "status": "unverified_preference",
+  "required": true,
+  "academic_status": "provisional",
+  "approved_exception": {},
+  "outlook_event_id": "",
+  "calendar_owner": "",
+  "teams_url": "",
+  "sync_status": "not_connected",
+  "booking_status": "preference",
+  "created_at": "2027-01-01 08:00:00+00:00",
+  "updated_at": "2027-01-01 08:00:00+00:00",
+  "academic_module": "516f30d5-d889-49f5-900b-738ee4ed4127",
+  "module_delivery": "cf5e8df9-9bfa-473c-8d10-5b941930c850",
+  "review_number": 1,
+  "window_start": "2027-03-01",
+  "window_end": "2027-03-14"
+}

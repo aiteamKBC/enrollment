@@ -1,0 +1,216 @@
+Safe learner programme change - implemented 5 December 2026
+
+Location
+Programme Suitability -> Change Programme, beside Preview Assessment.
+The modal shows the original recommendation, current programme, eligible
+assessment options, target cohort/pending intake, dependent-step warning,
+acknowledgement, cancellation and confirmation. Selecting the current programme
+does not issue a reset. An eligible non-recommended alternative retains the
+existing requirement for a reason of up to 1000 UTF-16 characters.
+
+Live learner protection
+The actual running learner shown in the request has a finalised Suitability &
+RPL Report awaiting academic application. Its real Change Programme modal was
+verified to require authorised administrator review and to offer no direct
+confirmation. The assessment, report rows, programme/cohort/group and saved plan
+were compared before/after and remained unchanged. No programme write was made
+against that learner. The temporary verification session was revoked.
+
+Direct changes are restricted to eligible pre-academic enrolments. Server checks
+block locked/submitted enrolments, finalised reports (including pending
+signatures/application), authoritative/saved/cleared plans, prior academic plan
+markers, module/KSB assignments, group allocations/manual groups, issued
+programme-dependent documents, signed Extended ILR declarations and active
+contract scopes. Issued ILR documents include the programme-dependent Extended
+ILR answers and therefore require administrator review too. A personal statutory
+ILR Learner Details signature/snapshot is retained unchanged; it is a separate
+record and does not itself authorise any academic change.
+
+No parallel academic amendment flow was introduced. The learner sees a clear
+administrator-review explanation where existing academic/document safeguards
+prevent a direct change. No staff messages, emails or calendar invitations are
+sent automatically.
+
+Preserved
+- Original suitability assessment configuration/version, pathway, answers,
+  scores/result, recommendation, original preference, submission timestamp and
+  original evidence. Only current programme-confirmation metadata changes.
+- Personal details, statutory ILR Learner Details and its signed snapshot,
+  eligibility/employment evidence, CV file and experience, PLR/ULN/records,
+  generic policy acknowledgements and unrelated custom answers.
+- All existing RPL reports/reductions/signatures, module assignments, issued
+  documents, source curriculum, pinned revisions, Programme Structure and
+  teaching session mirror records. The change service never writes these.
+- Official learner/profile start/end dates: no direct edits to those fields.
+  Proposed scheduling reads the newly resolved cohort and actual deliveries.
+
+Archived before invalidation
+The existing Assessment.history receives a PROGRAMME_CHANGED entry, previous
+and new programme, actor, request identifier and timestamp. Its archive contains:
+- Old wizard draft and Extended ILR answers.
+- Original Skills Radar projection rows, including evidence and notes.
+- Previous module configuration/version, choices, selection revision and
+  proposed delivery identities.
+- Previous confirmation reason, timestamp/source and placement/review metadata.
+- Old calendar academic snapshot, preferences and recurring day/time.
+Existing LearningCalendarRevision also records the old calendar/preferences,
+with their programme/delivery identities and a PROGRAMME_CHANGE_ARCHIVE event.
+No history or evidence files are deleted.
+
+Invalidated in active state
+- All old Skills Radar answers, notes, actions/evidence references and version
+  pins. Mutable reporting projections are cleared after their archive is saved.
+- The old proposed delivery selection and PCP pathway/module choices.
+- Old active coaching/review preferences, recurring day/time and calendar reveal
+  state. Shared monthly requirement IDs cannot carry an old programme preference
+  into the new programme.
+- Unsigned programme understanding, programme-related career progression,
+  job-role relevance and EPA-details acknowledgement in Extended ILR.
+- Programme-field qualification confirmation/description; CV files and general
+  qualification/experience evidence remain preserved.
+- Custom answers explicitly scoped to dependent steps/conditions and known
+  programme-understanding/job-relevance prompts, including transitive custom
+  condition dependencies. Their active projection columns are nulled; archived
+  values and uploaded files remain in history/storage.
+
+Recalculated through existing services
+- Programme identity/level, academic configuration, local modules, KSBs/coverage,
+  curriculum revisions, delivery/cohort/group options and local teaching dates.
+- The existing enrolment_catalogue.cohort_for/sync service resolves the matching
+  cohort from Assessment.confirmed_at in Europe/London. February/June/October
+  cutoffs and year resolution were not changed. Missing/ambiguous target cohorts
+  enter the existing explicit pending state; no other programme/cohort is used.
+- A new academic configuration pin comes from the existing published_modules
+  reader. Previous pins remain in history; publication snapshots are not edited.
+- Skills Radar scoring/screening and provisional omission/alternative delivery
+  rules remain the existing implementations.
+- Existing cohort curriculum review acknowledgements mark Skills Radar and Your
+  Modules for review. Wizard progress is recalculated from outstanding answers.
+- Existing coaching/review requirement and conflict services rebuild the calendar
+  from the newly selected programme's local Programme Structure sessions.
+- Coaching still starts with the earliest actual selected delivery, not cohort
+  start. Review windows remain days 1-14 of delivery calendar months 2 and 4.
+
+PCP
+The controlled-change UI uses the existing ProgrammeModulesView and existing
+modules_service.save_selection / validate_snapshot_choices preference and credit
+rules. It does not call CohortModuleConfirmation, plan writers, group allocation
+or module assignment services. Incomplete pathway choices keep the existing
+completion gate incomplete. The normal catalogue allocation pause is unchanged.
+
+Transactions and stale clients
+Owning learner session, CSRF, original eligibility, lifecycle, expected current
+programme/revision, confirmation token and acknowledgement are checked server
+side. The token binds learner, current assessment, module revision, saved draft
+timestamp, calendar revision and placement. Changed state requires reopening the
+modal. A UUID request receipt makes confirmation retries idempotent.
+Assessment/source/calendar locks serialize changes; all mutations and response
+construction use the same validated Enrolment database transaction. Tests cover
+rollback even when response construction fails after mutation.
+
+The wizard draft contains a server generation stamp. A bounded guard after the
+existing learner lock rejects stale wizard saves instead of allowing another tab
+to restore old programme answers. No existing save/assignment/RPL algorithm was
+rewritten. On success the frontend clears in-memory caches and starts a fresh
+wizard document, preventing old requests/save queues from populating the new UI.
+
+The confirmed assessment result remains readable after a change; existing
+forward/finish gates still require any earlier programme-dependent answers to be
+reviewed. Continue to Skills Radar may first open such an outstanding earlier
+step. This does not reopen signed evidence or bypass completion rules.
+
+Verification
+- 26 new backend tests passed: both allowed directions, pre/post Skills Radar,
+  no-op/cancel, original-date intake resolution including UK date boundaries,
+  missing/ambiguous cohorts, ownership/eligibility/acknowledgement, duplicate and
+  stale requests, rollback, original assessment preservation, archive/reset,
+  signed/finalised/issued evidence protection, stale HTTP wizard saves, PCP rules,
+  new KSB coverage/PPL, new module delivery/calendar/session identities.
+- 58 existing programme/cohort/catalogue/module-impact integration tests passed.
+- 299 existing calendar/session/RPL/assignment/catalogue regression tests passed.
+  The existing runner retains its documented exclusion of the separately
+  reproduced SQLite last-seat concurrency fixture; no academic tests were edited.
+- 205 relevant frontend tests passed, including 9 new programme-change cases.
+- Six older ME/MM/PCP Skills Radar integration assertions fail identically in
+  the original HEAD checkout: 6 failed/6 passed in those three files on both
+  versions. They concern old module-result fixture expectations and were not
+  altered to mask failures. Logs: private/programme-change-frontend-baseline.log
+  and private/programme-change-frontend-regressions.log.
+- Full application TypeScript checking (npm run type-check, explicitly targeting
+  tsconfig.app.json), node-config TypeScript checking (tsconfig.node.json),
+  frontend production build and git diff --check passed. A numeric Skills Radar
+  value in the earlier navigation test fixture was corrected to the existing
+  RagLevel values; no product scoring or navigation behaviour changed.
+- Protected-file audit checked 128 academic files. RPL, assignment, Training Plan,
+  eligibility, cohort algorithm, module preference service and existing module
+  selection UI remain unchanged. Extended ILR adds only a generation guard.
+
+Browser verification
+Happy-path state changes used a learner in an offline in-memory SQLite database,
+never a real learner. Production feature views, existing curriculum/scoring/
+calendar services and preference persistence ran against that isolated store.
+Test-only adapters supplied login/bootstrap/unrelated service envelopes and the
+SQLite equivalent of the immutable publication read. Fixture module names/KSBs
+come from existing published configuration/catalogues; fixture delivery dates
+are explicitly isolated test data, not claimed as live LMS dates.
+
+Verified ME -> MM, preservation of the original assessment, reset Skills Radar,
+new module timeline/coverage, four isolated Programme Structure teaching sessions,
+12 coaching requirements and 8 reviews for four fixture deliveries. Fresh support
+preferences were saved via the existing calendar service and survived reload.
+Old preferences/old delivery identities were absent. Browser JS and HTTP error
+lists were empty. Dates without times remained visibly time-unavailable.
+
+Resume verification on 5 December 2026
+Existing uncommitted implementation and prior verification were reviewed and
+preserved. The isolated browser journey was repeated with additional assertions:
+- Change Programme is physically beside Preview Assessment.
+- Original responses, recommendation/result, confirmedAt and original preference
+  match the pre-change values through the real assessment API.
+- In the compact isolated four-step layout, programme change leaves only
+  Programme Suitability complete: 1/4 (25%). Skills Radar is incomplete and Your
+  Modules is locked. These values remain identical after page reload.
+- After completing the new Skills Radar and module review, 3/4 (75%) are complete
+  after reload. The separate mandatory ILR step is intentionally left incomplete.
+  These percentages describe the isolated layout, not the live 14-step learner.
+- Fresh coaching/review preferences persist and the new programme's teaching
+  events appear with no prior-programme delivery events or preferences.
+The browser report includes these explicit progressChecks and has no JavaScript
+or HTTP errors. All state-changing browser actions remain isolated.
+
+The 26 new backend tests passed again. All 205 selected frontend tests passed
+again in a sequential run. An existing historical-signature assertion failed
+once during the parallel run, then passed unchanged both in isolation (17/17)
+and in the full sequential suite (205/205). Its code and product behaviour were
+not modified. The six separately reproduced HEAD Skills Radar fixture failures
+listed above remain outstanding outside this passing selected suite.
+Resume evidence: private/programme-change-backend-resumed.log,
+private/programme-change-frontend-resumed-serial.log,
+private/programme-change-signature-recheck.log,
+private/programme-change-typecheck-app.log,
+private/programme-change-typecheck-node.log,
+private/programme-change-build-resumed.log,
+private/programme-change-browser-resumed.log.
+
+Activation
+No migration or data backfill is required for Safe Programme Change. It reuses
+the existing active Programme Structure and Personal Calendar tables. Serve the
+updated frontend and backend together (already verified in the local app), then
+reload the learner page. Existing catalogue placement configuration must remain
+enabled. No new environment variable, external connection or booking integration
+is required. The current learner's finalised RPL report intentionally prevents a
+direct change; an authorised administrator must review that case through the
+existing academic process. This is a lifecycle safeguard, not a setup failure.
+
+Screenshots
+private/programme-change-screenshots/01-change-programme-modal-isolated.png
+private/programme-change-screenshots/02-updated-programme-suitability-isolated.png
+private/programme-change-screenshots/03-reset-skills-radar-isolated.png
+private/programme-change-screenshots/04-rebuilt-your-modules-isolated.png
+private/programme-change-screenshots/05-actual-protected-rpl-report.png
+private/programme-change-screenshots/06-new-calendar-preferences-isolated.png
+
+No migration is required: existing assessment JSON and calendar revision tables
+are reused. No live migration, LMS query/write/schema/permission/role/branch
+change, academic assignment, Microsoft Calendar/Teams integration, real booking,
+commit or push was performed. Earlier uncommitted work remains preserved.

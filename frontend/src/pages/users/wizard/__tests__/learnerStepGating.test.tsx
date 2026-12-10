@@ -2,8 +2,8 @@
  * The learner may not run ahead of their own answers.
  *
  * Covers the three ways forward through the wizard (step tabs, the tab-bar
- * arrow, the footer Next) plus the guarantee that moving on saves — behind the
- * navigation rather than ahead of it, so Next never blocks on the write. Staff
+ * arrow, the footer Next) plus the guarantee that forward navigation waits for
+ * a successful save. Staff
  * are deliberately not gated, so that is asserted too — a regression there would
  * stop the enrolment team correcting a single field on a half-filled record.
  */
@@ -12,6 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { signatureDeclaration } from '../signatureDeclaration';
+import { FieldValidationError } from '@/api/fieldValidation';
 
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
@@ -65,6 +66,9 @@ const COMPLETE_PERSONAL_DETAILS: PersonalDetails = {
   email: 'test@example.com',
   phone: '07123456789',
   address: '1 High Street, Kent',
+  country: 'United Kingdom',
+  addressLine1: '1 High Street',
+  addressLine3: 'Canterbury',
   currentPostcode: 'CT1 1AA',
   dob: '2000-01-01',
   age: 26,
@@ -75,8 +79,9 @@ const COMPLETE_PERSONAL_DETAILS: PersonalDetails = {
 
 const COMPLETE_ILR_DETAILS: IlrLearnerDetails = {
   yearsAtAddress: 3, sinceBirth: false, postcodePriorToEnrolment: 'CT1 1AA', niNumber: 'AB 12 34 56 C', niApplied: null,
-  legalSex: 'Female', pronouns: '', ethnicity: 'Irish', longTermDisability: false, highestQualification: 'Full level 3',
-  employmentStatus: 'In paid employment', employmentStartDate: '2024-01-15', fullTimeEducation: false, workingHoursPerWeek: '37.5', stateBenefits: 'None',
+  legalSex: 'Female', pronouns: 'she/her', ethnicity: 'Irish', longTermDisability: false, highestQualification: 'Full level 3',
+  employmentStatus: 'In paid employment', employmentStartDate: '2024-01-15', jobTitle: 'Marketing Assistant', selfEmployed: false,
+  fullTimeEducation: false, workingHoursPerWeek: '37.5', stateBenefits: 'None',
   signature: 'data:image/png;base64,AAAA', signatureDate: '2026-09-27',
 };
 
@@ -85,7 +90,7 @@ const COMPLETE_EXTENDED_ILR: IlrForm = {
   contact: { byPost: false, byPhone: true, byEmail: true },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
-    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British',
+    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
     residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: '', evidenceFiles: [],
   },
   employer: {
@@ -106,7 +111,7 @@ const COMPLETE_EXTENDED_ILR: IlrForm = {
   providerSignature: { printName: '', date: '' },
 } as IlrForm;
 
-function renderShell(mode: 'learner' | 'staff', onNavigateStep = vi.fn(), children?: ReactNode) {
+function renderShell(mode: 'learner' | 'staff', onNavigateStep = vi.fn(), children?: ReactNode, currentIndex = 2) {
   const layout = defaultLayout();
   layout.steps.find((step) => step.slug === 'personal-details')!.hidden = true;
   render(
@@ -114,7 +119,7 @@ function renderShell(mode: 'learner' | 'staff', onNavigateStep = vi.fn(), childr
       <AuthContext.Provider value={{ auth: { account: { role: mode === 'staff' ? 'staff' : 'learner' } } } as unknown as RbacContextValue}>
         <WizardProvider userId="20" board={BOARD} layout={layout}>
           {/* This fixture explicitly removes Personal Details, so ILR is step 3. */}
-          <WizardShell currentIndex={2} mode={mode} onNavigateStep={onNavigateStep} onFinish={vi.fn()} />
+          <WizardShell currentIndex={currentIndex} mode={mode} onNavigateStep={onNavigateStep} onFinish={vi.fn()} />
           {children}
         </WizardProvider>
       </AuthContext.Provider>
@@ -134,7 +139,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
+  // This fixture opens on ILR, after the learner continued past both guidance pages.
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+    completedContentSteps: { introduction: true, 'before-you-begin': true },
+  }, meta: { updatedAt: '' } });
   saveExtendedIlr.mockResolvedValue({ meta: { updatedAt: '2026-08-10T00:00:00Z' } });
   // No authored competencies by default — a learner cannot be blocked on a step
   // their programme gives them nothing to answer.
@@ -143,6 +151,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('learner step gating', () => {
+  it('counts only the two reviewed guidance pages for a newly created learner', async () => {
+    renderShell('learner');
+    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('15%')).toBeInTheDocument();
+    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
+      const tab = screen.getByRole('tab', { name });
+      expect(within(tab).getByText('Locked')).toBeInTheDocument();
+      expect(within(tab).queryByText('Complete')).not.toBeInTheDocument();
+    }
+  });
+
   it('keeps Skills Radar and PLR/ULN controls in the same staff provider', async () => {
     let controls!: ReturnType<typeof useWizard>;
     function Probe() { controls = useWizard(); return null; }
@@ -227,6 +246,7 @@ describe('learner step gating', () => {
   });
 
   it('always allows going back to an earlier step, saving what was typed', async () => {
+    fetchExtendedIlr.mockResolvedValueOnce({ answers: null, draft: null, meta: { updatedAt: '' } });
     const onNavigateStep = renderShell('learner');
     await waitForHydration();
 
@@ -275,8 +295,7 @@ describe('learner step gating', () => {
   });
 
   it('keeps the learner on ILR when its signature save fails', async () => {
-    // The save no longer gates navigation, so a dropped write costs a toast
-    // rather than trapping the learner on the step.
+    // A failed signature save keeps the learner on the same step.
     fetchExtendedIlr.mockResolvedValue({
       answers: null,
       draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: COMPLETE_ILR_DETAILS },
@@ -291,6 +310,25 @@ describe('learner step gating', () => {
 
     await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(1));
     expect(onNavigateStep).not.toHaveBeenCalled();
+  });
+
+  it('shows a backend field rejection inline and keeps Next on the current step', async () => {
+    fetchExtendedIlr.mockResolvedValue({ answers: null,
+      draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: COMPLETE_ILR_DETAILS },
+      meta: { updatedAt: '2026-08-01T00:00:00Z' } });
+    saveExtendedIlr.mockRejectedValueOnce(new FieldValidationError('Correct the highlighted answers', {
+      'ild.stateBenefits': 'Choose a valid state benefit',
+    }));
+    const navigate = renderShell('learner');
+    await screen.findByDisplayValue('15/01/2024');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByText('Choose a valid state benefit.')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('None')).toHaveAttribute('aria-invalid', 'true');
+    expect(navigate).not.toHaveBeenCalled();
+    await userEvent.selectOptions(screen.getByDisplayValue('None'), 'Universal Credit');
+    expect(screen.queryByText('Choose a valid state benefit.')).not.toBeInTheDocument();
   });
 
   it('records Sign + Next even when the completed ILR was already saved as a draft', async () => {
@@ -314,6 +352,7 @@ describe('learner step gating', () => {
   it('still saves an untouched draft that has never been stored', async () => {
     // Nothing hydrated means no row exists yet: the first move forward has to
     // create it, or a learner who fills in nothing is never written at all.
+    fetchExtendedIlr.mockResolvedValueOnce({ answers: null, draft: null, meta: { updatedAt: '' } });
     const onNavigateStep = renderShell('learner');
     await waitForHydration();
 
@@ -339,6 +378,7 @@ describe('learner step gating', () => {
           highestFieldQualification: '', gcseEnglish: true, gcseMaths: true,
         },
         plr: { uln: '1234567890', records: [] },
+        completedContentSteps: { plr: true, 'programme-suitability': true },
       },
       meta: { updatedAt: '2026-08-01T00:00:00Z' },
     });
@@ -353,7 +393,38 @@ describe('learner step gating', () => {
     expect(onNavigateStep).not.toHaveBeenCalled();
   });
 
-  it('holds the Policies until the inclusion assessment has been answered', async () => {
+  it('records an empty PLR as reviewed only when the learner presses Next', async () => {
+    fetchExtendedIlr.mockResolvedValue({
+      answers: COMPLETE_EXTENDED_ILR,
+      draft: {
+        personalDetails: COMPLETE_PERSONAL_DETAILS,
+        ilrDetails: COMPLETE_ILR_DETAILS,
+        cvJob: {
+          pmQualifications: '', experienceText: 'N/A', functionalSkillsEnrol: 'No, I would prefer to opt out',
+          highestQualification: 'BA (Hons)', highestQualificationField: 'Business', hasFieldQualification: false,
+          highestFieldQualification: '', gcseEnglish: true, gcseMaths: true,
+        },
+        plr: { uln: '', records: [] },
+        completedContentSteps: { introduction: true, 'before-you-begin': true, 'programme-suitability': true },
+      },
+      meta: { updatedAt: '2026-08-01T00:00:00Z' },
+    });
+    const onNavigateStep = renderShell('learner', vi.fn(), undefined, 6);
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Skills Radar' })).toHaveAttribute('aria-disabled', 'true'));
+    expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('In progress')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(7));
+    await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledWith(
+      'apprenticeship', '20', expect.anything(), expect.objectContaining({
+        completedContentSteps: expect.objectContaining({ plr: true }),
+      }), expect.anything(),
+    ));
+    expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Complete')).toBeInTheDocument();
+  });
+
+  it('allows deferring Inclusion without claiming it is complete', async () => {
     const everythingBefore = {
       answers: COMPLETE_EXTENDED_ILR,
       draft: {
@@ -365,19 +436,19 @@ describe('learner step gating', () => {
           highestFieldQualification: '', gcseEnglish: true, gcseMaths: true,
         },
         plr: { uln: '1234567890', records: [] },
+        completedContentSteps: { plr: true, 'programme-suitability': true, 'skills-radar': true, 'your-modules': true },
       },
-      meta: { updatedAt: '2026-08-01T00:00:00Z' },
+      meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
     };
     fetchExtendedIlr.mockResolvedValue(everythingBefore);
     const onNavigateStep = renderShell('learner');
 
-    // Every step up to the Skills Radar is done (no competencies to rate), so
-    // the Inclusion step opens — and, unanswered, holds the Policies back.
-    // (Waited on the lock: nothing is gated until the status check has settled.)
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Policies' })).toHaveAttribute('aria-disabled', 'true'));
+    // The learner may proceed, but the external assessment remains outstanding.
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Policies' })).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByRole('tab', { name: 'Inclusion' })).not.toHaveAttribute('aria-disabled');
+    expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Policies' }));
-    expect(onNavigateStep).not.toHaveBeenCalled();
+    await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(10));
   });
 
   it('opens the Policies once the inclusion assessment has been answered', async () => {
@@ -393,13 +464,15 @@ describe('learner step gating', () => {
           highestFieldQualification: '', gcseEnglish: true, gcseMaths: true,
         },
         plr: { uln: '1234567890', records: [] },
+        completedContentSteps: { 'programme-suitability': true, plr: true, 'skills-radar': true, 'your-modules': true },
       },
       meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
     });
     const onNavigateStep = renderShell('learner');
 
-    // Settled first: before the check comes back nothing is gated at all.
+    // A completed external response counts once the draft and status settle.
     await waitFor(() => expect(within(screen.getByRole('tab', { name: 'Inclusion' })).getByText('Complete')).toBeInTheDocument());
+    expect(screen.queryByText('0 of 13 steps complete')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Policies' })).not.toHaveAttribute('aria-disabled');
     await userEvent.click(screen.getByRole('tab', { name: 'Policies' }));
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(10));
@@ -424,25 +497,16 @@ describe('learner step gating', () => {
     renderShell('learner');
 
     // Still in flight: no percentage, no step counted, nothing called unstarted.
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('—')).toBeInTheDocument();
     expect(screen.getByText(/Loading your answers/i)).toBeInTheDocument();
     expect(screen.queryByText(/steps complete/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Not started')).not.toBeInTheDocument();
 
     release();
 
-    // Personal Details was already filled in, so it reports itself complete on
-    // the first status the learner is ever shown. Seven in total: the
-    // Introduction and Before You Begin (nothing to answer), the Personal
-    // Learning Record (nothing required since the ULN was dropped) and the
-    // Skills Radar, which this programme seeds no competencies for, plus the
-    // unconfigured suitability step (not required in this fixture) and the
-    // Initial Assessments page (no required fields in the wizard layout). ILR Learner
-    // Details is still unanswered. Next Steps is not counted: it only counts
-    // once the learner has reached it with every earlier step done, and the
-    // Inclusion assessment has not been answered.
-    await waitFor(() => expect(screen.getByText(/8 of 13 steps complete/i)).toBeInTheDocument());
-    expect(screen.getByText('62%')).toBeInTheDocument();
+    // Prefilled/signed answers count, while empty content steps remain outstanding.
+    await waitFor(() => expect(screen.getByText(/3 of 13 steps complete/i)).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('23%')).toBeInTheDocument();
   });
 
   it('claims no progress until the programme competencies have seeded either', async () => {
@@ -477,11 +541,9 @@ describe('learner step gating', () => {
 
     releaseKsbs();
 
-    // Now measurable — and the Skills Radar is correctly outstanding, so the
-    // count settles at 6, including unconfigured suitability and the Initial
-    // Assessments page, without first showing 7 while the competencies load.
-    await waitFor(() => expect(screen.getByText(/7 of 13 steps complete/i)).toBeInTheDocument());
-    expect(screen.queryByText(/8 of 13 steps complete/i)).not.toBeInTheDocument();
+    // Now measurable: the unrated Skills Radar and unreviewed pages stay outstanding.
+    await waitFor(() => expect(screen.getByText(/3 of 13 steps complete/i)).toBeInTheDocument());
+    expect(screen.queryByText(/4 of 13 steps complete/i)).not.toBeInTheDocument();
   });
 
   it('does not gate the staff wizard, and keeps its Save progress button', async () => {

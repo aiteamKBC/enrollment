@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Info } from 'lucide-react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { useWizard } from "../WizardContext.helpers";
@@ -8,8 +8,9 @@ import type { Ksb, KsbAssessment, RagLevel } from '../../types';
 import { Modal } from '../../components/Modal';
 import { FileList, inputClass, btnPrimary, btnSecondary, EmptyState } from '../../components/ui';
 import { StepHeading } from './fields';
+import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 import { useText } from '../layout/textsContext';
-import { useShowStepErrors } from "../stepErrors.helpers";
+import { useShowStepErrors, useValidationAttempt } from "../stepErrors.helpers";
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { isPcpRadar, radarProfileProgramme, resolvePcpRadar } from '@/features/programme-suitability/skills-radar/allocation';
 import { isMmRadar, mmRadarProfileProgramme, resolveMmRadar } from '@/features/programme-suitability/skills-radar/marketingManager';
@@ -93,6 +94,7 @@ function codeNumber(ksb: Ksb, category: KsbCategory): number | null {
 
 export default function SkillsRadar() {
   const learnerPresentation = useLearnerStepPresentation();
+  const compactLearnerHeader = useCompactLearnerStepHeader();
   const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact } = useWizard();
   const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
   const [reviewError, setReviewError] = useState('');
@@ -113,6 +115,7 @@ export default function SkillsRadar() {
   const impactError = radarImpactError ?? '';
   const t = useText();
   const showErrors = useShowStepErrors();
+  const validationAttempt = useValidationAttempt();
   const sr = draft.skillsRadar;
 
   // The KSBs come from the profile authored against THIS learner's programme
@@ -233,6 +236,16 @@ export default function SkillsRadar() {
   // Keep the open question tied to its profile ID if module grouping changes.
   const [openKsbId, setOpenKsbId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<KsbCategory>('Knowledge');
+  const revealedAttempt = useRef(0);
+  useEffect(() => {
+    if (!validationAttempt || revealedAttempt.current === validationAttempt || !showErrors || readOnly || !ksbs.length) return;
+    revealedAttempt.current = validationAttempt;
+    // Only one category is mounted at a time. Reveal the first unanswered
+    // category so the shared wizard focus can find its actual control.
+    const first = CATEGORIES.flatMap(({ kind }) => ksbs.filter((ksb) => categoryOf(ksb) === kind))
+      .find((ksb) => sr.assessments[ksb.id]?.level == null);
+    if (first) setActiveCategory(categoryOf(first));
+  }, [validationAttempt, showErrors, readOnly, ksbs, sr.assessments]);
   const visibleQuestions = useMemo(() => ksbs.map((ksb, index) => ({ ksb, index }))
     .filter(({ ksb }) => categoryOf(ksb) === activeCategory)
     .sort((a, b) => {
@@ -322,7 +335,7 @@ export default function SkillsRadar() {
             {score}
           </span>
         ) : unrated ? (
-          <span className="text-[11px] text-red-600 shrink-0">Please answer</span>
+          <span id={`ksb-${ksb.id}-error`} className="text-[11px] text-red-600 shrink-0">Please answer</span>
         ) : (
           <span className="text-[11px] text-foreground-300 shrink-0">Not rated</span>
         )}
@@ -331,7 +344,8 @@ export default function SkillsRadar() {
           onClick={() => open(i)}
           aria-label={moduleBased ? `${actionLabel} ${ksb.codes[0]}` : undefined}
           aria-invalid={unrated || undefined}
-          className={`${btnSecondary} ${styles.action}`}
+          aria-describedby={unrated ? `ksb-${ksb.id}-error` : undefined}
+          className={`${btnSecondary} ${styles.action}${unrated ? ' !border-red-500' : ''}`}
         >
           <AppIcon className={readOnly ? 'ri-eye-line' : 'ri-edit-line'} />{actionLabel}
         </button>
@@ -349,6 +363,7 @@ export default function SkillsRadar() {
       <p className={styles.pageDescription}>{readOnly
         ? "The Skills Radar records the learner's self-assessed knowledge, skills and behaviours (KSBs). Their responses help inform the initial assessment, identify potential prior learning and support an individualised training plan."
         : 'The Skills Radar helps us understand the knowledge, skills and behaviours (KSBs) you already have from previous education, training and work experience. Your answers help us identify prior learning and tailor your apprenticeship training plan.'}</p>
+      {compactLearnerHeader && programmeLabel && <p className="mt-2 text-sm font-medium text-foreground-700">Programme: {programmeLabel}</p>}
 
       {loading && <RowsSkeleton rows={4} avatar={false} className="py-4" />}
       {!loading && loadError && (
@@ -356,7 +371,7 @@ export default function SkillsRadar() {
           <i className="ri-error-warning-line mr-1.5" />{loadError}
         </p>
       )}
-      {grouping && !loading && !loadError && grouping.status !== 'ready' && (
+      {grouping && !loading && !loadError && (grouping.status !== 'ready' || grouping.message) && (
         <p role={grouping.status === 'loading' ? 'status' : 'alert'} className="my-4 text-sm text-foreground-700">{grouping.message}</p>
       )}
       {!moduleBased && !loading && !loadError && ksbs.length === 0 && (
@@ -375,7 +390,7 @@ export default function SkillsRadar() {
       </div>}
       {!readOnly && cohortReview?.status === 'pending' && !cohortReview.skillsRadarReviewed && (
         <div className="my-4 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
-          <p>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review your answers and module results for the new cohort.</p>
+          <p>{cohortReview.reason === 'pathway_changed' ? 'Your pathway or module choices changed. Review affected Skills Radar answers and module results. Your home cohort is unchanged.' : cohortReview.reason === 'programme_changed' ? 'Your programme has changed. Complete and review Skills Radar for your new programme.' : <>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review your answers and module results for the new cohort.</>}</p>
           <button type="button" className={`${btnPrimary} mt-3`} disabled={reviewBusy || !ksbs.length || answeredCount < ksbs.length || impact?.status !== 'ready' || impact.cohortId !== cohortReview.current?.cohortId}
             onClick={async () => {
               if (!cohortReview.current) return;

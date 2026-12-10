@@ -12,6 +12,7 @@ export type CurriculumTab = typeof curriculumTabs[number];
 export type CatalogView = {
   programmeId?: string; section?: SectionId; cohortId?: string; groupId?: string;
   deliveryId?: string; templateId?: string; curriculumTab?: CurriculumTab;
+  cohortTab?: 'groups' | 'pathways';
 };
 
 export function catalogueView(search: string): CatalogView {
@@ -27,14 +28,16 @@ export function catalogueView(search: string): CatalogView {
   return {
     programmeId, section: tab ?? (cohortId ? 'cohorts' : templateId ? 'curriculum' : 'overview'),
     cohortId, groupId, deliveryId: groupId ? params.get('delivery') || undefined : undefined, templateId, curriculumTab,
+    cohortTab: cohortId && !groupId && params.get('cohortTab') === 'pathways' ? 'pathways' : undefined,
   };
 }
 
-export function catalogueSearch({ programmeId, section, cohortId, groupId, deliveryId, templateId, curriculumTab }: CatalogView) {
+export function catalogueSearch({ programmeId, section, cohortId, groupId, deliveryId, templateId, curriculumTab, cohortTab }: CatalogView) {
   if (!programmeId) return '';
   const params = new URLSearchParams({ programme: programmeId });
   if (section) params.set('tab', section);
   if (cohortId) params.set('cohort', cohortId);
+  if (cohortId && !groupId && cohortTab === 'pathways') params.set('cohortTab', cohortTab);
   if (groupId) params.set('group', groupId);
   if (deliveryId) params.set('delivery', deliveryId);
   if (templateId) params.set('template', templateId);

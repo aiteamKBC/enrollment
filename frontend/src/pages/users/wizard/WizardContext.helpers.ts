@@ -49,6 +49,9 @@ export interface WizardContextValue {
   retryRadarImpact?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
+  /** Save complete PCP preferences before leaving Programme Suitability forwards. */
+  registerPathwayNavigation?: (handler: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) => () => void;
+  preparePathwayNavigation?: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>;
   moduleSaveQueue?: import('@/features/programme-suitability/modules/moduleSaveQueue').ModuleSaveQueue;
   modules?: import('@/features/programme-suitability/modules/useModulesConfiguration').ModulesController;
   suitability?: import('@/features/programme-suitability/useSuitability').SuitabilityController;
@@ -80,7 +83,7 @@ export interface WizardContextValue {
    */
   readOnly: boolean;
   /** Persist the Extended ILR answers to enrolment."Extended_ILR". */
-  saveIlr: (options?: { finalizeIlr?: boolean; skillsRadarCheckpoint?: boolean; submitted?: boolean; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
+  saveIlr: (options?: { finalizeIlr?: boolean; skillsRadarCheckpoint?: boolean; submitted?: boolean; completedStep?: string; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
   ilrFinalisedAt?: string;
   ilrLegacyReadOnly?: boolean;
   /** Persist only module choices through their revision-checked endpoint. */

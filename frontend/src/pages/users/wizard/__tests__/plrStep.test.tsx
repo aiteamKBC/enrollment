@@ -63,9 +63,12 @@ describe('Personal Learning Record step', () => {
     expect(screen.queryByText('Certificate / Evidence')).not.toBeInTheDocument();
   });
 
-  it('is complete without a ULN or any records', () => {
+  it('needs a review but no ULN or records', () => {
     const step = WIZARD_STEPS.findIndex((s) => s.slug === 'plr');
-    expect(missingForStep(step, { plr: { uln: '', records: [] } } as unknown as WizardDraft)).toEqual([]);
+    const draft = { plr: { uln: '', records: [] } } as unknown as WizardDraft;
+    expect(missingForStep(step, draft)).toEqual(['Review Personal Learning Record and continue']);
+    draft.completedContentSteps = { plr: true };
+    expect(missingForStep(step, draft)).toEqual([]);
   });
 
   it('will not save an entry with required fields missing', async () => {

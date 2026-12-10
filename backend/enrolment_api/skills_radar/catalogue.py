@@ -48,7 +48,12 @@ def initial(programme):
 
 def current_catalogues(layout):
     stored = (layout or {}).get(KEY) or {}
-    return {pid: copy.deepcopy(stored.get(pid) or _initial()[pid]) for pid in PROGRAMMES}
+    result = {pid: copy.deepcopy(stored.get(pid) or _initial()[pid]) for pid in PROGRAMMES}
+    from programme_suitability.pathway_catalogue import pcp
+    snapshot = pcp((layout or {}).get('programmeModules')).get('catalogueSnapshot')
+    if snapshot:
+        result['PCP_L6'] = copy.deepcopy(snapshot)
+    return result
 
 
 def with_catalogues(layout):
@@ -176,7 +181,10 @@ def _same_module_keys(programme, before, after):
 
 
 def integrate_layout(raw, previous, layout):
-    if KEY not in raw and KEY not in (previous or {}):
+    from programme_suitability.pathway_catalogue import pcp
+
+    pcp_snapshot = pcp(layout.get('programmeModules')).get('catalogueSnapshot')
+    if KEY not in raw and KEY not in (previous or {}) and not pcp_snapshot:
         return
     old = current_catalogues(previous)
     incoming = raw.get(KEY, old)
@@ -192,6 +200,11 @@ def integrate_layout(raw, previous, layout):
     modules = layout.get('programmeModules') or defaults()
     result = {}
     for pid in PROGRAMMES:
+        if pid == 'PCP_L6' and pcp_snapshot:
+            # Programme Structure validates this snapshot when publishing modules.
+            result[pid] = copy.deepcopy(pcp_snapshot)
+            continue
+
         candidate = incoming[pid]
         # An unrelated wizard edit carries forward the published snapshot.
         # Compare its content instead of trusting client-supplied version metadata.

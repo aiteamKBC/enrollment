@@ -10,6 +10,7 @@ import type { EnrolmentBoard } from '@/pages/users/types';
 import type { AptemUserFields } from './enrolmentUsers';
 import { invalidateWizardCacheById } from './extendedIlr';
 import { invalidateLearnerDetailCache } from './learnerDetail';
+import { fieldValidationError } from './fieldValidation';
 
 const BASE = '/learner_api/commercial-users';
 const UNIFIED_ENROLMENT_BASE = '/learner_api/enrolment-users';
@@ -95,7 +96,7 @@ async function request<T>(url: string, init?: Parameters<typeof fetch>[1]): Prom
   }
   if (!res.ok) {
     const error = data && typeof data === 'object' && 'error' in data ? String(data.error) : '';
-    throw new Error(error || `Request failed (${res.status})`);
+    throw fieldValidationError(error || `Request failed (${res.status})`, data);
   }
   return data as T;
 }

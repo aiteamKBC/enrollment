@@ -1,16 +1,18 @@
 import type { SourceCurriculum, Topic, WeightedKsb } from './catalogApi';
 import { catalogueFocus } from './catalogControls';
+import { SessionDateBadges, type ComponentSession } from './DeliverySessionDates';
 
 function hours(value: string | null | undefined, state?: string) {
   if (state === 'missing' || value == null) return 'Hours missing';
   return `${value} planned OTJ hours`;
 }
 
-export function CurriculumContent({ topics, ksbs, sourceCurriculum, embedded = false }: {
+export function CurriculumContent({ topics, ksbs, sourceCurriculum, embedded = false, deliverySessions }: {
   topics: Topic[];
   ksbs: WeightedKsb[];
   sourceCurriculum?: SourceCurriculum;
   embedded?: boolean;
+  deliverySessions?: ComponentSession[];
 }) {
   const sourceWeeks = new Map((sourceCurriculum?.weeks ?? []).map(week => [week.week, week]));
   const panel = embedded ? 'border-t border-background-200 pt-3'
@@ -37,7 +39,10 @@ export function CurriculumContent({ topics, ksbs, sourceCurriculum, embedded = f
             <p className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Component breakdown</p>
             {week.components.length ? <ul className="space-y-1 text-sm">{week.components.map(component => <li key={component.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-background-100 px-2 py-1.5">
-              <span className="break-words">{component.type.replaceAll('_', ' ')} <span className="text-xs text-foreground-500">({component.source_status})</span></span>
+              <span className="flex flex-wrap items-center gap-1.5 break-words">{component.type.replaceAll('_', ' ')} <span className="text-xs text-foreground-500">({component.source_status})</span>
+                {deliverySessions !== undefined && ['live_session','live-session'].includes(component.type) && <SessionDateBadges
+                  sessions={deliverySessions.filter(session => session.component_id === component.id && session.week_id === week.id)} />}
+              </span>
               <strong className="tabular-nums">{hours(component.planned_otj_hours, component.hours_state)}</strong>
             </li>)}</ul> : <p className="text-sm text-foreground-600">No active component hours recorded for this week.</p>}
           </div>}

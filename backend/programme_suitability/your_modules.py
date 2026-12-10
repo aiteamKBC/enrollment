@@ -90,7 +90,7 @@ def published_layout(kind, learner_id):
     return (current[0], current[1]) if current else (None, None)
 
 
-def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None):
+def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None, scope_pathway=True):
     row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
         programme_definitions=KeyTransform('programmes', 'configuration'),
     ).only('selected_programme', 'selection_confirmed_at').first()
@@ -265,7 +265,8 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
         or (m.source_system == 'manual' and not m.source_cohort_external_id and not m.source_group_external_id)]
     primary_ids = {m['id'] for m in modules}
     alternative_ids = {o['moduleId'] for o in offerings if not o['home']} - primary_ids
-    return dict(status='ready', version=version, source='programme-structure',
+    from .pathway_catalogue import scope_proposal
+    result = dict(status='ready', version=version, source='programme-structure',
         selectedProgramme=row.selected_programme, programmeId=programme['id'], programmeName=programme['name'],
         homeCohort=home, evaluatedOn=today.isoformat(), modules=modules, offerings=offerings,
         alternativeModules=[academic(module_by_id[mid]) for mid in sorted(alternative_ids)],
@@ -273,6 +274,7 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
         # A saved PCP selection must be scoped using the existing academic IDs
         # and verified module identity on the client. Missing data is not all electives.
         requiresModuleSelection=row.selected_programme == 'PCP_L6')
+    return scope_proposal(row, result) if scope_pathway else result
 
 
 @enrolment_login_required

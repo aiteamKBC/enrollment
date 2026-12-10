@@ -10,11 +10,20 @@ import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/us
 import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
 import { createCachedResource } from './cachedRequest';
 import type { LearnerKind } from './learnerDetail';
+import { fieldValidationError } from './fieldValidation';
 
 export type { LearnerKind } from './learnerDetail';
 
 const BASE = '/enrolment_api/extended-ilr';
 const BOOTSTRAP_BASE = '/enrolment_api/wizard-bootstrap';
+
+export async function confirmWizardStep(kind: LearnerKind, id: string, step: string) {
+  const result = await request<{ progress: NonNullable<WizardDraft['wizardStepProgress']> }>(
+    `/enrolment_api/wizard/${kind}/${id}/complete-step/`, { method: 'POST', body: JSON.stringify({ step }) });
+  ilrResource.invalidate(`${kind}/${id}`);
+  bootstrapResource.invalidate(`${kind}/${id}`);
+  return result.progress;
+}
 
 /** Every wizard step except the ILR, which travels in `answers`. */
 export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
@@ -66,7 +75,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     try { data = JSON.parse(text) as { error?: string }; } catch { /* A malformed response is never shown to a learner. */ }
   }
   if (text && !data) throw new Error('The server returned an unexpected response. Please refresh and try again.');
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  if (!res.ok) throw fieldValidationError((data && data.error) || `Request failed (${res.status})`, data);
   return data as T;
 }
 

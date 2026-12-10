@@ -6,14 +6,17 @@ import { selectionConfirmed } from './useSuitability';
 import { AssessmentDialog } from './AssessmentDialog';
 import { SubmittedAnswers } from './SubmittedAnswers';
 import { RecommendationResult } from './RecommendationResult';
+import { ProgrammeChangeControl } from './ProgrammeChange';
 import type { AssessmentState, ProgrammeId } from './types';
 
 /** The saved learner result is shared; authorised admissions controls stay separate. */
 export function CvSuitabilityPanel() {
   const { userId, isCommercial, readOnly, suitability } = useWizard();
+  const [requestedAlternative, setRequestedAlternative] = useState<ProgrammeId | null>(null);
   const kind = isCommercial ? 'commercial' : 'apprenticeship';
   if (!suitability?.enabled) return null;
   const { state, error, loading } = suitability;
+  const pendingConfirmation = !readOnly && suitability.status === 'SUBMITTED' && !selectionConfirmed(state);
   const programmeName = (id: string) => {
     const programme = state?.configuration?.programmes.find((p) => p.id === id);
     return programme ? `${programme.title} Level ${programme.level}` : id;
@@ -27,15 +30,17 @@ export function CvSuitabilityPanel() {
     </div>}
     {!loading && !error && state && (!state.available || !state.configuration?.enabled) &&
       <p role="status" className="text-sm">The assessment is not currently available. Please contact the enrolment team if you expected to complete it.</p>}
-    {suitability.status === 'SUBMITTED' && state?.result && <RecommendationResult state={state} />}
+    {suitability.status === 'SUBMITTED' && state?.result && (pendingConfirmation
+      ? <RecommendationResult mode="confirmation" state={state} onSelect={(id) => { setRequestedAlternative(id); suitability.start(); }} />
+      : <RecommendationResult state={state} />)}
     {readOnly && state && suitability.status !== 'SUBMITTED' && <p role="status" className="text-sm">
       {suitability.status === 'IN_PROGRESS' ? 'Assessment in progress' : 'Assessment not started'}
     </p>}
     {readOnly && suitability.status === 'SUBMITTED' && state?.result && <button type="button" className={btnPrimary} onClick={suitability.start}>Preview Assessment</button>}
     {!readOnly && (!state || (state.available && state.configuration?.enabled)) && <>
-      <button type="button" className={btnPrimary} onClick={suitability.start}>
-        {suitability.status === 'SUBMITTED' ? 'Preview Assessment' : state?.revision ? 'Resume Assessment' : 'Start Assessment'}
-      </button>
+      <div className="flex flex-wrap items-center gap-2"><button type="button" className={btnPrimary} onClick={suitability.start}>
+        {pendingConfirmation ? 'Review and confirm programme' : suitability.status === 'SUBMITTED' ? 'Preview Assessment' : state?.revision ? 'Resume Assessment' : 'Start Assessment'}
+      </button><ProgrammeChangeControl userId={userId} isCommercial={isCommercial} readOnly={readOnly} confirmed={Boolean(suitability.selectionConfirmed)} /></div>
       {!selectionConfirmed(state) && <p className="text-xs text-foreground-500">CV upload and experience text are optional for this assessment. Assessment progress saves separately.</p>}
     </>}
     {readOnly && state && <section aria-label="Admissions assessment details" className="space-y-4 border-t pt-4">
@@ -50,9 +55,10 @@ export function CvSuitabilityPanel() {
         const saved = await saveReview(kind, userId, state.revision, status, programme, reason); suitability.accept(saved);
       }} />}
     </section>}
-    {suitability.open && <AssessmentDialog key={userId} readOnly={readOnly} initial={state} kind={kind} learnerId={userId}
+    {suitability.open && <AssessmentDialog key={userId} readOnly={readOnly} initial={state} initialAlternative={requestedAlternative} kind={kind} learnerId={userId}
       loading={loading} loadError={error} onRetry={suitability.refresh} onSaved={suitability.accept}
-      onClose={suitability.close} onSubmitted={suitability.submitted} onConfirmed={suitability.continued} />}
+      onClose={() => { setRequestedAlternative(null); suitability.close(); }} onSubmitted={suitability.submitted}
+      onConfirmed={(saved) => { setRequestedAlternative(null); suitability.continued(saved); }} />}
   </section>;
 }
 

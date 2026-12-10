@@ -2,8 +2,8 @@
 
 The wizard's learner-owned employment questions remain in
 Wizard_Ilr_Learner_Details.  Official AgreemId/DateEmpStatApp values are a
-separate, append-only staff record: changing one creates a new dated item and
-never rewrites the item that applied to an earlier document.
+separate, dated staff record. New status changes append a snapshot; corrections
+to an existing date retain the previous values and actor in its audit trail.
 """
 from datetime import date
 import re
@@ -14,6 +14,16 @@ from learner_api.models import Organisation
 
 HISTORY_KEY = "ilrEmploymentStatusHistory"
 STAFF_DETAIL_KEYS = frozenset({"agreementIdentifier", "dateStatusApplies"})
+SNAPSHOT_KEYS = ("employmentStatus", "employmentStartDate", "jobTitle", "selfEmployed",
+                 "fullTimeEducation", "workingHoursPerWeek", "lengthOfUnemployment",
+                 "volunteers", "stateBenefits", "benefitClaimBasis", "agreementIdentifier",
+                 "dateStatusApplies")
+STATUS_CODES = {
+    "In paid employment": "10",
+    "Not in paid employment, looking for work and available to start work": "11",
+    "Not in paid employment, not looking for work and/or not available to start work": "12",
+    "Not known / not provided": "98",
+}
 AGREEMENT_RE = re.compile(r"[A-Za-z0-9]{1,7}")
 EMPLOYER_RE = re.compile(r"[0-9]{9}")
 
@@ -21,6 +31,12 @@ EMPLOYER_RE = re.compile(r"[0-9]{9}")
 def strip_staff_fields(details):
     """Return learner details without values a learner is not allowed to own."""
     return {key: value for key, value in (details or {}).items() if key not in STAFF_DETAIL_KEYS}
+
+
+def public_history(history):
+    """Keep edit audit identities out of learner and wizard draft responses."""
+    return [{key: value for key, value in item.items() if key != "audit"}
+            for item in (history or []) if isinstance(item, dict)]
 
 
 def organisation_for(learner):
@@ -124,3 +140,87 @@ def apply_effective(details, history, on_date=None):
         "agreementIdentifier": _s(current.get("agreementIdentifier")),
         "edrsErn": _s(current.get("employerIdentifier")),
     }
+
+
+def display_records(history, onboarding=None, on_date=None, initial_date=""):
+    """Dated snapshots plus a single undated onboarding answer awaiting staff dating."""
+    records = [dict(item) for item in (history or []) if isinstance(item, dict)]
+    records.sort(key=lambda item: _s(item.get("dateStatusApplies")), reverse=True)
+    if not records and onboarding and _s(onboarding.get("employmentStatus")):
+        records.append({key: onboarding.get(key) for key in SNAPSHOT_KEYS if key in onboarding})
+        records[0]["dateStatusApplies"] = initial_date
+        records[0]["source"] = "onboarding"
+        records[0]["pendingReview"] = True
+    current = effective_record(records, on_date)
+    for record in records:
+        record["statusCode"] = STATUS_CODES.get(_s(record.get("employmentStatus")), "")
+        record["current"] = bool(current and record.get("dateStatusApplies") == current.get("dateStatusApplies"))
+    return records
+
+
+def replace_record(history, previous_date, record, audit_event):
+    """Replace one dated item and retain its previous values in an immutable audit event."""
+    clean = [dict(item) for item in (history or []) if isinstance(item, dict)]
+    matches = [index for index, item in enumerate(clean) if _s(item.get("dateStatusApplies")) == previous_date]
+    if len(matches) != 1:
+        raise ValueError("The employment status record has changed. Refresh and try again.")
+    if any(_s(item.get("dateStatusApplies")) == record["dateStatusApplies"]
+           for index, item in enumerate(clean) if index != matches[0]):
+        raise ValueError("An employment status record already exists for this effective date.")
+    previous = clean[matches[0]]
+    audit = [*(previous.get("audit") or []), {**audit_event, "previousValues": {
+        key: value for key, value in previous.items() if key != "audit"}}]
+    clean[matches[0]] = {**record, "audit": audit}
+    return clean
+
+
+def ilr_records(history, on_date=None):
+    """Dated, effective 2026-27 ILR values; never emit guessed monitoring data."""
+    target = on_date or date.today()
+    records = []
+    for item in history or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            applies = date.fromisoformat(_s(item.get("dateStatusApplies")))
+        except ValueError:
+            continue
+        if applies > target:
+            continue
+        status = STATUS_CODES.get(_s(item.get("employmentStatus")))
+        if not status:
+            continue
+        monitoring = []
+        if status == "10":
+            try:
+                hours = float(item.get("workingHoursPerWeek"))
+            except (TypeError, ValueError):
+                hours = None
+            if hours is not None and hours >= 0:
+                monitoring.append({"type": "EII", "code": "5" if hours <= 10 else
+                                   "6" if hours <= 20 else "7" if hours <= 30 else "8"})
+            if item.get("selfEmployed") is True:
+                monitoring.append({"type": "SEI", "code": "1"})
+        if status != "98" and item.get("fullTimeEducation") is True:
+            monitoring.append({"type": "PEI", "code": "1"})
+        if status == "11":
+            length = _s(item.get("lengthOfUnemployment"))
+            for code, phrase in (("1", "less than 6 months"), ("2", "6-11 months"),
+                                 ("3", "12-23 months"), ("4", "24-35 months"),
+                                 ("5", "36 months or more")):
+                if phrase in length:
+                    monitoring.append({"type": "LOU", "code": code})
+                    break
+        benefit = _s(item.get("stateBenefits")).casefold()
+        if status != "98" and benefit and benefit != "none":
+            benefit_code = ("1" if "jobseeker" in benefit else "4" if "universal credit" in benefit
+                            else "5" if "employment and support allowance" in benefit
+                            else "6" if "another state benefit" in benefit else "")
+            if benefit_code:
+                monitoring.append({"type": "BSI", "code": benefit_code})
+        records.append({"employmentStatusCode": status, "employmentStatus": item["employmentStatus"],
+                        "dateStatusApplies": applies.isoformat(),
+                        "employerIdentifier": _s(item.get("employerIdentifier")),
+                        "agreementIdentifier": _s(item.get("agreementIdentifier")),
+                        "monitoring": monitoring})
+    return sorted(records, key=lambda record: record["dateStatusApplies"])

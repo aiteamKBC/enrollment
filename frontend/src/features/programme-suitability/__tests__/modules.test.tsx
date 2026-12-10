@@ -40,7 +40,7 @@ it.each(['fresh', 'submitted', 'pending'])('does not show modules for an unconfi
 });
 
 it.each([
-  ['ME_L4', 'ME_L4'], ['MM_L6', 'MM_L6'], ['APM_L4', 'APM_L4'], ['ME_L4', 'MM_L6'], ['APM_L4', 'PCP_L6'],
+  ['ME_L4', 'ME_L4'], ['MM_L6', 'MM_L6'], ['APM_L4', 'APM_L4'], ['ME_L4', 'MM_L6'], ['MM_L6', 'ME_L4'], ['APM_L4', 'PCP_L6'],
 ] as [ProgrammeId, ProgrammeId][])('shows the confirmed %s modules even when %s was recommended', async (selected, recommended) => {
   render(<Harness state={assessment(selected, recommended)} />);
   const card = await screen.findByRole('region', { name: 'Programme Modules' });
@@ -54,6 +54,13 @@ it.each([
   expect(within(card).queryByRole('radio')).toBeNull();
   expect(within(card).queryByRole('checkbox')).toBeNull();
   expect(save).not.toHaveBeenCalled();
+});
+
+it('loads PCP pathways when APM was recommended but PCP was confirmed', async () => {
+  render(<Harness state={assessment('PCP_L6', 'APM_L4')} />);
+  expect(await screen.findByRole('region', { name: 'Programme Modules' })).toHaveTextContent(PROGRAMME_MODULES.PCP_L6.title);
+  expect(screen.getByRole('radiogroup', { name: 'Project Controls Professional pathway' })).toBeInTheDocument();
+  expect(getModules).toHaveBeenCalledWith('apprenticeship', '41');
 });
 
 it('shows all PCP pathways, sessions placeholders, credits and Chartered submodules with no automatic choices', async () => {

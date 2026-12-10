@@ -38,12 +38,12 @@ export function EnrolmentHero() {
   </section>;
 }
 
-export function WelcomeContent({ title, source }: { title: string; source: string }) {
+export function WelcomeContent({ source }: { source: string }) {
   const { lead, cards, conclusion } = welcomeSections(source);
   const cardIcons = [GraduationCap, ChartColumnIncreasing, Sparkles];
   const classes = { container: styles.richText, heading: styles.welcomeSectionHeading, subheading: styles.welcomeSubheading, paragraph: styles.welcomeParagraph, list: styles.welcomeList };
   return <article className={styles.welcome} data-testid="enrolment-welcome">
-    <div className={styles.welcomeLead}><div className={styles.welcomeGlow} aria-hidden="true" /><h2 className={styles.welcomeTitle}>{title}</h2><RichTextBlocks blocks={lead} classes={classes} /></div>
+    {lead.length > 0 && <div className={styles.welcomeIntro}><RichTextBlocks blocks={lead} classes={classes} /></div>}
     {cards.length > 0 && <div className={styles.welcomeCards}>{cards.map((blocks, i) => {
       const Icon = cardIcons[i % cardIcons.length];
       return <section key={i} className={styles.welcomeCard}><span className={styles.cardIcon}><Icon size={28} strokeWidth={1.8} aria-hidden="true" /></span><RichTextBlocks blocks={blocks} classes={classes} /></section>;

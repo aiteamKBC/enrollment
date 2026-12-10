@@ -1,5 +1,5 @@
 import type { Ksb } from '@/pages/users/types';
-import { isModuleGroup, ordered, type ModulesState, type ProgrammeModule } from '../../modules/configuration';
+import { isModuleGroup, ordered, selectableModules, selectedModuleIds, type ModulesState, type ProgrammeModule } from '../../modules/configuration';
 import { allocatePcpQuestions, type PcpRadar } from '../allocation';
 import type { RadarCatalogue } from './types';
 
@@ -23,6 +23,21 @@ export function resolveCatalogueRadar(catalogue: RadarCatalogue | null, state: M
     if (catalogue.programmeId === 'PCP_L6') {
       if (!questions.length) throw new Error('The Skills Radar catalogue is empty.');
       if (!state.selectionComplete || !state.savedSelection) return { ...empty, status: 'waiting', message: 'Complete and save your PCP module selection in Programme Suitability & Modules before answering Skills Radar.' };
+      if (catalogue.source === 'programme_structure') {
+        const definition = state.configuration.programmes.find(p => p.id === 'PCP_L6');
+        const path = definition?.pathways.find(p => p.id === state.savedSelection!.pathway && p.active);
+        if (!path) throw new Error('The selected published pathway is unavailable.');
+        const ids = new Set(selectedModuleIds(state.savedSelection, path));
+        const modules = selectableModules(path.modules).filter(m => ids.has(m.id)).map(module => {
+          const covered = new Set((definition?.cohortCoverage ?? catalogue.coverage)?.[`${path.id}:${module.id}`] ?? []);
+          return { id: module.id, title: module.title, sessions: module.sessions,
+            questions: questions.filter((_, i) => covered.has(catalogue.records[i].catalogueKsbId ?? '')) };
+        });
+        const covered = new Set(modules.flatMap(m => m.questions.map(q => q.id)));
+        const missing = questions.filter(q => !covered.has(q.id));
+        return { status: 'ready', modules, questions, message: missing.length
+          ? `${missing.length} required KSBs have no verified coverage in your selected modules. All required questions remain available; admissions must review the mapping.` : '' };
+      }
       const modules = allocatePcpQuestions(questions, state, { ksbs: catalogue.records.map((r) => ({
         code: r.code, type: r.kind, full_description: r.description, original_owner_group_by_pathway: r.owners,
       })) }, true);

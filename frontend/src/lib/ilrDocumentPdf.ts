@@ -46,7 +46,10 @@ export interface IlrLearnerDetails {
   ethnicity?: string;
   longTermDisability?: boolean | null;
   priorAttainment?: string;
+  dateLevelAppliesFrom?: string;
   employmentStatus?: string;
+  employmentStatusCode?: string;
+  employmentStatusRecords?: Array<{ employmentStatusCode: string; employmentStatus: string; dateStatusApplies: string; employerIdentifier?: string; agreementIdentifier?: string; monitoring?: Array<{ type: string; code: string }> }>;
   employmentStartDate?: string;
   dateStatusApplies?: string;
   agreementIdentifier?: string;
@@ -139,6 +142,7 @@ export function buildIlrPdf(
 
     { kind: 'section', text: 'Education and training' },
     { kind: 'text', label: 'Prior attainment', value: details.priorAttainment ?? '' },
+    ...(details.dateLevelAppliesFrom ? [{ kind: 'text' as const, label: 'Date level applies from', value: fmtDate(details.dateLevelAppliesFrom) }] : []),
 
     { kind: 'section', text: 'Latest employment status details' },
     { kind: 'text', label: 'Status', value: details.employmentStatus ?? '' },
@@ -150,6 +154,16 @@ export function buildIlrPdf(
     { kind: 'yesno', label: 'Full time education or training prior to enrolment', value: details.fullTimeEducationPrior },
     { kind: 'text', label: 'Contracted hours per week', value: details.contractedHoursPerWeek ?? '' },
     { kind: 'yesno', label: 'Is small employer', value: details.isSmallEmployer },
+    ...(details.employmentStatusRecords?.length ? [
+      { kind: 'section' as const, text: 'Dated employment status records' },
+      ...details.employmentStatusRecords.flatMap((record) => [
+        { kind: 'text' as const, label: 'Status', value: `${record.employmentStatusCode} - ${record.employmentStatus}` },
+        { kind: 'text' as const, label: 'Date status applies', value: fmtDate(record.dateStatusApplies) },
+        { kind: 'text' as const, label: 'Employer identifier', value: record.employerIdentifier ?? '' },
+        { kind: 'text' as const, label: 'Agreement identifier', value: record.agreementIdentifier ?? '' },
+        { kind: 'text' as const, label: 'Employment monitoring', value: (record.monitoring ?? []).map((item) => `${item.type} ${item.code}`).join(', ') },
+      ]),
+    ] : []),
 
     { kind: 'heading', text: 'Extended ILR' },
     { kind: 'section', text: 'Contact Preferences' },

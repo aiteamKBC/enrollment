@@ -12,7 +12,7 @@ vi.mock('@/api/enrolmentDocuments',()=>({uploadEnrolmentDocument:vi.fn()}));
 vi.mock('@/api/wizardInclusion',()=>({fetchInclusionStatus:async()=>({applicable:true,completed:false}),SAFEGUARDING_URL:'https://example.invalid'}));
 
 const board={user:{id:'812',name:'Synthetic Learner'},contact:{email:'test@example.invalid',phone:'123',dob:'1995-04-03',eligibilityLinked:true,savedSignature:'data:image/png;base64,FIRSTLOGIN'},programme:{name:'',onboardingStatus:'In progress'}} as EnrolmentBoard;
-const prefill={applicationId:'41',draft:{personalDetails:{firstName:'Synthetic',lastName:'Learner',dob:'1995-04-03'},ilrDetails:{jobTitle:'Analyst',employmentStatus:'In paid employment',employmentStartDate:'2020-01-02'}},answers:{eligibility:{countryOfResidence:'France',nationality:'France',residentPrev3Years:false},employer:{organisationName:'Company',postcode:'SA1 1AD',address:'2 Company Road, Building B, Wales',city:'Swansea'}},employerRepresentative:{name:'Representative',email:'rep@example.invalid'}};
+const prefill={applicationId:'41',draft:{personalDetails:{firstName:'Synthetic',lastName:'Learner',dob:'1995-04-03'},ilrDetails:{jobTitle:'Analyst',employmentStatus:'In paid employment',employmentStartDate:'2020-01-02'}},answers:{eligibility:{countryOfResidence:'France',nationality:'France',residencyStatus:'Pre-settled Status',residentPrev3Years:false},employer:{organisationName:'Company',postcode:'SA1 1AD',address:'2 Company Road, Building B, Wales',city:'Swansea'}},employerRepresentative:{name:'Representative',email:'rep@example.invalid'}};
 let latest:WizardContextValue;
 function Probe(){latest=useWizard();return null;}
 const open=()=>render(<WizardProvider userId="812" board={board}><Probe/></WizardProvider>);
@@ -27,6 +27,7 @@ it('prefills factual fields while programme, declarations, signatures and line m
   expect(latest.draft.ilr.employer.address).toBe('2 Company Road, Building B, Wales');
   expect(latest.draft.ilr.employer.city).toBe('Swansea');
   expect(latest.draft.ilr.eligibility.nationality).toBe('France');
+  expect(latest.draft.ilr.eligibility.residencyStatus).toBe('Pre-settled Status');
   expect(latest.draft.ilr.employer.lineManagerName).toBe('');
   expect(latest.draft.personalDetails.signature).toBeUndefined();
   expect(latest.draft.ilrDetails.signature).toBeNull();
@@ -35,6 +36,14 @@ it('prefills factual fields while programme, declarations, signatures and line m
   expect(latest.draft.ilr.additionalInformation.residenceNotForFullTimeEducation).toBe('');
   expect(latest.draft.programmeSuitability?.selectedProgramme).toBeUndefined();
   expect(latest.board.programme.name).toBe('');
+});
+
+it('fills residency status on an older saved ILR that did not yet have the field', async()=>{
+  api.fetch.mockResolvedValue({answers:{eligibility:{nationality:'British'}},draft:null,prefill,meta:{updatedAt:''}});
+  open();
+  await waitFor(()=>expect(latest.hydrated).toBe(true));
+  expect(latest.draft.ilr.eligibility.nationality).toBe('British');
+  expect(latest.draft.ilr.eligibility.residencyStatus).toBe('Pre-settled Status');
 });
 
 it('seeds Title from the existing profile without requiring a historical missing value', async()=>{
@@ -52,12 +61,13 @@ it('keeps saved edits and deliberate blanks across save and reopening',async()=>
   api.save.mockImplementation(async(_kind,_id,answers,draft)=>{saved={answers,draft};return{meta:{updatedAt:'saved'}};});
   const view=open();await waitFor(()=>expect(latest.hydrated).toBe(true));
   act(()=>latest.setSection('ilrDetails',{...latest.draft.ilrDetails,jobTitle:'Learner edited job'}));
-  act(()=>latest.setSection('ilr',{...latest.draft.ilr,employer:{...latest.draft.ilr.employer,address:'Edited address',city:''}}));
+  act(()=>latest.setSection('ilr',{...latest.draft.ilr,eligibility:{...latest.draft.ilr.eligibility,residencyStatus:'Skilled Worker Visa'},employer:{...latest.draft.ilr.employer,address:'Edited address',city:''}}));
   await act(async()=>{await latest.saveIlr();});
   view.unmount();open();await waitFor(()=>expect(latest.hydrated).toBe(true));
   expect(latest.draft.ilrDetails.jobTitle).toBe('Learner edited job');
   expect(latest.draft.ilr.employer.address).toBe('Edited address');
   expect(latest.draft.ilr.employer.city).toBe('');
+  expect(latest.draft.ilr.eligibility.residencyStatus).toBe('Skilled Worker Visa');
 });
 
 it('does not overwrite early edits with a late bootstrap response',async()=>{

@@ -30,6 +30,8 @@ const Reviews = lazy(() => import('@/pages/learner/onboarding/reviews/page'));
 const ReviewForm = lazy(() => import('@/pages/learner/onboarding/reviews/form'));
 const Documents = lazy(() => import('@/pages/learner/compliance/page'));
 const FirstSession = lazy(() => import('@/pages/learner/first-session/page'));
+const LearningCalendar = lazy(() => import('@/features/personal-calendar/LearnerCalendarPage'));
+const CalendarPreview = import.meta.env.DEV ? lazy(() => import('@/features/personal-calendar/__preview__/PreviewPage')) : null;
 const EmployerDocuments = lazy(() => import('@/pages/employer/EmployerDocumentsPage'));
 const ContinueInLms = lazy(() => import('@/pages/continue-lms/page'));
 const Profile = lazy(() => import('@/pages/profile/page'));
@@ -58,6 +60,7 @@ export const enrollmentRoutes: RouteObject[] = [
   { path: '/coach-booking/:slug', element: <CoachBooking /> },
   { path: '/lms-introduction', element: <Introduction /> },
   ...localContractPreviewRoutes,
+  ...(CalendarPreview ? [{ path: '/personal-calendar-preview', element: <CalendarPreview /> }] : []),
   ...(contractUiEnabled ? [{ path: '/contract-invitation/:invitationId', element: <ContractPreview /> }] : []),
   { element: <AccessGate />, children: [
     ...['/', '/enrollment', '/choose-workspace'].map(path => ({ path, element: <Home /> })),
@@ -95,6 +98,7 @@ export const enrollmentRoutes: RouteObject[] = [
     { path: '/learner/onboarding/:stepSlug', element: <LearnerOnboardingGate><Onboarding /></LearnerOnboardingGate> },
     { path: '/learner/compliance-documents', element: <Documents /> },
     { path: '/learner/first-session', element: <FirstSession /> },
+    { path: '/learner/learning-calendar', element: <LearningCalendar /> },
     ...['/learner', '/learner/home', '/workspace/learner', '/workspace/learner/dashboard'].map(path => ({ path, element: <LearnerStart /> })),
     { path: '/employers/:employerId/documents', element: <EmployerDocuments /> },
     { path: '/lms', element: <ContinueInLms /> },

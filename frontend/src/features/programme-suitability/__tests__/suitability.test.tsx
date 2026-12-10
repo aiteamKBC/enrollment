@@ -97,6 +97,27 @@ describe('learner suitability journey', () => {
       result: expect.objectContaining({ recommendedProgramme: 'MM_L6' }), completionStatus: 'SUBMITTED' })));
   });
 
+  it('offers the Level 6 alternative immediately after a new Level 4 recommendation', async () => {
+    const lowResult = { ...result, outcome: 'RECOMMENDED_APM_L4', recommendedProgramme: 'APM_L4' as const };
+    vi.mocked(api.saveAssessment).mockImplementation(async (_kind, _id, state, changes) => changes.action === 'submit'
+      ? { ...state, result: lowResult, selectedProgramme: 'APM_L4', allowedSelections: ['APM_L4', 'PCP_L6'],
+          confirmedAt: '2026-11-01T11:00:00Z', completionStatus: 'SUBMITTED',
+          selectionStatus: 'SUBMITTED_PENDING_CONFIRMATION', revision: state.revision + 1 }
+      : { ...state, result: lowResult, selectedProgramme: 'PCP_L6', alternativeSelectionReason: changes.alternativeSelectionReason,
+          selectionStatus: 'SELECTION_CONFIRMED', selectionConfirmedAt: '2026-11-01T12:00:00Z', revision: state.revision + 1 });
+    const continued = vi.fn();
+    render(<AssessmentDialog initial={{ ...fresh(), pathway: 'project-controls', responses: { 'project-controls': ['project-controls_A'] } }}
+      kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose Project Controls Professional L6' }));
+    await userEvent.type(screen.getByLabelText('Please explain your reason for choosing this programme.'), 'My current role covers project controls leadership.');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit Reason & Continue' }));
+    await waitFor(() => expect(continued).toHaveBeenCalledWith(expect.objectContaining({
+      selectedProgramme: 'PCP_L6', result: expect.objectContaining({ recommendedProgramme: 'APM_L4' }),
+      selectionStatus: 'SELECTION_CONFIRMED',
+    })));
+  });
+
   it.each([['CV uploaded', { cvFile: 'cv.pdf' }], ['no CV', {}], ['experience entered', { experienceText: 'Campaign responsibilities' }], ['experience empty', { experienceText: '' }], ['existing saved CV', { cvFile: 'existing.pdf', experienceText: 'Existing experience' }]])('opens independently of CV saving: %s', async (_label, cvJob) => {
     wizard.cvJob = cvJob as Record<string, unknown>;
     wizard.saveIlr.mockImplementation(() => new Promise(() => {}));
@@ -180,10 +201,10 @@ describe('learner suitability journey', () => {
       allowedSelections: ['MM_L6', 'ME_L4'] };
     vi.mocked(api.getAssessment).mockResolvedValue(state);
     const { unmount } = render(<CvSuitabilityPanel />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Preview Assessment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review and confirm programme' }));
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close assessment' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Preview Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review and confirm programme' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Continue to Next Step' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
@@ -199,7 +220,7 @@ describe('learner suitability journey', () => {
     expect(screen.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
   });
 
-  it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('restricts %s alternatives to the pending confirmation popup across remounts', async (id) => {
+  it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('offers the %s alternative on the page and restores the confirmed choice across remounts', async (id) => {
     const programme = configuration.programmes.find((p) => p.id === id)!;
     const other = configuration.programmes.find((p) => p.pathway === programme.pathway && p.id !== id)!;
     const state: AssessmentState = { ...fresh(), pathway: programme.pathway,
@@ -208,43 +229,31 @@ describe('learner suitability journey', () => {
         scores: { [id]: 83.17, [other.id]: 52.96 } as typeof result.scores },
       revision: 1, confirmedAt: '2026-11-01T11:00:00Z', completionStatus: 'SUBMITTED',
       selectionStatus: 'SUBMITTED_PENDING_CONFIRMATION', selectionConfirmedAt: null, selectedProgramme: id,
-      allowedSelections: programme.level === 6 ? [id, other.id] : [id] };
+      allowedSelections: [id, other.id] };
     vi.mocked(api.getAssessment).mockResolvedValue(state);
     const { unmount } = render(<CvSuitabilityPanel />);
-    const preview = await screen.findByRole('button', { name: 'Preview Assessment' });
-    expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Choose|Not Available|Review Assessment|Resume Programme Selection|Edit Assessment/ })).not.toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Review and confirm programme' });
+    expect(screen.getByText(/Interested in/)).toBeInTheDocument();
+    const choose = screen.getByRole('button', { name: `Choose ${other.title} L${other.level}` });
+    expect(choose).toBeEnabled();
     expect(api.saveAssessment).not.toHaveBeenCalled();
-    await userEvent.click(preview);
+    await userEvent.click(choose);
     const popup = within(screen.getByRole('dialog'));
-    expect(popup.getByText(/Interested in/)).toBeInTheDocument();
-    expect(popup.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
+    expect(popup.getByText(/Why would you prefer/)).toBeInTheDocument();
     const alternativeReason = 'My current role focuses on delivery.\nI want to strengthen that foundation.';
-    if (programme.level === 6) {
-      await userEvent.click(popup.getByRole('button', { name: `Choose ${other.title} L4` }));
-      expect(api.saveAssessment).not.toHaveBeenCalled();
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: alternativeReason } });
-      await userEvent.click(screen.getByRole('button', { name: 'Submit Reason & Continue' }));
-    }
-    else {
-      expect(popup.getByRole('button', { name: /Not Available/ })).toBeDisabled();
-      await userEvent.click(popup.getByRole('button', { name: 'Continue to Next Step' }));
-    }
+    expect(api.saveAssessment).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: alternativeReason } });
+    await userEvent.click(screen.getByRole('button', { name: 'Submit Reason & Continue' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
     const saved = await vi.mocked(api.saveAssessment).mock.results[0].value;
-    expect(saved.selectedProgramme).toBe(programme.level === 6 ? other.id : id);
+    expect(saved.selectedProgramme).toBe(other.id);
     expect(saved.selectionStatus).toBe('SELECTION_CONFIRMED');
     expect(saved.result?.recommendedProgramme).toBe(id);
     const assertAlternativeMessage = (scope: ReturnType<typeof within> = screen) => {
-      if (programme.level === 6) {
-        expect(scope.getByText(`You chose ${other.title} Level ${other.level} instead of ${programme.title} Level ${programme.level}.`)).toBeInTheDocument();
-        expect(scope.getByText('Your Reason')).toBeInTheDocument();
-        expect(scope.getByText((_, node) => node?.tagName === 'P' && node.textContent === alternativeReason)).toBeInTheDocument();
-      } else {
-        expect(scope.queryByText(/^You chose /)).not.toBeInTheDocument();
-        expect(scope.queryByText('Your Reason')).not.toBeInTheDocument();
-      }
+      expect(scope.getByText(`You chose ${other.title} Level ${other.level} instead of ${programme.title} Level ${programme.level}.`)).toBeInTheDocument();
+      expect(scope.getByText('Your Reason')).toBeInTheDocument();
+      expect(scope.getByText((_, node) => node?.tagName === 'P' && node.textContent === alternativeReason)).toBeInTheDocument();
     };
     assertAlternativeMessage();
     // A fresh component session restores the backend-confirmed record.

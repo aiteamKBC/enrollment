@@ -91,6 +91,9 @@ def _modules(raw, seen=None, ancestors=None, depth=0):
             raise ConfigurationError('Only selectable actual modules can be mandatory; group headings cannot be mandatory.')
         if item.get('credits') is not None:
             value['credits'] = _number(item['credits'], 'Credits', nullable=False)
+        if 'catalogueBindings' in item:
+            from .pathway_catalogue import bindings
+            value['catalogueBindings'] = bindings(item['catalogueBindings'])
         out.append(value)
     return out
 
@@ -140,6 +143,42 @@ def validate(raw, publishing=False):
                 validate_pathway_rules(paths[-1])
         programmes.append({'id': pid, 'title': _text(programme.get('title'), 'Programme title', True),
                            'modules': _modules(programme.get('modules', [])), 'pathways': paths})
+        if 'pathwaySelectionMode' in programme:
+            if pid != 'PCP_L6' or programme['pathwaySelectionMode'] != 'whole_pathway' or programme.get('catalogueMatching') != 'home_cohort_name':
+                raise ConfigurationError('Unsupported pathway selection mode.')
+            from .modules_rules import available_modules
+            def active_items(items):
+                return [leaf for item in items if item['active']
+                        for leaf in (active_items(item.get('items', [])) if is_group(item) else [item])]
+            for path in paths:
+                if path['active'] and (path['allowModuleSelection'] or path['requiredOptionalModulesCount'] != 0
+                        or not available_modules(path['modules'])
+                        or any(not m['isMandatory'] or not m['selectable'] for m in active_items(path['modules']))):
+                    raise ConfigurationError('All modules in a whole pathway must be required.')
+            programmes[-1]['pathwaySelectionMode'] = 'whole_pathway'
+        if 'catalogueBindingsVersion' in programme:
+            if pid != 'PCP_L6' or type(programme['catalogueBindingsVersion']) is not int or programme['catalogueBindingsVersion'] != 1:
+                raise ConfigurationError('Programme Structure pathway bindings are supported for PCP only.')
+            programmes[-1]['catalogueBindingsVersion'] = 1
+            if 'catalogueMatching' in programme:
+                from .pathway_catalogue import NAME_MATCHING
+                if programme['catalogueMatching'] not in (NAME_MATCHING, 'cohort_identity'):
+                    raise ConfigurationError('Unsupported pathway module matching rule.')
+                programmes[-1]['catalogueMatching'] = programme['catalogueMatching']
+                if programme['catalogueMatching'] == 'cohort_identity':
+                    from .cohort_pathways import identity
+                    programmes[-1]['catalogueCohortId'] = identity(programme.get('catalogueCohortId'))
+                    if 'catalogueCohortName' in programme:
+                        programmes[-1]['catalogueCohortName'] = _text(programme['catalogueCohortName'], 'Cohort name')
+                    if isinstance(programme.get('cohortCoverage'), dict):
+                        programmes[-1]['cohortCoverage'] = copy.deepcopy(programme['cohortCoverage'])
+            if isinstance(programme.get('catalogueSnapshot'), dict):
+                programmes[-1]['catalogueSnapshot'] = copy.deepcopy(programme['catalogueSnapshot'])
+        if 'cohortPathwaysVersion' in programme or 'cohortPathways' in programme:
+            if pid != 'PCP_L6' or type(programme.get('cohortPathwaysVersion')) is not int or programme['cohortPathwaysVersion'] != 1:
+                raise ConfigurationError('Cohort pathways are supported for PCP only.')
+            from .cohort_pathways import normalize
+            programmes[-1].update(cohortPathwaysVersion=1, cohortPathways=normalize(programme.get('cohortPathways')))
     if placed != set(PROGRAMMES):
         raise ConfigurationError('Configure ME L4, MM L6, APM L4 and PCP L6.')
     return {'schemaVersion': raw['schemaVersion'], 'programmes': programmes}
@@ -187,7 +226,8 @@ def integrate_layout(raw, previous, layout):
                 programme['pathways'].append({**copy.deepcopy(path), 'active': False})
             else:
                 _retain_modules(path['modules'], by_id[path['id']]['modules'])
-    layout[KEY] = validate(config, publishing=True)
+    from .pathway_catalogue import publication
+    layout[KEY] = publication(validate(config, publishing=True), old)
 
 
 def with_modules(layout):

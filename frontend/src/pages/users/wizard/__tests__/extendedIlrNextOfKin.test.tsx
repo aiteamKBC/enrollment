@@ -14,7 +14,7 @@ const COMPLETE: IlrForm = {
   contact: { byPost: false, byPhone: true, byEmail: true },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
-    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British',
+    employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
     residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: '', evidenceFiles: [],
   },
   employer: {
@@ -52,6 +52,7 @@ vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: vi.fn()
 
 import Ilr from '../steps/Ilr';
 import { StepErrorsContext } from "../stepErrors.helpers";
+import { LearnerStepPresentationContext } from '@/features/learner-enrolment/stepPresentation';
 
 const ILR_STEP = WIZARD_STEPS.findIndex((s) => s.slug === 'ilr');
 const missing = (nextOfKin: Partial<IlrForm['nextOfKin']>) =>
@@ -65,6 +66,15 @@ beforeEach(() => {
 });
 
 describe('Extended ILR next of kin address', () => {
+  it('uses aligned learner rows and full-width long answers without changing questions', () => {
+    const { container } = render(<LearnerStepPresentationContext.Provider value="ilr"><Ilr /></LearnerStepPresentationContext.Provider>);
+    expect(container.querySelector('[data-extended-ilr]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-enrolment-yesno]').length).toBeGreaterThanOrEqual(3);
+    expect(container.querySelector('[data-enrolment-layout="long"] textarea')).toHaveAttribute('aria-label', 'Do you have any caring responsibilities?');
+    expect(screen.getByRole('group', { name: 'Contact Preferences' })).toHaveTextContent('By post');
+    expect(screen.getByRole('group', { name: 'Contact Preferences' })).toHaveTextContent('By phone');
+    expect(screen.getByRole('group', { name: 'Contact Preferences' })).toHaveTextContent('By e-mail');
+  });
   it('does not ask for an address when it is the same as the learner’s', () => {
     render(<Ilr />);
 
@@ -120,5 +130,31 @@ describe('Extended ILR next of kin address', () => {
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilr', expect.objectContaining({
       nextOfKin: expect.objectContaining({ sameAddressAsLearner: true, postcode: '', address: '' }),
     }));
+  });
+});
+
+describe('Extended ILR residency evidence', () => {
+  it('shows the submitted residency status and guidance for that status', () => {
+    wizard.ilr = { ...COMPLETE, eligibility: { ...COMPLETE.eligibility, residencyStatus: 'Pre-settled Status' } };
+    render(<Ilr />);
+    expect(screen.getByRole('combobox', { name: 'Residency status' })).toHaveValue('Pre-settled Status');
+    expect(screen.getByRole('status')).toHaveTextContent('pre-settled status under the EU Settlement Scheme');
+    expect(screen.getByLabelText(/upload file/i)).toBeInTheDocument();
+  });
+
+  it('lets an admin-created learner select a missing status and updates evidence guidance', async () => {
+    wizard.ilr = { ...COMPLETE, eligibility: { ...COMPLETE.eligibility, residencyStatus: '' } };
+    const { rerender } = render(<Ilr />);
+    const select = screen.getByRole('combobox', { name: 'Residency status' });
+    expect(select).toHaveValue('');
+    expect(missingForStep(ILR_STEP, { ilr: wizard.ilr } as WizardDraft)).toContain('Residency status');
+    await userEvent.selectOptions(select, 'Skilled Worker Visa');
+    expect(wizard.setSection).toHaveBeenLastCalledWith('ilr', expect.objectContaining({
+      eligibility: expect.objectContaining({ residencyStatus: 'Skilled Worker Visa' }),
+    }));
+    wizard.ilr = wizard.setSection.mock.lastCall![1] as IlrForm;
+    rerender(<Ilr />);
+    expect(screen.getByRole('status')).toHaveTextContent('Skilled Worker visa');
+    expect(missingForStep(ILR_STEP, { ilr: wizard.ilr } as WizardDraft)).not.toContain('Residency status');
   });
 });

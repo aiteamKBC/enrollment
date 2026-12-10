@@ -15,8 +15,10 @@
  */
 import { POLICY_DOCS_KBC, SEX_OPTIONS, YES_NO_SELECT } from '@/mocks/enrolment-console';
 import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from '@/lib/countries';
+import { RESIDENCY_STATUSES } from '@/api/apprenticeshipApplication';
 import { LEARNER_TITLE_OPTIONS } from '@/lib/learnerTitles';
 import { formatError } from "../steps/fields.helpers";
+import { ageFromDob } from '../WizardContext.helpers';
 import { IlrText } from '../steps/ilrAdditionalText';
 import { CvJobText } from '../steps/cvJobText';
 import {
@@ -167,25 +169,38 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
     ilrDocument: true,
     items: [
       heading('ild.h.learner', 'Learner Details'),
-      content('ild.record', 'Details from the learner record (name, date of birth, address)'),
+      { ...content('ild.record', 'Details from the learner record (name, date of birth, address)'),
+        defaultRequired: true,
+        missing: (d, r) => r && d.personalDetails.country !== undefined
+          ? [...text('Country of residence', d.personalDetails.country, true),
+            ...text('Address line 1', d.personalDetails.addressLine1, true),
+            ...text('Address line 3', d.personalDetails.addressLine3, true)] : [] },
+      field('ild.dob', 'Date of birth', (d, r) => {
+        if (!d.personalDetails.dob) return r ? ['Date of birth'] : [];
+        const today = new Date();
+        const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        return ageFromDob(d.personalDetails.dob) === undefined || d.personalDetails.dob >= localToday
+          ? ['Date of birth — enter a valid date in the past'] : [];
+      }),
       field('ild.currentPostcode', 'Current postcode', (d, r) => text('Current postcode', d.personalDetails.currentPostcode, r)),
-      field('ild.title', 'Title', (d, r) => text('Title', d.personalDetails.title, r && d.personalDetails.title !== undefined), {
+      field('ild.title', 'Title', (d, r) => text('Title', d.personalDetails.title, r), {
         options: () => LEARNER_TITLE_OPTIONS,
         path: 'personalDetails.title',
       }),
       field('ild.yearsAtAddress', 'How long have you been at this address (years)?', (d, r) => {
         const i = ild(d);
         return r && i.yearsAtAddress == null && i.sinceBirth !== true ? ['How long have you been at this address (years)?'] : [];
-      }, { defaultRequired: false }),
-      content('ild.telephone', 'Telephone number (from the learner record)'),
+      }),
+      { ...content('ild.telephone', 'Telephone number (from the learner record)'), defaultRequired: true,
+        missing: (d, r) => text('Telephone number', d.personalDetails.phone, r, 'tel') },
       field('ild.postcodePrior', 'Postcode prior to enrolment', (d, r) =>
         text('Postcode prior to enrolment', ild(d).postcodePriorToEnrolment, r)),
       field('ild.ni', 'National Insurance number', (d, r) => {
         const i = ild(d);
         const ni = (i.niNumber ?? '').trim();
-        if (!ni) return [];
-        return NI_RE.test(ni) ? [] : ['National Insurance number — enter a valid number, for example AB 12 34 56 C'];
-      }),
+        if (!ni) return r ? ['National Insurance number'] : [];
+        return NI_RE.test(ni) ? [] : ['National Insurance number — enter a valid National Insurance number'];
+      }, { defaultRequired: false }),
       field('ild.niApplied', 'NI number application confirmation', (d, r) =>
         r && !ild(d).niNumber?.trim() && ild(d).niApplied !== true
           ? ['NI number application confirmation'] : []),
@@ -213,7 +228,9 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
           && !['98', '99'].includes(i.healthConditionCodes[0]) && !i.healthConditionCodes.includes(i.primaryHealthConditionCode ?? '')
           ? ['Primary health condition'] : [];
       }),
-      field('ild.additionalSupport', 'Additional support details', () => [], { defaultRequired: false }),
+      field('ild.additionalSupport', 'Additional support details', (d, r) =>
+        r && ild(d).longTermDisability === true && ild(d).healthConditionCodes?.some(code => ['93', '94', '95', '96', '97'].includes(code))
+          ? text('Additional support details', ild(d).additionalSupportDetails, true) : []),
       heading('ild.h.education', 'Education level'),
       field('ild.highestQualification', 'Highest qualification achieved', (d, r) =>
         text('Highest qualification achieved', ild(d).highestQualification, r), {
@@ -226,22 +243,40 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         if (!r) return [];
         const out = isBlank(i.employmentStatus) ? ['Employment status'] : [];
         // Only asked of learners in paid employment.
-        if (i.employmentStatus === IN_PAID_EMPLOYMENT && isBlank(i.employmentStartDate)) out.push('Start date with employer');
+        if (i.employmentStatus === IN_PAID_EMPLOYMENT) {
+          if (isBlank(i.employmentStartDate)) out.push('Start date with employer');
+          if (isBlank(i.jobTitle)) out.push('Job title');
+          if (isUnanswered(i.selfEmployed)) out.push('Are you self employed?');
+        }
         return out;
       }, {
         options: () => labels(EMPLOYMENT_STATUS_OPTIONS),
         path: 'ilrDetails.employmentStatus',
       }),
-      field('ild.fullTimeEducation', 'Full-time education or training', (d, r) =>
-        yesNo('Full-time education or training', ild(d).fullTimeEducation, r)),
+      field('ild.fullTimeEducation', 'Full-time education or training', (d, r) => {
+        const i = ild(d);
+        if (!r) return [];
+        const out = yesNo('Full-time education or training', i.fullTimeEducation, true);
+        if (i.fullTimeEducation === true && isBlank(i.expectedLeavingDate)) out.push('Expected leaving date');
+        if (['Not in paid employment, looking for work and available to start work',
+          'Not in paid employment, not looking for work and/or not available to start work'].includes(i.employmentStatus ?? '')) {
+          if (isBlank(i.lengthOfUnemployment)) out.push('Length of unemployment');
+          if (isUnanswered(i.volunteers)) out.push('Do you volunteer?');
+        }
+        return out;
+      }),
       field('ild.workingHours', 'Working hours per week', (d, r) => {
         if (!r || ild(d).employmentStatus !== IN_PAID_EMPLOYMENT) return [];
         const hours = Number(ild(d).workingHoursPerWeek);
         return !ild(d).workingHoursPerWeek || !Number.isFinite(hours) || hours <= 0 || hours > 168 || !/^\d+(?:\.\d{1,2})?$/.test(ild(d).workingHoursPerWeek || '')
           ? ['Working hours per week'] : [];
       }),
-      field('ild.stateBenefits', 'State benefits', (d, r) => text('State benefits', ild(d).stateBenefits, r), {
-        defaultRequired: false,
+      field('ild.stateBenefits', 'State benefits', (d, r) => {
+        if (!r) return [];
+        const benefits = ild(d).stateBenefits;
+        return [...text('State benefits', benefits, true),
+          ...(!isBlank(benefits) && benefits !== 'None' ? text('Benefit claim basis', ild(d).benefitClaimBasis, true) : [])];
+      }, {
         options: () => labels(STATE_BENEFIT_OPTIONS),
         path: 'ilrDetails.stateBenefits',
       }),
@@ -296,6 +331,11 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       // Only asked of non-UK/EEA nationals.
       field('xilr.workPermit', 'Requires a work permit', (d, r) =>
         r && d.ilr.eligibility.ukEeaNational === false && isUnanswered(d.ilr.eligibility.requiresWorkPermit) ? ['Requires a work permit'] : []),
+      field('xilr.residencyStatus', 'Residency status', (d, r) =>
+        text('Residency status', d.ilr.eligibility.residencyStatus, r), {
+        options: () => [...RESIDENCY_STATUSES],
+        path: 'ilr.eligibility.residencyStatus',
+      }),
       field('xilr.evidence', 'Proof of identification and residency', (d, r) =>
         r && isBlank(d.ilr.eligibility.evidenceDescription) ? ['Proof of identification and residency'] : [], {
         defaultRequired: false,
@@ -446,8 +486,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
        * that check has come back the answer is unknown, and unknown is not
        * done. Commercial learners never take it.
        */
-      missing: (d, r) => {
-        if (!r || d.inclusion?.applicable === false || d.inclusion?.completed) return [];
+      missing: (d) => {
+        if (d.inclusion?.applicable === false || d.inclusion?.completed) return [];
         return ['Inclusion assessment not yet completed'];
       },
     }],

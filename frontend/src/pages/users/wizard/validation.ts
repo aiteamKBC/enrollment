@@ -23,6 +23,45 @@ import type { WizardDraft } from '../types';
 import { ASSESSMENT_LABEL } from '@/features/programme-suitability/useSuitability';
 import { SUITABILITY_STEP } from '@/features/programme-suitability/wizardStep';
 
+const REVIEW_ON_NEXT = new Set(['introduction', 'before-you-begin', 'plr', 'your-modules', 'initial-assessments']);
+
+function hasLaterEvidence(slug: string, draft: WizardDraft): boolean {
+  const radarAnswered = Object.values(draft.skillsRadar?.assessments ?? {}).some(answer => answer.level != null);
+  const afterModules = Object.values(draft.policies?.acknowledged ?? {}).some(Boolean);
+  if (slug === 'your-modules') return afterModules;
+  if (slug === 'skills-radar') return Boolean(draft.yourModulesProposal?.complete || afterModules);
+  if (slug === 'plr') return Boolean(radarAnswered || draft.yourModulesProposal?.complete || afterModules);
+  if (slug === 'introduction' || slug === 'before-you-begin') return Boolean(
+    draft.personalDetails?.signature || draft.ilrDetails?.signature || draft.cvJob?.highestQualification ||
+    radarAnswered || draft.yourModulesProposal?.complete || afterModules);
+  return false;
+}
+
+function reviewed(slug: string, draft: WizardDraft): boolean {
+  if (draft.programmeChangeRevision != null && (slug === 'skills-radar' || slug === 'your-modules'))
+    return draft.completedContentSteps?.[slug] === true;
+  return draft.completedContentSteps?.[slug] === true || hasLaterEvidence(slug, draft);
+}
+
+/** An optional Inclusion response may be deferred, but remains outstanding at Finish. */
+export function isStepPassable(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): boolean {
+  const step = visibleSteps(layout)[stepIndex];
+  if (step?.slug === 'inclusion') return missingForStep(stepIndex, draft, layout).every(label => label === 'Inclusion assessment not yet completed');
+  return isStepComplete(stepIndex, draft, layout);
+}
+
+/** Content-only steps acquire their completion evidence when Next is pressed. */
+export function canCompleteOnNext(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): boolean {
+  const step = visibleSteps(layout)[stepIndex];
+  if (!step || !REVIEW_ON_NEXT.has(step.slug) && step.slug !== 'skills-radar' && step.slug !== SUITABILITY_STEP.slug) return false;
+  if (step.slug === 'plr' && draft.plr?.loadError) return false;
+  if (step.slug === 'your-modules' && draft.yourModulesSelectionRequired && draft.yourModulesProposal?.complete !== true) return false;
+  if (step.slug === 'your-modules' && !draft.yourModulesReady) return false;
+  if (step.slug === 'skills-radar' && (draft.skillsRadar?.configurationError || (draft.skillsRadar?.programmeKsbIds?.length ?? Object.keys(draft.skillsRadar?.assessments ?? {}).length) > 0)) return false;
+  if (step.slug === SUITABILITY_STEP.slug && (layout.programmeSuitability?.enabled || draft.programmeSuitability?.required || draft.programmeModulesCompletion?.required)) return false;
+  return missingForLayoutStep(step, draft, layout).length === 0;
+}
+
 export { ILR_SIGNATURE_LABEL };
 
 /** One unfilled field, named so the UI can point the learner straight at it. */
@@ -43,13 +82,25 @@ export function ilrDetailsMissing(d: WizardDraft, layout: WizardLayout = DEFAULT
  * Unfilled fields for one step, by index into the layout's visible steps.
  * Matched on the step's own items rather than its position, so reordering the
  * steps cannot shift which rules apply to which step. Steps of read-only
- * content (Introduction, Before You Begin, Next Steps) are always complete.
+ * content needs saved review evidence; empty/default data is not completion.
  */
 export function missingForStep(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): string[] {
   const step = visibleSteps(layout)[stepIndex];
   if (!step) return [];
   if (draft.plr?.loadError && step.items.some((item) => item.key === 'block.plr')) return [draft.plr.loadError];
   const missing = missingForLayoutStep(step, draft, layout);
+  if (step.slug === 'your-modules' && draft.yourModulesProgrammeReviewRequired)
+    missing.push('Review Your Modules for your new programme');
+  if (REVIEW_ON_NEXT.has(step.slug) && !reviewed(step.slug, draft))
+    missing.push(`Review ${step.label} and continue`);
+  if (step.slug === 'skills-radar' && !reviewed(step.slug, draft) &&
+      (draft.skillsRadar?.programmeKsbIds?.length ?? Object.keys(draft.skillsRadar?.assessments ?? {}).length) === 0)
+    missing.push('Review Skills Radar and continue');
+  if (step.slug === 'next-steps' && draft.completedContentSteps?.[step.slug] !== true)
+    missing.push(`Review ${step.label}`);
+  if (step.slug === SUITABILITY_STEP.slug && layout.programmeSuitability?.enabled == null &&
+      !draft.programmeSuitability?.required && draft.programmeSuitability?.status !== 'SUBMITTED' && !reviewed(step.slug, draft))
+    missing.push(`Review ${step.label} and continue`);
   if (step.slug === 'your-modules' && draft.yourModulesSelectionRequired && draft.yourModulesProposal?.complete !== true)
     missing.push('Choose and save the remaining modules and deliveries');
   if (step.slug === SUITABILITY_STEP.slug && draft.programmeModulesCompletion?.required && !draft.programmeModulesCompletion.complete) missing.push('PCP pathway and modules (complete and save your selection)');
@@ -66,20 +117,19 @@ export function isStepComplete(stepIndex: number, draft: WizardDraft, layout: Wi
 }
 
 /**
- * First step that still has unfilled fields, or -1 when the whole wizard is
- * complete. Drives the learner's step gating: they may not run ahead of it.
+ * First step that cannot yet be passed, or -1 when navigation can reach the end.
+ * Inclusion may be passed while outstanding; missingAcrossWizard still blocks Finish.
  */
 export function firstIncompleteStep(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT): number {
   for (let i = 0; i < stepCount; i++) {
-    if (!isStepComplete(i, draft, layout)) return i;
+    if (!isStepPassable(i, draft, layout)) return i;
   }
   return -1;
 }
 
 /**
- * Furthest step a learner is allowed to open: the first incomplete one (they
- * must be able to reach the step they still have to fill in), or the last step
- * once nothing is outstanding. Steps behind it stay open for review/editing.
+ * Furthest step a learner is allowed to open: the first step that cannot be
+ * passed, or the last step once navigation requirements are satisfied.
  */
 export function maxReachableStep(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT): number {
   const gap = firstIncompleteStep(draft, stepCount, layout);

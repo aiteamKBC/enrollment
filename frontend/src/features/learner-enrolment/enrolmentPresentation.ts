@@ -3,6 +3,9 @@ import { parseRich, type RichBlock } from '@/pages/users/wizard/layout/richForma
 
 export const LearnerEnrolmentVisualContext = createContext(false);
 export const useLearnerEnrolmentVisuals = () => useContext(LearnerEnrolmentVisualContext);
+/** Only the learner wizard already has a numbered, navigable step heading. */
+export const CompactLearnerStepHeaderContext = createContext(false);
+export const useCompactLearnerStepHeader = () => useContext(CompactLearnerStepHeaderContext);
 export const enrolmentAsset = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 
 /** Group existing rich blocks by structure, never by their wording. Every block

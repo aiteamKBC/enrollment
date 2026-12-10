@@ -6,6 +6,7 @@ import { useWizard } from "../WizardContext.helpers";
 import { StepHeading } from './fields';
 import { useText } from '../layout/textsContext';
 import { useShowStepErrors } from "../stepErrors.helpers";
+import { FieldError } from '../stepErrors';
 
 /**
  * The Inclusion step (apprenticeship learners only): the learner takes the
@@ -39,7 +40,7 @@ export default function Inclusion() {
       <StepHeading title={t('block.inclusion.title')} />
       <p className="text-[13px] leading-relaxed text-foreground-700">{t('block.inclusion.body')}</p>
 
-      <div className={`mt-4 rounded-xl border p-4 ${tone}`}>
+      <div className={`mt-4 rounded-xl border p-4 ${tone}`} tabIndex={showErrors && !done ? -1 : undefined} aria-invalid={showErrors && !done ? true : undefined} aria-describedby={showErrors && !done ? 'inclusion-error' : undefined}>
         <div role="status" aria-live="polite" className="text-[13px]">
           {done ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-emerald-800">
@@ -72,6 +73,7 @@ export default function Inclusion() {
             </button>
           </div>
         )}
+        {showErrors && !done && <FieldError id="inclusion-error" message="Complete the inclusion assessment, then check again before finishing enrolment." />}
         {readOnly && !done && (
           <p className="mt-2 text-[11.5px] text-foreground-500">The learner starts the assessment from their own enrolment.</p>
         )}

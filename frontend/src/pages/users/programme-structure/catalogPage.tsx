@@ -6,12 +6,14 @@ import { AdminPage, DataPanel } from '@/pages/admin/_shared/AdminPage';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import { CatalogEditor, editorTitle, recordLabels, weekdays, type EditorState } from './CatalogEditor';
 import { CurriculumContent } from './CatalogCurriculumContent';
+import { ScheduledCurriculumContent } from './ScheduledCurriculumContent';
 import { CatalogKsbMapping } from './CatalogKsbMapping';
 import { hasValidParents, isEditableParent, type ParentSelection } from './CatalogParents';
 import { PricingWorkspace } from './CatalogPricing';
 import { KsbLibraryCsv } from './KsbLibraryCsv';
 import { CatalogLmsPanel } from './CatalogLmsPanel';
 import { CatalogReviews } from './CatalogReviews';
+import { CatalogPathways } from './CatalogPathways';
 import { ProgrammeDetails } from './ProgrammeDetails';
 import { GroupCapacityTable, ReferenceCurriculumControls } from './AllocationControls';
 import { CatalogModuleCountsEditor } from './CatalogModuleCountsEditor';
@@ -570,6 +572,15 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                   ? [['Training days', cohort.duration_days] as [string, ReactNode]] : []),
                 ['Apprenticeship end', showDate(cohort.apprenticeship_end_date)], ['Total apprenticeship duration', totalApprenticeshipDuration(cohort)],
               ]} />
+              {programme.external_id === 'PROG-PCP-L6' && <nav aria-label="Cohort sections" className={`${surface} flex gap-3 p-2`}>
+                {(['groups', 'pathways'] as const).map(tab => <button type="button" key={tab}
+                  aria-current={(view.cohortTab ?? 'groups') === tab ? 'page' : undefined}
+                  className={`${action} ${(view.cohortTab ?? 'groups') === tab ? 'bg-purple-100' : ''}`}
+                  onClick={() => navigation.go({ ...view, cohortTab: tab })}>{tab === 'groups' ? 'Groups' : 'Pathways'}</button>)}
+              </nav>}
+              {programme.external_id === 'PROG-PCP-L6' && view.cohortTab === 'pathways'
+                ? <CatalogPathways key={cohort.id} programmeId={programme.id} cohortId={cohort.id} cohortName={cohort.name} onDirtyChange={navigation.setDirty} />
+                : <>
               {!preview && <ReferenceCurriculumControls programmeId={programme.id} cohort={cohort}
                 groups={detail.groups.filter(item => item.cohort_id === cohort.id)} canEdit={isAdmin && !cohort.archived_at} onSaved={refresh} />}
               <Heading title="Groups" description="Manage capacity and choose which groups can receive new learners."
@@ -578,6 +589,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 groups={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id)}
                 canEdit={isAdmin && !cohort.archived_at} preview={preview} onSaved={refresh}
                 onOpenGroup={navigateGroup} />
+              </>}
             </>}
             {group && cohort && !delivery && <>
               <Heading title={group.name} description={`Group · ${cohort.name}${group.archived_at ? ' · Archived' : ''}`}
@@ -622,8 +634,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <section id="pinned-curriculum" tabIndex={-1} className="scroll-mt-24 space-y-3" aria-labelledby="pinned-title">
                 <Heading id="pinned-title" title={`Pinned curriculum v${delivery.curriculum.number}`}
                   description="This is the curriculum snapshot used for this delivery." />
-                <CurriculumContent topics={delivery.curriculum.weekly_topics} ksbs={delivery.curriculum.ksbs}
-                  sourceCurriculum={delivery.curriculum.source_curriculum} />
+                <ScheduledCurriculumContent key={`${delivery.id}:${delivery.curriculum.id}`} programmeId={programme.id} delivery={delivery} refreshKey={revision} enabled={!preview} />
               </section>
             </>}
             {section === 'curriculum' && !cohort && !template && <>
