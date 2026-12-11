@@ -309,6 +309,11 @@ def change(kind, learner_id, body, actor):
         row.save(using=using, update_fields=['review'])
         new_draft = {key: value for key, value in old_draft.items()
                      if key not in {'skillsRadar', 'programmeModules', 'programmeModulesCompletion', 'yourModulesProposal', 'yourModulesSelectionRequired'}}
+        # A controlled programme change invalidates reviews of programme-dependent
+        # content while preserving reviews of unaffected enrolment steps.
+        if isinstance(new_draft.get('completedContentSteps'), dict):
+            new_draft['completedContentSteps'] = {key: value for key, value in new_draft['completedContentSteps'].items()
+                                                   if key not in {'programme-suitability', 'skills-radar', 'your-modules'}}
         new_draft.update(skillsRadar={'standardId': '', 'assessments': {}}, yourModulesProposal=None,
                          yourModulesSelectionRequired=False, programmeChangeRevision=row.revision)
         cv = new_draft.get('cvJob')

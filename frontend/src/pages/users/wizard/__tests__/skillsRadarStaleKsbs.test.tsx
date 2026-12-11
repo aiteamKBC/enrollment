@@ -99,7 +99,7 @@ describe('Skills Radar completeness', () => {
     renderWizard();
     const radar = await screen.findByRole('tab', { name: 'Skills Radar' });
     await waitFor(() => expect(latest!.draft.skillsRadar.programmeKsbIds).toEqual(['k1', 'k2']));
-    expect(within(radar).queryByText('Complete')).toBeNull();
+    expect(within(radar).getByText('Complete')).toBeInTheDocument();
     expect(latest!.draft.skillsRadar.programmeKsbIds).toEqual(['k1', 'k2']);
     expect(skillsRadarMissing(latest!.draft)).toEqual([]);
   });

@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Building2, Download, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { DataPanel, Pager, StatusBadge } from '@/pages/admin/_shared/AdminPage';
 import { roleNavMap } from '@/mocks/navigation';
-import { exportOrganisations, listOrganisations, type OrganisationPage, type OrganisationRow } from '@/api/employers';
+import { exportOrganisations, fetchEmployerOptions, listOrganisations, type OrganisationPage, type OrganisationRow } from '@/api/employers';
 import { useToast } from '@/hooks/useToast.helpers';
 import { CreateOrganisationModal } from '../components/CreateOrganisationModal';
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
+import { OrganisationBanner } from './OrganisationBanner';
 import './organisations.css';
 
 type Filters = {
@@ -16,23 +18,82 @@ type Filters = {
   postcode: string;
   cityTown: string;
   status: string;
+  categories: string[];
   contactName: string;
   contactEmail: string;
   includeMerged: boolean;
 };
 const EMPTY_FILTERS: Filters = {
-  type: '', search: '', postcode: '', cityTown: '', status: '', contactName: '', contactEmail: '', includeMerged: false,
+  type: '', search: '', postcode: '', cityTown: '', status: '', categories: [], contactName: '', contactEmail: '', includeMerged: false,
 };
+const DIRECTORY_PAGE_SIZE = 5;
 const sameFilters = (left: Filters, right: Filters) =>
   left.type === right.type && left.search === right.search && left.postcode === right.postcode
   && left.cityTown === right.cityTown && left.status === right.status
+  && left.categories.length === right.categories.length && left.categories.every((category) => right.categories.includes(category))
   && left.contactName === right.contactName && left.contactEmail === right.contactEmail
   && left.includeMerged === right.includeMerged;
+
+function CategoryFilter({ options, selected, onToggle }: {
+  options: string[] | undefined;
+  selected: string[];
+  onToggle: (category: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !field.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+
+  let summary = 'All categories';
+  if (!options) summary = 'Loading categories…';
+  else if (!options.length) summary = 'Categories unavailable';
+  else if (selected.length) summary = selected.join(', ');
+
+  return (
+    <div className="od-field" ref={field} onKeyDown={(event) => {
+      if (open && event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }}>
+      <span id="organisations-category-label">Category</span>
+      <div className="relative">
+        <button type="button" ref={trigger} disabled={!options?.length}
+          aria-labelledby="organisations-category-label organisations-category-summary"
+          aria-expanded={open} aria-controls="organisations-category-options"
+          className={`${inputClass} od-input flex cursor-pointer items-center justify-between gap-2 text-left disabled:cursor-default`}
+          onClick={() => setOpen((value) => !value)}>
+          <span id="organisations-category-summary" className="min-w-0 truncate">{summary}</span>
+          <AppIcon className={`ri-arrow-down-s-line shrink-0 ${open ? 'rotate-180' : ''}`} />
+        </button>
+        <div id="organisations-category-options" role="group" aria-labelledby="organisations-category-label"
+          hidden={!open}
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-52 overflow-y-auto rounded-lg border border-foreground-200 bg-background-50 p-1 shadow-lg">
+          {options?.map((category) => (
+            <label key={category} className="od-checkbox flex min-h-10 w-full rounded-md px-2 py-1.5 font-normal hover:bg-background-100">
+              <input type="checkbox" checked={selected.includes(category)} onChange={() => onToggle(category)} />
+              {category}
+            </label>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function OrganisationsPage() {
   const { error: showError } = useToast();
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
+  const [categories, setCategories] = useState<string[]>();
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
   const [result, setResult] = useState<OrganisationPage | null>(null);
@@ -43,11 +104,22 @@ export default function OrganisationsPage() {
 
   useEffect(() => {
     let current = true;
+    fetchEmployerOptions().then((options) => {
+      if (current) setCategories(options.category);
+    }).catch(() => {
+      if (current) setCategories([]);
+    });
+    return () => { current = false; };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
     setLoading(true);
     setError(null);
     listOrganisations({
       ...applied,
       page,
+      pageSize: DIRECTORY_PAGE_SIZE,
     }).then((data) => {
       if (!current) return;
       const lastPage = Math.max(1, Math.ceil(data.count / data.pageSize));
@@ -124,33 +196,18 @@ export default function OrganisationsPage() {
       pageSubtitle="Directory of employing organisations"
     >
       <div className="organisations-page admin-console-page min-w-0">
-        <section className="od-hero" aria-labelledby="organisations-title">
-          <svg className="od-hero-wave" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="organisations-wave-fill"><stop stopColor="#f5eafa" /><stop offset="1" stopColor="#dfc1f7" /></linearGradient></defs>
-            <path fill="url(#organisations-wave-fill)" d="M0 0H800C940 0 930 120 1110 120C1340 120 1390 -25 1550 30Q1600 45 1600 80V120H0Z" />
-            <path fill="none" stroke="#e9bd43" strokeWidth="1.5" d="M630 0H800C940 0 930 120 1110 120" />
-          </svg>
-          <div className="od-hero-copy">
-            <span className="od-hero-icon" aria-hidden="true"><Building2 className="h-[1.2em] w-[1.2em]" strokeWidth={1.6} /></span>
-            <div>
-              <h1 id="organisations-title">Organisations</h1>
-              <p>Find employing organisations and create a new organisation profile.</p>
-            </div>
-          </div>
-          <img className="od-hero-image" src="/images/organisations-hero.webp" alt="" />
-        </section>
+        <OrganisationBanner title="Organisations" subtitle="Find employing organisations and create a new organisation profile." />
         <div className="od-create-row">
           <button type="button" className={`${btnPrimary} od-button`} onClick={() => setEditor('create')}>
             <AppIcon className="ri-add-line" />Create organisation
           </button>
         </div>
 
-        <form onSubmit={applyFilters} className="od-panel" aria-labelledby="organisations-filters-title">
+        <form onSubmit={applyFilters} className="od-panel od-filter-panel" aria-labelledby="organisations-filters-title">
           <div className="od-panel-heading">
             <span className="od-panel-icon" aria-hidden="true"><AppIcon className="ri-filter-3-line" /></span>
             <div>
               <h2 id="organisations-filters-title">Filter organisations</h2>
-              <p>Narrow the list by name, type, status, location, or contact details.</p>
             </div>
           </div>
           <div className="od-filter-fields grid sm:grid-cols-2 lg:grid-cols-4">
@@ -164,6 +221,7 @@ export default function OrganisationsPage() {
                 <option value="">All types</option>
                 <option value="Employer">Employer</option>
                 <option value="Training Provider">Training Provider</option>
+                <option value="Our Organisation">Our Organisation</option>
               </select>
             </label>
             <label className="od-field">
@@ -175,6 +233,13 @@ export default function OrganisationsPage() {
                 <option value="Archived">Archived</option>
               </select>
             </label>
+            <CategoryFilter options={categories} selected={draft.categories}
+              onToggle={(category) => setDraft((value) => ({
+                ...value,
+                categories: value.categories.includes(category)
+                  ? value.categories.filter((choice) => choice !== category)
+                  : [...value.categories, category],
+              }))} />
             <label className="od-field">
               City/Town
               <input className={`${inputClass} od-input`} type="search" value={draft.cityTown} onChange={(event) => setDraft((value) => ({ ...value, cityTown: event.target.value }))} placeholder="Search by city or town" />
@@ -242,7 +307,11 @@ export default function OrganisationsPage() {
                   <tbody>
                     {result.results.map((organisation) => (
                       <tr key={organisation.id}>
-                        <td className="od-org-name">{organisation.name}</td>
+                        <td className="od-org-name">
+                          <Link className="od-profile-link" to={`/users/organisations/${organisation.id}`}>
+                            {organisation.name || 'Unnamed organisation'}
+                          </Link>
+                        </td>
                         <td>{organisation.type || '—'}</td>
                         <td className="od-status"><StatusBadge status={organisation.mergedIntoOrganisationId ? 'Merged' : organisation.status || 'Unknown'} tone={organisation.mergedIntoOrganisationId ? 'neutral' : organisation.status === 'Confirmed' ? 'ok' : organisation.status === 'Archived' ? 'neutral' : 'warn'} /></td>
                         <td>

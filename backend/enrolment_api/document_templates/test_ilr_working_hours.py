@@ -23,6 +23,21 @@ def learner():
 
 
 class IlrWorkingHoursTests(SimpleTestCase):
+    def test_ilr_education_effective_date_comes_from_saved_admin_metadata(self):
+        person = learner()
+        details = SimpleNamespace(highest_qualification='Full level 3', at_address_since_birth=False,
+                                  years_at_address=None)
+        extended = SimpleNamespace(wizard_draft={'ilrEducationLevelDate': {
+            'firstSavedAt': '2026-09-01T10:00:00+00:00', 'appliesFrom': '2026-08-20'}})
+        with patch.object(ilr, '_wizard_personal', return_value=None), \
+             patch.object(ilr, '_rpl_detail', return_value=None), \
+             patch.object(ilr, '_wizard_ilr_details', return_value=details), \
+             patch.object(ilr, '_wizard_plr', return_value=None), \
+             patch.object(ilr, '_extended_ilr', return_value=extended):
+            actual = ilr.derive_learner_details(person)
+        self.assertEqual(actual['priorAttainment'], 'Full level 3')
+        self.assertEqual(actual['dateLevelAppliesFrom'], '2026-08-20')
+
     def test_active_ilr_template_uses_working_hours_and_retires_obsolete_picker_fields(self):
         content = json.dumps(seed('ilr'))
         fields = seeds()['fields']['ilr']

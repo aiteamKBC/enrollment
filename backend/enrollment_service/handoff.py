@@ -28,7 +28,6 @@ def snapshot(learner_id, existing_staff=None):
             raise ValueError('Learner not found.')
         user = users[0]
         user.pop('ULN', None)
-        user.pop('Employer_id', None)
         select('enrolment.Organisations', 'id', [user.get('Organisation_id')])
         contact_ids = [user.get(key) for key in ('Representative_contact_id', 'Line_manager_contact_id')]
         cur.execute("""SELECT id, organisation_id, contact_name, contact_email, contact_phone, contact_type

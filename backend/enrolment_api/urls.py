@@ -6,7 +6,7 @@ from .plr_pdf_preview import plr_pdf_preview
 from .plr_pdf_import import plr_pdf_import
 from . import eligibility_applications, eligibility_exception, programme_catalog, programme_structure_views
 from programme_delivery_sessions.views import delivery_schedule
-from . import bksb, cv_job_documents, documents, eligibility_form, eligibility_layout, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
+from . import bksb, cv_job_documents, documents, education_level_date, eligibility_form, eligibility_layout, employment_status_records, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
 
 urlpatterns = [
     path('wizard/<str:kind>/<int:learner_id>/complete-step/', complete_wizard_step, name='wizard-complete-step'),
@@ -63,6 +63,8 @@ urlpatterns = [
     path('eligibility-form-layout/publish/', eligibility_layout.publish_eligibility_form_layout, name='eligibility-form-layout-publish'),
     # Extended ILR questionnaire (kind: apprenticeship | commercial)
     path('extended-ilr/<str:kind>/<int:learner_id>/', extended_ilr.extended_ilr, name='extended-ilr'),
+    path('employment-status/<str:kind>/<int:learner_id>/', employment_status_records.employment_status_records, name='employment-status-records'),
+    path('education-level-date/<str:kind>/<int:learner_id>/', education_level_date.education_level_date, name='education-level-date'),
     # Eligibility proof of identification/residency (Azure-backed, path on the ILR row)
     path('extended-ilr/<str:kind>/<int:learner_id>/eligibility-evidence/', ilr_eligibility_evidence.eligibility_evidence, name='extended-ilr-eligibility-evidence'),
     path('extended-ilr/<str:kind>/<int:learner_id>/eligibility-evidence/<uuid:file_id>/', ilr_eligibility_evidence.delete_eligibility_evidence, name='extended-ilr-eligibility-evidence-delete'),

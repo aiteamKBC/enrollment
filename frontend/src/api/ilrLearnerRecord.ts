@@ -2,7 +2,7 @@ import { readLearnerJson } from './learnerRead';
 import type { LearnerKind } from './learnerDetail';
 
 /**
- * The learner-record values the ILR Learner Details step shows read-only —
+ * The learner-record values the ILR Learner Details step prefills —
  * name, DOB, current address, phone, email — straight from
  * enrolment."Created_users". See backend/enrolment_api/ilr_learner_record.py.
  */

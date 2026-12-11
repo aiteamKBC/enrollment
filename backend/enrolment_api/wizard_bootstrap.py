@@ -71,7 +71,10 @@ def wizard_bootstrap(request, kind, learner_id):
         own_learner = (getattr(account, 'role', None) == 'learner'
                        and str(getattr(account, 'subject_id', '')) == str(learner.pk))
         board = to_board(learner)
-        ilr = read_extended_ilr(kind, int(learner_id), str(learner.username or "").strip(), own_learner, learner)
+        admin_dates = bool(account and account.role == 'admin' and account.subject_type == 'staff'
+                           and account.is_active) or bool(getattr(getattr(request, 'user', None), 'is_superuser', False))
+        ilr = read_extended_ilr(kind, int(learner_id), str(learner.username or "").strip(), own_learner, learner,
+                                show_admin_dates=admin_dates)
         ilr.setdefault('meta', {})['canEditUln'] = can_edit_uln(request)
         if kind == 'apprenticeship':
             saved = ilr.get('draft') or {}

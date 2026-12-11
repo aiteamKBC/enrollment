@@ -25,7 +25,7 @@ it('displays the persisted submitted proposal under review without reconciling o
   expect(card).toHaveAttribute('aria-checked', 'true');
   expect(card).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(card);
-  expect(mock.wizard.setSection).not.toHaveBeenCalled();
+  expect(mock.wizard.setSection).not.toHaveBeenCalledWith('yourModulesProposal', expect.anything());
   expect(screen.queryByText('One delivery option per module')).not.toBeInTheDocument();
 });
 afterEach(() => vi.useRealTimers());
@@ -105,18 +105,20 @@ it.each(['none', 'unavailable'] as const)('keeps the home schedule with no propo
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   expect(screen.queryByText(/Choose your module order/)).not.toBeInTheDocument();
   expect(screen.queryByText(/formal Training Plan until RPL/)).not.toBeInTheDocument();
-  expect(mock.wizard.setSection).not.toHaveBeenCalled();
+  expect(mock.wizard.setSection).not.toHaveBeenCalledWith('yourModulesProposal', expect.anything());
 });
 
 it('gates Your Modules only when verified screening requires the alternative workflow', () => {
   const layout = defaultLayout();
   const index = visibleSteps(layout).findIndex(step => step.slug === 'your-modules');
-  expect(missingForStep(index, {} as WizardDraft, layout)).toEqual([]);
-  expect(missingForStep(index, { yourModulesSelectionRequired: false } as WizardDraft, layout)).toEqual([]);
+  expect(missingForStep(index, {} as WizardDraft, layout)).toEqual(['Review Your Modules and continue']);
+  expect(missingForStep(index, { yourModulesSelectionRequired: false } as WizardDraft, layout)).toEqual(['Review Your Modules and continue']);
   expect(missingForStep(index, { yourModulesSelectionRequired: true } as WizardDraft, layout))
     .toContain('Choose and save the remaining modules and deliveries');
   expect(missingForStep(index, { yourModulesSelectionRequired: true,
-    yourModulesProposal: { contextKey: 'verified', selections: [], complete: true } } as WizardDraft, layout)).toEqual([]);
+    yourModulesProposal: { contextKey: 'verified', selections: [], complete: true } } as WizardDraft, layout)).toEqual(['Review Your Modules and continue']);
+  expect(missingForStep(index, { completedContentSteps: { 'your-modules': true }, yourModulesSelectionRequired: true,
+    yourModulesProposal: { contextKey: 'verified', selections: [], complete: true } } as unknown as WizardDraft, layout)).toEqual([]);
 });
 
 it('keeps old pinned journeys and their progress denominator unchanged until explicitly enabled and published', () => {
@@ -307,7 +309,7 @@ it('renders remaining modules, fixed home delivery and selectable later delivery
   expect(screen.getByTestId('offering-technology-home')).toHaveTextContent('Select delivery');
   expect(screen.queryByText(/Genuine group/)).not.toBeInTheDocument();
   expect(mock.request).toHaveBeenCalledExactlyOnceWith('/enrolment_api/programme-suitability/apprenticeship/41/your-modules/');
-  expect(mock.wizard.setSection).toHaveBeenCalledWith('yourModulesProposal', expect.objectContaining({ complete: false }));
+  await waitFor(() => expect(mock.wizard.setSection).toHaveBeenCalledWith('yourModulesProposal', expect.objectContaining({ complete: false })));
   expect(mock.wizard.saveIlr).not.toHaveBeenCalled();
   expect(mock.wizard.saveModules).not.toHaveBeenCalled();
   expect(data).toEqual(before);

@@ -150,9 +150,9 @@ def register_enrolment_records():
         using='enrolment',
         columns=(
             'id', 'status', 'name', 'category', 'organisation_type',
-            'edrs_ern_number', 'apprenticeship_agreement_id',
+            'edrs_ern_number', 'apprenticeship_agreement_id', 'ukprn',
             'city_town', 'county', 'country', 'website', 'reference_number',
-            'levy_status', 'approx_no_of_employees', 'logo_url',
+            'levy_status', 'approx_no_of_employees',
             'created_at', 'updated_at',
             'post_code',
         ),

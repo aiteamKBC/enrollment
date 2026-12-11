@@ -1,12 +1,25 @@
 import { Bookmark, BookOpenText, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardCheck, ClipboardList, ClipboardPenLine, ContactRound, FileSignature, Files, Funnel, GraduationCap, Home, Pencil, UserRound, UsersRound } from 'lucide-react';
+import { useState } from 'react';
+import type { OrganisationBranding } from '@/api/organisationBranding';
 
 /** Users-only presentation. These components have no application state or actions. */
 export function UsersPortalFilterIcon() {
   return <Funnel size={18} strokeWidth={1.7} aria-hidden="true" />;
 }
 
-export function UsersPortalBrand() {
-  return <><span className="up-college-lockup"><img src="/images/Kent%20logo.png" alt="Kent Business College" /></span><span className="up-brand-divider" aria-hidden="true" /></>;
+export function OrganisationLogo({ branding, fallback }: {
+  branding: OrganisationBranding | null;
+  fallback: string;
+}) {
+  const [failedUrl, setFailedUrl] = useState('');
+  const custom = branding && branding.logoUrl !== failedUrl ? branding : null;
+  return <img src={custom?.logoUrl ?? fallback} alt={custom?.name ?? 'Kent Business College'}
+    data-provider-logo={custom ? 'true' : undefined}
+    onError={custom ? () => setFailedUrl(custom.logoUrl) : undefined} />;
+}
+
+export function UsersPortalBrand({ branding }: { branding: OrganisationBranding | null }) {
+  return <><span className="up-college-lockup"><OrganisationLogo branding={branding} fallback="/images/Kent%20logo.png" /></span><span className="up-brand-divider" aria-hidden="true" /></>;
 }
 
 export function UsersPortalNavIcon({ path }: { path: string }) {

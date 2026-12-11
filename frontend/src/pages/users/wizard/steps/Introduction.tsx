@@ -10,7 +10,7 @@ const sectionHeading = 'font-heading text-[15px] font-semibold text-primary-600 
 export default function Introduction() {
   const t = useText();
   const learnerVisuals = useLearnerEnrolmentVisuals();
-  if (learnerVisuals) return <WelcomeContent title={t('block.introduction.title')} source={t('block.introduction.body')} />;
+  if (learnerVisuals) return <WelcomeContent source={t('block.introduction.body')} />;
   return (
     <div>
       <StepHeading title={t('block.introduction.title')} />

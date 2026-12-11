@@ -22,6 +22,8 @@ import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgree
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerHeaderDates } from './components/LearnerHeaderDates';
+import { EmploymentStatusCard } from './components/EmploymentStatusCard';
+import { EducationLevelDateCard } from './components/EducationLevelDateCard';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
@@ -1905,6 +1907,8 @@ function BoardView({
                 <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
                 <EmploymentDetailsCard details={board.employmentDetails} />
               </div>
+              {isAdmin && <EducationLevelDateCard kind={kind} learnerId={userId} />}
+              {isAdmin && <EmploymentStatusCard kind={kind} learnerId={userId} />}
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>

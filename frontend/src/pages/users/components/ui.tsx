@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
+import { useId, useState, type ReactNode } from 'react';
+import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolmentPresentation';
 
 // ---- Button / input class strings (match app conventions) ----
 export const btnPrimary =
@@ -132,16 +132,18 @@ export function FieldRow({
   readonly,
   value,
   children,
+  layout,
 }: {
   label: string;
   required?: boolean;
   readonly?: boolean;
   value?: ReactNode;
   children?: ReactNode;
+  layout?: 'standard' | 'short' | 'wide' | 'long';
 }) {
-  const learnerStep = useLearnerStepPresentation();
+  const learnerStep = useLearnerEnrolmentVisuals();
   return (
-    <div data-enrolment-row={learnerStep ? '' : undefined} className="grid grid-cols-1 sm:grid-cols-[minmax(0,240px)_1fr] gap-1 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0">
+    <div data-enrolment-row={learnerStep ? '' : undefined} data-enrolment-layout={layout} className="grid grid-cols-1 sm:grid-cols-[minmax(0,240px)_1fr] gap-1 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0">
       <div className="text-[12px] text-foreground-500 font-medium sm:pt-1.5">
         {label}
         {required && <span className="text-red-500 ml-0.5">*</span>}
@@ -168,8 +170,9 @@ export function YesNoRadio({
   /** Shown under the row, with the choices outlined in red, when the question still needs an answer. */
   error?: string;
 }) {
+  const errorId = useId();
   return (
-    <fieldset className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0 sm:items-center">
+    <fieldset data-enrolment-yesno="" className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0 sm:items-center">
       <legend className="sr-only">{legend}</legend>
       <span className="text-[12px] text-foreground-700">{legend}</span>
       <div className={`flex items-center gap-5 shrink-0${error ? ' rounded-lg border border-red-500 px-2.5 py-1' : ''}`}>
@@ -184,6 +187,7 @@ export function YesNoRadio({
               checked={value === o.v}
               onChange={() => onChange(o.v)}
               aria-invalid={error ? true : undefined}
+              aria-describedby={error ? errorId : undefined}
               className="accent-primary-500"
             />
             {o.l}
@@ -191,7 +195,7 @@ export function YesNoRadio({
         ))}
       </div>
       {error && (
-        <p className="sm:col-span-2 justify-self-end inline-block rounded-md bg-red-50 px-2 py-0.5 text-[12px] text-red-600">{error}</p>
+        <p id={errorId} className="sm:col-span-2 justify-self-end inline-block rounded-md bg-red-50 px-2 py-0.5 text-[12px] text-red-600">{error}</p>
       )}
     </fieldset>
   );

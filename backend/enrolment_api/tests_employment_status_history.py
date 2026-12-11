@@ -6,11 +6,16 @@ from django.test import SimpleTestCase
 
 from learner_api.mappers import ValidationError, write_fields, write_organisation_fields
 from learner_api.views import _check_learner_reference
+from learner_api.ilr_document import derive_learner_details
 
 from .employment_status_history import (
     append_record,
     apply_effective,
     effective_record,
+    display_records,
+    ilr_records,
+    public_history,
+    replace_record,
     strip_staff_fields,
     staff_record_for_write,
     validate_staff_record,
@@ -18,6 +23,89 @@ from .employment_status_history import (
 
 
 class EmploymentStatusHistoryTests(SimpleTestCase):
+    def test_wizard_responses_do_not_expose_admin_audit(self):
+        history = [{"dateStatusApplies": "2026-09-01", "audit": [{"actorId": 7}]}]
+        self.assertEqual(public_history(history), [{"dateStatusApplies": "2026-09-01"}])
+        self.assertIn("audit", history[0])
+
+    def test_onboarding_answer_is_shown_once_until_it_is_dated(self):
+        onboarding = {"employmentStatus": "In paid employment", "employmentStartDate": "2026-08-01"}
+        initial = display_records([], onboarding)
+        self.assertEqual(len(initial), 1)
+        self.assertEqual(initial[0]["source"], "onboarding")
+        self.assertEqual(initial[0]["dateStatusApplies"], "")
+        dated = {**onboarding, "dateStatusApplies": "2026-09-01", "source": "onboarding"}
+        self.assertEqual(len(display_records([dated], onboarding)), 1)
+
+    def test_edit_audits_previous_values_and_rejects_date_collision(self):
+        original = {"employmentStatus": "In paid employment", "dateStatusApplies": "2026-09-01"}
+        revised = {**original, "employmentStatus": "Not known / not provided"}
+        result = replace_record([original], "2026-09-01", revised, {"actorId": 9, "at": "now"})
+        self.assertEqual(result[0]["audit"][0]["previousValues"], original)
+        self.assertEqual(result[0]["audit"][0]["actorId"], 9)
+        self.assertEqual(original["employmentStatus"], "In paid employment")
+        later = {"employmentStatus": "In paid employment", "dateStatusApplies": "2026-11-01"}
+        self.assertEqual(replace_record([original, later], "2026-09-01", revised, {})[1], later)
+        with self.assertRaisesMessage(ValueError, "already exists"):
+            replace_record([original, {"dateStatusApplies": "2026-10-01"}], "2026-09-01",
+                           {**revised, "dateStatusApplies": "2026-10-01"}, {})
+
+    def test_2026_27_export_monitoring_uses_current_codes_and_excludes_future(self):
+        records = ilr_records([
+            {"employmentStatus": "In paid employment", "dateStatusApplies": "2026-09-01",
+             "workingHoursPerWeek": "32", "selfEmployed": True, "stateBenefits": "Universal Credit"},
+            {"employmentStatus": "Not in paid employment, looking for work and available to start work",
+             "dateStatusApplies": "2026-10-01", "lengthOfUnemployment": "Learner has been unemployed for 6-11 months",
+             "stateBenefits": "Employment and Support Allowance – Work Related Activity Group (ESA WRAG)"},
+            {"employmentStatus": "Not known / not provided", "dateStatusApplies": "2027-01-01"},
+        ], date(2026, 12, 8))
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["monitoring"], [
+            {"type": "EII", "code": "8"}, {"type": "SEI", "code": "1"}, {"type": "BSI", "code": "4"}])
+        self.assertEqual(records[1]["monitoring"], [
+            {"type": "LOU", "code": "2"}, {"type": "BSI", "code": "5"}])
+
+    def test_effective_status_does_not_replace_learner_onboarding_answers(self):
+        existing = {"employmentStatus": "In paid employment", "jobTitle": "Old role", "workingHoursPerWeek": "40"}
+        new = {"employmentStatus": "Not known / not provided", "dateStatusApplies": "2026-09-01",
+               "jobTitle": "", "workingHoursPerWeek": ""}
+        projected = apply_effective(existing, [new], date(2026, 12, 8))
+        self.assertEqual(projected["jobTitle"], "Old role")
+        self.assertEqual(projected["workingHoursPerWeek"], "40")
+
+    @patch("learner_api.ilr_document._extended_ilr")
+    @patch("learner_api.ilr_document._wizard_plr")
+    @patch("learner_api.ilr_document._wizard_ilr_details")
+    @patch("learner_api.ilr_document._rpl_detail")
+    @patch("learner_api.ilr_document._wizard_personal")
+    def test_live_document_uses_effective_snapshot_without_changing_signed_documents(
+            self, personal, rpl, wizard_details, plr, extended):
+        personal.return_value = None
+        rpl.return_value = None
+        plr.return_value = None
+        wizard_details.return_value = SimpleNamespace(
+            employment_status="In paid employment", employment_start_date=date(2025, 1, 1),
+            job_title="Old job", self_employed=False, full_time_education=False,
+            working_hours_per_week=40, length_of_unemployment="", state_benefits="None",
+            benefit_claim_basis="", at_address_since_birth=False, years_at_address=2)
+        extended.return_value = SimpleNamespace(wizard_draft={
+            "ilrEmploymentStatusHistory": [{
+                "employmentStatus": "Not in paid employment, looking for work and available to start work",
+                "dateStatusApplies": "2026-09-01", "employmentStartDate": "", "jobTitle": "",
+                "selfEmployed": None, "workingHoursPerWeek": "", "fullTimeEducation": False,
+                "lengthOfUnemployment": "Learner has been unemployed for less than 6 months",
+                "volunteers": False, "stateBenefits": "None",
+            }]})
+        learner = SimpleNamespace(pk=1, username="Test Learner", date_of_birth="", address_line_1="",
+            address="", address_line_2="", address_line_3="", address_line_4="",
+            phone_number="", email="test@example.test", current_postcode="",
+            national_insurance_number="", legal_sex="")
+        details = derive_learner_details(learner)
+        self.assertEqual(details["employmentStatusCode"], "11")
+        self.assertEqual(details["jobTitle"], "")
+        self.assertEqual(details["employmentStartDate"], "")
+        self.assertEqual(details["employmentStatusRecords"][0]["monitoring"], [{"type": "LOU", "code": "1"}])
+
     def test_learner_cannot_round_trip_staff_owned_values(self):
         self.assertEqual(
             strip_staff_fields({
@@ -117,3 +205,14 @@ class IlrIdentifierValidationTests(SimpleTestCase):
             write_organisation_fields({"edrsErnNumber": "123"})
         with self.assertRaises(ValidationError):
             write_organisation_fields({"apprenticeshipAgreementId": "ABC-1"})
+
+    def test_organisation_identifier_default_applies_only_on_creation(self):
+        for values in ({}, {"edrsErnNumber": None}, {"edrsErnNumber": "  "}):
+            with self.subTest(values=values):
+                fields = write_organisation_fields({"name": "Employer", **values}, require_create=True)
+                self.assertEqual(fields["edrs_ern_number"], "999999999")
+        self.assertEqual(write_organisation_fields(
+            {"name": "Employer", "edrsErnNumber": "012345678"}, require_create=True
+        )["edrs_ern_number"], "012345678")
+        self.assertNotIn("edrs_ern_number", write_organisation_fields({"name": "Employer"}))
+        self.assertEqual(write_organisation_fields({"edrsErnNumber": ""})["edrs_ern_number"], "")

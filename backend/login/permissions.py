@@ -182,12 +182,7 @@ def staff_only(*, writes_only=False, allow_own_learner=None):
                 # Matched on id alone: ids are unique across the single
                 # Created_users table, so the learner kind is not part of it.
                 if target_id != account.subject_id:
-                    from learner_api.models import OrganisationContact
-                    if not OrganisationContact.objects.filter(
-                        pk=account.subject_id, legacy_employer_id=target_id,
-                    ).exists():
-                        return JsonResponse({"error": "Not found."}, status=404)
-                    kwargs[employer_kwarg] = account.subject_id
+                    return JsonResponse({"error": "Not found."}, status=404)
                 request.learner_self_write = True
                 return view(request, *args, **kwargs)
 

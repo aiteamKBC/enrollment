@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 from django.test import RequestFactory, SimpleTestCase
 
 from enrolment_api import extended_ilr, ilr_learner_record, wizard_steps
+from enrolment_api.learner_profile_fields import clean_profile
 
 ILR_DETAILS = {
     "yearsAtAddress": 3,
@@ -45,9 +46,15 @@ PERSONAL = {"firstName": "Test", "lastName": "Learner"}
 
 class SeparationTests(SimpleTestCase):
     def setUp(self):
+        stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
+        stale_draft.start()
+        self.addCleanup(stale_draft.stop)
         boundary = patch('enrolment_api.eligibility_prefill.verified_application', return_value=None)
         boundary.start()
         self.addCleanup(boundary.stop)
+        plr = patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []})
+        plr.start()
+        self.addCleanup(plr.stop)
 
     def test_combined_signature_confirmation_round_trips_in_existing_json_without_reinterpreting_old_certification(self):
         personal = {**PERSONAL, "signature": "data:image/png;base64,PAPERWORK", "signatureDate": "2020-04-03",
@@ -69,7 +76,7 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", side_effect=save_row), \
                 patch.object(extended_ilr, "project_draft") as project, \
                 patch.object(extended_ilr, "project_custom_fields"), \
-                patch.object(extended_ilr, "_payload", side_effect=lambda saved: {"draft": saved.wizard_draft}):
+                patch.object(extended_ilr, "_payload", side_effect=lambda saved: {"meta": {}, "draft": saved.wizard_draft}):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.content)["draft"]["personalDetails"], personal)
@@ -98,31 +105,40 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr.ExtendedIlr.objects, "filter") as existing, \
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", return_value=(row, True)) as upsert, \
                 patch.object(extended_ilr, "project_draft") as project, \
-                patch.object(extended_ilr, "_payload", return_value={"ok": True}):
+                patch.object(extended_ilr, "_payload", return_value={"meta": {}, "ok": True}):
             existing.return_value.first.return_value = None
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
 
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(upsert.call_args.kwargs["defaults"]["wizard_draft"], {"personalDetails": PERSONAL})
         # The step still reaches its own table.
-        project.assert_called_once_with("apprenticeship", 41, {"personalDetails": PERSONAL, "ilrDetails": ILR_DETAILS})
+        project.assert_called_once_with("apprenticeship", 41, {"personalDetails": PERSONAL, "ilrDetails": {
+            key: value for key, value in ILR_DETAILS.items() if key != "dateLevelAppliesFrom"
+        }})
 
     def test_reading_hands_the_ilr_step_back_from_its_own_table(self):
         with patch.object(extended_ilr, "_read_extended_ilr_row", return_value={"draft": {"personalDetails": PERSONAL}}), \
                 patch.object(extended_ilr, "read_ilr_details", return_value=ILR_DETAILS):
             payload = extended_ilr.read_extended_ilr("apprenticeship", 41, "Test Learner")
 
-        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL, "ilrDetails": ILR_DETAILS})
+        self.assertEqual(payload["draft"]["personalDetails"], PERSONAL)
+        self.assertEqual(payload["draft"]["ilrDetails"], ILR_DETAILS)
 
     def test_reading_without_a_saved_ilr_step_leaves_the_draft_alone(self):
         with patch.object(extended_ilr, "_read_extended_ilr_row", return_value={"draft": {"personalDetails": PERSONAL}}), \
                 patch.object(extended_ilr, "read_ilr_details", return_value=None):
             payload = extended_ilr.read_extended_ilr("apprenticeship", 41, "Test Learner")
 
-        self.assertEqual(payload["draft"], {"personalDetails": PERSONAL})
+        self.assertEqual(payload["draft"]["personalDetails"], PERSONAL)
+        self.assertNotIn("ilrDetails", payload["draft"])
 
 
 class ProjectionTests(SimpleTestCase):
+    def setUp(self):
+        plr = patch.object(wizard_steps, 'read_plr', return_value={'uln': '', 'records': []})
+        plr.start()
+        self.addCleanup(plr.stop)
+
     def test_old_personal_details_projection_still_returns_signature_and_original_date(self):
         from datetime import date
         original = SimpleNamespace(first_name="Test", last_name="Learner", email="test@example.invalid", phone="123",
@@ -231,7 +247,106 @@ class ProjectionTests(SimpleTestCase):
         })
 
 
+class ProfileWriteThroughTests(SimpleTestCase):
+    def setUp(self):
+        stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
+        stale_draft.start()
+        self.addCleanup(stale_draft.stop)
+
+    def test_guidance_step_can_save_before_the_learner_enters_a_postcode(self):
+        draft = {'personalDetails': {'firstName': 'Test', 'lastName': 'Learner',
+                                     'currentPostcode': ''},
+                 'completedContentSteps': {'introduction': True}}
+        request = RequestFactory().put(
+            '/enrolment_api/extended-ilr/apprenticeship/41/',
+            data=json.dumps({'draft': draft}), content_type='application/json',
+        )
+        learner = SimpleNamespace(username='Test Learner', current_postcode='',
+                                  country='', date_of_birth='', save=MagicMock())
+        model = MagicMock()
+        model.objects.filter.return_value.first.return_value = learner
+        model.objects.select_for_update.return_value.get.return_value = learner
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []}), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: None)), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create', return_value=(MagicMock(), True)), \
+                patch.object(extended_ilr, 'project_draft') as project, \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': draft}):
+            response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(learner.save.called)
+        project.assert_called_once()
+
+    def test_admin_created_learner_dob_is_saved_to_the_main_record(self):
+        request = RequestFactory().put(
+            '/enrolment_api/extended-ilr/apprenticeship/41/',
+            data=json.dumps({'draft': {'personalDetails': {'dob': '1991-06-12'}}}),
+            content_type='application/json',
+        )
+        learner = SimpleNamespace(username='Test Learner', date_of_birth='', save=MagicMock())
+        model = MagicMock()
+        model.objects.filter.return_value.first.return_value = learner
+        model.objects.select_for_update.return_value.get.return_value = learner
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []}), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: None)), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create', return_value=(MagicMock(), True)), \
+                patch.object(extended_ilr, 'project_draft'), \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(learner.date_of_birth, '1991-06-12')
+        learner.save.assert_called_once_with(update_fields=['date_of_birth'])
+        self.assertEqual(json.loads(response.content)['draft']['personalDetails']['dob'], '1991-06-12')
+
+    def test_commercial_missing_dob_and_telephone_use_the_same_record(self):
+        request = RequestFactory().put(
+            '/enrolment_api/extended-ilr/commercial/41/',
+            data=json.dumps({'draft': {'personalDetails': {'dob': '1991-06-12', 'phone': '07123 456789'}}}),
+            content_type='application/json',
+        )
+        learner = SimpleNamespace(username='Test Learner', date_of_birth='', phone_number='', save=MagicMock())
+        model = MagicMock()
+        model.objects.filter.return_value.first.return_value = learner
+        model.objects.select_for_update.return_value.get.return_value = learner
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'commercial': model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []}), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: None)), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create', return_value=(MagicMock(), True)), \
+                patch.object(extended_ilr, 'project_draft'), \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            response = extended_ilr.extended_ilr(request, 'commercial', 41)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual((learner.date_of_birth, learner.phone_number), ('1991-06-12', '07123 456789'))
+        learner.save.assert_called_once_with(update_fields=['date_of_birth', 'phone_number'])
+
+
 class LearnerRecordTests(SimpleTestCase):
+    def test_blank_draft_postcode_does_not_erase_an_existing_profile_value(self):
+        learner = SimpleNamespace(current_postcode='BR8 7EU', country='United Kingdom')
+        self.assertNotIn('current_postcode', clean_profile({'currentPostcode': ''}, learner))
+        self.assertEqual(learner.current_postcode, 'BR8 7EU')
+
+    def test_missing_admin_created_dob_can_be_saved_but_existing_eligibility_dob_is_immutable(self):
+        manual = SimpleNamespace(date_of_birth='', phone_number='')
+        self.assertEqual(clean_profile({'dob': '1991-06-12'}, manual)['date_of_birth'], '1991-06-12')
+        for value in ('1991-02-30', '2030-01-01', 'yesterday'):
+            with self.subTest(value=value), self.assertRaisesMessage(ValueError, 'valid date of birth'):
+                clean_profile({'dob': value}, manual)
+        eligibility = SimpleNamespace(date_of_birth='1995-04-03', phone_number='')
+        self.assertNotIn('date_of_birth', clean_profile({'dob': '1995-04-03'}, eligibility))
+        with self.assertRaisesMessage(ValueError, 'already recorded'):
+            clean_profile({'dob': '1991-06-12'}, eligibility)
+
     def test_returns_the_record_fields_the_step_shows_read_only(self):
         learner = SimpleNamespace(
             username="Test Middle Learner", date_of_birth="1991-06-12", current_postcode="BR8 7EU",
@@ -320,6 +435,11 @@ class IlrDocumentTests(SimpleTestCase):
 class NextOfKinColumnTests(SimpleTestCase):
     """The Extended ILR next of kin's own address lands in its own columns."""
 
+    def setUp(self):
+        plr = patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []})
+        plr.start()
+        self.addCleanup(plr.stop)
+
     def test_an_address_of_their_own_is_stored_in_columns(self):
         state = extended_ilr._next_of_kin_state({"nextOfKin": {
             "sameAddressAsLearner": False, "postcode": " CT1 1AA ", "address": "1 High Street",
@@ -346,7 +466,7 @@ class NextOfKinColumnTests(SimpleTestCase):
                 patch.dict(extended_ilr.KINDS, {"apprenticeship": learner_model}), \
                 patch.object(extended_ilr.transaction, "atomic", lambda **_: nullcontext()), \
                 patch.object(extended_ilr.ExtendedIlr.objects, "update_or_create", return_value=(MagicMock(), True)) as upsert, \
-                patch.object(extended_ilr, "_payload", return_value={"ok": True}):
+                patch.object(extended_ilr, "_payload", return_value={"meta": {}, "ok": True}):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
 
         self.assertEqual(response.status_code, 200, response.content)

@@ -109,6 +109,9 @@ def choices(kind, learner_id, data=None, actor='learner'):
             proposal['selections'] = [s for s in proposal.get('selections', []) if s.get('moduleId') in allowed]
         draft.wizard_draft = {**old_draft, 'skillsRadar': radar, 'programmeModules': choice,
                              'yourModulesProposal': proposal, 'programmeChangeRevision': row.revision}
+        if isinstance(draft.wizard_draft.get('completedContentSteps'), dict):
+            draft.wizard_draft['completedContentSteps'] = {key: value for key, value in draft.wizard_draft['completedContentSteps'].items()
+                                                          if key not in {'skills-radar', 'your-modules'}}
         draft.wizard_draft.pop('programmeModulesCompletion', None)
         draft.save(using=using)
         WizardKsbAssessment.objects.using(using).filter(**_scope(row)).exclude(ksb_id__in=keep).update(

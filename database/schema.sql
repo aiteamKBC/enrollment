@@ -1980,7 +1980,6 @@ CREATE TABLE enrolment."Organisations" (
     "Reference_number" text,
     "Levy_status" text,
     "Approx_no_of_employees" integer,
-    "Logo_url" text,
     "Created_at" timestamp with time zone DEFAULT now() NOT NULL,
     "Updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

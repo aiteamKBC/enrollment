@@ -18,7 +18,10 @@ vi.mock('@/api/staffUsers', () => ({
 vi.mock('@/api/employers', () => ({
   createEmployer: mocks.createEmployer,
   createOrganisation: mocks.createOrganisation,
-  fetchEmployerOptions: async () => ({ type: ['Employer', 'Training Provider'], status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'] }),
+  fetchEmployerOptions: async () => ({
+    type: ['Employer', 'Training Provider', 'Our Organisation'], category: ['Marketing', 'Project Management'],
+    status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'],
+  }),
   listEmployers: async () => ({ results: [] }),
   listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
 }));
@@ -37,17 +40,50 @@ it('offers Type directly after the organisation name and saves the selected type
 
   const name = screen.getByRole<HTMLInputElement>('textbox', { name: /^Name/ });
   const type = screen.getByRole('combobox', { name: /^Type/ });
+  const categoryTrigger = screen.getByText('--Select--', { selector: 'summary span' });
+  const categoryDropdown = categoryTrigger.closest('details');
+  expect(categoryDropdown).not.toHaveAttribute('open');
   const controls = Array.from(name.form?.elements ?? []);
   expect(controls[controls.indexOf(name) + 1]).toBe(type);
+  const employerIdentifier = screen.getByRole('textbox', { name: /^EDRS\/ERN number/ });
+  const reference = screen.getByRole('textbox', { name: /^Reference number/ });
+  expect(controls[controls.indexOf(employerIdentifier) + 1]).toBe(reference);
   await within(type).findByRole('option', { name: 'Training Provider' });
-  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Employer', 'Training Provider']);
-  expect(type).toHaveValue('Employer');
+  expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['--Select--', 'Employer', 'Training Provider', 'Our Organisation']);
+  fireEvent.click(categoryTrigger);
+  expect(categoryDropdown).toHaveAttribute('open');
+  const category = screen.getByRole('group', { name: /^Category/ });
+  const marketing = await within(category).findByRole('checkbox', { name: 'Marketing' });
+  const projectManagement = within(category).getByRole('checkbox', { name: 'Project Management' });
+  expect(Array.from(name.form?.elements ?? [])[controls.indexOf(type) + 1]).toBe(marketing);
+  expect(within(category).getAllByRole('checkbox')).toHaveLength(2);
+  expect(marketing).not.toBeChecked();
+  expect(projectManagement).not.toBeChecked();
+  expect(type).toBeRequired();
+  for (const select of screen.getAllByRole<HTMLSelectElement>('combobox')) {
+    expect(select).toHaveValue('');
+    expect(select.selectedOptions[0]).toHaveTextContent('--Select--');
+  }
 
   fireEvent.change(name, { target: { value: 'Example Training' } });
   fireEvent.change(type, { target: { value: 'Training Provider' } });
+  const projectManagementRow = within(category).getByText('Project Management', { selector: 'label' });
+  fireEvent.pointerDown(projectManagementRow);
+  fireEvent.blur(categoryTrigger.closest('summary')!, { relatedTarget: null });
+  fireEvent.click(projectManagementRow);
+  expect(projectManagement).toBeChecked();
+  expect(categoryDropdown).toHaveAttribute('open');
+  fireEvent.click(within(category).getByText('Marketing', { selector: 'label' }));
+  expect(marketing).toBeChecked();
+  expect(categoryDropdown).toHaveAttribute('open');
+  expect(categoryTrigger).toHaveTextContent('Marketing, Project Management');
+  fireEvent.pointerDown(reference);
+  expect(categoryDropdown).not.toHaveAttribute('open');
+  fireEvent.change(reference, { target: { value: 'ORG-001' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Job title/ }), { target: { value: 'Director' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(mocks.createOrganisation).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'Example Training', type: 'Training Provider' }),
+    expect.objectContaining({ name: 'Example Training', type: 'Training Provider', categories: ['Marketing', 'Project Management'], referenceNumber: 'ORG-001', contactRole: 'Director' }),
   ));
   expect(onSaved).toHaveBeenCalledOnce();
 });

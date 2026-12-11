@@ -53,6 +53,7 @@ import {
   FileSignature,
   FileText,
   Flag,
+  Funnel,
   Folder,
   FolderArchive,
   FolderOpen,
@@ -248,7 +249,7 @@ function resolveIcon(name: string): LucideIcon {
   if (/check-double/.test(key)) return CheckCheck;
   if (/check/.test(key)) return Check;
   if (/search|find/.test(key)) return Search;
-  if (/filter/.test(key)) return Settings2;
+  if (/filter/.test(key)) return Funnel;
   if (/refresh|restart|reset/.test(key)) return RefreshCw;
   if (/history|audit/.test(key)) return History;
   if (/more|ellipsis/.test(key)) return MoreHorizontal;

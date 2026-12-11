@@ -26,7 +26,6 @@
   line-height: 1.5;
 }
 
-.enrolment-admin-shell:has(.eligibility-builder-page) .up-navigation > ul a { min-height: 40px; font-size: 14px; }
 .eligibility-builder-page .eb-page-heading { margin: 0 14px 12px; }
 .eligibility-builder-page .eb-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #563878; margin-bottom: 8px; }
 .eligibility-builder-page .eb-breadcrumb a { display: inline-flex; align-items: center; gap: 5px; }

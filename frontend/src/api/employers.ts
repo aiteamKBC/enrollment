@@ -10,9 +10,16 @@
 // ============================================================================
 
 import type { InvitationOutcome } from '@/pages/users/types';
+import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import { clearCachedResourcesContaining, createCachedResource } from './cachedRequest';
+import { refreshOrganisationBranding } from './organisationBranding';
 
 const ORGS = '/learner_api/organisations';
 const EMPLOYERS = '/learner_api/employers';
+
+function organisationPath(id: string) {
+  return `${ORGS}/${encodeURIComponent(id)}/`;
+}
 
 export interface OrganisationRow {
   id: string;
@@ -21,6 +28,8 @@ export interface OrganisationRow {
   name: string;
   type: string;
   category: string;
+  categories: string[];
+  ukprn: string;
   edrsErnNumber: string;
   apprenticeshipAgreementId: string;
   postCode: string;
@@ -37,7 +46,7 @@ export interface OrganisationRow {
   referenceNumber: string;
   levyStatus: string;
   approxNoOfEmployees: number | null;
-  logoUrl: string;
+  logoImageUrl: string;
 }
 
 export interface EmployerRow {
@@ -65,10 +74,11 @@ export interface EmployerRow {
 export interface EmployerOptions {
   status: string[];
   type: string[];
+  category: string[];
   levyStatus: string[];
 }
 
-export type OrganisationInput = Partial<Omit<OrganisationRow, 'id'>>;
+export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & { logoUpload?: string | null };
 export type EmployerInput = Partial<
   Omit<EmployerRow, 'id' | 'name' | 'employerGroupNames' | 'invitation'>
 >;
@@ -118,6 +128,7 @@ interface OrganisationFilters {
   postcode?: string;
   cityTown?: string;
   status?: string;
+  categories?: string[];
   contactName?: string;
   contactEmail?: string;
   includeMerged?: boolean;
@@ -130,6 +141,7 @@ function organisationQuery(opts: OrganisationFilters) {
   if (opts.postcode) qs.set('postcode', opts.postcode);
   if (opts.cityTown) qs.set('cityTown', opts.cityTown);
   if (opts.status) qs.set('status', opts.status);
+  for (const category of opts.categories ?? []) qs.append('category', category);
   if (opts.contactName) qs.set('contactName', opts.contactName);
   if (opts.contactEmail) qs.set('contactEmail', opts.contactEmail);
   if (opts.includeMerged) qs.set('includeMerged', '1');
@@ -137,9 +149,10 @@ function organisationQuery(opts: OrganisationFilters) {
 }
 
 /** Omit page to return all rows, as used by the form pickers. */
-export function listOrganisations(opts: OrganisationFilters & { page?: number } = {}): Promise<OrganisationPage> {
+export function listOrganisations(opts: OrganisationFilters & { page?: number; pageSize?: number } = {}): Promise<OrganisationPage> {
   const qs = organisationQuery(opts);
   if (opts.page) qs.set('page', String(opts.page));
+  if (opts.page && opts.pageSize) qs.set('pageSize', String(opts.pageSize));
   const suffix = qs.toString() ? `?${qs}` : '';
   return request<OrganisationPage>(`${ORGS}/${suffix}`);
 }
@@ -150,12 +163,18 @@ export async function exportOrganisations(filters: OrganisationFilters): Promise
   return response.blob();
 }
 
-export function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
-  return request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
+  const row = await request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
+  if (row.type === 'Our Organisation') refreshOrganisationBranding();
+  return row;
 }
 
-export function updateOrganisation(id: string, patch: OrganisationInput): Promise<OrganisationRow> {
-  return request<OrganisationRow>(`${ORGS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+export async function updateOrganisation(id: string, patch: OrganisationInput): Promise<OrganisationRow> {
+  const url = organisationPath(id);
+  const row = await request<OrganisationRow>(url, { method: 'PATCH', body: JSON.stringify(patch) });
+  clearCachedResourcesContaining(url);
+  if ('type' in patch || row.type === 'Our Organisation') refreshOrganisationBranding();
+  return row;
 }
 
 export interface OrganisationContactRow {
@@ -165,21 +184,67 @@ export interface OrganisationContactRow {
   phone: string | null;
   type: 'EMPLOYER_REPRESENTATIVE' | 'LINE_MANAGER' | 'BOTH';
   organisationId: string;
+  role: string | null;
+  isPrimary: boolean;
+}
+
+export interface OrganisationProfileSummary {
+  organisation: OrganisationRow;
+  canDelete: boolean;
+}
+
+export interface OrganisationLearnersPage {
+  results: {
+    id: string;
+    name: string;
+    source: 'apprenticeship' | 'commercial';
+    programme: string;
+    status: string;
+    representativeName: string;
+    lineManagerName: string;
+  }[];
+  count: number;
+  page: number;
+  pageSize: number;
+}
+
+export const organisationSummaryUrl = (id: string) => `${organisationPath(id)}profile/?summary=1`;
+export const organisationContactsUrl = (id: string) => `${organisationPath(id)}contacts/`;
+export const organisationLearnersUrl = (id: string, page: number) => `${organisationPath(id)}learners/?page=${page}`;
+
+export const organisationSummaryResource = createCachedResource('organisation-profile-summary',
+  (url) => request<OrganisationProfileSummary>(url));
+export const organisationContactsResource = createCachedResource('organisation-profile-contacts',
+  (url) => request<{ results: OrganisationContactRow[] }>(url));
+export const organisationLearnersResource = createCachedResource('organisation-profile-learners',
+  (url) => request<OrganisationLearnersPage>(url));
+
+export async function deleteOrganisation(id: string): Promise<void> {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  const url = organisationPath(id);
+  await requestResponse(`${url}delete/`, {
+    method: 'DELETE',
+    headers: { 'X-CSRFToken': csrfToken },
+  });
+  clearCachedResourcesContaining(url);
+  refreshOrganisationBranding();
 }
 
 export function listOrganisationContacts(organisationId: string) {
-  return request<{ results: OrganisationContactRow[] }>(`${ORGS}/${encodeURIComponent(organisationId)}/contacts/`);
+  return request<{ results: OrganisationContactRow[] }>(organisationContactsUrl(organisationId));
 }
 
-export function createOrganisationContact(organisationId: string, input: {
+export async function createOrganisationContact(organisationId: string, input: {
   name: string;
   email: string;
   phone: string;
   type: 'EMPLOYER_REPRESENTATIVE' | 'LINE_MANAGER';
 }) {
-  return request<OrganisationContactRow>(`${ORGS}/${encodeURIComponent(organisationId)}/contacts/`, {
+  const contact = await request<OrganisationContactRow>(organisationContactsUrl(organisationId), {
     method: 'POST', body: JSON.stringify(input),
   });
+  clearCachedResourcesContaining(organisationPath(organisationId));
+  return contact;
 }
 
 /** List employers, optionally filtered to the people at one organisation. */
@@ -191,12 +256,16 @@ export function listEmployers(opts: { search?: string; organisation?: string } =
   return request<{ count: number; results: EmployerRow[] }>(`${EMPLOYERS}/${suffix}`);
 }
 
-export function createEmployer(input: EmployerInput): Promise<EmployerRow> {
-  return request<EmployerRow>(`${EMPLOYERS}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createEmployer(input: EmployerInput): Promise<EmployerRow> {
+  const row = await request<EmployerRow>(`${EMPLOYERS}/`, { method: 'POST', body: JSON.stringify(input) });
+  row.employerGroupIds.forEach((organisationId) => clearCachedResourcesContaining(organisationPath(organisationId)));
+  return row;
 }
 
-export function updateEmployer(id: string, patch: EmployerInput): Promise<EmployerRow> {
-  return request<EmployerRow>(`${EMPLOYERS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+export async function updateEmployer(id: string, patch: EmployerInput): Promise<EmployerRow> {
+  const row = await request<EmployerRow>(`${EMPLOYERS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  row.employerGroupIds.forEach((organisationId) => clearCachedResourcesContaining(organisationPath(organisationId)));
+  return row;
 }
 
 export function fetchEmployerOptions(): Promise<EmployerOptions> {

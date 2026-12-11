@@ -13,9 +13,11 @@ import logging
 import re
 
 from django.db import DatabaseError
+from django.urls import reverse
 
 from .student_activity_access import student_activity_available
 from .aptem_status import programme_status
+from .organisation_logo import normalize_organisation_logo
 from .constants import (
     ACCESS_CHOICES,
     ACCESS_SUPER_ADMIN,
@@ -28,7 +30,11 @@ from .constants import (
     ATTENDANCE_TYPE_CHOICES,
     ORGANISATION_STATUS_CHOICES,
     ORGANISATION_TYPE_CHOICES,
+    ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO,
+    ORGANISATION_CATEGORY_CHOICES,
+    DEFAULT_ORGANISATION_EDRS_ERN,
     LEVY_STATUS_CHOICES,
+    organisation_categories,
     organisation_levy_status,
 )
 
@@ -1334,7 +1340,7 @@ ORGANISATION_WRITABLE_FIELDS = {
     "status": "status",
     "name": "name",
     "type": "organisation_type",
-    "category": "category",
+    "ukprn": "ukprn",
     "edrsErnNumber": "edrs_ern_number",
     "apprenticeshipAgreementId": "apprenticeship_agreement_id",
     "postCode": "post_code",
@@ -1346,7 +1352,6 @@ ORGANISATION_WRITABLE_FIELDS = {
     "website": "website",
     "referenceNumber": "reference_number",
     "levyStatus": "levy_status",
-    "logoUrl": "logo_url",
 }
 
 EMPLOYER_WRITABLE_FIELDS = {
@@ -1372,6 +1377,11 @@ def write_organisation_contact_fields(payload):
 
 def to_organisation_row(o, contact=None):
     """An organisation, shaped for the list table and the Employer Group picker."""
+    has_logo = bool(vars(o).get("logo", getattr(o, "has_logo", False)))
+    logo_image_url = ""
+    if has_logo and o.organisation_type in ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO:
+        logo_image_url = reverse("organisation-logo", kwargs={"pk": o.pk})
+    categories = organisation_categories(o.category)
     return {
         "id": str(o.id),
         "mergedIntoOrganisationId": str(o.merged_into_organisation_id) if o.merged_into_organisation_id else None,
@@ -1380,7 +1390,9 @@ def to_organisation_row(o, contact=None):
         "status": _s(o.status),
         "name": _s(o.name),
         "type": o.organisation_type,
-        "category": _s(o.category),
+        "category": ", ".join(categories),
+        "categories": categories,
+        "ukprn": _s(o.ukprn),
         "edrsErnNumber": _s(o.edrs_ern_number),
         "apprenticeshipAgreementId": _s(o.apprenticeship_agreement_id),
         "postCode": _s(o.post_code),
@@ -1394,7 +1406,7 @@ def to_organisation_row(o, contact=None):
         "referenceNumber": _s(o.reference_number),
         "levyStatus": organisation_levy_status(o.levy_status),
         "approxNoOfEmployees": o.approx_no_of_employees,
-        "logoUrl": _s(o.logo_url),
+        "logoImageUrl": logo_image_url,
     }
 
 
@@ -1419,10 +1431,35 @@ def write_organisation_fields(payload, *, require_create=False):
         if key in payload:
             val = payload[key]
             fields[attr] = None if val is None else str(val).strip()
+    if "categories" in payload or "category" in payload:
+        if "categories" in payload:
+            selected_categories = payload["categories"]
+            if not isinstance(selected_categories, list):
+                raise ValidationError("Categories must be a list.")
+        else:
+            legacy_category = payload["category"]
+            if legacy_category is not None and not isinstance(legacy_category, str):
+                raise ValidationError("Category must be text.")
+            selected_categories = organisation_categories(legacy_category)
+        if any(choice not in ORGANISATION_CATEGORY_CHOICES for choice in selected_categories):
+            raise ValidationError("Select from the available organisation categories.")
+        fields["category"] = [choice for choice in ORGANISATION_CATEGORY_CHOICES if choice in selected_categories]
+    if "ukprn" in fields:
+        ukprn = fields["ukprn"]
+        if ukprn and not re.fullmatch(r"[0-9]{1,8}", ukprn):
+            raise ValidationError("UKPRN must contain no more than 8 digits.")
+        fields["ukprn"] = ukprn or None
+    if "logoUpload" in payload:
+        try:
+            fields["logo"] = None if payload["logoUpload"] is None else normalize_organisation_logo(payload["logoUpload"])
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
     if "edrsErnNumber" in payload:
         employer_identifier = _s(payload.get("edrsErnNumber"))
         if employer_identifier and not re.fullmatch(r"[0-9]{9}", employer_identifier):
             raise ValidationError("EDRS/ERN number must contain exactly 9 digits.")
+    if require_create and not fields.get("edrs_ern_number"):
+        fields["edrs_ern_number"] = DEFAULT_ORGANISATION_EDRS_ERN
     if "apprenticeshipAgreementId" in payload:
         agreement = _s(payload.get("apprenticeshipAgreementId"))
         if agreement and not re.fullmatch(r"[A-Za-z0-9]{1,7}", agreement):

@@ -39,3 +39,4 @@ class OrganisationMatchingTests(SimpleTestCase):
             model.objects.create.return_value = SimpleNamespace(pk=9)
             matching.resolve_application_organisation(ROW)
             self.assertEqual(model.objects.create.call_args.kwargs["potential_match_ids"], [])
+            self.assertEqual(model.objects.create.call_args.kwargs["edrs_ern_number"], "999999999")
