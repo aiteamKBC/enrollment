@@ -7,7 +7,7 @@ DEBUG = True
 ALLOWED_HOSTS = ['testserver', 'localhost', '127.0.0.1']
 INSTALLED_APPS = [
     'django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
-    'django.contrib.messages', 'django.contrib.staticfiles',
+    'django.contrib.messages', 'django.contrib.staticfiles', 'django.contrib.postgres',
     'login', 'learner_api', 'enrolment_api', 'coach_api', 'curriculum_api',
     'audit_api', 'manual_audit_api', 'engagement_api', 'quiz_api', 'chat',
     'read_models', 'old_otjh', 'system_audit', 'progress_reviews_api', 'knowledge_base', 'mobile_comms',

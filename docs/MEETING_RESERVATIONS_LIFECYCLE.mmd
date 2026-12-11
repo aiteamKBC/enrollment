@@ -1,0 +1,20 @@
+stateDiagram-v2
+    [*] --> Draft: Existing or incomplete choices; no countdown
+    Draft --> TemporarilyReserved: Complete validated MCM + PR save commits
+    TemporarilyReserved --> TemporarilyReserved: Duplicate save returns same ID and expiry
+    TemporarilyReserved --> TemporarilyReserved: Only one required signature
+    TemporarilyReserved --> ConfirmedInternally: Exact-plan Learner + Manager signatures before expiry
+    TemporarilyReserved --> Expired: Server now >= created_at + 48 hours
+    Expired --> NewTemporaryVersion: Complete in-popup rebooking commits
+    NewTemporaryVersion --> ConfirmedInternally: Fresh exact-plan required signatures before new expiry
+    NewTemporaryVersion --> Expired: New 48-hour period elapsed
+    ConfirmedInternally --> ConfirmedInternally: Provider pending; slots remain internally protected
+    note right of Expired
+        Slots released by timestamp.
+        Historical rows and old signatures retained.
+        Late signatures cannot resurrect this version.
+    end note
+    note right of ConfirmedInternally
+        Internal confirmation is not an Outlook booking.
+        Training Plan fully_signed still needs all three parties.
+    end note

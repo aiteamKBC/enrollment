@@ -5,6 +5,7 @@ from decimal import Decimal
 from functools import partial, wraps
 
 from django.db import DatabaseError, IntegrityError, transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -31,6 +32,7 @@ from programme_suitability.catalog_services import staff_members, write_module_c
 from programme_suitability import catalog_sync
 from programme_suitability.catalog_models import CatalogLmsSyncRun
 from programme_suitability.permissions import is_staff
+from programme_suitability import staff_assignments
 from enrollment_service.lms_readonly import LmsReadUnavailable
 
 
@@ -116,6 +118,48 @@ def require_allocation_admin(request):
     if not (account and account.is_active and account.role == 'admin'
             or account is None and user and user.is_authenticated and user.is_superuser):
         raise CatalogError('Administrator access is required for learner allocation.', 403)
+
+
+@catalog_access
+@require_http_methods(['GET'])
+def assignment_staff_options(request):
+    kind=request.GET.get('kind','coach')
+    if kind not in ('coach','tutor'):
+        raise ValidationError({'kind':'Choose coach or tutor.'})
+    return JsonResponse({'staff':staff_assignments.directory(kind)})
+
+
+@catalog_access
+@require_http_methods(['GET','PATCH'])
+def staff_assignment(request, programme_id, resource, record_id):
+    if resource not in ('groups','deliveries'):
+        raise CatalogError('Assignment not found.',404)
+    if not staff_assignments.ready():
+        raise CatalogError('Local staff assignment setup is awaiting migration approval.',503,code='staff_assignment_setup_required')
+    if resource=='groups':
+        query=CatalogGroup.objects.filter(pk=record_id,cohort__programme_id=programme_id)
+    else:
+        query=CatalogDelivery.objects.filter(pk=record_id,group__cohort__programme_id=programme_id)
+    record=query.first()
+    if not record:
+        raise CatalogError('Assignment not found.',404)
+    programme=record.cohort.programme if resource=='groups' else record.group.cohort.programme
+    if resource=='deliveries' and programme.code not in ('PROG-PCP-L6','PROG-APM-L4','PROG-20260907141619067932') and programme.external_id not in ('PROG-PCP-L6','PROG-APM-L4','PROG-20260907141619067932'):
+        raise CatalogError('Local Tutor assignment is available for PCP and APM deliveries only.',400)
+    if request.method=='GET':
+        return JsonResponse(staff_assignments.describe(record))
+    account=getattr(request,'login_account',None)
+    user=getattr(request,'user',None)
+    if not (account and account.is_active and account.role=='admin' or account is None and user and user.is_authenticated and user.is_superuser):
+        raise CatalogError('Administrator access is required to change staff assignments.',403)
+    data=body(request)
+    if set(data)!={'staff_id','revision'}:
+        raise ValidationError({'assignment':'Provide only staff_id and the saved assignment revision.'})
+    actor=f'account:{account.pk}' if account else f'django-admin:{user.pk}'
+    try:
+        return JsonResponse(staff_assignments.assign(query,data['staff_id'],data['revision'],actor))
+    except DjangoValidationError as exc:
+        raise ValidationError(getattr(exc,'message_dict',None) or exc.messages) from exc
 
 
 @catalog_access
@@ -333,9 +377,14 @@ def save_lms_module_counts(request, module):
 
 def records(programme, resource):
     if resource == 'groups':
-        return CatalogGroup.objects.filter(cohort__programme=programme).select_related('cohort')
+        # Catalogue serializers do not consume local staff administration data.
+        # Keep their SELECT independent of assignment setup/service availability.
+        return CatalogGroup.objects.filter(cohort__programme=programme).select_related('cohort').defer(
+            'local_skills_coach','staff_assignment_revision','staff_assignment_history')
     if resource == 'deliveries':
-        return CatalogDelivery.objects.filter(group__cohort__programme=programme).select_related('group__cohort', 'module_revision')
+        return CatalogDelivery.objects.filter(group__cohort__programme=programme).select_related('group__cohort', 'module_revision').defer(
+            'local_tutor','staff_assignment_revision','staff_assignment_history',
+            'group__local_skills_coach','group__staff_assignment_revision','group__staff_assignment_history')
     if resource == 'modules':
         return programme.curriculum_modules.prefetch_related(
             'ksbs', 'weekly_topics',

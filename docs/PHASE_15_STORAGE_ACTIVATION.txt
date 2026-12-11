@@ -1,0 +1,172 @@
+Phase 15 - DATABASE STORAGE ACTIVATION ONLY
+Completed: 11 December 2026, Europe/London
+
+RESULT
+Applied personal_calendar.0007_outlook_hold_lifecycle only.
+Recorded at 2026-12-11 11:55:58.29584+00.
+Committed at 2026-12-11T11:55:59.603257+00:00.
+Production DDL transaction duration: 4.264 seconds.
+No reservation enforcement, Outlook writes or scheduler activation.
+
+VERIFIED TARGET
+Neon project: frosty-hall-78301843
+Branch: production / br-wild-rain-aqcd99bk
+Database: neondb
+Direct endpoint: ep-delicate-lab-aqejxa89.c-8.us-east-1.aws.neon.tech
+Branch/endpoint association was checked through Neon immediately before applying.
+Migration SHA-256: 2c30c33c535e0f28c362b2b5135edf1880cb5412da6fd234d3da9c5ba9da5254
+Dependency: personal_calendar.0006_reservation_query_indexes, already applied.
+Django's reviewed plan contained only 0007: no unrelated prerequisite migrations.
+The same exact SQL allowlist was tested locally and enforced during activation.
+
+APPROVED DATABASE CHANGE
+Existing table: curriculum.personal_calendar_meeting_reservations
+New fields:
+  hold_operations: JSONB, NOT NULL, application default []
+  hold_state: varchar(24), NOT NULL, application default not_requested
+  hold_next_attempt_at: timestamptz, nullable
+  hold_lease_id: UUID, nullable
+  hold_lease_until: timestamptz, nullable
+New partial indexes: pc_hold_due, pc_hold_lease; both ready and valid.
+New CHECK constraints: pc_hold_state, pc_hold_claim; both validated.
+PostgreSQL 18 also creates the two field-level NOT NULL constraints required by
+AddField. No existing constraint or index was removed or replaced.
+Django's temporary defaults used while adding columns were dropped as prepared;
+application defaults remain in the models. No data migration or backfill ran.
+
+PRESERVATION VERIFICATION
+Existing tables verified: 148.
+All 38 public tables retained schema/OID/owner/ACL,
+including the original list of 28 Enrolment application tables.
+All existing columns, defaults, constraints and indexes remained unchanged.
+All existing table row counts and full-row fingerprints remained unchanged,
+excluding only the single approved new django_migrations recorder entry.
+Existing recorder entries were compared separately and remained unchanged.
+
+Rows before and after:
+  Enrolment learners: 700
+  Monthly Coaching Meetings: 13
+  Progress Reviews: 6
+  Existing Training Plan documents: 8
+  Saved learning calendars: 1
+  Calendar revisions/preferences history: 6
+  Reservations: 0
+  Live hold operations, worker claims and new countdowns: 0
+All three meeting tables have valid learner FKs and zero orphan learner references.
+The existing three-table architecture remains exclusively:
+  curriculum.personal_calendar_monthly_coaching_meetings
+  curriculum.personal_calendar_progress_reviews
+  curriculum.personal_calendar_meeting_reservations
+No duplicate meeting tables exist in public or enrolment. No table relocation,
+new production tables, schema search_path change, permission changes or
+academic/staff reassignment occurred.
+
+RECOVERY AND CURRENT-DATA REHEARSAL
+Full custom-format recovery archive:
+  private\phase15-storage-activation-20261211\pre-0007-full.dump
+Bytes: 88,833,749
+SHA-256: dd8e0feedd4da03851b46f4c76402261e5049d8a10e8fa124819504b6343588f
+Archive header creation time: 2026-12-11 11:35:02 UTC.
+Current production comparison snapshot: 2026-12-11 11:44:05.320076+00:00.
+The full archive was restored into an existing local PostgreSQL cluster, database
+phase15_restore_20261211114555 on 127.0.0.1:55439. Every one of the 148 restored table data
+fingerprints matched the current production comparison snapshot. All logical
+schema definitions were checked as well. No extra cloud branch/service was added.
+
+The original read-only exporting session hit an idle-in-transaction timeout after
+pg_dump had imported its snapshot. The archive completed successfully. It was
+not trusted on that basis alone: its complete restore, FK/schema validation and
+comparison against current production all passed before production activation.
+
+Local PostgreSQL does not support source column option pg_attver. Exactly
+564 standalone pg_attver storage-option setters were excluded from LOCAL DDL
+only. The original archive is unchanged. All columns, data, business constraints,
+indexes and FK definitions were retained. Equivalent placement of varchar-to-text
+array casts was normalized for comparison only; business predicates/literals,
+constraint names, validation flags and uniqueness still had to match exactly.
+
+0007 was then executed on that restored database. Existing data and table OIDs
+remained unchanged; a rollback/reapply was also exercised only on the isolated
+empty reservation table while refining verification checks.
+Isolated migration/verification transaction: 0.554 seconds.
+
+Durability probe, isolated only:
+- Committed synthetic per-version hold identities, retried cleanup state and a
+  worker lease, closed/reopened the connection, and checked exact persistence.
+- Appended a historical hold identity without replacing the prior event ID.
+- Verified rejection by pc_hold_state and pc_hold_claim for isolated invalid data.
+- Removed the synthetic probe and verified original restored data again.
+- With 10,001 isolated rows, the actual due/cleanup/abandoned-lease query returned
+  one due row using pc_hold_due, pc_hold_lease.
+  Synthetic history rows were rolled back. No Graph operations were executed.
+The actual production reservation table is empty; EXPLAIN may appropriately use
+an empty-table sequential scan. No production planner setting was forced.
+
+CALENDAR AND TRAINING PLAN COMPATIBILITY
+All 1 existing saved calendar(s) were built from actual restored learner data
+before and after 0007 at a fixed comparison time; outputs matched exactly.
+The same read-only builds were then run against actual production AFTER activation:
+1 calendar(s), ready status, identical calendar and Training Plan content hashes.
+No document was issued, signed, replaced or saved. Enrolment connections were
+explicitly read-only. Any required LMS references used the existing read-only
+reader role with default_transaction_read_only forced on; Graph requests: 0.
+
+REGRESSIONS AND VISIBLE INDEPENDENT ISSUES
+Fresh lifecycle suite: 25 passed (isolated PostgreSQL and mocked Graph writes).
+Fresh document/signature/revision suite: 82 passed.
+Independent frontend document suite: 9 passed, 1 failed, retained unchanged.
+  createDocument.test.tsx expects:
+    Reason for creating document (required)
+  LearnerRevisionEditor.tsx renders:
+    Reason for creating document (optional)
+Both files already contain this mismatch in HEAD. No academic requirement or
+application/test logic was changed to bypass it.
+
+Additional existing runtime warning, also retained:
+The Organisation ORM expects enrolment.Organisations.Logo_url, absent from the
+actual schema. The existing employer-address reader logs the lookup error and
+uses the learner's recorded employer_address fallback. This was observed before
+and after the isolated migration and in the production read-only check. Output
+hashes still matched. No Organisation fields, models, data or academic logic were
+changed. A correction to that separate mismatch needs its own reviewed scope.
+
+FEATURE GATES AND REMAINING PREREQUISITES
+Verified normal service settings and the activation process:
+  PERSONAL_CALENDAR_RESERVATIONS_ENABLED = False
+  PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED = False
+  PERSONAL_CALENDAR_OUTLOOK_WRITES_ENABLED = False
+Database activation creates no flags, jobs, retrospective reservations or events.
+No production scheduler was installed or activated; no reservations/countdowns,
+Outlook holds, invitations, Teams meetings, emails, webhooks or subscriptions
+were created. No calendar polling or Manager availability was implemented.
+No live migrations other than 0007 were applied. No commit or push.
+LMS data, schemas, permissions and branches were not modified.
+
+Remaining independent approvals/checks before enabling real reservations:
+- Review/deploy the matching application version; verify deployed runtime gates.
+- Verify production host scheduling/supervision and approve the final interval.
+- Explicitly approve controlled Graph write tests in a disposable mailbox,
+  including actual application permissions, immutable IDs, transaction identity
+  recovery and conditional-delete behaviour.
+- Approve reservation enforcement, temporary Outlook holds and writes separately.
+- Resolve/review the independent document issues in their own scope. Manager
+  availability remains deferred.
+
+RECOVERY PLAN (NOT EXECUTED)
+Keep all gates disabled. The preferred application rollback keeps this additive
+schema and operation ledger installed. A schema rollback to 0006 requires fresh
+verification, a recovery point and separate approval. Never reverse/drop the new
+fields after real hold identities or cleanup state exist without reconciling and
+preserving them. The verified full archive can be restored to a separate target
+for comparison and narrowly approved recovery; do not blindly replace production
+and lose newer unrelated writes. No automatic live reversal or restore was run.
+
+EVIDENCE
+private/phase15-storage-activation-20261211/inspection.json
+private/phase15-storage-activation-20261211/baseline.json
+private/phase15-storage-activation-20261211/restored.json
+private/phase15-storage-activation-20261211/rehearsal.json
+private/phase15-storage-activation-20261211/proposed-sql.json
+private/phase15-storage-activation-20261211/committed.json
+private/phase15-storage-activation-20261211/activation.json
+private/phase15-storage-activation-20261211/production-compatibility.json

@@ -78,9 +78,9 @@ def _screen_module(module, levels, rule):
     return 'unavailable' if incomplete else 'none'
 
 
-def context(kind, learner_id, data, *, radar_draft=None):
+def context(kind, learner_id, data, *, radar_draft=None, assessment=None):
     """Return the same screening rule and stable module identities used by Skills Radar."""
-    impact = learner_module_impact(kind, learner_id)
+    impact = learner_module_impact(kind, learner_id, assessment=assessment) if assessment is not None else learner_module_impact(kind, learner_id)
     rule = read_setting()
     levels = impact.get('savedLevels')
     if radar_draft is not None:

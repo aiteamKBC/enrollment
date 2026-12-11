@@ -8,7 +8,7 @@ from .module_schedules import learner_module_schedule
 from .cohort_confirmation import cohort_module_confirmation
 from .your_modules import your_modules, cohort_curriculum_review
 from learner_api.module_activities import learner_module_activities_view
-from personal_calendar.views import learning_calendar, sync_teaching_sessions
+from personal_calendar.views import learning_calendar, sync_teaching_sessions, meeting_reservation, meeting_availability
 
 urlpatterns = [
     path('pathways/<uuid:programme_id>/draft/', pathway_views.pathway_draft, name='pcp-pathway-draft'),
@@ -17,6 +17,8 @@ urlpatterns = [
     path('<str:kind>/<int:learner_id>/programme-change/', programme_change, name='learner-programme-change'),
     path('<str:kind>/<int:learner_id>/programme-change/module-choices/', programme_change_modules, name='programme-change-module-choices'),
     path('<str:kind>/<int:learner_id>/personal-learning-calendar/', learning_calendar, name='personal-learning-calendar'),
+    path('<str:kind>/<int:learner_id>/meeting-reservation/', meeting_reservation, name='meeting-reservation'),
+    path('<str:kind>/<int:learner_id>/meeting-availability/', meeting_availability, name='meeting-availability'),
     path('calendar/programmes/<uuid:programme_id>/sync-sessions/', sync_teaching_sessions, name='personal-calendar-sync-sessions'),
     path('<str:kind>/<int:learner_id>/cohort-curriculum-review/', cohort_curriculum_review, name='cohort-curriculum-review'),
     path('<str:kind>/<int:learner_id>/your-modules/', your_modules, name='learner-your-modules'),

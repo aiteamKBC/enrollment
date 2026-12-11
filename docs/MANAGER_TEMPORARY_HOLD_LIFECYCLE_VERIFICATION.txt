@@ -1,0 +1,198 @@
+CRITICAL PHASE 16 VERIFICATION — TEMPORARY HOLDS UNTIL TRAINING PLAN SIGNATURES
+Date: 11 December 2026 (Europe/London)
+
+Result
+======
+VERIFIED: Manager schedule approval and successful PR replacement do not finally
+confirm the reservation. The existing trusted Training Plan signature path remains
+the only internal confirmation trigger. No implementation correction was needed
+for this business requirement. Existing Phase 16/17 code was not rewritten.
+
+Added a dedicated ten-scenario regression suite:
+backend/personal_calendar/test_manager_temporary_lifecycle.py
+The suite uses actual isolated PostgreSQL records, the existing signing endpoint
+and synthetic Graph holds. It never connects to production or real calendars.
+
+Precise meaning of the states
+============================
+manager_review.confirmation = approval of the exact PR schedule by its Manager.
+The confirm API result state='confirmed' refers to that schedule approval, NOT
+the database reservation status. Successful replacement returns 'rescheduled'.
+
+hold_operations[*].stage='verified' = exact temporary hold identity and interval
+were verified. hold_state='ready' = current hold operations are ready. Neither
+means that the Training Plan is signed or that the reservation is final.
+
+MeetingReservation.status='temporarily_reserved' = still subject to the original
+48-hour signature deadline, including every replacement hold.
+
+MeetingReservation.status='confirmed_internally' = both required trusted signatures
+match the currently bound Training Plan/schedule and were completed before the
+original deadline, through the existing reservation signature workflow.
+
+The existing Phase 15 external-calendar semantics are unchanged: confirmation is
+internal and protects the busy Outlook holds against expiry cleanup. There is no
+separate final-event conversion/PATCH, invitation, attendee addition or Teams
+creation in this lifecycle. The external event may still have the temporary-hold
+subject/marker after internal confirmation. This report does NOT claim that an
+independent final Outlook booking/invitation integration has been implemented.
+No new finalisation mechanism was added to satisfy this verification.
+
+Code-level evidence
+===================
+1. backend/personal_calendar/manager_review.py:129, confirm()
+   Writes manager_review approval metadata only. It does not update status,
+   confirmed_at, occurrences, holds, signatures, Training Plan issuance or expiry.
+   Duplicate confirmation preserves existing evidence. No Graph request is made.
+
+2. backend/personal_calendar/manager_review.py:293, settle()
+   After all new hold operations are verified, revalidates authority, academic
+   context, version and original deadline; updates changed PR dates, preference
+   revision, calendar/reservation schedule version and Manager approval metadata.
+   Its reservation update_fields excludes status, confirmed_at, created_at and
+   expires_at. The existing reservation UUID remains; no fresh 48-hour row is
+   created. Changed occurrence UUIDs remain stable. Unaffected rows/holds remain.
+   Only replaced old holds are retired for safe identity-checked cleanup.
+
+3. backend/personal_calendar/graph_holds.py:21, request()
+   Replacement creates use the same temporary-hold payload as original holds:
+   temporary reservation subject, stable operation transactionId/marker, busy,
+   empty attendees, isOnlineMeeting=False. Verification is not event conversion.
+
+4. backend/personal_calendar/reservations.py:424, record_signature()
+   Called by learner_api/training_plan_document.py's existing authorised signing
+   transaction. Validates bound document identity, exact current schedule/hash,
+   trusted learner/Manager actor, signature content hash and signature timestamp.
+   Only when BOTH apprentice and employer evidence match the current document,
+   while still before expires_at, sets status='confirmed_internally' and
+   confirmed_at. Provider signature is not required for this reservation status.
+   One signature, Manager approval and hold verification do not satisfy it.
+
+5. backend/personal_calendar/manager_review.py:339-345, document preservation
+   Replacement records old document/version identifiers in history, detaches the
+   obsolete current binding and clears reservation signature_evidence. It does
+   not rewrite the actual old TrainingPlanDocument or copy its signatures.
+   A reviewed Admin reissue and fresh required signatures remain necessary.
+
+6. backend/personal_calendar/reservations.py:40, effective()
+   At now >= expires_at an unsigned temporary reservation is effectively expired
+   even before materialisation by the existing expiry command/read path.
+   progression_error() requires learner rebooking; late signatures are rejected.
+
+7. backend/personal_calendar/holds.py:45, pending_expiry()
+   Expired temporary reservations queue owned holds for safe cleanup. Already
+   confirmed_internally reservations are excluded. The same existing cleanup
+   command, lease and retry lifecycle covers promoted replacement holds.
+
+Deadline and external cleanup distinction
+=========================================
+Tests assert the original reservation UUID, created_at, expires_at and exactly
+48-hour difference remain unchanged after approval, staging, promotion and retry.
+Only genuine learner rebooking may create a new reservation period; Manager
+approval/rescheduling does not invoke that creation path.
+
+Outlook events have no automatic 48-hour TTL in this implementation. Effective
+internal expiry is immediate at the original deadline; actual removal of expired
+temporary holds depends on the existing expiry command/hold worker, network
+availability and safe retry processing. The tests invoke that actual command in
+the isolated environment, then process with the synthetic Graph client. They do
+not pretend that a ready hold is itself a due worker job or enable a live timer.
+Production scheduler/writes/reservations remain disabled as previously required.
+
+Ten mandatory scenarios — dedicated isolated test evidence
+=========================================================
+01 Original schedule confirmation:
+   Reservation stays temporarily_reserved; confirmed_at remains NULL. Zero Graph
+   requests; full occurrence/event snapshots and duplicate evidence unchanged.
+
+02 One PR changed:
+   Exactly one replacement, stable PR UUID, schedule version 2. New verified event
+   remains a temporary hold; reservation stays temporary. Other MCM/PR data and
+   holds unchanged. Pending response did not alter the original PR schedule.
+
+03 Complete recurring PR schedule changed:
+   Every replacement stays temporary after promotion, with unchanged deadline
+   and reservation UUID. MCM rows/events unchanged; all PR UUIDs preserved.
+
+04 Manager approval without issued/signed Training Plan:
+   No document was automatically issued and no signatures were recorded.
+   An additional idle worker pass cannot finally confirm the reservation.
+
+05 Only one required signature:
+   Tested both signing orders independently: apprentice only and employer only.
+   Both remain temporary, confirmed_at NULL. Real shared-staff conflict checks
+   remain enabled; the second synthetic learner uses different eligible slots.
+
+06 Both required signatures before deadline:
+   After rescheduling, the bound document contains scheduleVersion 2 and exactly
+   the latest persisted schedule. First signature leaves temporary status; second
+   triggers the existing confirmed_internally transition. No Provider signature
+   or Graph operation is required. An expiry-command pass after the old deadline
+   does not delete these internally confirmed commitments.
+
+07 Deadline reached before both signatures:
+   After replacement and one signature, effective expiry occurs at the ORIGINAL
+   deadline. Existing expiry command/hold worker clean current holds. Late second
+   signature returns 409; learner progression returns the rebooking-required 409.
+   Manager confirmation cannot resurrect the expired reservation.
+
+08 Replacement failure:
+   Synthetic Graph create failure preserves original eligible PRs and exact
+   event snapshots, reservation version and deadline. At that original deadline,
+   existing cleanup removes expired original holds. Failure grants no extension.
+
+09 Obsolete Training Plan signatures:
+   A real first signature on the old bound document remains historical after
+   rescheduling. Old document signing is rejected; new reservation evidence is
+   empty. Explicit Admin-reissue fixture binds a new unsigned current document.
+   Its Manager signature alone cannot combine with the old learner signature.
+   Only a fresh learner signature on the new document finally confirms it.
+   This uses existing document construction/binding fixtures; it is not a claim
+   that the complete Admin issue UI/academic approval flow was live-tested.
+
+10 Unaffected MCM/PR commitments:
+   One changed PR with a throttled old-hold DELETE preserves every unaffected
+   occurrence field, event body and operation identity. Current holds are ready
+   while retired cleanup is pending. Retry removes only the affected old hold;
+   the replacement/reservation remain temporary and expiry is unchanged.
+
+Test results and execution
+==========================
+Dedicated run: 10 tests passed, 28.730 seconds.
+Evidence: private/manager-temporary-lifecycle-tests.log
+
+Broader regression: 97 tests passed, 193.032 seconds. Combines this suite with
+existing Manager, hold lifecycle and reservation tests, including expiry/signature
+concurrency, all four programmes and retry/recovery behaviour.
+Evidence: private/manager-temporary-lifecycle-regression.log.
+The 97 includes the ten dedicated tests; do not report 107 unique tests.
+Git diff whitespace validation passed; baseline hashes confirm all 124 existing
+changed/untracked files, including implementation/migrations, remain unchanged.
+
+Command, isolated settings only:
+  python manage.py test personal_calendar.test_manager_temporary_lifecycle personal_calendar.test_manager_review personal_calendar.test_holds personal_calendar.test_reservations --settings=personal_calendar.postgres_test_settings --verbosity 1
+
+The isolated runner targets loopback PostgreSQL 127.0.0.1:55439, creates a dedicated
+occurrence_suite_* database and guards that target. No backend/.env credentials,
+live Graph transport or production database connection are used by these tests.
+
+Scope and remaining limitations
+===============================
+No production implementation, migration, existing test, academic approval rule,
+Training Plan issuance/signature rule or timer configuration changed in this
+verification. Added only the targeted test module and this report. Existing
+uncommitted work is preserved against a 124-file baseline snapshot.
+
+All four production integration defaults remain False. No real calendar writes,
+emails, invitations, scheduler activation, production records/migrations, LMS
+changes, commit or push. Prior Phase 17 activation conditions remain unchanged;
+this focused verification does not approve or establish live tenant readiness.
+The known independent required/optional test, Organisation.Logo_url compatibility
+issue and first-issue fixture problem were not altered or retested as fixes here.
+
+Conclusion
+==========
+The critical separation is preserved: Manager approval/rescheduling changes the
+approved schedule only; verified replacement holds remain temporary under the
+original deadline until the existing trusted two-signature workflow internally
+confirms the applicable current Training Plan reservation.

@@ -28,11 +28,11 @@ class DurationRulesTests(SimpleTestCase):
         result=plan(value, {'coaching':{'key':'last:2','time':'11:00'}}, teaching)
         self.assertFalse(result['complete'])
         self.assertIn('coaching:2027-02',[i['id'] for i in result['issues']])
-        teaching=[{'start':'2027-03-02T11:50:00+00:00','end':'2027-03-02T12:30:00+00:00'}]
-        review=plan(value, {'progress':{'key':'1','time':'11:00'}}, teaching)
+        teaching=[{'start':'2027-03-03T11:50:00+00:00','end':'2027-03-03T12:30:00+00:00'}]
+        review=plan(value, {'progress':{'key':'2','time':'11:00'}}, teaching)
         self.assertTrue(review['complete'])
-        self.assertEqual(review['preferences']['progress:a:1']['date'],'2027-03-02')
-        self.assertTrue(review['preferences']['progress:a:1']['end'].startswith('2027-03-02T11:50:00'))
+        self.assertEqual(review['preferences']['progress:a:1']['date'],'2027-03-03')
+        self.assertTrue(review['preferences']['progress:a:1']['end'].startswith('2027-03-03T11:50:00'))
         for item in requirements(value,NOW.date())[0]:
             choices=options(item,[],[],{},now=NOW)
             for slots in choices.values():
@@ -70,7 +70,7 @@ class DurationStorageTests(TestCase):
                 current=service.build('apprenticeship',learner_id)
                 saved=service.save('apprenticeship',learner_id,{'action':'save_recurring','revision':current['revision'],'contextKey':current['contextKey'],
                     'recurring':{'coaching':{'key':'last:2' if programme in ('PCP_L6','APM_L4') else '25','time':'11:00'},
-                                 'progress':{'key':'1','time':'13:00'}}},'learner')
+                                 'progress':{'key':'2','time':'13:00'}}},'learner')
                 self.assertTrue(saved['preferencesComplete'])
                 self.assertEqual(service.build('apprenticeship',learner_id)['preferences'],saved['preferences'])
                 for pref in saved['preferences'].values():

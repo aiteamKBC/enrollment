@@ -18,6 +18,7 @@ import { ProgrammeDetails } from './ProgrammeDetails';
 import { GroupCapacityTable, ReferenceCurriculumControls } from './AllocationControls';
 import { CatalogModuleCountsEditor } from './CatalogModuleCountsEditor';
 import { SkillsRadarThreshold } from './SkillsRadarThreshold';
+import { StaffAssignmentControl } from './StaffAssignmentControl';
 import {
   CatalogRequestError, catalogRequest, programmePath, programmesPath,
   type CatalogRecord, type Cohort, type CurriculumModule, type Detail, type Programme, type ProgrammeCounts, type ProgrammeListRecord, type Resource, type StaffOptions,
@@ -588,14 +589,17 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <GroupCapacityTable programmeId={programme.id} cohortId={cohort.id}
                 groups={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id)}
                 canEdit={isAdmin && !cohort.archived_at} preview={preview} onSaved={refresh}
-                onOpenGroup={navigateGroup} />
+                onOpenGroup={navigateGroup} renderSkillsCoach={!preview ? row => <StaffAssignmentControl programmeId={programme.id} recordId={row.id} resource="groups"
+                  canEdit={isAdmin && !cohort.archived_at && !row.archived_at} label={`Skills Coach for ${row.name}`} /> : undefined} />
               </>}
             </>}
             {group && cohort && !delivery && <>
               <Heading title={group.name} description={`Group · ${cohort.name}${group.archived_at ? ' · Archived' : ''}`}
                 actions={recordActions('groups', group, group.name, cohortLocked, cohort.id)} />
               <Stats items={[
-                ['Programme', programme.name], ['Cohort', cohort.name], ['Skills Coach', staffName(group.coach_id, staff?.coaches)],
+                ['Programme', programme.name], ['Cohort', cohort.name], ['Skills Coach', !preview
+                  ? <StaffAssignmentControl programmeId={programme.id} recordId={group.id} resource="groups" canEdit={false} summary label="Assigned Skills Coach" />
+                  : staffName(group.coach_id, staff?.coaches)],
                 ['Weekly schedule', group.weekday ? `${weekdays[group.weekday - 1]} · ${showTime(group.start_time)}–${showTime(group.end_time)}` : 'Not set'],
                 ...(group.source_status ? [['LMS status', group.source_status] as [string, ReactNode]] : []),
               ]} />
@@ -606,7 +610,9 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 </div>} />
               <RecordList labels={['Start date', 'End date', 'Tutor', 'Sessions', 'Group', 'Actions']} rows={activeRows(detail.deliveries, showArchived).filter(row => row.group_id === group.id).map(row => ({
                 id: row.id, name: row.curriculum.name, caption: `${row.archived_at ? 'Archived · ' : ''}Pinned v${row.curriculum.number}`,
-                cells: [showDate(row.start_date), showDate(row.end_date), staffName(row.tutor_id, staff?.tutors),
+                cells: [showDate(row.start_date), showDate(row.end_date), !preview && [programme.code, programme.external_id].some(code => ['PROG-PCP-L6', 'PROG-APM-L4', 'PROG-20260907141619067932'].includes(code))
+                  ? <StaffAssignmentControl programmeId={programme.id} recordId={row.id} resource="deliveries" canEdit={isAdmin && !group.archived_at && !row.archived_at} label={`Tutor for ${row.curriculum.name}`} />
+                  : staffName(row.tutor_id, staff?.tutors),
                   row.curriculum.lectures ?? 'Not set', group.name, groupLocked || locked(row) ? 'Read-only' :
                     <button type="button" className={action} aria-label={`Edit ${row.curriculum.name}`}
                       disabled={detailRequest.loading} onClick={() => editRecord({ resource: 'deliveries', record: row, parentId: group.id })}>Edit</button>],
@@ -618,7 +624,9 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 actions={recordActions('deliveries', delivery, delivery.curriculum.name, groupLocked, group.id)} />
               <Stats items={[
                 ['Start date', showDate(delivery.start_date)], ['End date', showDate(delivery.end_date)], ['Group', group.name],
-                ['Tutor', staffName(delivery.tutor_id, staff?.tutors)], ['Revision', `v${delivery.curriculum.number} (pinned)`],
+                ['Tutor', !preview && [programme.code, programme.external_id].some(code => ['PROG-PCP-L6', 'PROG-APM-L4', 'PROG-20260907141619067932'].includes(code))
+                  ? <StaffAssignmentControl programmeId={programme.id} recordId={delivery.id} resource="deliveries" canEdit={false} summary label="Assigned Tutor" />
+                  : staffName(delivery.tutor_id, staff?.tutors)], ['Revision', `v${delivery.curriculum.number} (pinned)`],
                 ['Weeks', delivery.curriculum.weeks],
                 ['Planned OTJ hours', delivery.curriculum.source_curriculum?.planned_otj_hours ?? 'Missing'],
                 ['Sessions', delivery.curriculum.lectures ?? 'Not set'],

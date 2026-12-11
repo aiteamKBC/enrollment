@@ -38,6 +38,9 @@ def complete_wizard_step(request, kind, learner_id):
     account = getattr(request, 'login_account', None)
     if not account or account.role != 'learner':
         return JsonResponse({'error': 'Only the learner can confirm their step.'}, status=403)
+    from personal_calendar.reservations import progression_error
+    reservation_error=progression_error(request,'complete_wizard_step')
+    if reservation_error is not None:return reservation_error
     model = {'apprenticeship': EnrolmentUser, 'commercial': CommercialUser}.get(kind)
     if model is None:
         return JsonResponse({'error': 'Unknown learner kind.'}, status=400)

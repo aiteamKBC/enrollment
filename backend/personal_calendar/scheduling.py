@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from .availability import DisconnectedAvailability, overlaps
 from .policy import UK, draft_times, local_interval, policy
+from . import ownership
 
 
 def options(requirement, teaching, original, preferences, *, provider=None, now=None):
@@ -11,6 +12,7 @@ def options(requirement, teaching, original, preferences, *, provider=None, now=
     result = {}
     other = [event for key, event in preferences.items() if key != requirement['id'] and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling', 'cancelled')]
     for day in requirement['dates']:
+        owner = ownership.at(requirement, day)
         choices = []
         first = (datetime.fromisoformat(day) - timedelta(days=1)).date().isoformat()
         last = (datetime.fromisoformat(day) + timedelta(days=1)).date().isoformat()
@@ -20,10 +22,11 @@ def options(requirement, teaching, original, preferences, *, provider=None, now=
             start, end = local_interval(day, clock, requirement['minutes'])
             if start <= now or end.date() != start.date() or end.strftime('%H:%M') > last_time or overlaps(start, end, [*nearby, *other]):
                 continue
-            observed = provider.available((requirement.get('organiser') or {}).get('email'), start, end)
+            observed = (provider.available(owner.get('email'), start, end) if owner['status'] == 'resolved' else None) if 'ownershipByDate' in requirement else provider.available((requirement.get('organiser') or {}).get('email'), start, end)
             if observed is False:
                 continue
-            choices.append({'time': clock, 'verified': observed is True, 'compatibleWithOriginal': not overlaps(start, end, originals)})
+            choices.append({'time': clock, 'verified': observed is True, 'compatibleWithOriginal': not overlaps(start, end, originals),
+                            'ownershipResolved': owner['status'] == 'resolved', 'bookable': observed is True and owner['status'] == 'resolved'})
         result[day] = choices
     return result
 
@@ -42,7 +45,8 @@ def assess_preference(requirement, saved, teaching, other, *, provider=None, now
         return 'historical'
     if overlaps(start, end, [*teaching, *other]):
         return 'needs_rescheduling'
-    observed = (provider or DisconnectedAvailability()).available((requirement.get('organiser') or {}).get('email'), start, end)
+    owner = ownership.at(requirement, saved['date'])
+    observed = ((provider or DisconnectedAvailability()).available(owner.get('email'), start, end) if owner['status'] == 'resolved' else None) if 'ownershipByDate' in requirement else (provider or DisconnectedAvailability()).available((requirement.get('organiser') or {}).get('email'), start, end)
     return 'needs_rescheduling' if observed is False else 'unverified_preference'
 
 

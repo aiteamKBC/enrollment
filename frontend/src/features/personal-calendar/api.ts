@@ -1,5 +1,7 @@
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
-import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview } from './types';
+import {invalidateLearnerReads,subscribeLearnerReadInvalidation,withCallerSignal} from '@/api/learnerRead';
+import {createCachedResource} from '@/api/cachedRequest';
+import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview, MeetingReservation, MeetingAvailability } from './types';
 
 const base = '/enrolment_api/programme-suitability';
 async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -14,18 +16,41 @@ async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Pr
   if (!response.ok) throw Object.assign(new Error(data.error || 'The learning calendar request failed. Please retry.'), { status: response.status });
   return data as T;
 }
-const url = (kind: string, id: string) => `${base}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/personal-learning-calendar/`;
-export const getCalendar = (kind: string, id: string, signal?: AbortSignal) => request<CalendarData>(url(kind, id), undefined, signal);
+const reads=createCachedResource<unknown>('personal-calendar-reads',key=>request(key),0);
+subscribeLearnerReadInvalidation(()=>reads.invalidate());
+const availabilityReads=createCachedResource<MeetingAvailability>('personal-calendar-availability',key=>request(key),60_000,4);
+subscribeLearnerReadInvalidation(()=>availabilityReads.invalidate());
+export async function getMeetingAvailability(kind:string,id:string,contextKey:string,retry=false){
+ const target=`${base}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/meeting-availability/?context=${encodeURIComponent(contextKey)}`;
+ const value=await availabilityReads.read(target,{revalidate:retry});
+ return Date.parse(value.expiresAt)>Date.now()?value:availabilityReads.read(target,{revalidate:true});
+}
+const url = (kind: string, id: string) => `${base}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/personal-learning-calendar/?projection=recurring`;
+export const getCalendar = (kind: string, id: string, signal?: AbortSignal) => withCallerSignal(reads.read(url(kind,id)) as Promise<CalendarData>,signal);
 export const reconcileCalendar = (kind: string, id: string, data: CalendarData) => request<CalendarData>(url(kind, id), {
   action: 'reconcile', revision: data.revision, contextKey: data.contextKey,
 });
 export const acknowledgeCalendarUpdate = (kind: string, id: string, data: CalendarData) => request<CalendarData>(url(kind, id), {
   action: 'acknowledge_update', revision: data.revision, contextKey: data.contextKey,
 });
-export const savePreferences = (kind: string, id: string, draft: PreferenceDraft, revision: number, contextKey: string) => request<CalendarData>(url(kind, id), {
-  ...(draft.recurring ? { action: 'save_recurring', recurring: draft.recurring } : { action: 'save', ...draft }), revision, contextKey,
+export const savePreferences = (kind: string, id: string, draft: PreferenceDraft, revision: number, contextKey: string, availabilityToken?:string) => request<CalendarData>(url(kind, id), {
+  ...(draft.recurring ? { action: 'save_recurring', recurring: draft.recurring } : { action: 'save', ...draft }), revision, contextKey,...(availabilityToken?{availabilityToken}:{}),
 });
-export const previewRecurring = (kind: string, id: string, recurring: RecurringPreferences, revision: number, contextKey: string) => request<RecurringPreview>(url(kind, id), {
-  action: 'preview_recurring', recurring, revision, contextKey,
+export const previewRecurring = (kind: string, id: string, recurring: RecurringPreferences, revision: number, contextKey: string, availabilityToken?:string) => request<RecurringPreview>(url(kind, id), {
+  action: 'preview_recurring', recurring, revision, contextKey,...(availabilityToken?{availabilityToken}:{}),
 });
 export const syncSessions = (programmeId: string) => request<{ count: number }>(`${base}/calendar/programmes/${encodeURIComponent(programmeId)}/sync-sessions/`, {});
+export const MEETING_SCHEDULE_CHANGED='enrolment:meeting-schedule-changed';
+const reservationUrl=(kind:string,id:string)=>`${base}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/meeting-reservation/?projection=recurring`;
+export const getMeetingReservation=(kind:string,id:string)=>reads.read(reservationUrl(kind,id)) as Promise<MeetingReservation>;
+export type MeetingScheduleChange={kind:string;learnerId:string;calendar:CalendarData;reservation:MeetingReservation};
+export function savedMeetingCalendar(event:Event,kind:string,id:string):CalendarData|undefined{
+  const value=(event as CustomEvent<MeetingScheduleChange>).detail;
+  return value?.kind===kind&&value.learnerId===id?value.calendar:undefined;
+}
+export async function reserveMeetings(kind:string,id:string,recurring:RecurringPreferences,data:CalendarData,requestId:string){
+  const result=await request<{reservation:MeetingReservation;calendar:CalendarData}>(reservationUrl(kind,id),{
+    recurring,revision:data.revision,contextKey:data.contextKey,requestId,reservationId:data.reservation?.id??null,
+  });
+  invalidateLearnerReads();window.dispatchEvent(new CustomEvent<MeetingScheduleChange>(MEETING_SCHEDULE_CHANGED,{detail:{kind,learnerId:id,...result}}));return result;
+}

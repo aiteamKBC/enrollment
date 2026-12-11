@@ -29,6 +29,29 @@ def plan(value, raw, teaching=(), preferences=None, now=NOW):
 
 
 class ProgrammeRulesTests(SimpleTestCase):
+    def test_project_friday_choices_and_slots_reject_tuesday_but_marketing_keeps_it(self):
+        from .recurring import choices
+        for programme in ('PCP_L6', 'APM_L4'):
+            value = fixture(programme)
+            self.assertEqual(rules(value)['weekdays'], [2, 3, 4])
+            self.assertEqual({c['key'] for c in choices('project', 'progress')}, {'2', '3', '4'})
+            self.assertEqual({c['key'] for c in choices('project', 'coaching')},
+                             {f'{period}:{day}' for period in ('last', 'next') for day in (2, 3, 4)})
+            for kind, key in [('coaching', 'last:1'), ('coaching', 'next:1'), ('progress', '1')]:
+                with self.assertRaises(ValueError):
+                    plan(value, {kind: {'key': key, 'time': '11:00'}})
+            result = plan(value, {'coaching': {'key': 'last:4', 'time': '11:00'},
+                                  'progress': {'key': '4', 'time': '13:00'}})
+            self.assertTrue(result['complete'])
+            self.assertTrue(all(date.fromisoformat(p['date']).weekday() == 4 for p in result['preferences'].values()))
+            for item in requirements(value, NOW.date())[0]:
+                slots = options(item, [], [], {}, now=NOW)
+                self.assertTrue(all(date.fromisoformat(day).weekday() in (2, 3, 4) for day in slots))
+        for programme in ('ME_L4', 'MM_L6'):
+            self.assertEqual(rules(fixture(programme))['version'], 3)
+            self.assertEqual(rules(fixture(programme))['weekdays'], list(range(7)))
+            self.assertTrue(plan(fixture(programme), {'progress': {'key': '1', 'time': '11:00'}})['complete'])
+
     def test_all_four_confirmed_ids_and_no_name_or_recommendation_inference(self):
         for programme, category in [('ME_L4', 'marketing'), ('MM_L6', 'marketing'), ('PCP_L6', 'project'), ('APM_L4', 'project')]:
             with self.subTest(programme=programme):
@@ -53,12 +76,12 @@ class ProgrammeRulesTests(SimpleTestCase):
             value = fixture(programme)
             rows = requirements(value, NOW.date())[0]
             feb = next(r for r in rows if r['id'] == 'coaching:2027-02')
-            self.assertEqual(feb['dates'], ['2027-02-23','2027-02-24','2027-02-25','2027-03-02','2027-03-03','2027-03-04'])
+            self.assertEqual(feb['dates'], ['2027-02-24','2027-02-25','2027-02-26','2027-03-03','2027-03-04','2027-03-05'])
             self.assertEqual(candidate_dates(feb, 'next:2', 'project'), ['2027-03-03'])
-            self.assertEqual(next(r for r in requirements(value, date(2027, 3, 1))[0] if r['id']==feb['id'])['dates'], ['2027-03-02','2027-03-03','2027-03-04'])
+            self.assertEqual(next(r for r in requirements(value, date(2027, 3, 1))[0] if r['id']==feb['id'])['dates'], ['2027-03-03','2027-03-04','2027-03-05'])
             value['period']['end'] = '2028-01-31'
             december = next(r for r in requirements(value, NOW.date())[0] if r['id']=='coaching:2027-12')
-            self.assertEqual(candidate_dates(december,'next:1','project'), ['2028-01-04'])
+            self.assertEqual(candidate_dates(december,'next:4','project'), ['2028-01-07'])
             result = plan(value, {'coaching': {'key':'next:2','time':'11:00'}})
             self.assertFalse(result['complete'])  # Final month's next week exceeds official end.
             self.assertIn('coaching:2028-01', [r['id'] for r in result['issues']])
@@ -73,35 +96,35 @@ class ProgrammeRulesTests(SimpleTestCase):
     def test_each_programme_recurring_review_windows_and_weekdays(self):
         for programme in ('ME_L4','MM_L6','PCP_L6','APM_L4'):
             value = fixture(programme)
-            result = plan(value, {'progress': {'key':'1','time':'11:00'}})
+            result = plan(value, {'progress': {'key':'2','time':'11:00'}})
             self.assertTrue(result['complete'])
-            self.assertEqual(result['preferences']['progress:a:1']['date'], '2027-03-02')
-            self.assertEqual(result['preferences']['progress:a:2']['date'], '2027-05-04')
-            self.assertTrue(all(v['requirement']['minutes']==50 and v['requirement']['participants']==['Learner','Skills Coach','Manager'] for v in result['preferences'].values()))
+            self.assertEqual(result['preferences']['progress:a:1']['date'], '2027-03-03')
+            self.assertEqual(result['preferences']['progress:a:2']['date'], '2027-05-05')
+            self.assertTrue(all(v['requirement']['minutes']==50 and v['requirement']['participants']==['Learner','Tutor' if programme in ('PCP_L6','APM_L4') else 'Skills Coach','Manager'] for v in result['preferences'].values()))
             if programme in ('PCP_L6','APM_L4'):
                 with self.assertRaises(ValueError): plan(value, {'progress':{'key':'0','time':'11:00'}})
-                self.assertTrue(all(date.fromisoformat(d).weekday() in (1,2,3) for r in requirements(value,NOW.date())[0] for d in r['dates']))
+                self.assertTrue(all(date.fromisoformat(d).weekday() in (2,3,4) for r in requirements(value,NOW.date())[0] for d in r['dates']))
 
     def test_earliest_second_week_teaching_conflict_and_overlapping_modules(self):
         value = fixture('APM_L4')
-        teaching = [{'start':'2027-03-02T10:30:00+00:00','end':'2027-03-02T11:30:00+00:00'}]
-        result = plan(value, {'progress':{'key':'1','time':'11:00'}},teaching)
-        self.assertEqual(result['preferences']['progress:a:1']['date'],'2027-03-09')
+        teaching = [{'start':'2027-03-03T10:30:00+00:00','end':'2027-03-03T11:30:00+00:00'}]
+        result = plan(value, {'progress':{'key':'2','time':'11:00'}},teaching)
+        self.assertEqual(result['preferences']['progress:a:1']['date'],'2027-03-10')
         value['deliveries'].append({**value['deliveries'][0],'academicModuleId':'b','id':'other'})
-        result = plan(value, {'progress':{'key':'1','time':'11:00'}})
-        self.assertEqual({v['date'] for k,v in result['preferences'].items() if k.endswith(':1')},{'2027-03-02','2027-03-09'})
+        result = plan(value, {'progress':{'key':'2','time':'11:00'}})
+        self.assertEqual({v['date'] for k,v in result['preferences'].items() if k.endswith(':1')},{'2027-03-03','2027-03-10'})
         value['deliveries'].append({**value['deliveries'][0],'academicModuleId':'c','id':'third'})
-        result = plan(value, {'progress':{'key':'1','time':'11:00'}})
+        result = plan(value, {'progress':{'key':'2','time':'11:00'}})
         self.assertFalse(result['complete']); self.assertTrue(result['issues'][0]['alternativeTimes'])
         exceptions={i['id']:'13:00' for i in result['issues']}
-        approved = plan(value, {'progress':{'key':'1','time':'11:00','exceptions':exceptions}})
+        approved = plan(value, {'progress':{'key':'2','time':'11:00','exceptions':exceptions}})
         self.assertTrue(approved['complete']); self.assertEqual(sum(v['timeException'] for v in approved['preferences'].values()),2)
 
     def test_mcm_and_pr_conflicts_together_and_no_automatic_time_change(self):
         value = fixture('PCP_L6')
         rows = requirements(value, NOW.date())[0]
         # Last-month patterns avoid the terminal next-month boundary.
-        result = plan(value, {'coaching':{'key':'last:1','time':'11:00'},'progress':{'key':'1','time':'11:00'}})
+        result = plan(value, {'coaching':{'key':'last:2','time':'11:00'},'progress':{'key':'2','time':'11:00'}})
         self.assertTrue(result['complete'])
         self.assertTrue(all(v['time']=='11:00' for v in result['preferences'].values()))
         windows = [r for r in rows if r['type']=='progress']
@@ -112,11 +135,11 @@ class ProgrammeRulesTests(SimpleTestCase):
     def test_joint_solver_reserves_the_only_date_for_the_less_flexible_review(self):
         value=fixture('PCP_L6')
         value['deliveries'].append({**value['deliveries'][0],'academicModuleId':'b','id':'other'})
-        teaching=[{'start':'2027-03-09T12:00:00+00:00','end':'2027-03-09T13:00:00+00:00'}]
-        result=plan(value, {'progress':{'key':'1','time':'11:00','exceptions':{'progress:b:1':'11:30'}}}, teaching)
+        teaching=[{'start':'2027-03-10T12:00:00+00:00','end':'2027-03-10T13:00:00+00:00'}]
+        result=plan(value, {'progress':{'key':'2','time':'11:00','exceptions':{'progress:b:1':'11:30'}}}, teaching)
         self.assertTrue(result['complete'])
-        self.assertEqual(result['preferences']['progress:b:1']['date'],'2027-03-02')
-        self.assertEqual(result['preferences']['progress:a:1']['date'],'2027-03-09')
+        self.assertEqual(result['preferences']['progress:b:1']['date'],'2027-03-03')
+        self.assertEqual(result['preferences']['progress:a:1']['date'],'2027-03-10')
 
     def test_marketing_nonexistent_days_never_clamp_and_day_25_not_in_leap_feb_issue(self):
         result = plan(fixture(), {'coaching':{'key':'31','time':'10:00'}})
@@ -132,6 +155,38 @@ class ProgrammeRulesTests(SimpleTestCase):
 
 
 class RecurringPersistenceTests(TestCase):
+    def test_marketing_snapshot_and_edit_context_do_not_change_with_project_rule_version(self):
+        for programme in ('ME_L4', 'MM_L6'):
+            self.value = fixture(programme)
+            with patch('personal_calendar.recurring.VERSION', 3):
+                before = service.build('apprenticeship', 5)
+            after = service.build('apprenticeship', 5)
+            self.assertEqual(after['contextKey'], before['contextKey'])
+            self.assertEqual(after['snapshot'], before['snapshot'])
+
+    def test_old_tuesday_preferences_require_review_without_moving_or_writing_on_read(self):
+        for learner_id, programme in enumerate(('PCP_L6', 'APM_L4'), start=5):
+            self.value = fixture(programme)
+            with patch('personal_calendar.recurring.PROJECT_MEETING_WEEKDAYS', (1, 2, 3)), patch('personal_calendar.recurring.VERSION', 3):
+                before = self.save({'coaching': {'key': 'last:1', 'time': '11:00'},
+                                    'progress': {'key': '1', 'time': '13:00'}}, learner_id=learner_id)
+            stored = LearningCalendar.objects.get(learner_id=learner_id)
+            old = deepcopy(stored.preferences)
+            old['progress:a:1']['status'] = 'confirmed'
+            old['progress:a:1']['externalEventId'] = 'existing-booking'
+            stored.preferences = old
+            stored.save(update_fields=['preferences'])
+            revision_count = LearningCalendarRevision.objects.count()
+            current = service.build('apprenticeship', learner_id)
+            self.assertEqual(current['preferences']['coaching:2027-02']['date'], old['coaching:2027-02']['date'])
+            self.assertEqual(current['preferences']['coaching:2027-02']['status'], 'needs_rescheduling')
+            self.assertEqual(current['preferences']['progress:a:1'], old['progress:a:1'])
+            self.assertTrue(current['recurringIssues'])
+            self.assertNotEqual(current['contextKey'], before['contextKey'])
+            stored.refresh_from_db()
+            self.assertEqual(stored.preferences, old)
+            self.assertEqual(LearningCalendarRevision.objects.count(), revision_count)
+
     def setUp(self):
         self.value=fixture()
         for mocked in [patch('personal_calendar.academic.resolve',side_effect=lambda *a,**k:deepcopy(self.value)),
@@ -139,9 +194,9 @@ class RecurringPersistenceTests(TestCase):
                        patch('personal_calendar.service.timezone.now',return_value=NOW)]:
             mocked.start();self.addCleanup(mocked.stop)
 
-    def save(self, raw, data=None):
-        data=data or service.build('apprenticeship',5)
-        return service.save('apprenticeship',5,{'action':'save_recurring','revision':data['revision'],'contextKey':data['contextKey'],'recurring':raw},'learner')
+    def save(self, raw, data=None, learner_id=5):
+        data=data or service.build('apprenticeship',learner_id)
+        return service.save('apprenticeship',learner_id,{'action':'save_recurring','revision':data['revision'],'contextKey':data['contextKey'],'recurring':raw},'learner')
 
     def test_persistence_no_coach_required_no_network_and_idempotence(self):
         self.value['coach']={}

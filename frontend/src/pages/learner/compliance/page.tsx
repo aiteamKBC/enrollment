@@ -1,4 +1,5 @@
 import { storedPdfAction } from '@/features/compliance-documents/persistOriginalPdf';
+import {MEETING_SCHEDULE_CHANGED} from '@/features/personal-calendar/api';
 import { DocumentSignatureTarget } from '@/features/pending-signatures/DocumentSignatureTarget';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { useCallback, useEffect, useState } from 'react';
@@ -132,7 +133,8 @@ export default function LearnerCompliancePage() {
     void load();
     const refresh = () => { void load(); };
     window.addEventListener(PENDING_SIGNATURES_CHANGED, refresh);
-    return () => window.removeEventListener(PENDING_SIGNATURES_CHANGED, refresh);
+    window.addEventListener(MEETING_SCHEDULE_CHANGED,refresh);
+    return () => {window.removeEventListener(PENDING_SIGNATURES_CHANGED, refresh);window.removeEventListener(MEETING_SCHEDULE_CHANGED,refresh);};
   }, [load, signatureTarget]);
 
   const currentPdf = (kind: keyof typeof current, filename?: string) => {

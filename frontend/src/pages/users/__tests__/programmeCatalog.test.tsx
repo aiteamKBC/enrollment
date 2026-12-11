@@ -552,7 +552,7 @@ it('searches eligible live coaches and tutors and saves their UUIDs without chan
   fail = false;
   await click('Retry staff directory');
   expect(await screen.findByText(/This assignment is inactive or no longer eligible/)).toBeVisible();
-  await choose('Skills Coach', coach.email, coach.name);
+  await choose('Previous/source Skills Coach', coach.email, coach.name);
   await click('Update group');
   expect(patch).toHaveBeenLastCalledWith(scope + `groups/${group.id}/`, { coach_id: coach.id, weekday: '1', name: group.name });
   await click(`Edit ${group.name}`);

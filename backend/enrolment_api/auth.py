@@ -142,10 +142,15 @@ def _may_access(request, view_name, kwargs):
     """
     account = getattr(request, "login_account", None)
 
-    # A Django-admin session has no login_account and no role to scope by. It is
-    # already a superuser-grade identity, so it keeps the access it had.
+    # Supported Django-admin sessions have no platform login_account. Require
+    # their explicit staff/superuser permission; authentication alone is not a grant.
     if account is None:
-        return True
+        user = getattr(request, 'user', None)
+        if not user or not getattr(user, 'is_active', True):
+            return False
+        if view_name in UNSCOPED_VIEWS and getattr(request,'method','GET') in ('GET','HEAD','OPTIONS'):
+            return True
+        return bool(getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
 
     if account.role in STAFF_ROLES:
         # Staff are additionally narrowed by their access grant. Enrolment is the
@@ -249,6 +254,9 @@ def enrolment_login_required(view):
                 if not may_enter_onboarding(account.subject_id):
                     return JsonResponse({"error": "Onboarding is not available yet."}, status=403)
 
+        from personal_calendar.reservations import progression_error
+        reservation_error = progression_error(request,view.__name__)
+        if reservation_error is not None: return reservation_error
         return view(request, *args, **kwargs)
 
     return wrapped

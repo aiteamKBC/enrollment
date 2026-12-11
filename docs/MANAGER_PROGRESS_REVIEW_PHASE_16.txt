@@ -1,0 +1,189 @@
+PHASE 16 — MANAGER PROGRESS REVIEW CONFIRMATION AND RESCHEDULING
+Verification date: 11 December 2026 (Europe/London)
+
+Scope and activation state
+--------------------------
+Implemented and verified locally with isolated PostgreSQL and synthetic staff
+calendar responses. No production migrations, learner changes, Outlook writes,
+Manager calendar requests, emails, invitations, Teams meetings, subscriptions,
+webhooks or production scheduler activation. LMS was not modified. No commit/push.
+Existing uncommitted work is preserved.
+
+Production defaults remain false:
+  PERSONAL_CALENDAR_RESERVATIONS_ENABLED
+  PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED
+  PERSONAL_CALENDAR_MANAGER_REVIEW_ENABLED
+Historical reservations with empty manager_review metadata are not adopted into
+the new workflow. Existing academic approval and manual document issuance remain
+authoritative.
+
+Implementation
+--------------
+backend/personal_calendar/manager_review.py: current-Manager authorisation,
+schedule fingerprints, confirmation, fresh PR-only recurring preview, replacement
+staging/promotion/compensation, scoped conflict queries and Manager review queue.
+backend/personal_calendar/manager_views.py: CSRF-protected endpoints and backend
+mutation gate; staff preview and frontend manipulation cannot authorise a review.
+frontend/src/features/personal-calendar/ManagerScheduleGate.tsx: mandatory shared
+Modal, UK dates/times, learner/programme, responsible staff, original expiry,
+50-minute duration, attendance explanation, confirmation and recurring PR editor.
+Authentication, logout and support remain available. No polling is introduced.
+
+Only the learner's currently assigned active Manager account can act. Writes
+revalidate and lock the learner/account. Evidence binds Manager/account identity,
+timestamp, reservation identity, version and PR fingerprint. Duplicate confirmation
+does not rewrite evidence. PR dates/times, ownership and requirements invalidate
+confirmation; unrelated MCM changes do not invalidate an unchanged PR schedule.
+
+Unchanged confirmation does not call Graph, alter occurrences or temporary holds,
+extend expiry, sign documents or internally confirm the reservation. A valid
+already-issued applicable Training Plan can continue through the existing document
+signature route; otherwise Admin issuance is still required.
+
+Replacement lifecycle and concurrency
+------------------------------------
+The existing recurring PR interface, programme rules, actual review windows,
+academic/RPL decisions, pinned curriculum, staff ownership, teaching conflicts,
+50-minute duration and Europe/London DST rules are reused. Only progress preferences
+are accepted. APM/PCP remain Wednesday/Thursday/Friday; marketing rules are unchanged.
+
+Fresh availability is fetched only from the responsible staff calendars. Own
+replaceable PR holds are excluded only after exact event identity, marker, ETag
+and interval verification. Bounded full-day calendarView reads allow partial
+overlap replacements while retaining unrelated events, MCM holds and other busy
+intervals. Failed/malformed/incomplete reads fail closed.
+
+Locks use the existing learner/calendar/reservation order, staff assignment locks
+and sorted staff-resource advisory locks. Targeted conflict checks include current
+reservations, confirmed legacy occurrences and staged replacement intervals.
+Staged staff bindings reuse the existing resource index structure. No all-learner
+meeting collection is loaded into Python.
+
+Only changed PRs acquire new durable hold operations. Old preferences, occurrences
+and holds stay authoritative while new holds are discovered/created/verified.
+The save returns pending, not success. The existing durable hold worker promotes
+only after all candidates are verified and latest authorisation, academic context,
+version and original deadline still match. It then updates persisted PRs, calendar
+revision, recurring preferences, reservation version and exact Manager evidence.
+Occurrence UUIDs and unaffected MCM/PR records/holds remain unchanged.
+
+Replaced old holds are retired for identity-checked cleanup only after promotion.
+Failures compensate candidates and preserve the old eligible schedule. Durable
+operation identities, request IDs, leases/retries, old document references and
+schedule history support process restart and duplicate request recovery. Cleanup
+failure of a retired hold cannot stop current holds expiring at the original
+deadline. It is reported separately from current verified hold readiness.
+
+Expiry, academic changes, Manager changes/deactivation and learner changes are
+rechecked before commit/promotion. No path extends, pauses or resurrects the
+reservation. Expired learners continue through the existing mandatory rebooking
+workflow. Both required signatures must still arrive within the original 48 hours.
+
+Calendar and documents
+----------------------
+Successful promotion uses the existing calendar/Your Modules persisted schedule.
+A persistent learner notification reads:
+  Your Progress Review schedule has been updated by your manager.
+No enrolment step reset or extra email is introduced.
+
+Training Plan issuance/signature uses the latest valid persisted schedule and
+requires current Manager schedule confirmation when this feature applies.
+An obsolete document binding is detached from the new reservation schedule, while
+the actual issued/signed document, signatures and historical identifiers remain
+unchanged. Admin must use the existing authorised reissue/signature workflow;
+signatures are never transferred. Already internally confirmed commitments remain
+historical and cannot be transferred by a later Manager assignment change.
+
+Database migration plan — PREPARED ONLY
+---------------------------------------
+personal_calendar.0008_manager_progress_review
+Dependency: personal_calendar.0007_outlook_hold_lifecycle
+Operation: AddField MeetingReservation.manager_review, JSONField(default=dict).
+Location: curriculum.personal_calendar_meeting_reservations.
+
+This one field stores exact-version approval, durable staged replacement metadata,
+idempotency results, old-version history and the persistent notification. Existing
+hold_operations/resource_bindings remain the operation and conflict primitives.
+No new table, relocation, global search_path change, unrelated model change or
+additional index is required. The three-table architecture remains intact.
+The isolated migration preservation test covers 0007 -> 0008 without rewriting
+existing occurrence records or identities. Model/migration generation reports no
+pending personal_calendar changes. A standalone history check also warned that
+the scratch occurrence_isolated database was absent; actual migration execution
+is tested in fresh occurrence_suite_* databases by the isolated runner.
+
+0007 is preserved byte-for-byte; SHA256:
+2c30c33c535e0f28c362b2b5135edf1880cb5412da6fd234d3da9c5ba9da5254
+0008 has NOT been applied to production. Separate explicit approval, target/recovery
+verification and deployment planning are required before any production migration.
+Do not reverse 0008 after use without preserving its approval/recovery history.
+
+Measured performance — synthetic local fixtures, NOT live Graph latency
+-----------------------------------------------------------------------
+Original schedule confirmation: 21 SQL statements; 0 Graph operations.
+Fresh replacement staging: 58 SQL statements; 4 getSchedule requests plus one
+OAuth token request in the cold-client fixture; four own-hold read suboperations
+in one batch; zero Manager calendar requests. These counts include authorisation,
+latest academic/ownership checks, locking, conflicts and durable staging.
+
+Four changed PRs: 20 Graph suboperations in five HTTP batches after staging
+(discover/create/verify replacements, then verify/delete retired originals).
+Single changed PR exception: five suboperations; other 15 fixture holds retained.
+Unchanged MCMs and PRs do not acquire replacement events. These are measured
+operation counts against mocked Graph, not claims about production response time.
+
+Staged conflict EXPLAIN with 10,001 synthetic reservations: one SQL query returned
+one matching interval. PostgreSQL selected an existing reservation B-tree index
+(active/expiry, depending on run/statistics), not a full table scan. The resource
+GIN predicate remains compatible; no claim is made that GIN must be selected.
+Representative local execution was approximately 0.1 ms; this is not a production
+latency guarantee. Existing due/lease indexes remain in use for hold recovery.
+
+Verification evidence
+---------------------
+private/phase16-final-postgres.log: 134 backend/PostgreSQL tests passed, including
+occurrences, reservations, ownership, availability, query scope and hold lifecycle.
+private/phase16-final-manager-holds.log: 54 Manager/hold tests passed on the later
+implementation. Additional focused expiry/PR-exception/idempotency checks passed.
+private/phase16-manager-final.log: all 31 tests passed in 81.015 seconds in the
+final complete Manager-suite rerun, including the locked idempotency recheck.
+These suites overlap; their counts must not be added as distinct tests.
+private/phase16-documents.log: 82 document/signature regression tests passed.
+private/phase16-calendar-rules.log: 79 calendar/rule tests passed.
+private/phase16-final-frontend.log: 63 tests in eight files passed.
+private/phase16-typecheck.log: TypeScript passed.
+private/phase16-build.log: production build passed (9.83 seconds).
+Python compilation and git diff whitespace check passed.
+
+Tests cover all four programmes, unauthorised/CSRF access, original confirmation,
+stale versions, recurring rescheduling, exact PR exception, MCM preservation,
+concurrent changes, staged conflicts, partial creation/deletion failure, process
+restart, original expiry, academic changes, Manager deactivation/reassignment,
+idempotency, stable UUIDs, learner-scoped notification/calendar, Training Plan
+approval/reissue/signatures and disabled historical behaviour.
+
+Browser verification used actual components with intercepted synthetic APIs at
+1440x1000 and 390x844. Escape did not dismiss the popup, confirmation completed,
+and neither viewport had horizontal document overflow. External network blocked.
+Screenshots: private/phase16-browser/desktop.png and mobile.png.
+Results: private/phase16-browser/results.json.
+Browser test is component-level verification, not live portal/Graph acceptance.
+
+Known independent issues — NOT hidden or changed
+-----------------------------------------------
+private/phase16-known-document-failure.log: createDocument.test.tsx still has the
+previous required-versus-optional "Reason for creating document" expectation
+failure (nine passed, one failed). Academic requirements/UI were not changed to
+make that unrelated test pass.
+
+Previously documented missing enrolment.Organisations.Logo_url database warning
+remains unresolved. No unrelated schema column or employer relationship was added.
+Neither warning was bypassed by changing academic approval logic.
+
+Remaining activation prerequisites
+----------------------------------
+Separate approval/preflight for migration 0008; controlled real staff-calendar
+acceptance and write permissions; operational ownership/recovery review; deliberate
+reservation/hold/Manager feature activation and scheduler approval. None occurred
+in Phase 16. Pending replacement status refresh is manual, deliberately without
+polling; production completion depends on the separately approved hold worker.

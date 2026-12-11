@@ -15,7 +15,8 @@ const escape = (v: unknown) => plain(v).replace(/&/g, '&amp;').replace(/</g, '&l
 const hours = (v: number | null | undefined) => v == null ? '—' : formatHoursMinutes(v);
 const date = (v?: string | null) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? new Intl.DateTimeFormat('en-GB',
   { day:'2-digit', month:'short', year:'numeric', timeZone:'UTC' }).format(new Date(v + 'T00:00:00Z')) : '—';
-const scheduled = (a: Activity) => `${date(a.date)}${a.scheduleKind ? ` (${a.scheduleKind})` : ''}`;
+const clock=(value:string)=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}).format(new Date(value));
+const scheduled = (a: Activity) => `${date(a.date)}${a.start&&a.end?` ${clock(a.start)}–${clock(a.end)} UK`:''}${a.coachingMonth?` · Coaching month ${a.coachingMonth}`:''}${a.scheduleKind ? ` (${a.scheduleKind})` : ''}`;
 const unique = <T extends {id: string}>(rows: T[]): T[] => [...new Map(rows.map(r => [r.id, r])).values()];
 export interface CompactRow { id: string; prefix: string; title: string; hours: number | null; when: string; coaching?: boolean }
 const coachingRow = (a: Activity): CompactRow => ({id:a.id, prefix:'', title:'Monthly Coaching Meeting (MCS)',
