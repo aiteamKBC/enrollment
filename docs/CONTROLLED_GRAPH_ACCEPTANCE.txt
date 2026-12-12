@@ -1,0 +1,900 @@
+TESTED THREE-PARTICIPANT LIVE WORKFLOW: PASSED ? 12 December 2026
+================================================================
+All seven manual checks confirmed by the user: Mohamed verified both calendar
+meetings, Organizer identity and Teams links; Gamal received both invitations
+with Teams links; Ahmed received PR with its link and no MCM invitation.
+Combined with actual Graph states and independent PostgreSQL URL readback, the
+tested synthetic complete-schedule live workflow is PASSED. This is not approval
+for production activation, human Teams attendance, all production staff calendars,
+all failure scenarios or actual elapsed 48-hour/scheduler acceptance.
+AUTHORIZED CLEANUP COMPLETE: both retained exact owned events verified with fresh
+GET/ETag, DELETE returned 204 each, then exact-ID GET returned 404 ErrorItemNotFound
+each at 10:34 GMT. No additional event creation; cumulative budget remains 11/11.
+Historical operations/events and evidence preserved. The original two uncertain
+attempts remain unresolved; global historical cleanup is NOT certified.
+Evidence: private/controlled-live-approved-20261211/manual-cleanup-20261212T103436.json
+and manual-human-acceptance-and-cleanup-20261212.json in the same directory.
+Production migration/deployment/flags/scheduler remain UNAPPROVED and unchanged.
+See docs/PRODUCTION_ACTIVATION_CHECKLIST.txt for remaining activation gates.
+Prior run-status entries below are historical; this block is the current result.
+
+LIVE GRAPH ACCEPTANCE PASSED ? MANUAL CHECKPOINT, 12 December 2026 10:20 GMT
+=========================================================================
+Both approved MCM/PR meetings remain in Outlook for human inspection. Same event
+IDs finalised, Teams enabled, both URLs independently verified in PostgreSQL,
+exact Organizer/attendees verified and both operations attendees_synced. Original
+48-hour deadline preserved. Graph HTTP errors: zero. Two new creation attempts;
+cumulative 11/11. ZERO cleanup/deletions for this successful run.
+MCM: 29 Dec 2026, UK 11:30-12:20 / Egypt 13:30-14:20; learner only.
+PR: 14 Dec 2026, UK 09:00-09:50 / Egypt 11:00-11:50; learner + Manager.
+Mohamed is Organizer of both, never an attendee. Receipt remains UNVERIFIED until
+Gamal/Ahmed confirm; Mohamed's manual calendar inspection is also pending.
+See docs/MANUAL_ACCEPTANCE_CHECKPOINT.txt for exact identities, evidence and the
+prepared cleanup command. DO NOT delete these meetings before user confirmation.
+The pre-invitation versions matched in this run; do not claim reproduction of the
+old version-change timing. Corrected version-adoption logic has offline coverage.
+Historical ledger and both original unresolved attempts preserved. Production
+activation/operational gates remain pending. Prior entries below are historical
+supporting evidence and do not override this current manual checkpoint.
+
+Offline ETag correction ? 12 December 2026
+=========================================
+Production teams_invite_conflicts now revalidates newer versions against the
+signed event, Organizer, exact interval, unchanged Teams URL, attendee state and
+external conflicts before adopting their ETag; If-Match remains mandatory.
+Already applied invitations reconcile instead of resending. Unexpected changes
+still fail closed. 15 focused regressions and the guarded isolated workflow passed.
+Exact expected live tokens were recovered from the retained database; returned
+literal tokens/full response bodies were not retained. Their change source remains
+unknown; no claim of exact historical-response replay or proven Teams-side cause.
+Own-response fixtures are now retained before cleanup for future authorized tests.
+See docs/ETAG_INVITATION_VALIDATION.txt for evidence, limits and code references.
+ZERO live Graph requests this investigation. Ledger remains 9/9; original uncertain
+attempts preserved. Final three-participant live/manual acceptance remains pending.
+
+Latest controlled full-schedule attempt: 12 December 2026, 10:07 GMT
+=================================================================
+STOPPED before native invitation requests. Cumulative creation attempts 9/9.
+Two new 50-minute Busy holds, ordinary Manager approval, one-signature temporary
+state, two trusted signatures and internal confirmation PASSED without extending
+the original deadline. Both SAME Outlook events were finalised and Teams enabled.
+Independent learner-scoped PostgreSQL ORM readback verified both actual Teams URLs
+were stored and matched their operation URLs (hashes retained in the report).
+Both operations then failed at teams_invite_conflicts: event_identity_review,
+HTTP 200, exactly one matching event, complete coverage, etagMatches=false.
+This is an observed version mismatch; the underlying reason for the ETag changes
+has not been established. No Graph HTTP error was returned. No safety check was
+weakened and no retry or replacement was attempted. Native invitation requests in
+this run: ZERO. Recipient delivery and manual acceptance remain UNVERIFIED.
+As required on failure, both exact owned test events were deleted (204) followed
+by exact-ID 404 absence verification. No successful events remain for manual review.
+Database dump and sanitized operation snapshots were retained before teardown:
+private/controlled-live-approved-20261211/integrated-fresh-20261212T100729.json
+private/controlled-live-approved-20261211/manual-evidence-occurrence_suite_f551c57595384db19819e2742e3093f0.dump
+private/controlled-live-approved-20261211/http-diagnostics-9ccca2d7-2008-41f3-9bde-ad3d7c3b1443.jsonl
+Historical operations and invitation accounting are unchanged. The two original
+uncertain attempts remain unresolved, with no cleanup certification. Production
+flags remain disabled; no production database/LMS access or activation occurred.
+Harness-only preparation: explicit 7+2=9 authorization and one new event per kind;
+separate per-approved-run invitation accounting preserving the historical ledger;
+normal Manager confirmation without rescheduling; dump before isolated teardown;
+successful-run retention and exact-ID cleanup tooling for later human confirmation.
+Verification: 3 new authorization tests, 45 guard regressions, and the complete
+mocked-Graph/isolated-PostgreSQL two-event workflow passed before live execution.
+These are supporting evidence, not a claim that complete live acceptance passed.
+
+CONTROLLED LIVE GRAPH ACCEPTANCE — READ-ONLY PREFLIGHT
+11 December 2026 (Europe/London)
+
+Overall: BLOCKED BEFORE WRITES. No new development phase or production activation.
+Run UUID: 8370180d-4884-4042-a3c0-38807c09258c
+Evidence: private/controlled-live-8370180d-4884-4042-a3c0-38807c09258c/preflight.json
+
+Verified live, using existing PR & MCM credentials and authentication client:
+- Application authentication succeeded; credential/token contents were not logged.
+- Access-token calendar roles include Calendars.ReadWrite and Calendars.ReadWrite.All.
+- Only Mohamed.Gamal@kentbusinesscollege.com's calendar was accessed.
+- Calendar owner exactly matches that approved organizer address.
+- allowedOnlineMeetingProviders includes teamsForBusiness.
+- Two bounded future calendarView reads returned timing/status availability.
+  Projections exclude subjects, descriptions, attendees and private event content.
+  Candidate intervals are not claimed as fully validated bookable slots:
+  scheduling-provider working hours have not been verified.
+- Production feature flags were statically verified disabled before authentication.
+- No Django production settings, ORM or database connection was initialised.
+
+Required checks that could not be established through the permitted reads:
+- Effective Exchange/RBAC application mailbox scope. Token role claims plus a
+  successful organizer calendar read do not independently document tenant-side
+  mailbox restrictions. No other mailbox was probed and no permissions changed.
+- Independent recipient account/directory identity. The supplied recipient
+  addresses are exact allowlist matches; no recipient account, directory, inbox,
+  contact, settings or calendar read was made. Their existence/immutable account
+  identities are not claimed as independently verified.
+
+The instruction explicitly requires stopping before writes if a required scope,
+permission, safety or capability check cannot be verified. Therefore temporary
+holds, Manager live replacement, final event promotion, Teams enablement, join
+URL persistence and native invitations were NOT executed or marked passed.
+Read-only administrative evidence of effective scope and recipient identities
+is still needed; this report requests no account/permission/configuration change.
+
+Budget feasibility is not misrepresented as a blocker: the unchanged requirement
+generator was checked locally with a valid synthetic current-year Marketing
+period and two module deliveries. It produced one future December MCM and one
+remaining PR, without rule changes. This is only a requirement-count probe,
+not an executed full ORM/signature/live workflow or a reason to weaken gates.
+
+Counts for live execution:
+  OAuth token requests: 1
+  Graph requests: 3 (one organizer calendar read; two bounded calendarView reads)
+  SQL queries: 0
+  Event creation/update/delete requests: 0
+  Test events created: 0
+  Test events deleted: 0
+  Teams operations / generated join URLs: 0
+  Native invitations / cancellation messages: 0
+
+Expected recipients, if later permitted to proceed after complete preflight:
+  MCM: Gamal.Ahmed@kentbusinesscollege.com only.
+  PR: Gamal.Ahmed@kentbusinesscollege.com and Ahmed.Hisham@kentbusinesscollege.com.
+  Organizer: Mohamed.Gamal@kentbusinesscollege.com, never its own attendee.
+
+Cleanup: no event-write request was issued; the durable run event ledger is
+empty. No test event required deletion and no pre-existing event was modified.
+No broad search/deletion or subject-only cleanup was attempted.
+Invitation delivery and human Teams attendance remain unverified.
+
+All live write acceptance, actual elapsed 48-hour acceptance and the existing
+migration/deployment/scheduler/monitoring gates remain outstanding. No production
+migration, production flag, scheduler, learner/staff assignment or LMS change,
+commit or push was performed. Existing implementation and tests are preserved.
+
+FOLLOW-UP — EXACT REMAINING EVIDENCE AND SHORTEST SAFE ROUTE
+==========================================================
+Local inspection only; successful authentication, organizer identity and Teams
+checks were not repeated. No additional Microsoft 365 requests were made.
+The existing PR & MCM configuration keys are present. No local Exchange/RBAC/AAP
+configuration evidence or administrator export was found. Absence of local
+evidence does not establish absence of tenant policies.
+
+1. Existing effective application scope: administrator evidence
+--------------------------------------------------------------
+Use the existing app/tenant identifiers from PR & MCM. Do not share its secret,
+token, password or certificates. Use an already authorised administrator session;
+do not add Graph permissions, grant consent, create service principals, change
+policies or change any Microsoft 365 configuration to collect this evidence.
+
+Entra portal, read-only:
+  Entra ID -> Enterprise apps -> All applications -> the app matching the
+  existing MICROSOFT_CLIENT_ID -> Permissions -> Admin consent.
+Return the app/client ID, enterprise service-principal Object ID, tenant identity
+and currently GRANTED calendar application permissions/resource. An app
+registration's requested API-permissions list alone is insufficient. Inspect
+only; do not click Grant/Revoke consent or change assignments.
+
+Exchange Online, existing authorised admin PowerShell session, read-only:
+
+  $acceptanceAppId = '<existing MICROSOFT_CLIENT_ID>'
+  $acceptanceOrganizer = 'Mohamed.Gamal@kentbusinesscollege.com'
+
+  $acceptanceSp = @(Get-ServicePrincipal -Identity $acceptanceAppId -ErrorAction Stop |
+      Where-Object { $_.AppId -eq $acceptanceAppId })
+  $acceptanceSp | Select-Object AppId,ObjectId,DisplayName
+  if ($acceptanceSp.Count -eq 1) {
+      Get-ManagementRoleAssignment -RoleAssignee $acceptanceSp[0].ObjectId -ErrorAction Stop |
+          Format-List Name,Role,Enabled,*Scope*
+      Test-ServicePrincipalAuthorization -Identity $acceptanceSp[0].ObjectId `
+          -Resource $acceptanceOrganizer -ErrorAction Stop | Format-List
+  }
+  # Explicitly record zero matching principals as "no Exchange RBAC pointer
+  # found"; it is not proof that Entra-granted access is denied. Never create one.
+
+  $acceptancePolicies = @(Get-ApplicationAccessPolicy -ErrorAction Stop |
+      Where-Object { @($_.AppId) -contains $acceptanceAppId -or @($_.AppId) -contains '*' })
+  $acceptancePolicies.Count
+  $acceptancePolicies | Format-List Identity,AppId,AccessRight,ScopeName,ScopeIdentity
+  Test-ApplicationAccessPolicy -AppId $acceptanceAppId `
+      -Identity $acceptanceOrganizer -ErrorAction Stop | Format-List
+
+Replace the app-ID placeholder before running; retain command failures as
+failures, not an empty-policy/denied result. An existing admin can confirm an
+absent RBAC pointer rather than running its tests. If a custom management scope
+is used, include its named definition with:
+  Get-ManagementScope -Identity '<exact scope name from the assignment>' |
+      Format-List Name,RecipientRoot,RecipientFilter
+For Administrative Unit scope, record its identifier and the organizer's InScope
+result; do not enumerate unrelated accounts or read any mailbox/calendar contents.
+
+Return dated results showing:
+  - Entra consented calendar grants;
+  - matching/wildcard AAPs, or explicitly no applicable policies;
+  - all existing app RBAC roles/scopes, or explicitly no RBAC assignment;
+  - Organizer access evaluation for each applicable mechanism;
+  - administrator conclusion for the combined effective calendar scope.
+
+Interpretation: effective permissions combine Entra grants (subject to applicable
+AAP restrictions) with application RBAC grants. RBAC is additive; a narrow RBAC
+scope does not narrow an independent tenant-wide Entra grant. An AAP test alone
+does not evaluate the RBAC path, and the RBAC test alone does not establish the
+Entra path. Empty policies do not prove restriction. Record broader/tenant-wide
+scope honestly if that is the existing configuration; no change is requested.
+A local allowlist is a separate test boundary, never Exchange-side proof.
+
+2. Recipient identity: minimum safe directory/IT evidence
+--------------------------------------------------------
+An authorised company IT administrator can confirm both intended individual
+accounts from the existing company directory. Minimum evidence: dated authorised
+IT confirmation mapping each exact requested SMTP address to the intended
+individual account, as its primary address or a verified SMTP alias. Canonical
+SMTP and stable directory object IDs are useful supporting evidence when
+available; no extra access is required just to obtain them. Confirm that neither
+address resolves to an unintended group/contact. No account login, mailbox,
+calendar, messages, contacts folder or mailbox settings need be accessed.
+
+Alternative read-only directory commands in the existing admin Exchange session:
+
+  foreach ($acceptanceAddress in @(
+      'Gamal.Ahmed@kentbusinesscollege.com',
+      'Ahmed.Hisham@kentbusinesscollege.com'
+  )) {
+      $acceptanceRecipient = @(Get-EXORecipient -Identity $acceptanceAddress `
+          -Properties DisplayName,PrimarySmtpAddress,EmailAddresses,ExternalDirectoryObjectId,RecipientTypeDetails `
+          -ErrorAction Stop)
+      if ($acceptanceRecipient.Count -ne 1) { throw 'Recipient identity is missing or ambiguous.' }
+      $acceptanceRecipient | Select-Object DisplayName,PrimarySmtpAddress,
+          ExternalDirectoryObjectId,RecipientTypeDetails,
+          @{Name='ApprovedAddress';Expression={$acceptanceAddress}},
+          @{Name='ApprovedSmtpAliasMatches';Expression={
+              @($_.EmailAddresses | ForEach-Object { ([string]$_).ToLowerInvariant() }) `
+                  -contains ('smtp:' + $acceptanceAddress.ToLowerInvariant())
+          }}
+  }
+
+This retrieves directory-recipient metadata only. Share the two projected
+records/IT confirmation, not other aliases or a full directory export. A UPN
+string alone is not proof that the exact approved address is a routable SMTP
+address. Do not request User.Read.All or any other permission for the test app.
+
+3. Original test harness audit: write/batch protection was missing
+--------------------------------------------------------------------------
+tools/controlled_graph_preflight.py limits its three calendar GETs to the exact
+organizer and an explicit field projection; it has no event-writing or $batch
+execution path. The two recipient addresses in that file are report metadata,
+not an enforced attendee-write validator.
+
+personal_calendar.graph_holds.HoldClient is a general production transport. It
+checks feature flags, transaction boundaries and batch size, but deliberately
+accepts dynamically resolved staff mailboxes; it does not implement this test's
+three-account allowlist. test_invitations.BatchHarness is a MOCK transport, not
+a verified live-write guard. Therefore per-operation/per-subrequest protection
+for the proposed live write test cannot currently be marked PASS.
+
+Before any live write, prepare and prove a test-only fail-closed transport gate:
+  - organiser resource path exactly Mohamed.Gamal@kentbusinesscollege.com;
+  - every request and every batch subrequest checked BEFORE the whole batch is sent;
+  - MCM required attendees exactly Gamal.Ahmed@kentbusinesscollege.com;
+  - PR required attendees exactly that learner plus Ahmed.Hisham@kentbusinesscollege.com;
+  - empty attendees on temporary holds, no organiser attendee, no other email API;
+  - PATCH/DELETE only for this run's ledger-verified new event IDs/markers;
+  - enforced four-event/two-final-meeting budget, run UUID and mandatory prefix;
+  - no response-driven nextLink/redirect/path escape and no unrelated private fields.
+Negative offline tests must reject an unapproved mailbox/attendee, wrong meeting
+recipient set, one unsafe subrequest among safe ones, a pre-existing event ID,
+unrecognised operation and budget overflow before any network dispatch.
+Do not hardcode these employee identities into production assignment logic.
+The audit above records the earlier missing guard. The offline completion below
+supersedes only that guard finding; it does not pass any real Graph acceptance gate.
+
+Shortest route: one existing authorised IT administrator provides scope results
+and the two identity confirmations, while the test-only write guard is prepared
+and validated offline. Then refresh only time-sensitive free/busy/working hours
+for the exact chosen intervals and run within the existing budget/cleanup scope.
+No new authentication/organizer/Teams capability recheck is needed solely for
+this evidence review. No live write is authorised by the evidence review itself.
+
+Primary Microsoft references:
+https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
+https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/test-serviceprincipalauthorization
+https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-applicationaccesspolicy
+https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/test-applicationaccesspolicy
+https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions
+https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-exorecipient
+
+Offline safety guard completion — 11 December 2026
+=================================================
+Implementation: tools/controlled_graph_guard.py
+Regression suite: tools/test_controlled_graph_guard.py
+Result: 42 tests PASS; private/controlled-guard-tests.log. Socket connect/connect_ex
+are forbidden during every test. Zero OAuth, live Graph, SQL or Outlook operations.
+Only tools and these acceptance documents changed for this task; production
+business logic and all 18 implementation steps are preserved.
+
+Guard.send is the single boundary for direct requests and JSON batches. All batch
+subrequests and aggregate budgets are validated before any sibling is dispatched.
+Only the approved organizer resource is accepted; temporary holds have no attendees;
+final MCM attendees are exactly the approved learner, and PR exactly learner/Manager.
+No mail/directory/other-mailbox API, arbitrary body, redirect or nextLink is allowed.
+Availability reads expose only timing/status fields, never unrelated event content.
+
+One durable ledger MUST be retained for the entire approved acceptance run, including
+restarts/recovery. Never reset it or create a new ledger to replenish approval.
+The ledger atomically reserves every create attempt before transport, capped at four
+including replacements/uncertain outcomes. One final invited MCM and one PR maximum;
+deletion does not refund either budget. A lost POST requires exact run/operation
+discovery; an empty discovery does not erase uncertainty or authorize a blind retry.
+
+PATCH/DELETE require an event admitted from this run's dispatched creation, matching
+run UUID, operation UUID, organizer, prefixed subject, exact registered 50-minute UTC
+interval, approved observed attendees, and a fresh GET/If-Match ETag. Proof is single
+use, expires after 60 seconds, and cannot survive a process restart. A new failed or
+changed GET invalidates old proof. No pre-existing event ID or subject-only cleanup.
+An invited event requires explicit begin_cleanup before test decommissioning; that
+mode blocks further creates/updates. DELETE acknowledgement alone is insufficient:
+exact GET/ErrorItemNotFound must verify absence. Keep unresolved identities and
+uncertain operations visible; cleanup_verified remains false while any are pending.
+
+Integration boundary: construct canonical test requests with Guard.request and route
+them through Guard.send (or Guard.post as the requests-shaped batch adapter). Do not
+send production request-builder output directly: it deliberately lacks test run
+markers/projections and will fail closed. Any test-only builder injection must still
+use this boundary. Do not change production builders to hardcode employee identities.
+Finalisation binding observes the existing confirmed_internally state through an
+injected confirmation reader; it is not a second signature/confirmation authority.
+
+There is NO default network sender, credential loader or automatic live command.
+OfflineWire is an in-memory transport. A future authenticated live sender must be
+explicitly injected, honor disabled redirects, and remain behind this same guard.
+The guard requires live=True plus reviewed scope/recipient evidence references,
+reviewer and exact approved identities before allowing such a sender. Those inputs
+must come from the pending administrator verification, never fabricated booleans.
+Tokens from the post adapter are not logged, persisted or forwarded; an approved
+sender would own existing-app authentication. No such sender was installed/run here.
+The local allowlist is NOT evidence of effective Exchange RBAC/AAP/Entra restriction.
+
+Remaining route: obtain the scope evidence and two directory/IT confirmations above,
+then review the evidence and the authenticated sender before the already-authorized
+bounded live acceptance. Real event creation/invitations/cleanup remain UNEXECUTED.
+Production flags, scheduler, migration and deployment gates remain unchanged.
+
+AUTHORIZED LIVE CONTINUATION — 11 December 2026
+==============================================
+Result: FAILED/INCOMPLETE; stopped, no production activation.
+Run UUID: 7533cb2b-c0d3-421f-b80a-7bbd1629ac28
+Evidence directory: private/controlled-live-approved-20261211/
+  availability.json: actual guarded getSchedule/working hours results
+  integrated.json: actual failed workflow, never replaced by offline evidence
+  reconciliation.json: actual exact run/operation discovery results
+  ledger.json: original durable live budget and identities, NOT reset
+Logs: private/controlled-live-integrated.log,
+      private/controlled-live-reconciliation.log,
+      private/controlled-live-transport-tests.log,
+      private/controlled-live-offline-integrated.log.
+
+Administrator supplied consent/scope evidence and directory verification of both
+recipient UserMailbox accounts. Entra application Calendars.ReadWrite is granted;
+no matching AAP/Exchange service principal was reported, AAP test Granted. Treat
+effective access as POTENTIALLY ORGANIZATION-WIDE. No Exchange mailbox isolation
+is asserted. No permissions, credentials or account configuration were changed.
+
+Actual transport preparation:
+  controlled_graph_live_transport.py sends actual PreparedRequest objects only
+  through Guard.send/post; the real requests session disables environment proxies
+  and redirects. The standalone runner additionally rejects unscoped HTTP/socket
+  calls. Its OAuth endpoint is separately restricted to the existing PR & MCM app.
+  No default production Graph transport or other calendar account is permitted.
+  Offline proof includes a real requests.Session with an in-memory HTTP adapter,
+  unsafe sibling batches, direct bypass attempts and rejected redirects.
+  ProductBridge adds only acceptance prefix/run markers and minimal projections
+  at the isolated transport seam. Known own events are fetched by exact guarded
+  ID when detailed identity is required; unrelated events stay timing/status-only.
+
+Actual academic/scheduling fixture:
+  A disposable occurrence_suite_* PostgreSQL database used the actual database
+  router, real academic finalisation/assignment readers and synthetic identities.
+  Marketing Jan-Dec 2026, modules Jan-Aug and Sep-Dec naturally produce only two
+  remaining requirements: December MCM and the final PR. No rule was weakened.
+  Planned intervals: MCM 28 Dec 11:00-11:50; PR 14 Dec 13:00-13:50; intended
+  Manager replacement PR 14 Dec 14:00-14:50, all Europe/London. Availability and
+  Monday-Friday working hours were verified; reservation save refreshes availability.
+  Required academic approval passed before the actual live creation attempt.
+  The local isolated reservation retained an exact 48-hour original deadline.
+
+Actual integration outcome:
+  Organizer availability / working hours: PASS.
+  Two exact creation-discovery subrequests: HTTP 200, zero matching events.
+  Creation batch containing two POST subrequests: OUTER HTTP 400, no successful
+    subresponse or Event ID returned. The worker did not reach ready state.
+  Successful temporary holds: NOT VERIFIED.
+  Manager live confirmation/rescheduling: NOT REACHED.
+  Two-signature final live booking: NOT REACHED.
+  Actual Teams URLs / native attendee synchronization: NOT REACHED.
+  Invitations/cancellations/Teams attendance or email delivery: NONE VERIFIED.
+  Created Event IDs acknowledged: 0. Create attempts durably charged: 2.
+  PATCH requests: 0. DELETE requests: 0. No known test event was available to delete.
+
+Live HTTP accounting across the availability refresh, attempted workflow and
+exact reconciliation: 5 Graph HTTP requests (2 direct getSchedule + 3 batches),
+6 submitted batch subrequests (4 discovery GETs processed, 2 creation POSTs in the
+rejected batch); 3 OAuth requests across the three standalone processes, solely
+for the required token, with no repeated diagnostic identity/capability checks.
+SQL ran only on the disposable synthetic database. The failed live workflow's SQL
+capture was not finalized before the assertion, so its numeric count is unavailable;
+do not substitute the separate successful offline workflow's count as live evidence.
+The runner now finalizes counters on failure too (test-tool change only).
+
+Cleanup/reconciliation:
+  A guarded read-only batch searched exact run UUID AND each operation UUID:
+    MCM c08c3212-bf92-5677-a3e7-409f470a838d: 0 matches
+    PR  f23daef0-ec49-5c56-9489-b6e7767184e9: 0 matches
+  No subject-only search, unrelated event read, broad delete or blind create retry.
+  The guard conservatively retains uncertain creation state after dispatch and
+  does not treat an empty discovery as proof of absence after an uncertain write.
+  Therefore cleanup_verified remains FALSE; no Event ID is known outstanding,
+  but complete cleanup is not certified. Both charged attempts remain in ledger.
+  The run is in cleanup-only mode. Do not reset the run or refund its budget.
+  Only two conservative create attempts remain, insufficient to repeat the
+  complete three-create Manager-replacement scenario. Further writes were stopped.
+
+Identified transport defect and offline correction:
+  Body-bearing canonical batch subrequests lacked Content-Type: application/json.
+  Microsoft requires that header for each subrequest with a body, and documents
+  outer HTTP 400 for malformed batches. This is an identified request defect
+  consistent with the observed rejection; the original server error message/code
+  was not retained, so a more specific server diagnosis is not claimed.
+  https://learn.microsoft.com/en-us/graph/json-batching
+  The TEST-ONLY builder now emits the header; the guard rejects absent/wrong JSON
+  content types before dispatch and the fake HTTP adapter enforces the same rule.
+  48 guard/transport tests PASS after correction. The complete corrected isolated
+  workflow also PASSes using simulated HTTP: 3 simulated creations/deletions,
+  Manager replacement, unaffected MCM, original deadline, actual application
+  signature workflow, finalisation, synthetic join URLs and attendee sync.
+  This is NOT live Outlook acceptance. No corrected live mutation was sent.
+
+Separately identified production-code impact (REPORTED, NOT MODIFIED):
+  personal_calendar.graph_holds.request also constructs body-bearing subrequests
+  without an explicit Content-Type header. Its production writer needs review and
+  an isolated regression proving Graph batch compliance before production writes.
+  No production implementation was edited to bypass this or other readiness gates.
+
+All 18 steps and prior uncommitted functionality are preserved. No production DB
+access/migration, production flag/scheduler activation, real staff assignment,
+LMS operation, Microsoft configuration change, commit or push occurred.
+Actual elapsed 48-hour acceptance and remaining live/deployment gates stay pending.
+
+APPLICATION BATCH HEADER CORRECTION — LOCAL CODE ONLY
+====================================================
+The actual application writer in personal_calendar.graph_holds.HoldClient.batch
+now adds Content-Type: application/json to each subrequest containing a body,
+including an empty JSON object. It copies/merges headers at the shared final
+batch assembly point; request builders and business rules remain unchanged.
+Inspection found one application $batch sender. All 17 temporary-hold, replacement,
+finalisation and Teams/attendee stages pass through it. Bodyless GET/DELETE headers,
+If-Match ETags, ImmutableId preference, bodies, URLs, operation/transaction IDs,
+correlation IDs, read deduplication and the 20-operation limit are preserved.
+The existing fake BatchHarness was adapted to the corrected serialized headers.
+
+Regression proof: personal_calendar.test_graph_batch_payload uses the real
+HoldClient and requests.Session serialization with an in-memory HTTP adapter.
+It inspects the actual wire JSON for all 17 stages, plus empty bodies and
+preservation of extra headers without mutating builder results. The tests failed
+before the fix (missing Content-Type) and pass after it. Response tests separately
+exercise outer HTTP 400 versus outer HTTP 200 with an inner subrequest HTTP 400.
+The complete isolated application workflow was rerun with simulated HTTP only.
+Verification: 105 tests PASS in 264.612 seconds (production batch payload, holds,
+Manager confirmation/replacement, finalisation and invitations, including the
+approved academic/document/signature integrated test). Additionally, the guarded
+controlled workflow PASSed in isolated PostgreSQL with simulated HTTP in 12.056
+seconds. No frontend code changed, so TypeScript/build were not repeated.
+Evidence: private/batch-content-type-before.log (demonstrates the regression),
+private/batch-content-type-regressions.log and
+private/batch-content-type-integrated.log (successful corrected runs).
+
+Review of the PREVIOUS live failure (no replay):
+  The retained HTTP counters in integrated.json record an OUTER HTTP 400 on the
+  creation batch. Its two per-job 400 failures were generated by HoldClient's
+  outer-status fallback; they are not two individual Graph subresponses. The
+  only processed subresponses in that run were the earlier two discovery GETs.
+  Microsoft documents outer 400 for malformed batches; individual subrequest
+  errors are carried inside an outer 200 response. The missing mandatory header
+  is independently confirmed in the prior application/test-harness wire builders.
+  The original raw HTTP 400 body/error code was NOT retained. It cannot be
+  inspected or reconstructed now; no exact server error text is fabricated.
+  https://learn.microsoft.com/en-us/graph/json-batching
+
+The existing exact run+operation reconciliation still shows zero matches for
+both operations and no returned Event ID. Further identical reads would not
+recover the lost HTTP error body or alone certify absence, so no new live Graph
+request was necessary/performed. The original ledger, integrated report and
+reconciliation evidence are byte-for-byte unchanged (SHA-256 verified against
+private/batch-content-type-baseline.json). Two uncertain attempts remain charged;
+cleanup_verified remains FALSE. No budget reset/refund or live event operation.
+Review evidence: private/batch-content-type-reconciliation-review.json.
+
+Retry readiness: the local application header defect is corrected; this is not
+a live acceptance pass. A retry requires separate explicit authorization that
+addresses retained uncertainty and sufficient guarded budget. Two conservative
+create attempts remain, fewer than the three needed for the complete original
+MCM + PR + Manager replacement scenario. Do not silently open a new ledger,
+reuse the old test fixture or weaken programme rules to fit the remaining budget.
+Production configuration and prepared migration 0008 are unchanged. No deployment,
+production migration/activation, scheduler, permission or LMS change occurred.
+
+CONDITIONAL RETRY — TARGETED RECONCILIATION, 11 DECEMBER 23:03 UTC
+================================================================
+Outcome: STOPPED BEFORE NEW EVENT WRITES. The user's retry authority is conditional
+on safely resolving the previous two uncertain attempts. That condition is unmet.
+No production code or approved business logic changed in this continuation.
+
+Same run UUID and original ledger:
+  7533cb2b-c0d3-421f-b80a-7bbd1629ac28
+Before-read archive: ledger-before-retry-20261211T230258.json
+SHA-256: 8407a8e73d63a4eea9fb40505345d9d8bf670d52338fcbb271e788f081ed7b9f
+The live ledger retains both historical identities, intervals, uncertain states,
+attempted flags, creation counter=2, no known Event IDs and empty invitation budget.
+Only fresh read observations and dispatch accounting were added. No reset/refund.
+
+One guarded JSON batch issued four read-only Graph subrequests; all returned 200:
+  Exact run AND operation discovery, MCM: 0 matches.
+  Complete calendarView for the original MCM UTC day, 28 December: 2 rows,
+    of which 1 overlaps 11:00-11:50.
+  Exact run AND operation discovery, PR: 0 matches.
+  Complete calendarView for the original PR UTC day, 14 December: 2 rows,
+    of which 2 overlap 13:00-13:50.
+Neither day response had a nextLink; no partial page was accepted as complete.
+Coverage projected only id/start/end/showAs/isCancelled. No unrelated subjects,
+descriptions, attendees, inboxes, contacts, other calendars or settings were read.
+
+The overlapping entries are NOT asserted to be the previous test events. They
+cannot be attributed to this run from the available identity evidence. The guard
+requires a recent empty marker lookup AND independent complete coverage with no
+overlap before explicitly resolving an unknown creation as absent. An empty
+marker query alone still never clears uncertainty. The negative coverage condition
+failed, so no state was changed to resolved and no unidentified event was deleted.
+Exact-identity test cleanup remains available only if a positively identified run
+event is found; it was not used here. cleanup_verified remains FALSE.
+
+Additional create attempts: 0 of conditionally authorized 3.
+Cumulative attempts: 2 of the conditionally authorized maximum 5; both historical
+charges remain. Invitation-bearing meetings: 0 of maximum 2. Event creates,
+updates, deletes, Teams operations, invitations and cancellations this continuation: 0.
+Manager replacement/final booking/Teams URL persistence were NOT reached live.
+No budget increase or retry/resume transition was activated before reconciliation.
+
+Diagnostics: 1 Graph HTTP batch, 4 read subrequests, 1 required OAuth token request.
+Outer Graph request-id: 844dabc7-3cf9-46f5-a412-db9f2f59da5a
+Client request-id: baf341dc-8aa7-4a54-8f23-f7782d6d13f0
+No Graph API error occurred. A local SafetyViolation correctly stopped the retry.
+Evidence under private/controlled-live-approved-20261211/:
+  retry-reconciliation-20261211T230258.json
+  http-diagnostics-720078f1-f1b6-4a1c-9cc5-418126287a46.jsonl
+The transport now retains sanitized error codes, message categories/digests and
+request identifiers without raw private messages, tokens, credentials or event data.
+
+Minimal test-only additions: complete registered-day coverage in cleanup mode,
+dual-proof explicit absence resolution with preserved historical attempt count,
+and sanitized HTTP diagnostics. Failed/replaced observations cannot reuse stale
+proof. These do not bypass the guard, change the live allowance or alter application
+meeting logic. 51 focused offline guard/transport tests passed; no repeat of the
+completed 105 application regressions or integrated workflow was necessary.
+
+No production deployment/migration/flag/scheduler activation, permission change,
+staff assignment, LMS operation, commit or push occurred. Live acceptance remains
+incomplete. Further writes must stay stopped until exact prior-event ownership or
+sufficient absence evidence can be established safely; no broad deletion or
+unrelated private-content inspection is authorized by this outcome.
+
+FRESH RUN AFTER EXPLICIT RESIDUAL-RISK ACCEPTANCE — 12 DECEMBER 2026
+=================================================================
+Result: LIVE ACCEPTANCE INCOMPLETE. New test-event cleanup VERIFIED separately.
+No production activation or additional numbered development phase.
+
+The administrator explicitly accepted, but did not resolve, the prior uncertainty
+after manually inspecting their own Outlook. The original two uncertain operations
+were preserved unchanged. A fresh authorization record/UUID was added inside the
+SAME ledger: three additional attempts, five cumulative, maximum one invited MCM
+and one invited PR. No counters, invitation budgets or old states were reset.
+Parent UUID: 7533cb2b-c0d3-421f-b80a-7bbd1629ac28
+Fresh UUID: 91a1298e-83c3-44d7-9cfd-3a88890faf68
+Before-change archive: ledger-before-fresh-20261212T083742.json
+SHA-256: ef82f0f98ea28a4f1184d306b6717061cdf5cc76d86ede7e1a667cb73688c5cb
+The new UUID is used for new run markers; original operation/run markers stay intact.
+
+Actual availability and unchanged application rules selected, in Europe/London GMT:
+  MCM: Tuesday 29 December 2026, 11:30-12:20.
+  PR: Monday 14 December 2026, 09:00-09:50.
+  Proposed replacement PR: Monday 14 December 2026, 10:00-10:50 (NOT CREATED).
+Selection used the real academic approval, existing requirements and on-demand
+availability/working-hours code in disposable PostgreSQL with the existing router.
+The reservation path refreshed availability again before creating events. Programme
+rules, 50-minute durations and original 48-hour lifecycle were not changed.
+No old reconciliation/marker searches were repeated. No other account was accessed.
+
+Live results:
+  Corrected actual HoldClient JSON batch serializer: two successful 201 subresponses.
+  Server-acknowledged event creations: TWO. Temporary Busy/empty-attendee identity
+    was independently verified during cleanup, with no online meeting enabled.
+  The guard rejected the initial creation responses during full identity validation,
+    halting the workflow before the worker could publish ready hold state.
+  Manager PR confirmation/replacement: NOT REACHED.
+  Training Plan signatures/final booking: NOT REACHED.
+  Actual Teams join URLs/persistence: NOT REACHED.
+  Native invitations/cancellations/email-delivery/human attendance: NONE VERIFIED;
+    zero attendee updates or invitation-bearing meetings were performed.
+  No acceptance POST/PATCH was retried after the unexpected error.
+
+Diagnosis and narrowly scoped cleanup:
+  Exact fresh-run/operation discovery identified one candidate per new operation
+  but did not return singleValueExtendedProperties with the unfiltered expansion.
+  The exact recorded reason was "Run/operation markers are missing." The raw
+  initial 201 bodies were not retained, so their precise failed field cannot be
+  reconstructed independently; later discovery's missing-property failure IS recorded.
+  Microsoft documents retrieving these properties through an ID-filtered expand:
+  https://learn.microsoft.com/en-us/graph/api/singlevaluelegacyextendedproperty-get?view=graph-rest-1.0
+  The TEST-ONLY read projection was narrowed to explicitly filter the three known
+  operation/run/final property IDs. Full marker checks were not weakened, no
+  unknown event was adopted by subject, and the halted acceptance state stayed set.
+  These cleanup-only reads then passed run UUID, operation UUID, organizer, exact
+  interval, prefixed subject, Busy state, empty attendees, single-instance type
+  and fresh ETag verification. Only those two proven new test events were deleted.
+  Both DELETE requests returned 204; subsequent exact-ID GETs returned 404 with
+  ErrorItemNotFound. No pre-existing unidentified or historical event was modified.
+  New-run cleanup: TRUE. Original/global cleanup: FALSE due to the two retained
+  historical uncertain attempts. The two conclusions are deliberately separate.
+
+New operations (actual event IDs retained in the cleanup artifact/ledger):
+  MCM e4c379d4-2030-5220-8320-a2c1f5157679: created, identity verified, deletion verified.
+  PR  d406f728-7264-550e-b44c-e7f115462c31: created, identity verified, deletion verified.
+Budget: 2 additional attempts used of 3; cumulative 4 of 5. One attempt unused.
+The original two uncertain operations are byte-for-byte equal to their archived
+operation records, and no historical cleanup certification was added. The ledger
+remains halted and in cleanup mode; no automatic retry/resume is permitted.
+
+Counts for this fresh attempt including required diagnosis and cleanup:
+  Graph HTTP requests: 16; batch subrequests: 4 (2 discovery, 2 creations).
+  OAuth requests: 3 across separate acceptance/diagnostic/cleanup processes.
+  Workflow SQL: default 296 + routed enrolment 86 = 382, isolated database only;
+    schema/fixture preparation queries are excluded from this workflow measurement.
+  New events created: 2. New events deleted and exact absence verified: 2.
+  Final/Teams/attendee updates: 0. Invitations: 0. No standalone email requests.
+Sanitized Graph request IDs/status/error categories are retained without private
+content or credentials. Creation batch request-id: 06984ef6-4648-406b-9241-e5a034ca688e.
+
+Artifacts in private/controlled-live-approved-20261211/:
+  fresh-acceptance-final-20261212.json (authoritative combined outcome/counts)
+  integrated-fresh-20261212T083742.json (original halted workflow report)
+  fresh-identity-diagnosis-20261212T083844.json
+  fresh-cleanup-20261212T083947.json
+  http-diagnostics-daed8aa4-e50b-463e-81b9-11a6c4ccaac8.jsonl
+  http-diagnostics-300ed757-c110-405e-bb27-2a4d85e63f89.jsonl
+  http-diagnostics-d4c978ec-d9e3-4871-ae38-99733df8ce17.jsonl
+The halted workflow report's created=0 counted events admitted by the guard at that
+moment, NOT server creations. Its unmodified diagnostics show 201 twice; the final
+combined report correctly records TWO server-confirmed creations and deletions.
+
+Only five focused tests for the new explicit-approval/budget accounting, separate
+cleanup, strict stop-on-error and filtered property identity read were run. They
+passed. Previously completed 105 application regressions/isolated workflow and
+51 guard tests were not repeated. Production application code remained unchanged.
+
+Remaining blocker: the acceptance guard expects fully expanded identity fields in
+the creation acknowledgement; a future correction must retain candidate identity
+as unverified and obtain the explicitly filtered full read before admitting any
+mutation. It must not weaken validation or restart this halted test automatically.
+The remaining single creation attempt cannot repeat the complete three-creation
+scenario after cleanup; scenarios needing extra recovery events were not tested.
+No production database/migration/deployment/feature/scheduler change, Microsoft
+permission/account change, real staff assignment, LMS access, commit or push occurred.
+
+RESPONSE CONTRACT FIX AND SEVEN-ATTEMPT COMPLETION — 12 DECEMBER 2026
+==================================================================
+Outcome: original response-identity blocker FIXED; LIVE ACCEPTANCE STILL INCOMPLETE
+after a different post-signature attention_required result. All latest events
+cleaned and exact absence verified. No further write/retry was attempted.
+
+Confirmed cause and affected code:
+  The guard required the full identity/extended-property representation in POST
+  201. Production holds.apply and finalisation.apply correctly retain the returned
+  ID and move to verify/final_verify, whose GETs already use property-ID-filtered
+  expansion. Their response contract did not need a production code change.
+  Actual 201 field-name evidence from this run confirms that the response omits
+  singleValueExtendedProperties. This is now observed directly, not assumed from
+  the prior lost raw 201 body. Prior discovery diagnostics independently recorded
+  missing markers with unfiltered expansion; filtered cleanup reads had succeeded.
+  The guard now stores the POST ID as acknowledged_unverified, with no proof and
+  identityVerified=false. PATCH/DELETE are forbidden until an exact filtered GET
+  passes unchanged run/operation, owner, interval, event-ID, expected-attendee,
+  lifecycle and fresh ETag checks. Provided contradictory acknowledgement metadata
+  is rejected. Duplicate returned IDs cannot be rebound to another operation.
+  Recorded field names/validation reasons aid diagnosis without logging bodies.
+
+Focused tests only:
+  4 response-contract/negative-identity/cumulative-budget tests passed (1.157s).
+  1 actual production acknowledgement/filtered-follow-up-GET test passed (0.009s),
+    covering both temporary create and final_create.
+  Logs: private/controlled-response-identity-tests.log and
+        private/controlled-production-ack-contract.log.
+  No repeat of the 105 unrelated application regressions or prior full workflow.
+
+Explicit approval was added to the SAME historical ledger: four charged attempts
+remain, three additional attempts allowed, maximum seven cumulative and maximum
+two invitation-bearing meetings across all runs. The prior active approval is
+retained in retryHistory. The original uncertain operations and the previous
+cleaned run's operation records remain unchanged. No reset/refund or historical
+cleanup certification. Latest fresh UUID: 38566894-c745-4a89-80e8-5072879b5638.
+Archive before authorization: ledger-before-fresh-20261212T085523.json.
+
+Observed live successes:
+  Real fresh MCM and PR Busy holds, exact property-filtered identity verification.
+  Manager PR replacement 14 December 09:00-09:50 -> 10:00-10:50 GMT.
+  MCM 29 December 11:30-12:20 GMT preserved; same occurrence IDs/workflow rules.
+  Original strict 48-hour deadline preserved through Manager review/replacement.
+  Real academic approval and Admin document issuance services in isolated PostgreSQL.
+  One trusted Training Plan signature remained temporarily_reserved.
+  Both trusted signatures transitioned the reservation to confirmed_internally.
+  Graph processed the later finalisation/Teams batches without an HTTP error.
+  The guard charged an MCM invitation update to the approved learner only; its
+  outgoing batch returned 200. No PR invitation update was dispatched (no PR
+  entry in the global invitation ledger). No email-delivery/attendance claim.
+
+Remaining failure and evidence limit:
+  The application ultimately reported invitations.diagnostic(row).state =
+  attention_required, causing the acceptance assertion to stop the workflow.
+  There was no Graph HTTP/subrequest failure: all submitted operations returned
+  expected 2xx, apart from exact cleanup GET/ErrorItemNotFound responses.
+  The failure artifact did not retain per-operation worker stage/error reasons or
+  persisted Teams URL snapshots before the disposable database was torn down.
+  Consequently the precise failed validation and full per-meeting finalisation/
+  Teams persistence state are NOT certified. The MCM invitation attempt is known;
+  completion of PR invitations is NOT passed. Do not guess an ETag race, external
+  conflict or other root cause from successful HTTP status codes alone.
+  The test harness now saves sanitized per-operation stage/error/URL-presence and
+  finalisation/invitation diagnostics before stopping, to avoid losing this evidence
+  in any later separately authorized run. No further live operation was made to
+  exercise that reporting addition or to bypass attention_required.
+
+Cleanup and accounting:
+  Three new creations: initial MCM, initial PR, replacement PR. All 3 exact IDs
+  were deleted; each exact GET verified ErrorItemNotFound. The original PR was
+  retired before signatures; cleanup decommissioned the remaining two exact new
+  commitments, including the MCM event with the authorized attendee/cancellation
+  scope. No unidentified event was touched. New-run cleanup TRUE; global cleanup
+  FALSE because the original two historical attempts remain uncertain.
+  Additional attempts used: 3/3. Cumulative attempts: 7/7. Remaining: ZERO.
+  Invitation allotment charged: MCM 1, PR 0. Never reset or blindly resend MCM.
+  This run's original created=5 field counted all known IDs across previous runs;
+  actual new creations are THREE. The combined final report corrects that scope,
+  and the reporter now counts the active run only. Original raw evidence retained.
+
+Actual counts, including latest exact cleanup:
+  Graph HTTP requests: 38. Batch subrequests: 33 (3 x 201, 29 x 200, 1 x 204).
+  Direct HTTP totals plus batch envelopes: 33 x 200, 2 x 204, 3 x 404.
+  OAuth requests: 1. Workflow SQL: default 1114 + enrolment 325 = 1439, isolated only.
+  No additional creation, permission, production DB/migration/deployment/flag,
+  scheduler, staff assignment, LMS, commit or push operation occurred.
+
+Evidence under private/controlled-live-approved-20261211/:
+  completion-acceptance-final-20261212.json (combined result, accounting/limitations)
+  integrated-fresh-20261212T085523.json (unaltered original halted workflow artifact)
+  http-diagnostics-12a8e065-77e0-4c1f-8131-61522987d012.jsonl
+  ledger.json (all generations, candidate/read proofs, invitation budgets, cleanup)
+Remaining prerequisite: investigate the post-signature attention_required validation
+with focused evidence. Budget is exhausted, and no repeated live scenario is
+authorized by the stopped run. Production activation and real elapsed 48-hour
+acceptance remain pending. All approved academic/signature/business rules remain.
+
+ATTENTION_REQUIRED INVESTIGATION — OFFLINE ONLY, 12 DECEMBER 2026
+================================================================
+Exact historical live root cause: NOT RECONSTRUCTABLE from retained evidence.
+The observed application outcome is confirmed; its underlying trigger is not.
+No Microsoft Graph request, event action, budget change or production operation
+was made during this investigation.
+
+New independent evidence supplied by the administrator/learner:
+  The learner received the actual MCM Outlook invitation with a Microsoft Teams
+  join link and later its cancellation notification. Treat MCM Teams meeting
+  creation, MCM invitation DELIVERY and cancellation receipt as VERIFIED by the
+  recipient. This supersedes the earlier unknown-delivery status for MCM only.
+  It does not verify PR delivery, human Teams attendance or database URL storage.
+  No inbox or calendar was read to obtain this confirmation.
+
+Evidence inspected:
+  Original halted workflow log, operation-identity ledger, successful cleanup
+  records, request-ID/HTTP diagnostic journal, production worker/transport/
+  validation/persistence code, and actual disposable-database retention state.
+  A targeted READ ONLY query against the existing loopback PostgreSQL server
+  confirmed that occurrence_suite_32e2094ab34842ee92afeb6010824ae7 no longer exists.
+  The runner's documented teardown drops that synthetic database. No production
+  database or LMS connection was made; no attempt to restore/alter data was made.
+
+What the retained sequence establishes:
+  Both trusted signatures completed internal confirmation under the original
+  deadline. Subsequent batch responses were successful 2xx, with no Graph error
+  code; exact cleanup GET/404s are expected absence checks, not the cause.
+  MCM's invitation path progressed successfully, independently confirmed by its
+  recipient. The global invitation ledger has MCM but no PR invitation charge.
+  The failure was the application's attention_required outcome, not a reported
+  HTTP rejection or a test-guard exception at that point. That state requires a
+  failed Teams/invitation operation. It cannot by itself identify which local
+  validation failed or attribute the trigger to production code, harness-specific
+  response enrichment, asynchronous Graph state or a real calendar conflict.
+  Worker operation stages/error reasons and validation response snapshots were
+  lost before the failure report was exported. The retained transport ledger is
+  an identity/budget/cleanup ledger, not the dropped MeetingReservation worker row.
+  An ETag mismatch, missing/ambiguous own event or another busy event are possible
+  validator outcomes; NONE is claimed as the historical root cause. No speculative
+  retry/identity/conflict change was applied to make PR proceed.
+
+Teams URL persistence sequence inspected:
+  After final verification -> Teams capability/read -> conflict check -> Teams
+  enable -> exact verify, a validated join URL is placed in operation.teamsUrl.
+  In the same worker transaction invitations.persist writes it into the relevant
+  MCM/PR teams_url column when finalisedAt is present. Only then can the operation
+  reach the pre-invitation conflict/ETag check, attendee PATCH and exact readback.
+  A later failed validation preserves the URL and internal confirmation while
+  setting sync_status=attention_required. A missing URL instead schedules a bounded
+  read retry and must not send an invitation. Recipient possession of a link is
+  not independent evidence of the old teams_url column contents; that live readback
+  is unavailable after database teardown.
+
+Confirmed defects corrected (local code, not deployed):
+  1. Existing last error strings did not retain failing stage, actual HTTP status,
+     effective local retry status, Graph code, request IDs or retryability together.
+     Some detailed validation reasons were folded into generic public error codes.
+     New sanitized lastFailure/lastAttempt data is saved in the existing durable
+     hold_operations JSON, within the same transaction as the worker result.
+     Last failure survives successful recovery. Precise reason, pagination/own-event
+     count and ETag-match metadata are retained without raw bodies, ETags or messages.
+  2. The application transport discarded outer batch request IDs when subresponses
+     supplied none. It now propagates only sanitized response diagnostics, preferring
+     a subrequest/inner-error ID and otherwise using the outer ID. Outer Graph error
+     codes are retained without storing their messages. The test transport forwards
+     these request identifiers too. Routing, batching and responses remain unchanged.
+  3. Acceptance reporting now captures sanitized worker state in finally BEFORE
+     cleanup/database teardown, including an independent learner-scoped ORM read of
+     teams_url, stored URL hash and match against operation.teamsUrl. This replaces
+     the misleading operation-only "persisted URL" flag with actual column evidence.
+     The original historical failure artifact remains unchanged and is not backfilled.
+
+No scheduling/approval/retry decisions were changed. HTTP 200 validator failures
+still fail closed; missing join URLs still follow the existing bounded read retry;
+unknown identities, conflicts and stale ETags never authorize an invitation.
+No schemas, indexes, migrations, queues, polling, infrastructure or endpoints added.
+
+Focused isolated verification (no actual Outlook operations):
+  - A controlled PR HTTP 200/ETag validation rejection reproduced the confirmed
+    diagnostic-loss gap: the precise failure is now durable, MCMs can finish, PR
+    is not invited, and its actual PostgreSQL teams_url remains present and matches
+    the simulated Graph URL. This is NOT claimed as the historical live trigger.
+  - A retryable PR 429 retains stage, TooManyRequests, request ID and retryability
+    across ORM reload, then recovers via the existing exact-read path. Event IDs
+    stay unchanged and every simulated event receives exactly one invitation.
+  - Missing join URL records actual HTTP 200 separately from effective local 503,
+    sends no invitation, and persists the eventual URL on legitimate read recovery.
+  - The snapshot reads actual DB columns; failure/recovery retain original deadline,
+    internal confirmation and document hash. Private payload/token strings are absent.
+  - Subrequest ID precedence, outer-ID fallback, sanitized Graph errors, absent ETag
+    metadata, original transport limits/headers and uncertain-PATCH reconciliation
+    were checked. No full test-suite or live MCM scenario repeat.
+  Results: 13 selected regressions PASS in 14.954s;
+    final standalone diagnostic module (5 cases) PASS in 9.325s;
+    additional absent-ETag diagnostic test PASS in 0.003s.
+  Logs: private/attention-focused-regressions.log,
+    private/attention-diagnostic-final-tests.log,
+    private/attention-metadata-edge-test.log.
+
+Historical protection:
+  SHA-256 comparison confirms the original ledger, original halted workflow,
+  original combined acceptance report and HTTP diagnostic journal are unchanged.
+  Production feature settings and prepared migration 0008 are unchanged too.
+  Cumulative attempts remain 7/7. Both original uncertain attempts remain uncertain;
+  all five later known events retain verified deletion. No reset or certification
+  of the original unknown attempts. Additional summary:
+    private/attention-investigation-report.json
+    private/attention-investigation-baseline.json
+
+Remaining acceptance limitation: PR invitation completion and the exact historical
+attention_required trigger are not verified. Historical database Teams URL readback
+cannot be recovered from recipient evidence. Local focused persistence/recovery
+tests pass, but do not convert missing live evidence into a live PASS. No further
+live action is authorized; production activation remains blocked on its existing gates.

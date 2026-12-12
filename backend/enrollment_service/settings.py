@@ -83,9 +83,8 @@ PROGRAMME_STRUCTURE_SHADOW_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_SHADOW_
 PROGRAMME_STRUCTURE_PUBLISHING_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_PUBLISHING_ENABLED', 'false').lower() == 'true'
 PROGRAMME_STRUCTURE_AUTOMATIC_COHORT_ASSIGNMENT_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_AUTOMATIC_COHORT_ASSIGNMENT_ENABLED', 'false').lower() == 'true'
 PROGRAMME_STRUCTURE_COHORT_LEARNER_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_COHORT_LEARNER_ENABLED', 'false').lower() == 'true'
-# Isolated verification only until ownership and real availability are approved.
-PERSONAL_CALENDAR_RESERVATIONS_ENABLED = False
-PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED = False
-PERSONAL_CALENDAR_OUTLOOK_WRITES_ENABLED = False
-PERSONAL_CALENDAR_MANAGER_REVIEW_ENABLED = False
+# Explicit environment controls; deployment remains default-off. The ignored local
+# .env may enable the reviewed development workflow without enabling a worker.
+from personal_calendar.feature_config import feature_flags
+globals().update(feature_flags(os.environ))
 MIDDLEWARE = [*MIDDLEWARE,'personal_calendar.manager_views.ManagerReviewMiddleware']

@@ -91,19 +91,21 @@ def confirmation(row,account,preferences):
         'scheduleVersion':row.version,'fingerprint':pr_fingerprint(row,preferences),'confirmedAt':timezone.now().isoformat()}
 
 
-def review(kind,learner_id,account):
+def review(kind,learner_id,account,*,queue_only=False):
     if not enabled():return {'enabled':False,'required':False}
     learner=learner_for(account,kind,learner_id);row=current(kind,learner_id)
     if not applies(row):return {'enabled':True,'required':False}
-    data=service.build(kind,learner_id)
-    from .views import calendar_payload
-    from types import SimpleNamespace
-    projected=calendar_payload(data,SimpleNamespace(GET={'projection':'recurring'}))
+    data=(service.build(kind,learner_id,reservation=row,validation_only=True) if queue_only
+          else service.build(kind,learner_id))
     preferences=r.frozen_preferences(row);issue=''
     if r.effective(row)=='temporarily_reserved':
         try:validate(row,data)
         except ValueError as exc:issue=str(exc)
     required=r.effective(row)=='temporarily_reserved' and (bool(issue) or not confirmed(row,account.subject_id))
+    if queue_only:return {'enabled':True,'required':required}
+    from .views import calendar_payload
+    from types import SimpleNamespace
+    projected=calendar_payload(data,SimpleNamespace(GET={'projection':'recurring'}))
     return {'enabled':True,'required':required,'learnerId':learner.pk,'kind':kind,'learnerName':learner.username or '',
         'programme':learner.programme or data.get('academic',{}).get('programmeName',''),'reservationId':str(row.pk),
         'version':row.version,'fingerprint':pr_fingerprint(row),'expiresAt':row.expires_at.isoformat(),
@@ -392,6 +394,9 @@ def queue(account):
     # Only this Manager's active reservations; never all learners or calendars.
     rows=MeetingReservation.objects.filter(learner_id__in=learners,status='temporarily_reserved',expires_at__gt=timezone.now(),manager_review__required=True).select_related('calendar').order_by('expires_at')
     for row in rows.iterator(chunk_size=50):
-        value=review(row.calendar.learner_kind,row.learner_id,account)
-        if value['required']:return {'enabled':True,'review':value}
+        value=review(row.calendar.learner_kind,row.learner_id,account,queue_only=True)
+        if value['required']:
+            # Reload the full authorised view only for an actionable popup.
+            value=review(row.calendar.learner_kind,row.learner_id,account)
+            if value['required']:return {'enabled':True,'review':value}
     return {'enabled':True,'review':None}

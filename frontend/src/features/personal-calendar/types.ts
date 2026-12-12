@@ -48,6 +48,8 @@ export type CalendarData = { status: 'ready' | 'unavailable' | 'setup_required';
   changeSummary: { restoredModules: string[]; changedDeliveries: string[]; preserved: string[]; affected: string[]; added: string[]; superseded: string[] } };
 export type PreferenceDraft = { monthlyDay: number | null; monthlyTime: string; preferences: Record<string, { date: string; time: string }>; recurring?: RecurringPreferences };
 export type MeetingReservation = {enabled:boolean;id:string|null;status:string;version:number|null;expiresAt:string|null;rebookingRequired:boolean;availability?:string;bookingStatus?:string;
+  outlookFinalisation?:{state:string;operations:number;finalised:number;failed:number};
+  outlookInvitations?:{state:string;operations:number;attendeesSynced:number;failed:number;emailDelivery:'unverified'};
   outlookHolds?:{state:string;cleanupPending:boolean;currentReady?:boolean;nextAttemptAt:string|null;operations:number;verified:number;failed:number}};
 export type MeetingAvailability = { status: 'ready' | 'attention_required'; token: string; contextKey: string;
   checkedAt: string; expiresAt: string; freshSeconds: number; recurringOptions: Record<'coaching'|'progress',RecurringOption[]>;

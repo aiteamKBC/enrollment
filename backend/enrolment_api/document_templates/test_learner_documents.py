@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from django.db import connection
 from django.test import TestCase, override_settings
+from curriculum_api.models import ModuleAuthoringKsbMapping
 from . import test_binding_audit as fixtures, test_blank_documents as edits, revisions, revision_views as views, service
 from .models import LearnerDocumentRevision as Revision
 from .registry import seed, seeds, TemplateError
@@ -15,7 +16,65 @@ from .registry import seed, seeds, TemplateError
 @override_settings(DOCUMENT_REVISIONS_ENABLED=True)
 class LearnerDocumentTests(TestCase):
     databases = {'default', 'enrolment'}
-    setUp = fixtures.LearnerBindingAuditTests.setUp
+    def setUp(self):
+        fixtures.LearnerBindingAuditTests.setUp(self)
+        from django.utils import timezone
+        from learner_api.models import LearnerProfile
+        from programme_suitability.models import Assessment
+        from programme_suitability.programme_identity import CURRICULUM_PROGRAMME_IDS
+        from enrolment_api.models import ExtendedIlr
+        from enrolment_api.skills_radar.catalogue import initial
+        # These source/version tests represent existing confirmed legacy learners.
+        # Supply their real persisted placement/selection and LMS read fixtures;
+        # do not mock require_ready, approval, issuance or signature checks.
+        for learner, tag, code in zip(self.people, ('A','B'), ('ME_L4','APM_L4')):
+            learner.organisation_id=fixtures.OrganisationContact.objects.get(pk=learner.line_manager_contact_id).organisation_id
+            pid=CURRICULUM_PROGRAMME_IDS[code];cid=tag+'-cohort';gid=tag+'-group';mid=tag+'-module'
+            academic=tag+'-academic'
+            start='2030-05-06' if tag=='A' else '2031-07-08'
+            end='2030-06-30' if tag=='A' else '2031-08-31'
+            learner.learning_plan=[{'moduleId':mid,'lmsOfferingId':mid,'academicModuleId':academic,
+                'moduleTitle':f'AUDIT_{tag}_MODULE','programmeId':pid,'cohortId':cid,'cohortName':learner.cohort,
+                'groupId':gid,'groupName':learner.group,'hours':3.4,'hoursPending':False,
+                'startDate':start,'endDate':end,'assignmentSource':'programme_suitability_fixed'}]
+            learner.save(update_fields=['learning_plan','organisation_id'])
+            LearnerProfile.objects.create(enrolment_id=learner.pk,full_name=learner.username,email=learner.email,
+                programme_id=pid,cohort_id=cid,cohort=learner.cohort,group_id=gid,group_name=learner.group)
+            Assessment.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,
+                configuration_version=1,configuration={},pathway='marketing' if tag=='A' else 'project',
+                modules_configuration_version=1,
+                selected_programme=code,selection_confirmed_at=timezone.now(),
+                modules_configuration={'programmes':[{'id':code,'modules':[{'id':academic,'title':f'AUDIT_{tag}_MODULE','active':True}]}]},
+                review={'programmeAssignment':{'cohortId':cid,'cohortName':learner.cohort}})
+            fixtures.ModuleAuthoringModule.objects.filter(pk=mid).update(programme_id=pid,cohort_id=cid,group_id=gid)
+            ModuleAuthoringKsbMapping.objects.create(id=tag+'-mapping',module_catalogue_id=mid,
+                week_id=tag+'-week',component_id=tag+'-component-0',ksb_code='K1',
+                ksb_description='Audited workplace knowledge')
+            catalogue=initial(code);record=catalogue['records'][0]
+            stored=ExtendedIlr.objects.get(learner_id=learner.pk)
+            stored.wizard_draft={'skillsRadar':{'standardId':'','catalogueVersions':{code:catalogue['version']},
+                'assessments':{record['id']:{'level':'expert' if tag=='A' else 'rarely','note':f'AUDIT_{tag}_KSB_NOTE'}}}}
+            stored.save(update_fields=['wizard_draft'])
+
+        def module_content(mid,pid,cid,gid):
+            modules=list(fixtures.ModuleAuthoringModule.objects.filter(pk=mid,programme_id=pid,cohort_id=cid,group_id=gid).values())
+            weeks=list(fixtures.ModuleAuthoringWeek.objects.filter(module_catalogue_id=mid).values())
+            components=list(fixtures.ModuleAuthoringComponent.objects.filter(module_catalogue_id=mid).values())
+            mappings=list(ModuleAuthoringKsbMapping.objects.filter(module_catalogue_id=mid).values())
+            return {'modules':modules,'weeks':weeks,'components':components,'ksb_mappings':mappings,
+                    'ksb_profiles':[],'ksb_definitions':[],'blockers':[]}
+        def cohort_end(learner):
+            source=next(person for person in self.people if person.pk==learner.pk)
+            return date.fromisoformat(str(source.end_date)),''
+        self.stack.enter_context(patch('learner_api.module_activities.get_module_activities',side_effect=module_content))
+        # PostgreSQL publication metadata SQL is not SQLite syntax; use the
+        # pinned initial catalogue and exercise the actual radar projection.
+        self.stack.enter_context(patch('enrolment_api.skills_radar.service.published',return_value=(None,{})))
+        self.stack.enter_context(patch('enrolment_api.document_templates.learner_sources.lms_cohort_end',side_effect=cohort_end))
+        self.stack.enter_context(patch('learner_api.programme_meetings.read_programme_reviews',return_value={
+            'review_templates':[],'review_occurrence_overrides':[],'blockers':[]}))
+        self.stack.enter_context(patch('learner_api.training_plan_activities.get_document_week_dates',return_value={'weeks':{},'blockers':[]}))
+        self.stack.enter_context(patch('learner_api.training_plan_activities.read_document_review_definitions',return_value={'definitions':{},'blockers':[]}))
     request = fixtures.LearnerBindingAuditTests.request
     payload = fixtures.LearnerBindingAuditTests.payload
     result = fixtures.LearnerBindingAuditTests.payload
@@ -31,17 +90,29 @@ class LearnerDocumentTests(TestCase):
         # Reuse the audit's real learner/curriculum fixtures; never the .env DB.
         if connection.vendor != 'sqlite' or connection.settings_dict['NAME'] != ':memory:':
             raise RuntimeError('Learner document tests require isolated SQLite.')
-        models = (fixtures.Employer, fixtures.WizardPersonalDetails, fixtures.WizardIlrLearnerDetails,
+        models = (fixtures.Organisation, fixtures.OrganisationContact,
+                  fixtures.WizardPersonalDetails, fixtures.WizardIlrLearnerDetails,
                   fixtures.WizardPlr, fixtures.WizardPlrRecord, fixtures.WizardKsbAssessment,
                   fixtures.WizardSkillsRadar, fixtures.RplReviewDetail, fixtures.ModuleAuthoringModule,
-                  fixtures.ModuleAuthoringWeek, fixtures.ModuleAuthoringComponent)
+                  fixtures.ModuleAuthoringWeek, fixtures.ModuleAuthoringComponent, ModuleAuthoringKsbMapping)
         with connection.schema_editor() as editor:
             for model in models:
                 schema, table = model._meta.db_table.split('"."')
                 with connection.cursor() as cursor:
                     cursor.execute(f'SELECT name FROM {schema}.sqlite_master WHERE type=\'table\' AND name=%s', [table])
                     exists = cursor.fetchone()
-                if exists: continue
+                if exists:
+                    if model is fixtures.ModuleAuthoringModule:
+                        # The shared runner starts with a minimal read-only
+                        # curriculum table. This fixture also inserts real ORM
+                        # authoring records; use the declared model columns.
+                        with connection.cursor() as cursor:
+                            cursor.execute('PRAGMA curriculum.table_info(modules)')
+                            columns = {row[1] for row in cursor.fetchall()}
+                            for field in model._meta.local_fields:
+                                if field.column not in columns:
+                                    cursor.execute(f'ALTER TABLE curriculum.modules ADD COLUMN {connection.ops.quote_name(field.column)} {field.db_type(connection)}')
+                    continue
                 constrained = [field for field in model._meta.fields if getattr(field, 'db_constraint', False)]
                 for field in constrained: field.db_constraint = False
                 try: editor.create_model(model)

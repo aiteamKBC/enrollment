@@ -24,7 +24,7 @@ class CalendarConflict(ValueError):
 _RESERVATION_UNSET = object()
 
 
-def build(kind, learner_id, *, now=None, provider=None, reservation=_RESERVATION_UNSET):
+def build(kind, learner_id, *, now=None, provider=None, reservation=_RESERVATION_UNSET, validation_only=False):
     now = now or timezone.now().astimezone(UK)
     resolved = academic.resolve(kind, learner_id, today=now.date())
     if resolved['status'] == 'unavailable':
@@ -47,6 +47,15 @@ def build(kind, learner_id, *, now=None, provider=None, reservation=_RESERVATION
     if reservation is _RESERVATION_UNSET:
         reservation = current(kind, learner_id)
     preferences, summary = reconcile(scheduling_preferences(kind,learner_id,persisted_preferences,reservation=reservation), required, teaching, now=now, provider=provider, coaching_scope=scope or {})
+    if validation_only:
+        # Manager queue decisions need fresh academic/ownership requirements and
+        # saved identities, not candidate grids or a rendered calendar. New or
+        # changed PR requirements still fail the same Manager validation.
+        held = ownership.held_ids(saved, now) if occurrences.adopted(saved) else set()
+        ownership_issues = ownership.reconcile(preferences, persisted_preferences, required, held, now)
+        return {'status':'ready','academic':resolved,'requirements':required,
+                'preferences':persisted_preferences if occurrences.adopted(saved) else preferences,
+                'ownershipIssues':ownership_issues}
     recurrence = deepcopy(saved.academic_snapshot.get('_recurringPreferences', {}) if saved else {})
     snapshot['_recurringPreferences'] = recurrence
     # Candidate times are learner eligibility only. Mutual support-meeting

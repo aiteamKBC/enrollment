@@ -74,6 +74,42 @@ class ManagerTests(TransactionTestCase):
         self.assertEqual(list(MonthlyCoachingMeeting.objects.values()),before);self.assertEqual(self.graph.events,events)
         self.assertEqual(manager.confirm('apprenticeship',self.learner.pk,self.account,body),result)
 
+    def test_queue_checks_approved_schedules_without_building_candidate_grids(self):
+        row=self.row();manager.confirm('apprenticeship',self.learner.pk,self.account,self.authority(row))
+        before=deepcopy(self.graph.events)
+        with patch('personal_calendar.service.options',side_effect=AssertionError('Unneeded candidate grids')),\
+             patch('personal_calendar.graph_availability.requests.post',side_effect=AssertionError('Graph during queue')):
+            self.assertIsNone(manager.queue(self.account)['review'])
+        row.refresh_from_db();row.manager_review.pop('confirmation');row.save(update_fields=['manager_review'])
+        value=manager.queue(self.account)['review']
+        self.assertTrue(value['required']);self.assertIn('calendar',value)
+        self.assertEqual(self.graph.events,before);row.refresh_from_db()
+        self.assertEqual(row.status,'temporarily_reserved');self.assertIsNone(row.confirmed_at)
+
+    def test_queue_projection_preserves_current_authority_requirements_and_ownership(self):
+        row=self.row();manager.confirm('apprenticeship',self.learner.pk,self.account,self.authority(row))
+        def parity(expected):
+            full=manager.review('apprenticeship',self.learner.pk,self.account)
+            quick=manager.review('apprenticeship',self.learner.pk,self.account,queue_only=True)
+            self.assertEqual(full['required'],expected);self.assertEqual(quick['required'],expected)
+        parity(False)
+        academic=deepcopy(self.academic)
+        self.academic['deliveries'][0]['end']='2027-05-15';parity(False)  # PR windows remain unchanged.
+        self.academic['deliveries'][0]['end']='2027-04-30';parity(True);self.academic=academic
+        self.first.status='Inactive';self.first.save(update_fields=['status']);parity(True)
+        self.first.status='Active';self.first.save(update_fields=['status']);parity(False)
+        item=ProgressReview.objects.filter(learner_id=self.learner.pk).first()
+        initial=(item.start_at,item.end_at,item.actual_date)
+        item.start_at+=timedelta(days=1);item.end_at+=timedelta(days=1);item.actual_date+=timedelta(days=1)
+        item.save(update_fields=['start_at','end_at','actual_date']);parity(True)
+        item.start_at,item.end_at,item.actual_date=initial;item.save(update_fields=['start_at','end_at','actual_date'])
+        row.refresh_from_db();metadata=deepcopy(row.manager_review)
+        row.manager_review['pending']={'requestId':str(uuid4()),'state':'creating'};row.save(update_fields=['manager_review']);parity(True)
+        row.manager_review=metadata;row.save(update_fields=['manager_review']);parity(False)
+        self.learner.line_manager_contact_id=9902;self.learner.save(update_fields=['line_manager_contact_id'])
+        for quick in (False,True):
+            with self.assertRaises(PermissionError):manager.review('apprenticeship',self.learner.pk,self.account,queue_only=quick)
+
     def test_reschedule_publishes_only_after_verification_preserves_mcm_and_deadline(self):
         row=self.row();deadline=row.expires_at;body=self.proposal(row)
         before=list(MonthlyCoachingMeeting.objects.values());pr_before=list(ProgressReview.objects.values());operations=deepcopy(row.hold_operations)

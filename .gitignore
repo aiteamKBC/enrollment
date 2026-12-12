@@ -36,3 +36,6 @@ docs/contracts/preview/
 docs/contracts/screenshots/
 backend/enrollment_service/settings_contract_phase*.py
 .vscode/settings.json
+
+# Do not add further dependency backup directories; previously tracked files need a separate repository cleanup.
+node_modules.backup*/

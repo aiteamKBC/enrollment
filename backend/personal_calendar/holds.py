@@ -14,6 +14,7 @@ from .graph_holds import HoldClient, valid_event, retry_seconds
 
 MAX_ATTEMPTS = 8
 LEASE = timedelta(minutes=5)
+TERMINAL = ('verified','finalised','attendees_synced','deleted','absent','failed')
 
 
 def enabled():
@@ -64,16 +65,18 @@ def pending_expiry(row, now):
     row.save(update_fields=['hold_operations','hold_state','hold_next_attempt_at'])
 
 
-def due_queryset(now):
+def due_queryset(now, reservation_id=None):
     due = Q(hold_state__in=('pending','cleanup_pending'),hold_next_attempt_at__lte=now)
     abandoned = Q(hold_state='processing',hold_lease_until__lte=now)
-    return MeetingReservation.objects.select_for_update(skip_locked=True,no_key=True).filter(due|abandoned).order_by('hold_next_attempt_at','pk')[:1]
+    query=MeetingReservation.objects.select_for_update(skip_locked=True,no_key=True).filter(due|abandoned)
+    if reservation_id is not None:query=query.filter(pk=reservation_id)
+    return query.order_by('hold_next_attempt_at','pk')[:1]
 
 
-def claim(now):
+def claim(now, reservation_id=None):
     """Two indexed predicates; bounded, skip-locked, no learner scans."""
     with transaction.atomic():
-        row=next(iter(due_queryset(now)),None)
+        row=next(iter(due_queryset(now,reservation_id)),None)
         if row is None:
             return None
         reservations.expire_locked(row, now)
@@ -85,6 +88,12 @@ def claim(now):
             # An interrupted POST is recovered by operation-marker discovery.
             if row.hold_state=='processing' and op['stage']=='create':
                 op['stage']='discover'
+            elif row.hold_state=='processing' and op['stage']=='final_create':
+                op['stage']='final_discover'
+            elif row.hold_state=='processing' and op['stage']=='final_promote':
+                op['stage']='final_verify'
+            elif row.hold_state=='processing' and op['stage'] in ('teams_enable','teams_invite'):
+                op['stage']='teams_verify'
         row.hold_operations=ops;row.hold_state='processing'
         row.hold_lease_id=uuid4();row.hold_lease_until=now+LEASE
         row.save(update_fields=['hold_operations','hold_state','hold_lease_id','hold_lease_until'])
@@ -93,6 +102,15 @@ def claim(now):
 
 def apply(op, response, cleanup, now):
     """Persist only codes, never Graph titles, descriptions, attendee data or tokens."""
+    if op.get('finalisation') and not op.get('cleanup'):
+        from . import invitations
+        if op['stage'].startswith('teams_'):
+            invitations.apply(op,response,now)
+            return
+        from .finalisation import apply as apply_final
+        apply_final(op,response,now)
+        invitations.after_final(op,now)
+        return
     stage=op['stage'];status=response.get('status');body=response.get('body') or {}
     if not isinstance(body,dict):body={};status=503
     success=False
@@ -138,6 +156,8 @@ def apply(op, response, cleanup, now):
         if stage=='create':op['stage']='discover'
         if stage=='delete':op['stage']='delete_verify'
         op['nextAttemptAt']=(now+timedelta(seconds=retry_seconds(response.get('headers',{}),op['attempts'],now))).isoformat()
+    from .integration_diagnostics import record_failure
+    record_failure(op,stage,response,now,op['error'],retryable,effective_status=status)
 
 
 def process_claim(row, cleanup, client, *, max_rounds=5):
@@ -158,11 +178,17 @@ def process_claim(row, cleanup, client, *, max_rounds=5):
             if became_expired and not cleanup:
                 pending_expiry(current,now);cleanup=True
             ops=deepcopy(current.hold_operations)
-            jobs=[op for op in ops if op['stage'] not in ('verified','deleted','absent','failed') and datetime.fromisoformat(op['nextAttemptAt'])<=now][:20]
+            from .finalisation import enabled as final_enabled
+            from .invitations import enabled as invitations_enabled
+            jobs=[op for op in ops if op['stage'] not in TERMINAL and datetime.fromisoformat(op['nextAttemptAt'])<=now
+                and (not op.get('finalisation') or op.get('cleanup') or (final_enabled() and current.status=='confirmed_internally'))
+                and (not op['stage'].startswith('teams_') or invitations_enabled())][:20]
             if not jobs:
                 break
             for op in jobs:
-                if op['stage']=='create':op['creationUncertain']=True
+                if op['stage'] in ('create','final_create'):op['creationUncertain']=True
+                if op['stage']=='teams_enable':op['teamsEnableUncertain']=True
+                if op['stage']=='teams_invite':op['invitationUncertain']=True
             current.hold_operations=ops
             current.hold_lease_until=now+LEASE
             current.save(update_fields=['hold_operations','hold_lease_until'])
@@ -175,8 +201,14 @@ def process_claim(row, cleanup, client, *, max_rounds=5):
             cleanup=cleanup or reservations.effective(current) in ('expired','superseded','requires_rescheduling')
             by_id={op['identity']:op for op in ops}
             for index,op in enumerate(jobs):
-                apply(by_id[op['identity']],responses[index] if index<len(responses) else {'status':503},cleanup or bool(op.get('cleanup')),timezone.now())
+                response=responses[index] if index<len(responses) else {'status':503}
+                processed_at=timezone.now();stage=op['stage']
+                apply(by_id[op['identity']],response,cleanup or bool(op.get('cleanup')),processed_at)
+                from .integration_diagnostics import record_attempt
+                record_attempt(by_id[op['identity']],stage,response,processed_at)
             current.hold_operations=ops;current.save(update_fields=['hold_operations'])
+            from .invitations import persist
+            persist(current,{op['identity'] for op in jobs})
     with transaction.atomic():
         manager_review.lock_context(row)
         current=MeetingReservation.objects.select_for_update(no_key=True).get(pk=row.pk)
@@ -192,7 +224,7 @@ def process_claim(row, cleanup, client, *, max_rounds=5):
             current.save(update_fields=['status','reason'])
             # Compensate every successful/uncertain creation, keeping failed IDs for review.
             pending_expiry(current,now);ops=current.hold_operations;cleanup=True
-        pending=[op for op in ops if op['stage'] not in ('verified','deleted','absent','failed')]
+        pending=[op for op in ops if op['stage'] not in TERMINAL]
         if pending:
             current.hold_state='cleanup_pending' if cleanup else 'pending'
             current.hold_next_attempt_at=min(datetime.fromisoformat(op['nextAttemptAt']) for op in pending)
@@ -203,7 +235,7 @@ def process_claim(row, cleanup, client, *, max_rounds=5):
         current.save(update_fields=['hold_state','hold_next_attempt_at','hold_lease_id','hold_lease_until'])
 
 
-def run(*, limit=20, client=None):
+def run(*, limit=20, client=None, reservation_id=None):
     """Lazily construct Graph client: empty runs have zero Graph/OAuth requests."""
     if not enabled():
         return 0
@@ -211,7 +243,7 @@ def run(*, limit=20, client=None):
         return 0
     completed=0
     for _ in range(limit):
-        job=claim(timezone.now())
+        job=claim(timezone.now(),reservation_id)
         if job is None:break
         row,cleanup=job
         client=client or HoldClient()
@@ -222,7 +254,7 @@ def run(*, limit=20, client=None):
 
 def diagnostic(row):
     active=[op for op in row.hold_operations if not op.get('retired')]
-    current_ready=bool(active) and all(op['stage']=='verified' and not op.get('cleanup') for op in active)
+    current_ready=bool(active) and all((op['stage'] in ('verified','finalised','attendees_synced') or op.get('finalisedAt')) and not op.get('cleanup') for op in active)
     cleanup_pending=any(op.get('cleanup') and op['stage'] not in ('deleted','absent') for op in row.hold_operations)
     return {'state':row.hold_state,'cleanupPending':cleanup_pending or row.hold_state=='cleanup_pending',
         'currentReady':current_ready,

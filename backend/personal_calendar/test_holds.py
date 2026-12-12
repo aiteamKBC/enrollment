@@ -82,6 +82,21 @@ class HoldTests(TransactionTestCase):
     def row(self):
         return MeetingReservation.objects.get(pk=self.reserve()['id'])
 
+    def test_scoped_worker_never_claims_another_reservation(self):
+        from uuid import uuid4
+        row=self.row();graph=FakeGraph()
+        self.assertEqual(holds.run(client=graph,reservation_id=uuid4()),0)
+        self.assertFalse(graph.calls);row.refresh_from_db();self.assertEqual(row.hold_state,'pending')
+        self.assertEqual(holds.run(client=graph,reservation_id=row.pk,limit=1),1)
+        row.refresh_from_db();self.assertEqual(row.hold_state,'ready')
+
+    def test_scoped_expiry_does_not_expire_unselected_reservation(self):
+        from uuid import uuid4
+        row=self.row()
+        with patch('django.utils.timezone.now',return_value=row.expires_at):
+            call_command('expire_meeting_reservations',reservation_id=uuid4(),stdout=StringIO())
+        row.refresh_from_db();self.assertEqual(row.status,'temporarily_reserved')
+
     def expire(self,row):
         with patch('django.utils.timezone.now',return_value=row.expires_at):
             call_command('expire_meeting_reservations',stdout=StringIO())

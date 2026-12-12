@@ -1,6 +1,14 @@
 import type {MeetingReservation} from './types';
 
 export function ReservationHoldsStatus({reservation}:{reservation:MeetingReservation}) {
+  const invitations=reservation.outlookInvitations;
+  if(reservation.status==='confirmed_internally'&&invitations){
+    return <p>Your signed reservation is confirmed internally and protected from expiry cleanup. {invitations.state==='attendees_synced'?'Teams details and Outlook attendees are synchronised. Email delivery has not been verified.':invitations.state==='attention_required'?'Teams or attendee synchronisation needs staff review. Your signed schedule remains unchanged.':`Teams and attendee synchronisation is pending (${invitations.attendeesSynced} of ${invitations.operations} meetings synchronised).`} {reservation.outlookHolds?.cleanupPending?'Previous replaced holds still need cleanup.':''}</p>;
+  }
+  const final=reservation.outlookFinalisation;
+  if(reservation.status==='confirmed_internally'&&final){
+    return <p>Your signed reservation is confirmed internally and protected from expiry cleanup. {final.state==='finalised'?'All Outlook bookings are finalised.':final.state==='attention_required'?'Outlook finalisation needs staff review. Your signed schedule remains unchanged.':`Outlook finalisation is pending (${final.finalised} of ${final.operations} bookings finalised). You do not need to sign again.`} {reservation.outlookHolds?.cleanupPending?'Previous replaced holds still need cleanup. ':''}No invitations or Teams meetings have been created.</p>;
+  }
   const holds=reservation.outlookHolds;
   if(!holds)return <p>Actual staff calendar availability is unverified. This is not an Outlook booking.</p>;
   if(holds.state==='not_requested')return <p>Meeting selections remain drafts. Temporary calendar holds start only after the complete schedule is reserved.</p>;

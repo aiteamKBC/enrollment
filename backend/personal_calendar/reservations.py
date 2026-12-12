@@ -79,6 +79,15 @@ def summary(row):
         value['bookingStatus']='temporary_holds_verified' if value['outlookHolds']['currentReady'] else 'temporary_holds_incomplete'
     elif holds.enabled():
         value['outlookHolds']={'state':'not_requested','cleanupPending':False,'nextAttemptAt':None,'operations':0,'verified':0,'failed':0}
+    if row and holds.enabled():
+        from .finalisation import diagnostic
+        final=diagnostic(row)
+        if final['operations']:
+            value['outlookFinalisation']=final
+            value['bookingStatus']='outlook_finalised' if final['state']=='finalised' else 'outlook_finalisation_attention_required' if final['state']=='attention_required' else 'outlook_finalisation_pending'
+        from .invitations import diagnostic as invitation_diagnostic
+        invitation=invitation_diagnostic(row)
+        if invitation['operations']:value['outlookInvitations']=invitation
     return value
 
 
@@ -457,4 +466,6 @@ def record_signature(request,document,party):
         if timezone.now()>=row.expires_at:
             raise ReservationError('The reservation expired before signature confirmation completed. Rebook before signing.')
         row.status='confirmed_internally';row.confirmed_at=timezone.now()
+        from .finalisation import prepare
+        prepare(row,schedule,row.confirmed_at)
     row.save(update_fields=['signature_evidence','status','confirmed_at'])

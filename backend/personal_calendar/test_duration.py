@@ -59,6 +59,9 @@ class DurationRulesTests(SimpleTestCase):
         self.assertEqual(updated['removed-but-confirmed'],old['removed-but-confirmed'])
 
 
+# Exercise the legacy JSON adapter; real learner-linked 50-minute occurrence
+# storage is independently covered by the PostgreSQL occurrence suite.
+@override_settings(PERSONAL_CALENDAR_OCCURRENCE_STORAGE=False)
 class DurationStorageTests(TestCase):
     setUp=fixtures.RecurringPersistenceTests.setUp
 

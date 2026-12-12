@@ -1,0 +1,157 @@
+DEVELOPMENT ACTIVATION COMPLETE ? 12 December 2026
+=================================================
+The Neon branch named production is the authorized DEVELOPMENT/TESTING database,
+not the final deployed production service. 0008_manager_progress_review was applied
+at 11:31:24 GMT on frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb only.
+Fresh verified snapshot snap-blue-mouse-aqqcl2ql and full local recovery backup
+preceded the exact migration. All 148 regular-table identities/permissions and
+147 protected record fingerprints were preserved. Only expected column/NOT NULL
+constraint and migration-history row were added. Counts remain 13 MCM / 6 PR /
+0 reservations. No migration source change or unrelated schema/search_path change.
+
+Six gates are TRUE in ignored local backend/.env and explicitly controllable via
+environment; shared source/.env.example default OFF. Current compatible local API
+is healthy on 127.0.0.1:8000. Worker NOT started; no extra Outlook events/invitations,
+no real staff assignments, no LMS writes, deployment, commit, push or merge.
+Original 18 steps and accepted three-participant workflow remain complete.
+
+Final validation: 220 isolated backend tests PASSED (349.039s); 63 frontend tests
+in 9 files PASSED; TypeScript PASSED; production build PASSED (10.43s); no migration
+changes detected for personal_calendar/programme_suitability/delivery sessions.
+Legacy JSON-only duration/recurrence fixtures were corrected to select their
+intended storage mode; actual learner/FK validation and academic logic unchanged.
+
+Use docs/DEVELOPMENT_MANUAL_TESTING.md for exact API/worker start/stop commands.
+Worker expiry and full Outlook lifecycle can be scoped to one reservation UUID;
+its database conflict checks remain global to relevant responsible resources.
+Authorize live Outlook writes separately before running that worker. No timer,
+paid infrastructure, polling service or unrestricted learner processing started.
+
+Merge preparation: source configuration stays default-off, .env/private backups
+ignored, configured-secret scan clean, acceptance fixture sanitized. No GitHub
+Actions workflows; webhook visibility unavailable, so check external auto-deploy
+integrations before manual push/merge. Dependency backup files already on main
+were preserved; no unrelated cleanup. The current working tree is not committed.
+Future deployment/runtime scheduler/SLA/monitoring remain separate approval items.
+Earlier readiness entries below are historical where superseded by this block.
+
+READ-ONLY READINESS CHECKS FINISHED ? DEPLOYMENT/SCHEDULER DEFERRED
+=================================================================
+User explicitly deferred deployment and production scheduler configuration until
+separate authorization. No host access or configuration is required in this turn.
+Production target/schema/migrations/constraints and staff-storage FKs are verified.
+Catalogue assignments currently: local Coach 0/88 groups; local Tutor 0/73 deliveries
+(all-catalogue totals; only programme-applicable assignments are required). Eleven
+existing MCM occurrences remain needs_rescheduling and were not modified.
+0008 is compatible with the observed predecessor schema, but old/new writers need
+coordinated maintenance. Six source flags remain literal False. Deployment host,
+actual runtime flags, approved cadence/SLA, fresh recovery/rehearsal and operations
+ownership remain pending. No production changes or live Graph/LMS checks performed.
+See PRODUCTION_ACTIVATION_PREFLIGHT.txt for the exact deferred activation sequence.
+
+PRODUCTION READ-ONLY PREFLIGHT COMPLETE ? 12 December 2026
+========================================================
+Neon target and pre-0008 schema verified; migration 0008 remains unapplied.
+All implementation and tested three-participant acceptance results remain PASSED.
+Production activation still awaits host/SLA/ownership inputs and separate approval.
+Current source flags are six literal False values, not environment-read toggles.
+No actual production app host or installed scheduler is established from this repo.
+Recommend existing-host one-minute bounded worker processing, subject to host/SLA
+approval; five minutes only if the extra pending latency is accepted. No new queue.
+See PRODUCTION_ACTIVATION_PREFLIGHT.txt for source/live/isolated evidence boundaries,
+exact deployment sequence, recovery requirements and unmeasured downtime limits.
+No Graph/LMS requests, migration, production write, deployment, activation or commit.
+
+PRODUCTION ACTIVATION READINESS ? PREPARATION ONLY
+12 December 2026 (Europe/London)
+
+Tested three-participant live workflow: PASSED, including all seven human checks.
+Both successful test events: exact-ID cleanup and absence verified.
+Production activation: NOT EXECUTED / NOT APPROVED by this acceptance.
+The following gates remain pending; no completed acceptance test needs repeating
+unless the release artifact, target configuration or relevant behaviour changes.
+
+[ ] Migration 0008 and target preflight
+    Under separate authorization, verify frosty-hall-78301843 / production / neondb,
+    actual aliases/router, migration history/schema and current recovery retention.
+    Rehearse against an isolated restore of current authorized data. Inspect plan:
+    only personal_calendar.0008_manager_progress_review after 0007 is expected.
+    It adds manager_review JSONB to curriculum.personal_calendar_meeting_reservations;
+    no relocation, new table, search_path change or adoption of historical rows.
+    Source SHA256: 7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda.
+    Verify fresh recovery point, lock/statement timeouts, quiet window and preserved
+    records/UUIDs/OIDs. Stop on unrelated changes. Obtain migration approval.
+
+[ ] Compatible deployment and recovery
+    New full-row ORM reads require 0008. Old 0007 reservation INSERTs are NOT
+    compatible with its NOT NULL field (ORM default is not a database default).
+    Drain old writers/workers, apply approved 0008, deploy one compatible artifact
+    with integration gates OFF. Do not assume mixed-version rolling safety.
+    Validate deployed Organisation/router/document compatibility and existing
+    academic workflows on that artifact. Approve deployment and recovery plan.
+    Prefer compatible forward recovery; DB restore cannot undo Outlook effects.
+
+[ ] Real Skills Coach/Tutor assignments and Microsoft 365 operational approval
+    Assign/verify local stable staff UUIDs for applicable groups/exact deliveries;
+    active Admin coach eligibility and Tutor permission, correct learner ownership,
+    alternatives and PR delivery identity. No arbitrary fallback; missing owners
+    must remain safely unbookable. These real assignments have not been performed.
+    Confirm actual responsible staff mailbox/Teams eligibility under approved scope.
+    Test acceptance covered Mohamed only, not every future staff calendar. Obtain
+    organization policy approval for the application's potentially organization-wide
+    Calendars.ReadWrite access; do not claim Exchange mailbox isolation.
+
+[ ] Existing-host scheduler configuration and SLA
+    Identify host/platform, service account, environment loading, paths and owner.
+    Validate the existing expire_meeting_reservations command and bounded options
+    on the intended host. tools/propose_meeting_cleanup_scheduler.py is a proposal,
+    not installed infrastructure. Select/approve cadence against initial hold,
+    Manager-update and expired-hold cleanup SLA; 1 versus 5 minutes is not decided.
+    Check lease/overlap handling, downtime catch-up, failure/restart recovery and
+    capacity. Deadline validity remains the original strict 48 hours regardless
+    of scheduler latency. Obtain explicit scheduler installation/start approval.
+
+[ ] Feature flags and activation boundary
+    All six source flags remain False: PERSONAL_CALENDAR_RESERVATIONS_ENABLED,
+    PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED, PERSONAL_CALENDAR_OUTLOOK_WRITES_ENABLED,
+    PERSONAL_CALENDAR_OUTLOOK_FINALISATION_ENABLED,
+    PERSONAL_CALENDAR_OUTLOOK_INVITATIONS_ENABLED,
+    PERSONAL_CALENDAR_MANAGER_REVIEW_ENABLED.
+    Verify deployed values under authorized preflight. Approve coordinated scope,
+    dependency order and stop/rollback handling before enabling anything. Existing
+    global flags are not a per-learner pilot allowlist. Do not adopt old historical
+    confirmations or create retrospective reservations during activation.
+
+[ ] Production-scale performance and remaining scenario acceptance
+    Preserve existing optimized-query and load evidence. Validate representative
+    real Manager sizes, academic-source/network latency, worker backlog/throughput,
+    Graph throttling and Neon workload/scale-to-zero cost against agreed SLAs.
+    Synthetic results are not production capacity certification. No new indexes or
+    infrastructure are authorized. Keep actual 48-hour elapsed, target-host recovery,
+    crowded-calendar/external-writer race and broader portal/multi-PR scenarios
+    explicitly pending where the consolidated checklist still requires live evidence.
+    Do not claim the successful normal workflow covers these unexecuted scenarios.
+
+[ ] Monitoring, ownership and targeted recovery
+    Name technical/on-call and cleanup owners; configure existing-host logs/alerts
+    for last successful run, runtime, backlog/oldest pending, original deadlines,
+    expired cleanup age, stale leases, attention_required, retry exhaustion,
+    429/403/412, duplicate/orphan identities and event-history/Neon workload growth.
+    Monitor finalisation, actual Teams URL persistence and attendee-sync separately;
+    Graph sync is not a future universal email-delivery guarantee. Retain sanitized
+    diagnostics, expected/returned versions and request IDs. Test escalation and
+    targeted exact-identity recovery without resetting attempts/deadlines or deleting
+    confirmed real meetings. No new polling, paid services or infrastructure proposed.
+
+Scope and evidence
+==================
+Original roadmap and business rules unchanged: Manager approves schedule only;
+learner + Manager Training Plan signatures within original 48 hours confirm
+internally; Provider signature not required for reservation confirmation; preserve
+50 minutes, programme windows/weekdays, academic approvals/RPL, ownership and history.
+The successful run and seven human checks are documented in
+MANUAL_ACCEPTANCE_CHECKPOINT.txt; the full outstanding gates remain in
+FINAL_ACCEPTANCE_CHECKLIST.txt and the existing Phase 17/18 runbooks.
+Two original uncertain attempts remain preserved and unresolved; no unidentified
+calendar event was touched. Cumulative creation attempts remain 11/11.
+No production changes, migrations, deployment, activation, LMS writes, commit or push.

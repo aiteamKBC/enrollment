@@ -1,0 +1,144 @@
+ORIGINAL ROADMAP — STEP 17 OF 18
+11 December 2026 (Europe/London)
+
+Scope
+=====
+Final Outlook booking implementation, isolated verification only. Steps 1–16
+and the additional readiness work are preserved. Step 18 (Teams/invitations)
+has not started. Production is NOT activated.
+
+Implementation
+==============
+The existing record_signature writer is still the sole confirmation authority.
+Manager confirmation/rescheduling, hold verification, document issuance and one
+signature leave the reservation temporarily_reserved. Both trusted signatures
+on the current applicable Training Plan before the original deadline perform
+the existing confirmed_internally transition and register finalisation intent
+atomically in the same routed document/signature transaction. Provider signing
+requirements elsewhere in the document workflow are unchanged.
+
+personal_calendar.finalisation prepares operation fields in the existing
+hold_operations JSON ledger. No new table, index, migration, queue, service or
+cross-request availability cache is required. The existing due/lease indexes,
+skip-locked claims, five-minute recovery lease, bounded JSON batches, token cache
+and retry machinery are reused. The worker performs all network calls outside
+both database aliases' transactions. Empty runs instantiate no Graph client.
+
+Existing verified events are re-read by exact mailbox/immutable event ID and
+application marker. The worker requires a non-cancelled single event, exact
+interval, Busy status, empty attendees, no online meeting and a usable ETag.
+The subject must still be the original temporary title or the exact already
+finalised title and signed-schedule marker. Re-purposed events fail closed.
+
+A complete calendarView of the exact original interval checks other events.
+Only the matching verified own event is excluded; its current ETag must agree.
+Unrelated Busy/tentative/unknown overlaps, malformed responses, duplicate own
+identities or pagination/incomplete coverage require administrative attention.
+
+Promotion uses conditional PATCH with If-Match. It changes only subject, Busy
+status and application properties. It preserves event ID, mailbox, start/end,
+staff ownership and existing occurrence UUIDs. The title identifies meeting
+type and learner record ID; it includes no employer, RPL or document details.
+No attendees, Teams links, invitations or emails are introduced.
+
+An exact ErrorItemNotFound response followed by marker discovery establishes a
+missing event. A complete clear interval then permits one replacement POST
+with a deterministic final transaction ID and the same operation marker. The
+old event ID/missing-verification time remain in eventHistory. Ambiguous or
+uncertain creations are discovered rather than blindly repeated. Unknown POST
+outcomes with empty discovery remain retryable, then require review.
+
+Lost PATCH responses recover by verifying the signed marker. Failed mutations
+re-read identity/availability before retry; Retry-After remains respected.
+Successful operations are terminal and are not replayed with failed ones.
+Signature confirmation revokes any temporary worker lease so its stale network
+response cannot overwrite durable finalisation intent. Transaction rollback
+also rolls back the intent. Confirmed reservations never enter expiry cleanup;
+retired Manager replacement cleanup remains independently eligible.
+
+External failures never cancel internal confirmation, move signed appointments,
+rewrite documents, reset the deadline or require another signature. The API/UI
+distinguish finalisation pending, administrative attention and Outlook finalised.
+There is no historical learner/document adoption scan.
+
+Configuration and activation
+============================
+PERSONAL_CALENDAR_OUTLOOK_FINALISATION_ENABLED is explicitly False in production
+settings, alongside all four existing disabled reservation/hold/write/Manager
+flags. Isolated tests explicitly enable it. It must be enabled before the
+approved new-lifecycle signature transition to register work; enabling it later
+does not retrospectively create jobs for already-confirmed historical records.
+Disabling it pauses pending final operations without cancelling confirmation.
+
+0008_manager_progress_review remains prepared and unchanged, NOT applied live.
+SHA256: 7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda
+No production database, Outlook, staff, LMS or scheduler was accessed/modified.
+No commit/push was performed.
+
+Verification
+============
+PASS: affected reservation/hold/Manager suites plus new finalisation coverage:
+107 tests in 204.201 seconds (private/step17-regressions.log).
+After the final bounded-verification and transport-gate corrections, PASS:
+29 tests in 73.674 seconds, comprising all 19 current Step 17 tests and all ten
+existing Manager Temporary Hold Lifecycle scenarios
+(private/step17-final-tests.log). These two runs overlap; do not add their totals.
+The original 99-test queue/lifecycle evidence is retained, not overwritten.
+
+PASS: 14 frontend tests across hold status, reservation and Manager review in
+6.18 seconds (private/step17-frontend-tests.log). PASS: TypeScript and production
+build, 10.04 seconds (private/step17-typecheck.log, step17-build.log). Existing
+Node localStorage/timing advisory warnings remain; no build failure occurred.
+git diff --check passed. Existing pre-task source/test hashes were checked:
+only the intended Step 17 calendar files and checklist changed within that
+baseline; the prior Manager queue optimisation and document test fixes remain.
+
+The network-guarded runner permits only the dedicated loopback PostgreSQL port
+55439 and creates/drops a disposable occurrence_suite_* database. Synthetic
+staff/learners and the actual database router are used; Graph is mocked.
+
+Measured example: 16 existing holds promoted in 4 Graph JSON batch requests,
+64 suboperations (16 identity GETs, 16 exact-interval calendarView GETs, 16 PATCHes,
+16 post-write verification GETs), 43 default-alias SQL statements. No POSTs or
+deletions in this successful promotion case. An empty worker: 3 SQL statements,
+zero Graph/OAuth requests. The mocked transport contract separately proves
+batch ordering and reuse of one synthetic access token across two batches.
+One throttled operation retries four suboperations, leaving the other fifteen
+completed bookings untouched. Acknowledged PATCHes without verified final
+content use bounded read recovery, not endless repeated PATCH requests.
+These are isolated counts, not real Outlook/Neon latency or production capacity.
+
+Remaining limits and external gates
+==================================
+The existing FINAL_ACCEPTANCE_CHECKLIST remains authoritative for all outstanding
+controlled real-Graph acceptance, actual 48-hour exercise, restricted test mailbox
+permissions, staff assignments, fresh production preflight/recovery point,
+0008/deployment approvals, host/cadence/SLA, scheduler installation, monitoring
+owners, staged activation and post-deployment verification. None is marked done
+by these mocked tests. Production write/feature flags and scheduler remain off.
+
+Outlook does not offer an atomic cross-event interval lock. Conditional PATCH
+protects the verified event against concurrent editing; another administrator
+can still insert an unrelated event after the availability read. The bounded
+check is not advertised as an absolute external calendar lock. The existing
+real-calendar race/coverage acceptance gates remain pending.
+
+No automatic retry reset is provided for attention-required identity/conflict
+failures. Follow the existing targeted operator recovery runbook: inspect one
+reservation/operation, current signatures and signed interval, respect leases,
+verify exact IDs/markers/ETags, resolve the external exception, obtain scoped
+approval and reconcile before a targeted retry. Never bulk-reset or delete a
+confirmed booking. Do not alter signed Training Plans to hide a Graph failure.
+
+The earlier full-portal test_integrated_acceptance fixture has separately
+documented missing academic fixture tables/duplicate session table setup errors.
+It is not used as passing Step 17 evidence and was not broadened or re-run here.
+The necessary new Step 17 tests use the existing real signature writer and
+routed transaction with isolated document fixtures; academic issuance/template
+coverage remains the previously successful document regression evidence.
+
+Graph contract references (Microsoft primary documentation)
+=========================================================
+https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/api/calendar-list-calendarview?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0

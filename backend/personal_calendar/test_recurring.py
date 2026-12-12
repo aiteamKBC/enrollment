@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from . import service
 from .models import LearningCalendar, LearningCalendarRevision
@@ -154,6 +154,9 @@ class ProgrammeRulesTests(SimpleTestCase):
         self.assertFalse(any(v.get('verified') for v in result['preferences'].values()))
 
 
+# These legacy JSON-storage fixtures intentionally use synthetic IDs rather than
+# learner/FK records. Normalized persistence is covered by test_occurrences.
+@override_settings(PERSONAL_CALENDAR_OCCURRENCE_STORAGE=False)
 class RecurringPersistenceTests(TestCase):
     def test_marketing_snapshot_and_edit_context_do_not_change_with_project_rule_version(self):
         for programme in ('ME_L4', 'MM_L6'):
