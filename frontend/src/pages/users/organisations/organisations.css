@@ -120,7 +120,14 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
 }
 .od-profile-fields dt { color: var(--od-muted); font-size: var(--od-small); font-weight: 650; }
 .od-profile-fields dd { margin-top: 4px; font-size: var(--od-description); overflow-wrap: anywhere; }
-body .organisations-page .od-table.od-profile-table { min-width: 650px; table-layout: auto; }
+/* Keep the profile tables on a shared five-column rhythm. Fixed tracks stop
+   short values (such as dashes) from shifting later columns between cards. */
+body .organisations-page .od-table.od-profile-table { min-width: 650px; table-layout: fixed; }
+body .organisations-page .od-table.od-profile-table :is(th, td):nth-child(1) { width: 20%; }
+body .organisations-page .od-table.od-profile-table :is(th, td):nth-child(2) { width: 20%; }
+body .organisations-page .od-table.od-profile-table :is(th, td):nth-child(3) { width: 15%; }
+body .organisations-page .od-table.od-profile-table :is(th, td):nth-child(4) { width: 27%; }
+body .organisations-page .od-table.od-profile-table :is(th, td):nth-child(5) { width: 18%; }
 
 @media (max-width: 1400px) {
   .od-hero-image { right: 16px; bottom: -8px; width: clamp(220px, 22vw, 280px); }
