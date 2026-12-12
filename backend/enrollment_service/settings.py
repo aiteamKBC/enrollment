@@ -32,6 +32,8 @@ os.environ.setdefault('CHAT_DEMO_BOOTSTRAP_ENABLED', '0')
 from config.legacy_settings import *  # noqa: F401,F403,E402
 
 INSTALLED_APPS = [*INSTALLED_APPS, 'programme_suitability', 'personal_calendar', 'programme_delivery_sessions']
+if 'django.contrib.postgres' not in INSTALLED_APPS:
+    INSTALLED_APPS.append('django.contrib.postgres')
 
 # The reviewed Contracts schema is available in the normal local database.
 # Explicit environment values, including 0, always take precedence. Production
@@ -81,3 +83,8 @@ PROGRAMME_STRUCTURE_SHADOW_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_SHADOW_
 PROGRAMME_STRUCTURE_PUBLISHING_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_PUBLISHING_ENABLED', 'false').lower() == 'true'
 PROGRAMME_STRUCTURE_AUTOMATIC_COHORT_ASSIGNMENT_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_AUTOMATIC_COHORT_ASSIGNMENT_ENABLED', 'false').lower() == 'true'
 PROGRAMME_STRUCTURE_COHORT_LEARNER_ENABLED = os.environ.get('PROGRAMME_STRUCTURE_COHORT_LEARNER_ENABLED', 'false').lower() == 'true'
+# Explicit environment controls; deployment remains default-off. The ignored local
+# .env may enable the reviewed development workflow without enabling a worker.
+from personal_calendar.feature_config import feature_flags
+globals().update(feature_flags(os.environ))
+MIDDLEWARE = [*MIDDLEWARE,'personal_calendar.manager_views.ManagerReviewMiddleware']

@@ -16,7 +16,16 @@ class SuitabilityRunner(DiscoverRunner):
         socket.socket.connect_ex = refused
         connection.features.can_return_columns_from_insert = False
         executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes('programme_suitability'))
+        # Real cross-schema staff FKs are exercised on PostgreSQL. SQLite's
+        # attached databases cannot represent those FK targets.
+        executor.migrate([('programme_suitability','0031_programme_standard_custom_fields')])
+        from .catalog_models import CatalogGroup, CatalogDelivery
+        with connection.cursor() as cursor:
+            for model,local in ((CatalogGroup,'local_skills_coach'),(CatalogDelivery,'local_tutor')):
+                table=connection.ops.quote_name(model._meta.db_table)
+                cursor.execute(f'ALTER TABLE {table} ADD COLUMN {local}_id char(32) NULL')
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN staff_assignment_history text NOT NULL DEFAULT '[]'")
+                cursor.execute(f'ALTER TABLE {table} ADD COLUMN staff_assignment_revision bigint NOT NULL DEFAULT 0')
         from learner_api.models import EnrolmentUser, LearnerProfile, StaffUser
         from enrolment_api.models import BksbInitialAssessment, ExtendedIlr, WizardCvJob, WizardIlrLearnerDetails, WizardKsbAssessment, WizardPersonalDetails, WizardPlr, WizardPlrRecord, WizardPolicyAck, WizardSkillsRadar
         from login.models import LoginAccount, LoginSession

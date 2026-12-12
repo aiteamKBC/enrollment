@@ -11,6 +11,7 @@
 // zero would read as "nothing happened" when the truth is "nobody asked".
 // ============================================================================
 
+import { notifyStaffDirectoryChanged } from './staffDirectoryEvents';
 const BASE = '/login_api/admin';
 
 async function request<T>(url: string, init?: globalThis.RequestInit): Promise<T> {
@@ -51,6 +52,7 @@ async function request<T>(url: string, init?: globalThis.RequestInit): Promise<T
       : '';
     throw new Error(payload?.error || htmlError || text.slice(0, 240) || `Request failed (${res.status})`);
   }
+  if (init?.method && init.method !== 'GET' && url.startsWith(`${BASE}/accounts/`)) notifyStaffDirectoryChanged();
   return data as T;
 }
 

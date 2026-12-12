@@ -217,3 +217,10 @@ Shared backend modules are retained where the original enrolment workflows impor
 the public URL allowlist, frontend routes and onboarding-only booking guard define the
 service boundary. `source-manifest.json` records source provenance. Extraction helpers
 are development tools; the application does not import files from the original checkout.
+
+## Meeting workflow development testing
+
+See [the development manual-testing guide](docs/DEVELOPMENT_MANUAL_TESTING.md)
+for Migration 0008, explicit environment gates and scoped local worker commands.
+The shared Neon branch named `production` is currently development/testing; a
+GitHub merge is not authorization to deploy or start Outlook processing.

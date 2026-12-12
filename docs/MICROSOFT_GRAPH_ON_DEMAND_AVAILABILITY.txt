@@ -1,0 +1,301 @@
+Microsoft Graph on-demand availability and performance verification
+10 December 2026 - completed locally; production reservations DISABLED
+
+Outcome and scope
+-----------------
+Implemented a read-only v1.0 getSchedule provider, asynchronous learner-prefetch
+endpoint, short-lived interaction reuse, working-hours/precise-interval checks,
+and current PostgreSQL reservation conflict filtering. Reused existing local
+meeting ownership and the PR & MCM application registration. Existing uncommitted
+work was preserved throughout both interruptions; no checkout/revert/restart.
+
+No live database writes/migrations, staff assignment changes, Graph permission
+changes, event creation/update/deletion, Teams invitations, webhooks,
+subscriptions, polling, persistent/shared availability snapshots, paid services,
+LMS writes, commits or pushes. The existing three tables and migrations 0005/
+0006 remain unchanged. PERSONAL_CALENDAR_RESERVATIONS_ENABLED remains False.
+
+Architecture and credential handling
+-----------------------------------
+backend/personal_calendar/graph_availability.py is a read-only transport/provider.
+It uses the verified existing PR & MCM environment names:
+MICROSOFT_TENANT_ID, MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET,
+MICROSOFT_GRAPH_SCOPE and MICROSOFT_GRAPH_BASE_URL. The configuration is loaded
+by the standalone Enrolment service; .env was not edited. Scope is the existing
+Graph .default and base URL is validated as https://graph.microsoft.com/v1.0.
+Authentication is app-only client_credentials, not delegated findMeetingTimes.
+The existing LMS authentication flow was inspected as reference; its booking
+models, calendar write client and database logic are not used by this service.
+
+Token caching is server memory only, keyed by a credential fingerprint. Actual
+expires_in is honoured with a safe refresh margin and a mutex prevents redundant
+simultaneous refreshes. A rejected cached token is invalidated and authentication
+retried once. No credential/token is logged or returned. Diagnostics return only
+counts/timing/timezone names and irreversible mailbox labels for failure grouping.
+
+The transport only calls the OAuth token endpoint and POST calendar/getSchedule,
+which is a calendar read operation. Private subject/location/attendee properties
+are discarded at its boundary and never enter a frontend response or report.
+
+Scope, batching and failures
+---------------------------
+Resolve latest valid local Skills Coach/Tutor ownership for each required date.
+Assignment writes make no Graph calls. The next learner availability request
+rebuilds current academic/ownership context; a stale interaction context cannot
+reuse old assignments. Actual active delivery by date determines project MCM;
+exact review delivery determines project PR. Group membership determines both
+Marketing meeting owners. Protected reservations/documents retain old ownership
+and raise review-required issues rather than being transferred.
+
+Only required candidate dates and their responsible mailbox are requested.
+Within a calendar month, earliest/latest relevant dates bound the query; compatible
+mailbox/date spans batch up to 20 entities, with periods strictly less than 62
+days. No request-per-meeting or all-staff/all-calendar sweep. Full configured
+candidate horizons are covered, including original coaching-month identity for
+first-week-next-month dates and multiple consecutive Tutors.
+
+At most four network operations run concurrently per Python worker. Exact
+concurrent batch/range/credential requests share one in-flight Future; completed
+observations are removed immediately. Deduplication and token reuse are worker
+local, NOT cross-process or cross-worker. Overlapping but differently batched
+requests are not merged. Separate sequential learner sessions legitimately make
+new Graph requests; different learners never share completed availability data.
+
+Transient failures retry at most twice. Retry-After seconds or HTTP dates are
+honoured if within a 3-second wait budget; longer throttling fails visibly for
+later user retry. Connection/read timeouts are bounded. Per-mailbox and HTTP
+5006 excessive-entry errors subdivide ranges to depth four and stop at one day.
+A maximum 96-task budget and 25-second new-work deadline bound coverage work;
+already in-flight requests/retries may complete after that deadline. A result
+older than the 60-second freshness allowance is rejected, not labelled fresh.
+Failures, absent rows, malformed/partial grids, pagination and missing hours fail
+closed. A failed chunk makes that mailbox's horizon incomplete; no failed period
+is inferred free. Unaffected mailboxes may still expose genuinely checked choices.
+
+Working hours and blocking policy
+--------------------------------
+Use exact scheduleItems intervals for full 50-minute overlaps and Outlook
+workingHours for the mailbox's local working day. Europe/London/DST is retained
+for learner choices. Windows zones are explicitly mapped to IANA zones; Middle
+East Standard Time is Asia/Beirut, not Cairo or a fixed +02:00 offset. Unrecognised
+zones/custom timezone definitions require administrative configuration; no
+invented hours or implicit UTC fallback. The mapping covers common supported
+identifiers, not every possible Windows/custom timezone.
+
+Only explicit free status is nonblocking. Tentative, busy, out-of-office,
+working-elsewhere, unknown and unrecognised non-free statuses block their exact
+interval. The coarse availabilityView is validated for complete coverage; a
+nonzero cell without an explaining exact blocking interval invalidates coverage.
+This avoids both false-free workingElsewhere (encoded 0 by Graph) and coarse-slot
+rounding errors. Required teaching coverage must be complete before slots can be
+offered as verified. Missing/ambiguous/inactive ownership is never available.
+
+References used to verify the API contract:
+https://learn.microsoft.com/en-us/graph/api/calendar-getschedule?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/outlook-get-free-busy-schedule
+https://learn.microsoft.com/en-us/graph/api/resources/scheduleinformation?view=graph-rest-1.0
+https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml
+
+Learner interaction and fresh internal conflicts
+-----------------------------------------------
+GET .../<kind>/<learner_id>/meeting-availability/ uses existing authentication
+and learner scoping. Normal calendar/Your Modules reads never wait on Graph.
+After their local schedule loads, a separate request prefetches availability.
+The shared SupportPreferences component and rebooking popup use this service.
+Initial selectors wait for required availability; calendar/module content stays
+usable. Loading/error/retry/attention states distinguish missing configuration
+from checked free time. Manager availability remains explicitly not checked.
+
+The result contains aggregate recurring options and an HMAC-signed compressed
+allowlist of eligible times, bound to learner, authenticated actor/session,
+current academic/ownership context and timestamp. It contains no staff mailbox
+calendar contents. Freshness is 60 seconds. Browser memory reuses it only within
+that interaction and clears via existing identity/account invalidation; no
+sessionStorage/localStorage/shared persistent snapshot. An identical in-flight
+frontend request is deduplicated using the existing request architecture.
+
+Dropdown interaction, preview or save refreshes stale data. No timer or idle
+polling. A reused signed result is validated by the backend and filtered AGAIN
+against current internal reservations and learner teaching conflicts. Expired,
+tampered, cross-learner/session or stale-assignment results are rejected. Existing
+legacy preference clients may still save explicitly unverified drafts without a
+Graph token; they cannot create verified availability or activate reservations.
+
+on_demand.internal_intervals uses two bounded PostgreSQL queries, one per MCM/PR
+table, filtered by staff resource, overlapping time interval, requirement/status,
+reservation membership/status/expiry and excluding the current calendar. It
+returns only occupied resource/start/end tuples. It reuses the indexed JSON
+resource-containment predicate factored from existing protect_slots. Confirmed
+locally owned occurrences also block independently of reservation existence.
+No unrelated learner snapshots, titles, academic JSON or entire meeting records
+are loaded. Expired temporary reservations stop blocking immediately.
+
+fresh_revalidation is the explicit future reservation preflight interface. It
+refuses to fetch Graph inside either Enrolment DB transaction. Future activation
+must obtain fresh Graph evidence before entering the reservation transaction,
+then compare current context and retain the existing sorted advisory resource
+locks/transaction-safe protect_slots/idempotency checks. This phase prepares the
+interface; it does NOT enable the reservation writer or production slot blocking.
+
+Academic read optimisation after resuming
+----------------------------------------
+The five existing reader optimisations were retained and completed:
+- academic.resolve loads only learner identity/group/legacy coach fields on the
+  provisional branch; the complete learner is loaded once only when the existing
+  authoritative applied-plan adapter actually needs that approved snapshot.
+- Assessment is selected once with required fields and the programmes JSON
+  projection, not full configuration/responses/history/other unrelated fields.
+- That same learner-scoped ORM object is explicitly passed through learner_data,
+  proposal context and learner_module_impact. Scope guards reject another learner.
+- Catalogue delivery projections select only IDs/date/group/name/revision fields
+  needed for the calendar; ownership no longer joins a whole module revision or
+  fetches assignment history for current eligibility checks.
+- The authoritative RPL, pinned-revision, selected alternative-delivery,
+  curriculum-signature, group/allocation, screening and ownership checks remain.
+  Required curriculum JSON for equivalence signatures was deliberately retained.
+
+No global/contextvar/TTL academic cache was introduced. Each independent request
+reads its own current Assessment. Writes retain fresh end-of-save academic and
+staff checks; those intentional rereads are not removed by a stale read cache.
+
+Actual before/after performance
+-------------------------------
+Same production learner, read-only sessions, fixed evaluation time, exact previous
+reader replayed in memory (no code checkout/reversion), same complete output hash:
+                              Before       After       Repeat after
+Calendar build wall time      8,651 ms     6,935 ms     6,823 ms
+Queries (both DB aliases)     46           44           44
+Cumulative rows               292          290          290
+Assessment SELECTs            3            1            1
+Assessment history fetched    yes          no           no
+Calendar events/requirements  40 / 16      40 / 16      40 / 16
+
+About 20-21% wall-time reduction in this controlled sample; network/cache variance
+means this is not an SLA. Full result SHA-256 is identical before/after, including
+academic decisions, ownership, sessions, warnings and requirement date windows.
+Full MCM/PR/reservation row hashes match; 13 MCM, 6 PR and zero reservations remain.
+
+The earlier availability-handler sample measured 10,379 ms / 40 default-alias
+queries. The final same handler measured 7,166 ms / 38 default-alias queries,
+44 across both aliases, 290 cumulative rows and a 19,043-byte response. Earlier
+default-only counts omitted six Enrolment-alias reads; do not compare 40 vs 44
+as an increase. These are in-process authorised handler calls, not external
+browser/network end-to-end timings. Actual source assignments are incomplete:
+status attention_required, zero mailbox/Graph requests; no false-free result.
+Availability calculation itself took 142 ms after academic loading.
+
+Real Graph diagnostics (existing authorised mailboxes; synthetic required horizons)
+--------------------------------------------------------------------------------
+Two existing mailboxes previously verified in the Coach Directory were used for
+read-only measurements. These are real Microsoft responses, not transport mocks;
+programme labels specify synthetic horizon shapes, not real learner schedules.
+Programme   Months   Mailboxes   getSchedule calls   elapsed ms
+ME_L4       3        1           3                   622
+ME_L4       12       1           12                  1,808
+MM_L6       3        1           3                   549
+MM_L6       12       1           12                  1,708
+APM_L4      3        2           3                   730
+APM_L4      12       2           12                  1,918
+PCP_L6      3        2           3                   611
+PCP_L6      12       2           12                  1,849
+All requested chunks succeeded, including working zones Europe/London and Cairo.
+Token authentication took 399 ms once. Across these eight sequential scenarios
+plus concurrency check: 61 schedule requests, one token request, 61 token reuses,
+zero retries. Four simultaneous identical caller requests used ONE real Graph
+request (457 ms). The same request sequentially is fetched again; this is not a
+completed snapshot cache or cross-worker deduplication guarantee.
+
+An initial diagnostic selected two existing directory accounts with invalid/
+inaccessible mailboxes. Authentication succeeded but their calendar reads failed
+closed. Those failures were retained separately and never reported as available.
+Real staff need valid mailbox configuration/permissions; successful authentication
+alone does not certify calendar access. No tenant permissions were changed.
+
+Synthetic isolated performance and browser verification
+------------------------------------------------------
+All four programmes were tested at 3 and 24 months with real isolated PostgreSQL,
+mocked 10-ms Graph transport and multiple project Tutors. Latest timings:
+Programme  Months  Local build ms  Availability ms  Requests  Payload bytes
+ME_L4      3       96              85               3         16,103
+ME_L4      24      261             455              24        17,084
+MM_L6      3       73              75               3         16,105
+MM_L6      24      259             460              24        17,083
+APM_L4     3       45              58               3         8,990
+APM_L4     24      164             333              25        9,772
+PCP_L6     3       63              58               3         8,992
+PCP_L6     24      165             337              25        9,776
+Each adds two internal conflict queries / zero occupied rows in the empty-conflict
+fixture. Source readers were mocked in this scale fixture, so local-build times
+must not be confused with the real production academic retrieval measurement.
+
+Browser harness uses the actual React components and mocked API latency:
+module content usable 883 ms; selectors ready 2,578 ms; controlled availability
+response delay 1,928 ms; one calendar request plus one availability request;
+fresh dropdown focus caused zero refetches. Two minutes of browser clock advance
+caused zero idle availability requests. This is a synthetic component harness,
+not an authenticated production Your Modules page/Graph end-to-end benchmark.
+Screenshots: private/graph-on-demand/availability-{loading,ready}.png.
+
+Regression verification
+-----------------------
+146 backend tests passed (calendar, duration, recurrence, Graph transport,
+Your Modules/proposals/catalogue and wizard progress); 30 Skills Radar tests;
+82 isolated PostgreSQL ownership/availability/reservation/occurrence/query/
+staff tests; 64 document/revision/signing/authoritative-plan tests; 46 frontend
+tests; TypeScript and production build passed. The affected AcademicTests subset
+was also rerun (21 passed) with real reader callbacks to prove a single Assessment
+SELECT per read and a fresh SELECT on the next request. Final Graph transport
+subset: 12 passed, including token-expiry/revocation, retry, exact intervals,
+workingElsewhere, DST, 5006 subdivision, batching and concurrent single-flight.
+
+PostgreSQL scenarios cover students A/B/C sharing staff across MCM/PR/programmes,
+different staff simultaneously, immediately released expired leases, confirmed
+local intervals, updated assignments with zero assignment-triggered Graph calls,
+stale/tampered/session-isolated evidence, incomplete teaching coverage, protected
+ownership and atomic reservation refusal. Existing indexed GIN/expiry scale tests
+and transaction/idempotency tests remain green. No model drift/new migrations.
+
+Remaining limitations and recommendation
+----------------------------------------
+- Real existing learner assignments are incomplete, so no complete live learner
+  free-time schedule can be certified yet. Mailbox errors and scheduling overlaps/
+  gaps require existing administrative resolution; they are not auto-repaired.
+- Academic data remains the largest measured cost: roughly 6.8-7.2 seconds on this
+  WAN-connected sample. The complete handler target under five seconds is NOT
+  achieved. Remaining independent curriculum/placement/screening checks preserve
+  accuracy; further consolidation needs separate evidence, not arbitrary removal.
+- Graph retrieval itself met the five-second target in these limited successful
+  3/12-month samples. Long 24-month/multi-Tutor timings are mocked, not live SLA.
+- Worker-local deduplication means separate workers still retrieve independently;
+  only simultaneous identical batches collapse. Monitor real concurrent demand
+  before deciding on cross-worker shared availability caching.
+- Working-hours custom/unsupported zones and failed/incomplete mailboxes fail
+  closed and require configuration. Manager availability is not implemented.
+- A free-time observation is not a booking guarantee. Outlook can change between
+  check and future creation. Future booking must revalidate Graph before locks,
+  then enforce current PostgreSQL resource locks/overlaps inside its transaction.
+- Enrolment reservations are NOT visible to LMS/Outlook until externally synced.
+  Another system can still book that time. Do not modify LMS to mask this risk.
+  Legacy confirmed records without verified local staff UUID cannot be safely
+  inferred into staff conflict checks and require review before activation.
+- Do not activate production reservations, popups or slot blocking on this report.
+
+Recommendation: retain on-demand retrieval now. Successful Graph latency, short
+interaction reuse and batching do not yet justify webhook infrastructure. Prioritise
+academic-reader/connection latency and collect production concurrency/throttle
+metrics first. A shared short-lived availability cache could later help sustained
+cross-worker demand; webhooks could help freshness at larger scale, but neither
+removes fresh pre-booking validation or the cross-system conflict race. Neither
+was implemented in this phase.
+
+Evidence and reproducibility
+----------------------------
+private/graph-on-demand/: live-diagnostics.json, invalid-staff-mailbox-diagnostics.json,
+schedule-optimisation-comparison.json, schedule-profile-{before,after,after-repeat}.json,
+live-handler-performance.json, live-handler-after.json, production-read-verification.json,
+synthetic-performance.json, browser-performance.json and test/build logs.
+Tools: verify_graph_on_demand.py, measure_graph_schedule_reads.py,
+measure_graph_handler_readonly.py, verify_graph_availability_browser.mjs.
+Private artifacts contain no tokens/secrets or private calendar titles/descriptions/
+attendees. Diagnostic tools use explicit read-only production sessions; test writes
+are restricted to dedicated disposable PostgreSQL on loopback port 55439.

@@ -5,6 +5,7 @@
 // menu's "Create admin" option.
 // ============================================================================
 import type { UserListRow } from '@/pages/users/types';
+import { notifyStaffDirectoryChanged } from './staffDirectoryEvents';
 
 const BASE = '/learner_api/staff-users';
 
@@ -235,11 +236,15 @@ export function fetchStaffUser(id: string): Promise<StaffUserRow> {
 }
 
 /** Create a staff/admin account; returns the new row. */
-export function createStaffUser(input: CreateStaffUserInput): Promise<StaffUserRow> {
-  return request<StaffUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createStaffUser(input: CreateStaffUserInput): Promise<StaffUserRow> {
+  const result = await request<StaffUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+  notifyStaffDirectoryChanged();
+  return result;
 }
 
 /** Patch a staff/admin account (e.g. change position). */
-export function updateStaffUser(id: string, patch: Partial<CreateStaffUserInput>): Promise<StaffUserRow> {
-  return request<StaffUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+export async function updateStaffUser(id: string, patch: Partial<CreateStaffUserInput>): Promise<StaffUserRow> {
+  const result = await request<StaffUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  notifyStaffDirectoryChanged();
+  return result;
 }

@@ -1,0 +1,240 @@
+Staff Assignment Phase 1 - implementation and verification
+9 December 2026
+
+RESULT AND RELEASE STATE
+
+Implemented local administrative Skills Coach assignment per cohort group for
+all four programmes, and local Tutor assignment per actual scheduled module
+delivery for PCP/APM. Marketing Tutor display/behaviour remains unchanged.
+
+One new migration is tested on isolated PostgreSQL and activated with explicit
+approval on 9 December 2026:
+  programme_suitability.0032_local_staff_assignments
+Applied only to Enrolment neondb, production branch br-wild-rain-aqcd99bk,
+Neon project frosty-hall-78301843. A current-data recovery export was restored
+and tested first. See STAFF_SELECTOR_FIX_VERIFICATION.txt for activation and
+automatic directory refresh verification. Catalogue serialization now defers
+the local staff fields it does not consume.
+
+EXISTING ARCHITECTURE AND IDENTITIES DISCOVERED
+
+public.programme_suitability_catalogprogramme -> CatalogProgramme
+public.programme_suitability_catalogcohort -> CatalogCohort, programme FK
+public.programme_suitability_cataloggroup -> CatalogGroup, cohort FK
+public.programme_suitability_catalogdelivery -> CatalogDelivery, group/module/
+  pinned curriculum revision FKs
+
+CatalogGroup already had coach_id UUID and CatalogDelivery already had tutor_id
+UUID. Those fields are untyped identities used by existing catalogue staff
+editing/display and academic projections. The existing source link records and
+accepted LMS source snapshots remain separate. Neither field is overwritten or
+repurposed by the new local controls, and no imported/source staff is guessed.
+
+Authoritative people: enrolment."Staff_users" / learner_api.StaffUser.
+Stable public staff identity: Staff_users.uuid, already unique.
+Sign-in accounts: login."Login_accounts" / LoginAccount, joined by existing
+subject_type='staff' and Subject_id=Staff_users.id. No password/token fields
+are read for this feature.
+
+Skills Coach candidates: existing staff rows with Position=Admin, regardless
+of whether they hold coach workspace access or passed a Graph diagnostic.
+This includes Admin profiles with different workspace grants. An active sign-in
+account and a non-inactive named staff record are needed to make a NEW selection.
+Unavailable Admin profiles remain visibly labelled in the selector.
+
+Tutor candidates: existing Staff_users records whose explicit access grants
+include tutor, as resolved by login.identity.accesses_for_staff (Access union
+Access_extra). No inference from names, email, job titles or Graph access.
+
+Mutation authorization is separate from candidate eligibility: only an active
+platform account with role admin, or an authenticated Django superuser, can
+change local assignments. Existing staff page-read access is retained. The
+enrolment authentication/CSRF gate remains in force.
+
+DATABASE RELATIONSHIPS AND COLUMNS
+
+Existing public.programme_suitability_cataloggroup gains:
+  local_skills_coach_id uuid NULL
+    FK -> enrolment."Staff_users"(uuid), Django PROTECT
+  staff_assignment_revision bigint NOT NULL, initial 0
+  staff_assignment_history jsonb NOT NULL, initial []
+
+Existing public.programme_suitability_catalogdelivery gains:
+  local_tutor_id uuid NULL
+    FK -> enrolment."Staff_users"(uuid), Django PROTECT
+  staff_assignment_revision bigint NOT NULL, initial 0
+  staff_assignment_history jsonb NOT NULL, initial []
+
+Normal Django FK indexes are created for both local staff references. There is
+no uniqueness restriction on a staff UUID across groups/deliveries: one person
+can serve many records. A group/delivery still has only one nullable local staff
+assignment. The existing group, cohort, delivery, module and pinned revision IDs
+are preserved. No new staff directory, duplicate academic structure or parallel
+meeting model/table is introduced.
+
+Relation diagram:
+  CatalogProgramme -> CatalogCohort -> CatalogGroup
+    CatalogGroup.local_skills_coach_id -> Staff_users.uuid
+    CatalogGroup -> CatalogDelivery -> CatalogModule / CatalogModuleRevision
+      CatalogDelivery.local_tutor_id -> Staff_users.uuid
+
+Migration dependencies:
+  programme_suitability.0031_programme_standard_custom_fields
+  learner_api.__first__ (existing unmanaged staff model state)
+
+The migration contains six AddField operations only. It neither relocates nor
+renames tables, changes search_path, changes Staff_users, nor touches the already
+activated curriculum MCM/PR occurrence tables. Existing assignments initialize
+as locally Unassigned; legacy/source staff information is retained separately.
+
+PERSISTENCE AND AUDIT
+
+The dedicated service validates role eligibility and active staff/login state,
+locks the exact group or delivery, compares its local assignment revision and
+updates only local staff/history/revision columns. History retains before/after
+staff UUID, actor account identity, timestamp and revision. Repeated same-value
+saves do not add history. Stale revisions and arbitrary UUIDs/invalid roles are
+rejected; wrong programme/record scopes cannot cross the endpoint boundary.
+
+Global catalogue revision, updated_at, source metadata, pinned curriculum and
+legacy coach_id/tutor_id are not modified by assignment changes. Consequently
+this phase does not change the existing academic/calendar fingerprint or assign
+staff to learners or meetings. No meeting ownership rule is implemented.
+
+Archived/unavailable groups, deliveries, modules, parent cohorts or programmes
+retain existing assignment/history and refuse new edits. Assigned staff who
+become inactive, lose eligibility, or lose active login access remain linked and
+are reported as unavailable; no replacement is silently chosen. Clearing an
+assignment on an otherwise current record is explicit and audited.
+
+LMS SYNCHRONISATION PROTECTION
+
+Local fields are absent from imported source snapshots and source comparisons.
+The LocalStaffAssignment abstract model's normal full save excludes the local
+assignment/history/revision fields. Thus an older catalogue/source-sync instance
+cannot write stale local staff fields back over a concurrent administrator save.
+The dedicated locked service updates the local fields explicitly.
+
+Manual and scheduled safe-auto sync were tested through the actual existing
+catalog_sync.check / apply_updates path with synthetic LMS responses. Group source
+renaming and normal delivery saves retained local staff UUIDs and audit history.
+No live sync was triggered, no LMS data was written, and no imported source staff
+information was replaced. Existing catalogue sync/academic regression tests pass.
+
+INTERFACE
+
+Cohort Groups: Skills Coach column immediately before Actions, preserving all
+capacity, membership, status, intake and navigation controls. Searchable compact
+selector displays Admin name, email and stable staff number. Same-name people
+are distinguishable. Unassigned/clear, saving, saved, errors and reload feedback
+are provided. PCP/APM Skills Coach remains optional.
+
+Group summary: reads the saved local group assignment independently of the
+legacy/source coach value, with unavailable-account reporting.
+
+PCP/APM Scheduled Modules: the existing Tutor column contains the searchable
+local Tutor selector, with the same explicit clear/save/error behaviour. Tutor
+assignment belongs to the selected actual delivery, not its template. The
+delivery summary also shows the persisted local Tutor. Marketing retains its
+existing Tutor display and editor behaviour.
+
+Legacy staff fields in the general editor are labelled Previous/source Skills
+Coach or Previous/source Tutor where local administration applies, with guidance
+to use the table for local assignment. The previous/source values remain
+separate and are never silently adopted as local choices. This phase does not
+change the old manual scheduling form's existing creation requirements.
+
+Screenshots (actual catalogue components with synthetic staff and local API/DB):
+  private/staff-assignment-verification/cohort-groups.png
+  private/staff-assignment-verification/skills-coach-search.png
+  private/staff-assignment-verification/scheduled-modules.png
+  private/staff-assignment-verification/tutor-search.png
+
+VERIFICATION RESULTS
+
+PostgreSQL: 30 passed: 13 staff assignment cases plus the existing 17 real
+meeting persistence cases. Real schema migrations and cross-schema UUID FKs were
+used. Cases include all programmes, independent groups/deliveries, same academic
+module in different groups, multi-group staff, clear/no-op/stale revision, archive,
+inactive/reclassified accounts, invalid UUIDs/roles, non-admin mutation rejection,
+cross-programme access, PROTECT/FK enforcement, stale catalogue save protection,
+manual/automatic LMS sync survival and byte-equal saved meeting/calendar records.
+
+Focused backend regression: 191 passed (208 discovered, 17 PostgreSQL-only cases
+skipped in the SQLite regression run). Includes calendar, actual teaching delivery,
+catalogue API, LMS sync/import, Your Modules proposal, approved plan and wizard
+progress. SQLite fixture setup adds scalar local UUID columns without pretending
+to enforce cross-schema FKs; those are enforced/tested on real PostgreSQL above.
+
+Frontend: 93 passed across 9 suites, including selector search/save/clear/remount,
+failure feedback, archived state, group capacity, programme catalogue/LMS,
+calendar, programme change, cohort pathways and Your Modules navigation.
+TypeScript: passed. Production build: passed.
+Django check and makemigrations --check --dry-run: passed, no pending model drift.
+
+Browser: actual ProgrammeCatalogPage, SelectMenu and assignment controls, with
+real Django assignment GET/PATCH endpoints and an isolated PostgreSQL fixture.
+Authentication chrome uses an explicit synthetic administrator; no live account
+or credentials are used. Existing capacity/intake read-only fixture responses
+are supplied for the screenshot harness; those workflows are regression-tested
+separately. All four programme Groups pages expose the new column. Coach/Tutor
+search, saves, page reloads and the saved group summary were exercised.
+
+Restart durability: stopped the local API process, restarted its dedicated
+PostgreSQL container and launched a fresh API process. Both saved assignments
+and their full audit/revision values retained the same SHA-256 identity digest;
+the complete browser verification then passed again. Evidence:
+  private/staff-assignment-verification/browser-results.json
+  private/staff-assignment-verification/restart-proof.json
+
+LIVE SAFETY CHECK
+
+Read-only checks against Enrolment Corner neondb verified:
+  0032_local_staff_assignments is NOT applied.
+  New local assignment columns are absent (live schema unchanged).
+  All 28 existing public table OIDs remain unchanged.
+  Existing MCM records: 13; existing PR records: 6.
+No live staff assignment was populated or cleared by this task.
+
+The connected Neon plugin lost credential-reading access during the final check;
+the check was completed using the existing guarded direct Enrolment connection,
+in a read-only transaction. No permission or connection setting was changed.
+
+MIGRATION ACTIVATION - SEPARATE APPROVAL REQUIRED
+
+1. Review this code and migration, verify the Enrolment project/branch/database
+   and a recoverable backup of the two existing catalogue tables and migration
+   recorder. Do not target the separate LMS database.
+2. Confirm all existing referenced Staff_users UUIDs are unique and the intended
+   schemas exist; use the project's direct migration connection and check that
+   only programme_suitability.0032_local_staff_assignments is pending for this
+   target. Stop for unrelated operations, schema drift or unexpected dependencies.
+3. After explicit approval, apply only the reviewed additive migration and deploy
+   the matching backend/frontend together. Do not deploy these full-model queries
+   against the old catalogue schema. The dedicated assignment endpoint reports
+   setup-required until the migration is recorded.
+4. Verify NULL starting assignments, FK targets/indexes, unchanged original row
+   identities/data, old source staff fields, calendar records and existing page
+   behaviour. Configure actual local assignments only through approved admin
+   actions. No migration auto-assigns staff.
+5. Rollback before assignment data exists may remove the six new columns after
+   reviewing the reverse plan. Once local assignments/history exist, first export
+   and preserve them; prefer a forward fix or coordinated scoped recovery. Do
+   not blindly reverse AddField operations and discard assignment audit history.
+
+REMAINING LIMITS
+
+The approved database migration is activated. Staff options refresh on mount,
+dropdown opening and focus only if stale, and on successful staff mutations.
+The shared cache lasts five minutes across navigation; no periodic polling.
+See STAFF_OPTIONS_OPTIMISATION.txt for current network measurements. No
+mutual availability or booking capability is claimed.
+
+No learner meeting ownership, automatic learner/group assignment, Graph requests,
+Outlook events, Teams meetings/invitations, workload balancing, RPL changes,
+Training Plan/academic assignment changes, PCP credit changes or scheduling-rule
+changes were implemented. Existing 50-minute rules and MCM/PR records are retained.
+Only the explicitly approved 0032 migration was applied live. No table relocation,
+search_path/.env changes, commits or pushes. Assignment writes and new staff
+creation were tested only against isolated PostgreSQL. Current-data browser
+verification used a loopback diagnostic with SQL writes refused.

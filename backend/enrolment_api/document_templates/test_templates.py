@@ -134,7 +134,7 @@ class TemplateWorkflowTests(TestCase):
         self.factory = RequestFactory()
         from learner_api.models import EnrolmentUser
         self.learner = EnrolmentUser.all_learners.create(username='SYNTHETIC Test Learner', email='synthetic@example.test',
-            learner_type='apprenticeship', programme=PROGRAMMES['ME_L4'], start_date='2030-01-01', end_date='2032-01-01')
+            learner_type='apprenticeship', programme_status='Onboarding', programme=PROGRAMMES['ME_L4'], start_date='2030-01-01', end_date='2032-01-01')
 
     def request(self, view, method='GET', data=None, *, staff=True, csrf=True, **kwargs):
         request = self.factory.generic(method, '/synthetic-documents/', data=json.dumps(data or {}), content_type='application/json')
@@ -168,7 +168,8 @@ class TemplateWorkflowTests(TestCase):
         self.assertTrue(all(r['publishedVersion']['number'] == 0 for r in static))
 
     def test_admin_only_and_csrf_enforced_for_new_writes(self):
-        self.assertEqual(self.request(views.templates, staff=False).status_code, 403)
+        # Generic Django authentication is rejected at the ownership gate.
+        self.assertEqual(self.request(views.templates, staff=False).status_code, 404)
         self.assertEqual(self.request(views.template, 'PUT', {}, csrf=False, identifier='ilr').status_code, 403)
         self.assertEqual(TemplateDraft.objects.count(), 0)
 

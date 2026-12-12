@@ -1,0 +1,114 @@
+Meeting reservation migration plan - storage ACTIVATED; enforcement DISABLED
+9 December 2026
+
+CURRENT STATUS (10 December 2026): Following separate explicit approval, 0005
+and 0006 are now applied to Enrolment Corner production/neondb. The new
+curriculum reservation table is empty; reservation enforcement remains OFF.
+See RESERVATION_STORAGE_ACTIVATION.txt for preflight, recovery, verification
+and final performance results. The development-phase evidence below is historical.
+
+Performance follow-up: 0005 remains unchanged. New prepared
+0006_reservation_query_indexes adds only a partial expiry B-tree and a partial
+resource-expression GIN index. Neither is applied live. Review the SQL, isolated
+test evidence, deployment checks and rollback notes in
+PERSONAL_CALENDAR_OPTIMISATION.txt before any separate activation approval.
+
+Approved scope of this development phase
+---------------------------------------
+Prepare and test storage only. No permission to run a live migration or enable
+the real reservation lifecycle has been given for this phase.
+
+Target for a future separately approved migration
+------------------------------------------------
+Enrolment Corner only: Neon project frosty-hall-78301843, database neondb.
+Read-only preflight identified production branch br-wild-rain-aqcd99bk and the
+Enrolment endpoint ep-delicate-lab-aqejxa89.c-8.us-east-1.aws.neon.tech.
+Never use the separate LMS database, even though it also has curriculum storage.
+Reverify project, branch, endpoint, database and role immediately before any
+future activation; metadata recorded here is not an activation authorisation.
+
+Live read-only evidence
+-----------------------
+private/meeting-reservation-verification/live-schema-readonly.json records:
+- Existing MCM and PR occurrence tables remain in curriculum.
+- personal_calendar migrations 0001, 0002, 0003 and 0004 already applied.
+- curriculum.personal_calendar_meeting_reservations does not exist live.
+- enrolment."Created_users" and "Training_Plan_Documents" remain original FK
+  targets; document issues/revisions remain in their existing enrolment tables.
+- All 28 original public table OIDs match the saved pre-relocation baseline.
+- search_path remains "$user", public.
+These were read-only schema queries. No actual table or record was modified.
+
+Migration and dependency review
+--------------------------------
+New migration: personal_calendar.0005_meeting_reservations.
+Dependencies:
+- personal_calendar.0004_monthlycoachingmeeting_pc_mcm_original_month_and_more.
+- learner_api.__first__ (existing historical unmanaged learner/document models).
+
+Exactly one SafeCreateModel operation, using the existing preservation-aware
+CreateModel operation from personal_calendar.0003_meeting_occurrences.
+Creates curriculum.personal_calendar_meeting_reservations with UUID primary key,
+state/timestamps, schedule/version/idempotency manifests, document evidence,
+FKs, CHECK/UNIQUE constraints and indexes. The existing curriculum schema is
+already required by 0003; no unrelated schema creation/relocation is included.
+
+Cross-schema FKs:
+- learner_id -> enrolment."Created_users".id
+- training_plan_id -> enrolment."Training_Plan_Documents".id
+- calendar_id -> public.personal_calendar_learningcalendar.id
+- schedule_revision_id -> public.personal_calendar_learningcalendarrevision.id
+- supersedes_id -> curriculum.personal_calendar_meeting_reservations.id
+See private/reservations-0005.sql for generated PostgreSQL DDL, including the
+explicit schema-qualified learner and document references. ORM mappings require
+no global search_path change.
+
+There is NO RunPython/RunSQL backfill, adoption of existing learners, new meeting
+table copy, modification of occurrence dates/UUIDs or rewrite of preferences.
+No existing public table is relocated. Created_users/employer mappings, staff
+assignments, academic assignments, RPL and Training Plan academic rules are not
+altered. The two existing occurrence tables remain authoritative.
+
+Data-preservation verification
+------------------------------
+The isolated PostgreSQL suite ran 53 tests successfully. It includes reverting
+0005 while empty, reapplying exactly 0005 over existing synthetic preferences,
+verifying unchanged occurrence UUIDs/payloads, learner values, groups and
+deliveries, and confirming no reservation rows were automatically backfilled.
+Cross-schema FK enforcement, stable IDs, exact duration/expiry, duplicates,
+historical/confirmed protection and concurrent requests are exercised.
+The preservation-aware reverse operation refuses to drop a populated reservation
+table. No live snapshot restore or migration execution was performed this phase.
+
+Future application procedure — explicit approval required
+--------------------------------------------------------
+1. Keep both feature gates off. Recheck git diff, exact migration hashes and
+   migration graph. Stop on any additional migration/unrelated schema operation.
+2. Verify exact Enrolment target with Neon metadata and read-only SQL. Compare
+   all 28 existing public OIDs, existing meeting counts/statuses and FK targets.
+   Confirm 0004 applied and no duplicate reservation table in another schema.
+3. Verify a current suitable Neon recovery point/restore capability; record its
+   identity and timestamp. Test the exact current migration on an isolated
+   restored branch/database if production data/schema changed since preparation.
+   A fresh live recovery point is a prerequisite, not claimed created here.
+4. Review showmigrations/plan and SQL; approved plan must contain only 0005.
+5. After separate explicit approval, apply personal_calendar through 0005 using
+   the project's established Enrolment connection/router. Do not migrate LMS.
+6. Verify the new table, constraints and all cross-schema FKs. It must initially
+   have zero rows; no historical preference should gain a countdown. Recompare
+   original OIDs, occurrence IDs/counts/statuses and search_path.
+7. Leave real lifecycle gates OFF pending separate ownership/availability release
+   readiness. The confirmed strict 48-hour deadline is documented in
+   MEETING_RESERVATIONS_BUSINESS_DECISION_REVIEW.txt; approval/issuance delays
+   never pause or extend it.
+
+Rollback and recovery
+---------------------
+Before adoption, an empty new table may be reversed through Django's reviewed
+0005 reverse operation. Once populated, do not drop/recreate it: the migration
+explicitly refuses a destructive reverse. Disable enforcement through a reviewed
+release, preserve all rows/documents and prepare a forward corrective migration.
+If actual recovery is necessary, restore the verified Neon recovery point to an
+isolated branch first, validate affected data, then obtain explicit recovery
+approval. Never overwrite live historical signatures/preferences as an automatic
+rollback. No rollback or restoration has been executed on the live database.

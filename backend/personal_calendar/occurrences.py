@@ -28,7 +28,8 @@ def adopted(calendar):
 
 
 def rows(calendar):
-    return [row for model in MODELS for row in model.objects.using(calendar._state.db or 'default').filter(calendar_id=calendar.pk).order_by('requirement_id')]
+    return [row for model in MODELS for row in model.objects.using(calendar._state.db or 'default').filter(
+        calendar_id=calendar.pk, learner_id=calendar.learner_id).order_by('requirement_id')]
 
 
 def payload(row):
@@ -42,12 +43,12 @@ def payload(row):
     return result
 
 
-def read(calendar):
+def read(calendar, *, loaded=None):
     if not calendar:
         return {}
     if not adopted(calendar):
         return deepcopy(calendar.preferences)
-    return {row.requirement_id: payload(row) for row in rows(calendar) if row.required and row.start_at
+    return {row.requirement_id: payload(row) for row in (loaded if loaded is not None else rows(calendar)) if row.required and row.start_at
             and (not row.metadata.get('_programmeChangeArchived') or row.status in PROTECTED or row.outlook_event_id)}
 
 
@@ -72,7 +73,7 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
     One UUID row per learner/requirement survives updates. Earlier complete values
     remain in LearningCalendarRevision; rows are never deleted by reconciliation.
     """
-    source = EnrolmentUser.all_learners.using(calendar._state.db).filter(pk=calendar.learner_id).first()
+    source = EnrolmentUser.all_learners.using(calendar._state.db).only('id','learner_type').filter(pk=calendar.learner_id).first()
     if not source or (source.learner_type or 'apprenticeship') != calendar.learner_kind:
         raise ValueError('The calendar must refer to an existing learner of the same learner type.')
     alias=calendar._state.db or 'default'
@@ -84,8 +85,27 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
     # Contingent home reviews can coexist with a selected alternative delivery
     # for the same academic requirement. They are separate, unscheduled evidence.
     contingent_defs = {f"contingent:{r.get('deliveryId')}:{r['id']}":r for r in contingent}
+    reference_rows = [*definitions.values(), *contingent_defs.values(),
+                      *(v.get('requirement') or {} for v in preferences.values())]
+    def identities(key):
+        found=set()
+        for value in reference_rows:
+            try: found.add(UUID(str(value.get(key))))
+            except (ValueError,TypeError,AttributeError): pass
+        return found
+    references={CatalogModule:CatalogModule.objects.using(alias).in_bulk(identities('moduleId')),
+        CatalogDelivery:CatalogDelivery.objects.using(alias).select_related('module','group__cohort').in_bulk(identities('deliveryId'))}
+    def scoped_reference(model,value,required):
+        try: found=references[model].get(UUID(str(value)))
+        except (ValueError,TypeError,AttributeError): found=None
+        if required and not found:
+            raise ValueError(f'A verified local {model._meta.verbose_name} reference is required for occurrence persistence.')
+        return found
     all_keys = set(preferences) | set(definitions) | set(contingent_defs)
     existing = {row.requirement_id:row for row in rows(calendar)}
+    from .ownership import held_ids
+    from django.utils import timezone
+    held = held_ids(calendar, timezone.now(), alias) if existing else set()
     for key in sorted(all_keys):
         old = existing.get(key)
         if old and (old.status in PROTECTED or old.outlook_event_id):
@@ -93,6 +113,7 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
         value = deepcopy(preferences.get(key) or {})
         requirement = deepcopy(definitions.get(key) or contingent_defs.get(key) or value.get('requirement') or {})
         requirement.pop('options', None)  # Candidate choices are not persisted meeting state.
+        requirement.pop('ownershipByDate', None)
         kind = requirement.get('type') or ('coaching' if key.startswith('coaching:') else 'progress')
         model = MonthlyCoachingMeeting if kind == 'coaching' else ProgressReview
         if old and not isinstance(old, model):
@@ -112,8 +133,8 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
             raise ValueError('Occurrence date and interval are inconsistent.')
         if status not in PROTECTED | {'superseded'} and start and (end-start).total_seconds() != SUPPORT_MEETING_MINUTES*60:
             raise ValueError('Future provisional occurrences must last exactly 50 minutes.')
-        delivery = reference(CatalogDelivery, requirement.get('deliveryId'), strict=strict and kind=='progress' and key in definitions, using=alias)
-        module = reference(CatalogModule, requirement.get('moduleId'), strict=strict and kind=='progress' and key in definitions, using=alias)
+        delivery = scoped_reference(CatalogDelivery, requirement.get('deliveryId'), strict and kind=='progress' and key in definitions)
+        module = scoped_reference(CatalogModule, requirement.get('moduleId'), strict and kind=='progress' and key in definitions)
         if (delivery and programme and (delivery.module.programme_id != programme.pk or delivery.group.cohort.programme_id != programme.pk)
                 or module and programme and module.programme_id != programme.pk):
             raise ValueError('An occurrence references curriculum outside its programme.')
@@ -127,6 +148,12 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
             'metadata':{k:v for k,v in value.items() if k not in ('date','time','start','end','status','requirement','externalEventId','occurrenceId')},
             'outlook_event_id':value.get('externalEventId') or ''}
         fields['booking_status'] = 'confirmed' if status == 'confirmed' else 'cancelled' if status == 'cancelled' else 'preference'
+        if old and ('*' in held or str(old.pk) in held):
+            fields['requirement_snapshot']['organiser'] = deepcopy(old.requirement_snapshot.get('organiser') or {})
+            if 'ownership' in old.metadata:
+                fields['metadata']['ownership'] = deepcopy(old.metadata['ownership'])
+            else:
+                fields['metadata'].pop('ownership', None)
         spec = (calendar.academic_snapshot.get('_recurringPreferences') or {}).get(kind) or {}
         if key in spec.get('exceptions',{}):
             fields['approved_exception']={'time':spec['exceptions'][key], 'preferredTime':spec.get('time'), 'explicitlyApproved':True}
@@ -160,7 +187,7 @@ def persist(calendar, preferences, required, contingent, academic, revision, *, 
     revision.save(update_fields=['preferences','summary'])
 
 
-def describe(calendar):
+def describe(calendar, *, loaded=None):
     return [{'id':str(r.pk), 'type':r.preference_key, 'requirementId':r.requirement_id, 'learnerId':r.learner_id,
              'programmeId':str(r.programme_id) if r.programme_id else None, 'cohortId':str(r.cohort_id) if r.cohort_id else None,
              'status':r.status, 'required':r.required, 'date':r.actual_date.isoformat() if r.actual_date else None,
@@ -174,8 +201,9 @@ def describe(calendar):
              'windowEnd':r.window_end.isoformat() if isinstance(r,ProgressReview) and r.window_end else None,
              'approvedException':r.approved_exception, 'academicStatus':r.academic_status,
              'createdAt':r.created_at.isoformat(), 'updatedAt':r.updated_at.isoformat(),
-             'preferenceRevisionId':r.preference_revision_id, 'requiredParticipants':['Learner','Skills Coach'] + (['Manager'] if isinstance(r,ProgressReview) else [])}
-            for r in rows(calendar)]
+             'ownership':deepcopy(r.metadata.get('ownership')),
+             'preferenceRevisionId':r.preference_revision_id, 'requiredParticipants':r.requirement_snapshot.get('participants') or ['Learner','Skills Coach'] + (['Manager'] if isinstance(r,ProgressReview) else [])}
+            for r in (loaded if loaded is not None else rows(calendar))]
 
 
 def archive_programme_change(calendar, revision):

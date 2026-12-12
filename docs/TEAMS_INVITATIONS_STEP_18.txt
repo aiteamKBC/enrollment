@@ -1,0 +1,222 @@
+ORIGINAL ROADMAP — STEP 18 OF 18
+11 December 2026 (Europe/London)
+
+Scope and continuity
+====================
+Teams and native Outlook attendee synchronisation are implemented behind an
+explicitly disabled production flag. This completes the final development step
+in isolation, not controlled live acceptance or production activation. Supporting
+readiness reviews remain supporting work; no new numbered phase is introduced.
+Steps 1–17, Manager queue optimisation, academic/RPL/Training Plan rules and
+existing uncommitted changes are retained. No real staff/calendar/LMS/database
+changes, invitations, scheduler activation, commit or push occurred.
+
+Trigger and event lifecycle
+===========================
+Step 17's existing record_signature transition remains the only authority.
+Manager approval/rescheduling, hold verification, document issuance and one
+signature alone create no Teams intent or invitations. Both trusted signatures
+on the current applicable Training Plan before the original 48-hour deadline
+register finalisation and optional Step 18 intent within the signature
+transaction. Provider-signature requirements elsewhere are unchanged. No
+deadline is extended, paused or reset; external failures do not undo internal
+confirmation or modify signed documents.
+
+The same durable hold_operations JSON ledger and worker continue the work:
+  final Outlook event verified -> calendar capability -> exact event read ->
+  exact-interval conflict check -> conditional Teams enable -> event/join URL
+  verification -> exact-interval conflict check -> conditional attendees update
+  -> event/attendee reconciliation -> attendees_synced.
+
+Calendar support is verified through allowedOnlineMeetingProviders containing
+teamsForBusiness. Teams is enabled on the existing event with v1.0 Calendar
+PATCH isOnlineMeeting=true, onlineMeetingProvider=teamsForBusiness. No separate
+/onlineMeetings resource is created. No event date/time/organiser changes occur.
+
+The actual onlineMeeting.joinUrl returned on a verified event is persisted.
+Missing/delayed, malformed, non-HTTPS, credential-bearing or overlength URLs
+are not invented or truncated; retries are bounded and no attendee update is
+sent while join details are unavailable. Existing Outlook body/meeting blobs
+are preserved: neither the Teams PATCH nor attendee PATCH includes body.
+
+Attendee PATCH includes only attendees. Each entry is required:
+  MCM: learner; responsible Coach/Tutor remains organiser; no Manager attendee.
+  PR: learner and linked Manager; responsible Coach/Tutor remains organiser.
+The organiser is excluded from the attendee collection, including when that
+person is also the Manager. Addresses are never guessed or hardcoded.
+
+Authoritative identities at the trusted confirmation transition are:
+  learner: enrolment.Created_users.Email;
+  Manager: Created_users.Line_manager_contact_id ->
+           enrolment.organisation_contacts.contact_email, verified against the
+           active employer LoginAccount in the trusted Manager signature evidence;
+  organiser: the existing frozen operation's resolved staff UUID and mailbox,
+             originating from group Skills Coach/exact module Tutor assignment.
+Missing learner address blocks that operation; missing Manager address blocks
+PR operations. Failures become attention-required, retaining confirmation,
+event identities, academic state and document history. No default staff or
+fallback contact is selected.
+
+Reliability, privacy and efficiency
+==================================
+All Graph/OAuth network calls remain outside both aliases' transaction locks.
+Claims, five-minute leases, retries/Retry-After, bounded batches (max 20), token
+cache and due/lease indexes are reused. A crash during Teams or attendee PATCH
+resumes at an exact event read. Already synchronised attendees are not patched
+again. If work is missing, the worker rechecks conflicts and uses the freshly
+observed ETag; no blind replay of an uncertain attendee request occurs.
+
+Unexpected attendees, changed event identities/organisers, conflicting intervals,
+unsupported calendars, permission failures or incomplete calendar coverage fail
+safely. Only the exact verified own event is excluded from conflicts. Late
+signatures cannot revive expiry, and confirmed reservations never enter expiry
+cleanup. Retired replacement cleanup is separate from current meeting readiness.
+
+Calendar capability GETs for the same mailbox are deduplicated within each
+batch, including response fan-out. Writes are never deduplicated by guesswork.
+There is no persistent shared capability/availability cache, polling, webhook,
+subscription, Redis/Celery dependency, separate queue or additional service.
+Only affected meeting rows are bulk-written; unchanged integration values are
+not repeatedly updated. Empty worker runs make zero Graph/OAuth requests.
+
+attendees_synced means a verified Outlook event contains the intended required
+attendees and verified Teams join details. It does NOT verify email delivery,
+attendance or RSVP. Outlook sends its native invitations; there is no sendMail,
+custom/consolidated email or additional notification service. Exactly-once email
+delivery is not claimed. External calendars do not provide an atomic cross-event
+interval lock; concurrent manual changes and conditional-write semantics remain
+part of controlled real-Graph acceptance.
+
+No join buttons or new frontend pages are added. Existing status text reports
+pending/attention/synchronised states without claiming verified email delivery.
+Private Graph bodies, attendee responses and unrelated calendar event content
+are not stored in public responses or logs. The private operation ledger retains
+only the identities, target addresses and state needed for durable recovery.
+
+Storage and minimal read-only contract
+======================================
+NO new table, column, index or migration is required. Existing curriculum tables:
+  personal_calendar_monthly_coaching_meetings
+  personal_calendar_progress_reviews
+  personal_calendar_meeting_reservations
+
+Occurrence tables retain stable id/learner_id, preference_key (coaching/progress),
+start_at/end_at and original coaching_month / exact PR module_delivery_id.
+The existing fields now persist verified integration data:
+  outlook_event_id: existing final event identity;
+  calendar_owner: responsible mailbox;
+  teams_url: actual verified Graph onlineMeeting.joinUrl;
+  booking_status: confirmed_internally;
+  sync_status: pending, teams_ready, attendees_synced or attention_required;
+  metadata.ownership.staffUuid: existing stable responsible staff UUID;
+  metadata.outlookIntegration: staff UUID, synchronisation state, and explicit
+                               emailDelivery=unverified;
+  updated_at: changes when the persisted integration projection changes.
+Dates, duration, learner FKs, curriculum assignments and occurrence status/history
+are not rewritten by these integration projections.
+
+The reservation table retains internal confirmation/signature evidence and the
+existing private hold_operations ledger, including final/Teams stages, current
+ETags, intended attendee addresses, retry/uncertainty state and actual join URL.
+This ledger must not be exposed to a consumer as the read contract.
+
+Internal helper: personal_calendar.invitations.confirmed_meetings(learner_id).
+The caller must first authorise that exact learner under existing access rules.
+It is NOT a new public HTTP endpoint. It performs two scoped database reads,
+one per occurrence table, filtering learner_id and booking_status, excluding
+cancelled/superseded/historical rows. Existing learner indexes support this scope.
+No all-learner scan, Graph call or operation ledger read is required.
+
+Returned fields: id, learner_id, preference_key, start_at, end_at,
+outlook_event_id, calendar_owner, teams_url, booking_status, sync_status,
+updated_at and staffUuid. UUIDs/datetimes retain their native Python/SQL types.
+Pending or attention-required rows are included with their honest status;
+consumers must not treat them as ready Teams appointments. The helper returns
+no learner/Manager email, private event body, unrelated learner or operation JSON.
+Another authorised system can use these same columns through an approved,
+learner-scoped read-only integration later. No production grants are created.
+
+Configuration and external prerequisites
+========================================
+PERSONAL_CALENDAR_OUTLOOK_INVITATIONS_ENABLED=False joins the existing disabled
+reservation/hold/write/Manager/finalisation flags. Both worker and transport
+enforce this gate. Intent is registered only if enabled at the valid signature
+transition; switching it on later does not retrospectively invite historical
+learners/documents. Paused durable work requires the existing gates to resume.
+
+The Calendar API requires the existing application to have Calendars.ReadWrite,
+appropriate mailbox scope/admin consent and a licensed Teams-capable organiser
+calendar. Runtime capability/permission failures are handled, and mocked tests
+exercise them. No real tenant/mailbox permissions or Teams licence were verified
+in this task, because live Graph access is prohibited. These remain explicit
+controlled-acceptance prerequisites; no permissions were modified.
+
+0008_manager_progress_review remains prepared and unchanged, not applied live.
+SHA256: 7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda
+All outstanding gates in FINAL_ACCEPTANCE_CHECKLIST.txt remain: dedicated
+restricted test mailboxes and approved invitation-recipient scope, real 48-hour
+and reconciliation tests, actual staff assignments, production database/recovery
+preflight, migration/deployment approval, host/cadence/SLA, scheduler approval,
+monitoring/recovery owners, controlled activation and post-deployment checks.
+
+Verification evidence
+======================
+PASS: 138 affected backend tests in 334.303 seconds, including Step 17,
+reservations, holds, Manager review, the ten Temporary Hold Lifecycle scenarios,
+the repaired routed integration fixtures and Step 18 tests. Following the final
+scoped occurrence-row locking improvement and two additional scenarios, PASS:
+all 19 current Step 18 tests in 79.170 seconds (all four programmes, deleted-hold
+recreation, interrupted Teams/attendee writes, partial failures and the routed
+academic/document/signature workflow). These runs overlap; do not add totals.
+Logs: private/step18-backend-regressions.log and step18-final-invitation-tests.log.
+
+PASS: all 45 Personal Calendar frontend tests across six files in 10.33 seconds;
+TypeScript and production build (10.44 seconds). Existing Node localStorage and
+build plugin-timing advisory warnings remain. git diff --check passed. Prior
+Manager queue/source and academic/document test fixes are unchanged by hash
+comparison against the start-of-Step-18 snapshot.
+
+Measured complete worker pass: one synthetic reservation, 16 already verified
+temporary events, two responsible mailboxes, limit=4 including an empty final
+claim. Final Outlook promotion PLUS Teams and native attendee synchronisation:
+  156 default-alias SQL statements;
+  12 real batch-builder HTTP requests to a mocked Graph transport;
+  178 Graph suboperations; one synthetic OAuth token request, reused thereafter;
+  16 Teams-enable PATCHes and 16 attendee PATCHes; no duplicate event creation;
+  2 calendar capability GETs, avoiding 14 duplicate same-batch mailbox reads;
+  read-only consumer: 2 SQL queries returning only that learner's 16 meetings;
+  empty worker: 3 SQL statements, zero Graph/OAuth requests.
+Step 17 accounts for 64 suboperations/4 batches of that total; Step 18 adds
+114 suboperations/8 batches. These are isolated measurements, not production
+Neon/Outlook latency, invitation-delivery evidence or production-scale SLA proof.
+
+See private/step18-backend-regressions.log, step18-frontend-tests.log,
+step18-typecheck.log and step18-build.log. All database writes and fixture schema
+preparation occur only in guarded disposable loopback PostgreSQL databases.
+Graph uses synthetic transports, including the real JSON batch builder/token
+cache against mocked HTTP responses. No real invitations or links were created.
+
+The previous integrated fixture setup failures were corrected only in tests:
+create missing unmanaged academic mirror tables in the disposable database,
+avoid duplicate session-table creation, provision the synthetic academic plan
+with one fixture connection before exercising actual routing, use the existing
+real staff/enrolment permission model, and provide sufficiently long synthetic
+module deliveries for the unchanged month+1/month+3 PR windows. Synthetic staff
+working hours cover the unchanged Marketing day rules. No production academic
+model/router/business rule or readiness/signature assertion was weakened.
+
+The routed API workflow now uses real sessions/CSRF, the actual database router,
+real academic approval/assignment readers, local teaching sessions, actual
+document issuance/reissue and signature writers, then mocked Teams/attendee
+synchronisation. The legacy renderer is used for this local integration case;
+previous template/document regression evidence is retained separately. This is
+not full browser/real-calendar acceptance, and those gates remain outstanding.
+Organiser verification is conservative: the returned organiser address must
+match the authoritative mailbox. Any UPN/primary-SMTP alias mismatch needs
+controlled identity verification; the implementation does not guess aliases.
+
+Microsoft primary contract references
+=====================================
+https://learn.microsoft.com/en-us/graph/outlook-calendar-online-meetings
+https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/api/resources/calendar?view=graph-rest-1.0

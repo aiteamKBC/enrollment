@@ -354,8 +354,48 @@ class PermissionsTests(TestCase):
         with patch('enrolment_api.auth._accesses_of', return_value={'curriculum'}):
             self.assertEqual(self.request(role='staff').status_code, 404)
 
+    @patch('personal_calendar.views.ready', return_value=False)
+    def test_legacy_django_auth_requires_explicit_active_administrative_permission(self, ready):
+        for staff,superuser,active,expected in ((False,False,True,404),(True,False,True,200),
+                (False,True,True,200),(True,True,False,404)):
+            request=self.factory.get('/calendar/')
+            request.login_account=None
+            request.user=SimpleNamespace(is_authenticated=True,is_staff=staff,is_superuser=superuser,is_active=active)
+            with self.subTest(staff=staff,superuser=superuser,active=active),self.assertNumQueries(0):
+                self.assertEqual(views.learning_calendar(request,kind='apprenticeship',learner_id=5).status_code,expected)
+
+    def test_cross_learner_writes_never_reach_calendar_or_reservation_storage(self):
+        for view in (views.learning_calendar,views.meeting_reservation):
+            request=self.factory.post('/calendar/',data='{}',content_type='application/json')
+            request.login_account=SimpleNamespace(role='learner',subject_id=5,subject_type='learner',is_active=True)
+            request._dont_enforce_csrf_checks=True
+            with self.assertNumQueries(0):
+                self.assertEqual(view(request,kind='apprenticeship',learner_id=6).status_code,404)
+
 
 class SourceTests(SimpleTestCase):
+    def test_generic_django_identity_keeps_safe_static_reads_but_not_learner_or_admin_access(self):
+        from enrolment_api.auth import _may_access
+        request=RequestFactory().get('/health/')
+        request.login_account=None
+        request.user=SimpleNamespace(is_authenticated=True,is_staff=False,is_superuser=False,is_active=True)
+        self.assertTrue(_may_access(request,'health',{}))
+        self.assertFalse(_may_access(request,'learning_calendar',{'learner_id':5}))
+        request.method='POST'
+        self.assertFalse(_may_access(request,'wizard_layout',{}))
+
+    def test_recurring_transport_preserves_legacy_details_without_mutating_the_build(self):
+        source={'status':'ready','snapshot':{'teaching':[]},'_projectedPreferences':{},
+            'requirements':[{'id':'coaching:2027-02','dates':['2027-02-25'],'options':{'2027-02-25':[]}}],
+            'recurringOptions':{'coaching':[]},'events':[]}
+        factory=RequestFactory()
+        compact=views.calendar_payload(source,factory.get('/calendar/?projection=recurring'))
+        detailed=views.calendar_payload(source,factory.get('/calendar/'))
+        self.assertNotIn('snapshot',compact);self.assertNotIn('options',compact['requirements'][0])
+        self.assertEqual(compact['requirements'][0]['dates'],['2027-02-25'])
+        self.assertIn('options',detailed['requirements'][0]);self.assertIn('snapshot',detailed)
+        self.assertIn('options',source['requirements'][0]);self.assertIn('_projectedPreferences',source)
+
     def test_calendar_has_no_direct_lms_connection(self):
         from pathlib import Path
         source = Path(session_source.__file__).read_text()
@@ -366,6 +406,25 @@ class SourceTests(SimpleTestCase):
 
 @override_settings(ENROLMENT_PROGRAMME_SOURCE='catalogue')
 class AcademicTests(TestCase):
+    def test_academic_read_reuses_one_scoped_assessment_without_cross_request_cache(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from personal_calendar import academic
+        from programme_suitability.your_modules import learner_data
+        from programme_suitability.your_modules_proposal import context
+        with patch('personal_calendar.academic.learner_data', learner_data), patch('personal_calendar.academic.context', context), CaptureQueriesContext(connection) as reads:
+            first = academic.resolve('apprenticeship', self.source.pk, today=NOW.date())
+        assessment_queries = [q['sql'] for q in reads if 'FROM "programme_suitability_assessments"' in q['sql']]
+        self.assertEqual(len(assessment_queries), 1)
+        self.assertNotIn('"history"', assessment_queries[0].split(' FROM ')[0])
+        with patch('personal_calendar.academic.learner_data', learner_data), patch('personal_calendar.academic.context', context), CaptureQueriesContext(connection) as again:
+            second = academic.resolve('apprenticeship', self.source.pk, today=NOW.date())
+        self.assertEqual(first, second)
+        self.assertEqual(sum('FROM "programme_suitability_assessments"' in q['sql'] for q in again), 1)
+        self.row.refresh_from_db()
+        with self.assertRaises(ValueError):
+            learner_data('apprenticeship', self.source.pk+1, require_layout=False, assessment=self.row)
+
     databases = {'default', 'enrolment'}
     # Arrange isolated real reports with the EXISTING workflow, never reproduce
     # assignment logic in the calendar. Reuse test fixture helpers only.

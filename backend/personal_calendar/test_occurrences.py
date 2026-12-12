@@ -16,7 +16,7 @@ from learner_api.models import EnrolmentUser
 from programme_suitability.catalog_models import CatalogProgramme, CatalogCohort, CatalogGroup, CatalogModule, CatalogModuleRevision, CatalogDelivery
 from . import service, occurrences, views
 from .academic import _delivery
-from .models import LearningCalendar, LearningCalendarRevision, MonthlyCoachingMeeting, ProgressReview
+from .models import LearningCalendar, LearningCalendarRevision, MonthlyCoachingMeeting, ProgressReview, MeetingReservation
 from .policy import UK
 
 NOW=datetime(2027,1,1,8,tzinfo=UK)
@@ -41,6 +41,32 @@ def fixture(code='ME_L4', learner_id=5001):
 
 @skipUnless(getattr(settings,'PERSONAL_CALENDAR_OCCURRENCE_STORAGE',False),'Requires isolated PostgreSQL occurrence settings')
 class OccurrenceTests(TestCase):
+    def test_project_weekday_change_projects_rescheduling_without_rewriting_occurrences(self):
+        for index, code in enumerate(('PCP_L6', 'APM_L4')):
+            self.learner, self.academic = fixture(code, 5010 + index)
+            with patch('personal_calendar.recurring.PROJECT_MEETING_WEEKDAYS', (1, 2, 3)), patch('personal_calendar.recurring.VERSION', 3):
+                self.save({'coaching': {'key': 'last:1', 'time': '11:00'},
+                           'progress': {'key': '1', 'time': '13:00'}})
+            booked = ProgressReview.objects.filter(learner=self.learner).first()
+            booked.status = 'confirmed'
+            booked.outlook_event_id = 'existing-booking'
+            booked.save(update_fields=['status', 'outlook_event_id'])
+            original = {model: list(model.objects.filter(learner=self.learner).order_by('pk').values())
+                        for model in (MonthlyCoachingMeeting, ProgressReview)}
+            current = service.build('apprenticeship', self.learner.pk)
+            self.assertTrue(current['recurringIssues'])
+            for row in original[MonthlyCoachingMeeting]:
+                preference = current['_projectedPreferences'][row['requirement_id']]
+                self.assertEqual(preference['date'], row['actual_date'].isoformat())
+                self.assertEqual(preference['status'], 'needs_rescheduling')
+                self.assertEqual(preference['occurrenceId'], str(row['id']))
+                self.assertIn(row['requirement_id'], current['pendingRequirementIds'])
+                self.assertEqual(current['preferences'][row['requirement_id']]['status'], row['status'])
+            self.assertTrue(current['reconciliationRequired'])
+            self.assertEqual(current['preferences'][booked.requirement_id]['status'], 'confirmed')
+            for model, rows in original.items():
+                self.assertEqual(list(model.objects.filter(learner=self.learner).order_by('pk').values()), rows)
+
     def setUp(self):
         self.learner,self.academic=fixture()
         for mocked in [patch('personal_calendar.academic.resolve',side_effect=lambda *a,**k:deepcopy(self.academic)),
@@ -72,7 +98,7 @@ class OccurrenceTests(TestCase):
                 self.assertEqual(actual,refs)
         originals=[m for m in apps.get_models(include_auto_created=True) if m._meta.managed
                    and m._meta.app_label in ('programme_suitability','programme_delivery_sessions','personal_calendar')
-                   and m not in (MonthlyCoachingMeeting,ProgressReview)]
+                   and m not in (MonthlyCoachingMeeting,ProgressReview,MeetingReservation)]
         self.assertEqual(len(originals),28)
         with connection.cursor() as cursor:
             for model in originals:
@@ -98,7 +124,7 @@ class OccurrenceTests(TestCase):
         for index,code in enumerate(('ME_L4','MM_L6','PCP_L6','APM_L4')):
             if index:
                 self.learner,self.academic=fixture(code,5001+index)
-            data=self.save({'coaching':{'key':'last:2' if code in ('PCP_L6','APM_L4') else '25','time':'11:00'},'progress':{'key':'1','time':'13:00'}})
+            data=self.save({'coaching':{'key':'last:2' if code in ('PCP_L6','APM_L4') else '25','time':'11:00'},'progress':{'key':'4' if code in ('PCP_L6','APM_L4') else '1','time':'13:00'}})
             monthly=MonthlyCoachingMeeting.objects.filter(learner=self.learner)
             reviews=ProgressReview.objects.filter(learner=self.learner,required=True)
             self.assertEqual(monthly.count(),12);self.assertEqual(reviews.count(),4)

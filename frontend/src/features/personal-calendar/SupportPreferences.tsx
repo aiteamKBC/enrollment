@@ -2,11 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview, RecurringSpec } from './types';
 import { longDate, ukTime } from './dates';
 
-export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, onAcknowledge, error }: {
+export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, onAcknowledge, error, reservationMode=false,submitLabel, availability, progressOnly=false }: {
   data: CalendarData; readOnly: boolean; busy: boolean; error: string;
   onSave: (draft: PreferenceDraft, revision: number, contextKey: string) => Promise<void>;
   onPreview?: (recurring: RecurringPreferences, revision: number, contextKey: string) => Promise<RecurringPreview>;
   onAcknowledge?: () => Promise<void>;
+  reservationMode?: boolean;submitLabel?:string;
+  progressOnly?:boolean;
+  availability?:{loading:boolean;error:string;ready:boolean;issues:{requirementId:string;message:string}[];retry:()=>void;interact:()=>void};
 }) {
   const id = useId();
   const support = useRef<HTMLElement>(null);
@@ -28,14 +31,16 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
   const reviews = data.requirements.filter(item => item.type === 'progress');
   const notice = data.scheduleNotification;
   const category = data.schedulingRules?.category;
+  const permittedWeekdays = (data.schedulingRules?.weekdays ?? []).map(day =>
+    new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))).join(', ');
   const visibleReviews = reviews.filter(item => !outstandingOnly || data.pendingRequirementIds.includes(item.id));
   function update(kind: 'coaching' | 'progress', changes: Partial<RecurringSpec>) {
     ++requestNumber.current; setCalculating(false);
     setRecurring(current => ({ ...current, [kind]: { key: '', time: '', exceptions: {}, ...current[kind], ...changes } }));
     setPreview(undefined); setDirty(true); setSaved(false); setLocalError('');
   }
-  const selected = Object.fromEntries(Object.entries(recurring).filter(([, spec]) => spec?.key && spec.time)) as RecurringPreferences;
-  const incomplete = Object.values(recurring).some(spec => spec && (!spec.key || !spec.time));
+  const selected = Object.fromEntries(Object.entries(recurring).filter(([kind, spec]) => (!progressOnly||kind==='progress')&&spec?.key && spec.time)) as RecurringPreferences;
+  const incomplete = Object.entries(recurring).some(([kind,spec]) => (!progressOnly||kind==='progress')&&spec && (!spec.key || !spec.time));
   async function calculate() {
     if (!onPreview) return;
     const seq = ++requestNumber.current;
@@ -52,13 +57,13 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
     return <div className="plc-two-columns">
       <label className="plc-label">{label}<select value={spec?.key ?? ''} onChange={event => update(kind, { key: event.target.value, exceptions: {} })}>
         <option value="">Choose {kind === 'progress' ? 'weekday' : 'day pattern'}</option>
-        {spec?.key && !chosen && <option value={spec.key}>Previous preference - review required</option>}
+        {spec?.key && !chosen && <option value={spec.key} disabled>Previous preference - review required</option>}
         {choices.map(option => <option key={option.key} value={option.key} disabled={option.disabled}>{option.label}{option.disabled ? ' - not eligible for every meeting' : ' - provisional'}</option>)}
       </select></label>
       <label className="plc-label">{kind === 'progress' ? 'Preferred review time (UK)' : 'Preferred MCM time (UK)'}<select value={spec?.time ?? ''} disabled={!chosen || chosen.disabled}
         onChange={event => update(kind, { time: event.target.value, exceptions: {} })}>
         <option value="">Choose time</option>{spec?.time && !chosen?.times.some(t => t.time === spec.time) && <option value={spec.time}>{spec.time} - previous preference</option>}
-        {chosen?.times.filter(t => t.coverage > 0).map(t => <option key={t.time} value={t.time}>{t.time} UK - {t.coverage}/{t.total} windows eligible - unverified</option>)}
+        {chosen?.times.filter(t => t.coverage > 0).map(t => <option key={t.time} value={t.time}>{t.time} UK - {t.coverage}/{t.total} windows eligible - {data.availabilityCheckedAt?'staff free/busy checked':'unverified'}</option>)}
       </select></label>
     </div>;
   }
@@ -72,6 +77,10 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
         {item.month && <p>Coaching month: {item.month}</p>}
         {item.windowStart && item.windowEnd && <p>Review window: {longDate(item.windowStart)} - {longDate(item.windowEnd)}</p>}
         <p>{pref?.date ? longDate(pref.date) : 'Date pending'} - {pref?.time || 'Time pending'}{pref?.end ? `-${ukTime(pref.end)}` : ''} UK - {minutes} minutes</p>
+        {pref?.ownership && <p>{pref.ownership.status === 'resolved'
+          ? `Responsible ${pref.ownership.role === 'tutor' ? 'Tutor' : 'Skills Coach'}: ${pref.ownership.name}. ${data.availabilityCheckedAt?'Staff free/busy was checked; this meeting is not booked.':'Calendar availability is unverified.'}`
+          : `Responsible staff unresolved: ${pref.ownership.message ?? 'A local staff assignment requires review.'}`}</p>}
+        {data.ownershipIssues?.filter(issue => issue.requirementId === item.id).map(issue => <p role="status" key={issue.code}>{issue.message}</p>)}
         <p>{pref?.status === 'confirmed' || pref?.externalEventId ? 'Existing confirmed meeting - unchanged.' : pref?.status === 'historical' ? 'Historical preference - unchanged.' : pref?.status === 'needs_rescheduling' ? 'Previous preference needs review; its history is retained.' : preview?.preferences[item.id] ? 'Eligible provisional preference - not saved or booked.' : 'Unverified preference - not booked.'}</p>
         {item.equivalencePending && <p>Provisional review - academic equivalence pending assessor review. Not booked.</p>}
         {!preview && pref && pref.status !== 'needs_rescheduling' && <p>Saved preference retained.</p>}
@@ -86,8 +95,8 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
     });
   }
   return <section ref={support} className="plc-support" aria-label="Schedule your support meetings">
-    <h3>Schedule your support meetings</h3>
-    <p className="plc-notice">Live calendar availability is not connected. You can save unverified preferences; no calendar slots, bookings, invitations or Teams links are created. Coach and Manager availability has not been verified.</p>
+    <h3>{progressOnly?'Reschedule Progress Reviews':'Schedule your support meetings'}</h3>
+    <p className="plc-notice">{data.reservation?.outlookInvitations?'Meetings use your signed schedule. Teams and Outlook attendee synchronisation is reported separately; email delivery is unverified. Manager availability is not checked.':data.reservation?.outlookHolds?'Staff availability is checked again when the complete schedule is reserved. Temporary calendar holds are verified separately; no invitations or Teams meetings are created. Manager availability is not checked.':availability?'Staff free/busy is retrieved on demand. Manager availability is not checked. These are meeting preferences; no Outlook booking, invitation or Teams link is created.':reservationMode||data.reservation?.enabled?'This is an internal schedule reservation. Coach, Tutor and Manager calendar availability is unverified; no Outlook booking, invitation or Teams link is created.':'Live calendar availability is not connected. You can save unverified preferences; no calendar slots, bookings, invitations or Teams links are created. Coach and Manager availability has not been verified.'}</p>
     {data.scheduleUpdated && <div className="plc-update" role="status" aria-label="Learning schedule update"><strong>Your learning schedule has been updated</strong>
       {notice?.durationChanged && <p>MCM and Progress Review preferences now use {data.policy?.meeting_minutes} minutes. Future provisional times have been rechecked; historical records and confirmed meetings are unchanged. Review any affected preferences below.</p>}
       <p>{data.academic.status === 'approved' ? 'The calendar reflects the final assignments applied by the existing academic workflow.' : 'Your proposed delivery schedule has changed. Academic approval is still pending.'}</p>
@@ -115,19 +124,25 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
     </div>}
     {!!data.recurringIssues?.length && <div className="plc-notice">Your recurring schedule needs review.<ul>{data.recurringIssues.map(issue => <li key={issue.id}>{issue.title}: {issue.reason}</li>)}</ul></div>}
     {Object.keys(data.preferences).length > 0 && !Object.keys(data.recurringPreferences ?? {}).length && <p className="plc-notice">Your individually saved preferences are retained. Choose a recurring schedule to adopt the new rules; no day or time has been inferred from your history.</p>}
-    <fieldset disabled={busy || readOnly || calculating} className="plc-support-fields">
-      <section className="plc-card plc-coaching-card"><h4>Monthly Coaching Meetings</h4>
+    {availability && <div className="plc-notice" role="status">
+      {availability.loading?'Checking staff calendar availability…':availability.error||(!availability.ready?'Staff availability is not ready.':'Staff free/busy checked. Manager availability is not checked. No meeting has been booked.')}
+      {(availability.error||availability.issues.length>0)&&<button type="button" onClick={availability.retry}>Retry staff availability</button>}
+      {availability.issues.length>0&&<details><summary>Availability requires attention ({availability.issues.length})</summary><ul>{availability.issues.map((issue,index)=><li key={index}>{issue.message}</li>)}</ul></details>}
+    </div>}
+    {data.managerScheduleNotification&&<p role="status" className="plc-notice">{data.managerScheduleNotification.message}</p>}
+    <fieldset hidden={!!availability&&!availability.ready} onFocusCapture={availability?.interact} onPointerDown={availability?.interact} disabled={busy || readOnly || calculating} className="plc-support-fields">
+      {!progressOnly&&<section className="plc-card plc-coaching-card"><h4>Monthly Coaching Meetings</h4>
         <p>{monthly.length} applicable future months · provisional duration {data.policy?.meeting_minutes ?? monthly[0]?.minutes ?? data.policy?.coaching_minutes} minutes</p>
-        <p>{category === 'project' ? 'Tuesday, Wednesday or Thursday in the final seven days of the coaching month or the first seven days of the next month. The original coaching month is retained.' : 'Choose one calendar day in the final seven days of every month. Shorter months and the programme end date may make a day ineligible; dates are never moved automatically.'}</p>
-        <p>Required attendees: Learner and Skills Coach. Assignment and availability are pending.</p>
+        <p>{category === 'project' ? `${permittedWeekdays} in the final seven days of the coaching month or the first seven days of the next month. The original coaching month is retained.` : 'Choose one calendar day in the final seven days of every month. Shorter months and the programme end date may make a day ineligible; dates are never moved automatically.'}</p>
+        <p>Required attendees: Learner and {category === 'project' ? 'Tutor' : 'Skills Coach'}. {data.availabilityCheckedAt?'Staff free/busy was checked; the meeting is not booked.':'Calendar availability is unverified.'}</p>
         {controls('coaching')}
         {!monthly.length && <p>No future monthly meeting requirements are available in the authoritative learning period.</p>}
         <details open={!!preview}><summary>Preview all monthly preferences</summary>{entries('coaching')}</details>
-      </section>
+      </section>}
       <section className="plc-card plc-progress-card" id={`${id}-reviews`}><h4>Your Progress Review Schedule</h4>
         <p role="status">{reviews.length} {data.academic.status === 'approved' ? 'required' : 'provisional'} Progress Reviews · Showing {visibleReviews.length} of {reviews.length}</p>
         <p>Days 1–14 of module months 2 and 4, within the actual delivery and learning period. Meeting preferences remain unverified.</p>
-        <p>Required attendees: Learner, Skills Coach and Manager. Manager availability and acceptance are unverified.</p>
+        <p>Required attendees: Learner, {category === 'project' ? 'Tutor' : 'Skills Coach'} and Manager. Manager availability and acceptance are unverified.</p>
         {controls('progress')}
         <label className="plc-inline"><input type="checkbox" checked={outstandingOnly} onChange={event => setOutstandingOnly(event.target.checked)} />Show outstanding preferences only</label>
         {entries('progress')}
@@ -141,13 +156,13 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
     {(error || localError) && <p role="alert" className="plc-error">{error || localError}</p>}
     {!readOnly && <div className="plc-controls">
       <button type="button" disabled={busy || calculating || stale || incomplete || !Object.keys(selected).length || !onPreview} onClick={() => void calculate()}>{calculating ? 'Calculating...' : 'Calculate recurring schedule'}</button>
-      <button type="button" className="plc-primary" disabled={busy || calculating || !dirty || stale || !preview?.complete} onClick={() => {
+      <button type="button" className="plc-primary" disabled={busy || calculating || (!dirty&&!reservationMode) || stale || !preview?.complete || !!((reservationMode||data.reservation?.enabled)&&preview?.ownershipReady===false)} onClick={() => {
         void onSave({ monthlyDay: data.monthlyDay, monthlyTime: data.monthlyTime, preferences: {}, recurring: selected }, base.revision, base.contextKey)
           .then(() => { setDirty(false); setSaved(true); setPreview(undefined); }).catch(() => {});
-      }}>{busy ? 'Saving preferences...' : 'Save meeting preferences'}</button>
+      }}>{busy ? 'Saving preferences...' : submitLabel??(data.reservation?.enabled?'Reserve complete schedule (48 hours)':'Save meeting preferences')}</button>
     </div>}
-    {saved && <p role="status">Your preferred meeting schedule has been saved. Coach availability has not yet been verified.</p>}
+    {saved && <p role="status">{progressOnly?'The replacement request is saved. Your current schedule changes only after all replacement holds are verified.':'Your preferred meeting schedule has been saved. Coach availability has not yet been verified.'}</p>}
     {preview && !preview.complete && <p role="alert">A complete eligible schedule could not be calculated. Review the affected meetings and explicitly select exceptions or change the recurring preference.</p>}
-    <p>{data.pendingRequirementIds.length} support preferences pending. Unverified meeting preferences never block the enrolment wizard.</p>
+    <p>{data.pendingRequirementIds.length} support preferences pending. {reservationMode?data.reservation?.outlookHolds?'A successful complete reservation starts one new 48-hour period. Staff availability is checked again when saving.':'A successful complete reservation starts one new 48-hour period. Live staff availability remains unverified.':'Unverified meeting preferences never block the enrolment wizard.'}</p>
   </section>;
 }

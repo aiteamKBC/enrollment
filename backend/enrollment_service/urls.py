@@ -2,6 +2,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 from .handoff import handoff
 from coach_api.csrf import coach_csrf_token
+from personal_calendar.manager_views import manager_queue, manager_schedule
 
 
 def health(request):
@@ -9,6 +10,8 @@ def health(request):
 
 
 urlpatterns = [
+    path('learner_api/manager-meeting-review/',manager_queue,name='manager-meeting-queue'),
+    path('learner_api/manager-meeting-review/<str:kind>/<int:learner_id>/',manager_schedule,name='manager-meeting-schedule'),
     path("health/", health),
     path("learner_api/lms-handoff/", handoff, name='enrollment-lms-handoff'),
     path("learner_api/enrollment-csrf/", coach_csrf_token, name='enrollment-csrf'),

@@ -1,7 +1,26 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fetchCaseOwners, fetchCoachOptions } from '../staffUsers';
+import { fetchCaseOwners, fetchCoachOptions, createStaffUser, updateStaffUser } from '../staffUsers';
+import { accountAction } from '../platformAdmin';
+import { staffDirectoryVersion } from '../staffDirectoryEvents';
+import { createCachedResource } from '../cachedRequest';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('invalidates staff options only after successful create, role/name updates and account suspension', async () => {
+  const start=staffDirectoryVersion();
+  const cache=createCachedResource('programme-assignment-staff',async()=>[]);
+  cache.prime('coach',[]);cache.prime('tutor',[]);
+  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({id:'staff-id'}),{status:200,headers:{'Content-Type':'application/json'}})));
+  await createStaffUser({username:'New Admin',email:'new@example.test',position:'Admin'});
+  expect(staffDirectoryVersion()).toBe(start+1);
+  expect(cache.peek('coach')).toBeUndefined();expect(cache.peek('tutor')).toBeUndefined();
+  await updateStaffUser('staff-id',{username:'Renamed Tutor',access:'tutor'});
+  expect(staffDirectoryVersion()).toBe(start+2);
+  await accountAction(42,'suspend');expect(staffDirectoryVersion()).toBe(start+3);
+  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({error:'Permission denied'}),{status:403,headers:{'Content-Type':'application/json'}})));
+  await expect(updateStaffUser('staff-id',{access:'coach'})).rejects.toThrow('Permission denied');
+  expect(staffDirectoryVersion()).toBe(start+3);
+});
 
 it('offers only staff with Coach or Tutor access and both contact fields', async () => {
   const rows = [

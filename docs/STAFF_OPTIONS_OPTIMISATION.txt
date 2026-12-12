@@ -1,0 +1,98 @@
+Staff selector cache and request optimisation
+9 December 2026
+
+IMPLEMENTATION
+
+Removed the staff-options polling interval completely. There is no replacement
+timer. Shared coach and tutor lists use the existing createCachedResource API
+with a five-minute freshness period and shared in-flight requests per kind.
+Fresh cached lists now survive leaving and reopening Programme Structure.
+
+Mount, dropdown opening and focus/visibility events request only missing/stale
+options. Successful staff-management writes invalidate immediately; a version
+counter also detects edits while no selector is mounted. Existing successful
+createStaffUser/updateStaffUser and platform account actions notify the cache.
+Names, positions, permissions and account activation can affect both candidate
+lists, so staff-management mutations invalidate both kinds. Failed writes do not
+invalidate. An unmounted kind is fetched only on its next use.
+
+The currently selected staff UUID and last successful options remain visible
+while refreshing. Background loading neither disables/closes menus nor adds
+messages or height. Initial unavailable lists show only a compact, absolutely
+positioned spinner with accessible text inside the control area. Genuine errors
+retain existing options/selection and expose retry. Unrelated permission/summary
+prop changes no longer refetch individual saved assignment records.
+
+The backend remains authoritative on eligibility at save time. No backend
+implementation, schema, migration, staff assignment or meeting data changed in
+this task. Previous uncommitted Phase 1 implementation was retained.
+
+BROWSER NETWORK MEASUREMENTS
+
+Chrome rendered the actual StaffAssignmentControl and shared hook with 20 Tutor
+rows and 2 Skills Coach rows, using synthetic API responses intercepted at the
+HTTP boundary. A frozen pre-change copy provided the baseline. No live database
+connections or writes were used for browser verification.
+
+                                           Before          After
+Initial coach options                        1               1
+Initial tutor options for 20 module rows       1               1
+Idle coach requests over 121 seconds          4               0
+Idle tutor requests over 121 seconds          4               0
+Total initial + idle staff-options requests  10               2
+
+Idle intervals were real wall time: baseline 121043ms, optimised 121026ms.
+The five-minute cache is freshness only: expiry alone does not send a request.
+Unit tests advanced ten minutes with zero scheduled timers and zero idle reads.
+
+Additional optimised-browser measurements:
+- Open three fresh dropdowns and refocus: 0 requests.
+- Unmount/remount the page with fresh lists: 0 requests.
+- Open stale Tutor dropdowns while sharing a pending refresh: 1 Tutor request,
+  0 Coach requests. A delayed response confirmed cached options remain usable,
+  the open menu remains open, selected staff remains visible and its bounding
+  box is unchanged. No Updating staff options message exists.
+- Focus with stale Coach / fresh Tutor data: 1 Coach request, 0 Tutor requests.
+- Successful staff-mutation invalidation: 1 request per active kind; updated
+  names appear without clearing assignments.
+- Mutation while page is closed: lists refresh once per kind on reopening.
+- Saving and retrieving a coach assignment across remount succeeds in synthetic
+  browser storage. Actual PostgreSQL assignment persistence is tested separately.
+- Zero browser page errors.
+
+Evidence:
+  private/staff-options-optimisation/before-network.json
+  private/staff-options-optimisation/after-network.json
+  private/staff-options-optimisation/clean-tutor-background-refresh.png
+  private/staff-options-optimisation/clean-skills-coach-search.png
+Browser fixture is not a production login, deployment or live database test.
+The existing full catalogue fixture helper now uses stale-open/stale-focus
+expectations instead of the obsolete 30-second polling assertion.
+
+REGRESSION RESULTS
+
+- Frontend: 85 passed across 9 suites, including actual staff API mutation
+  notifications, twenty-row StrictMode deduplication, fresh remount, stale focus,
+  mutation while unmounted, failure recovery, stale-response rejection, searchable
+  controls, saved assignments, catalogue/LMS UI and scheduling previews.
+- PostgreSQL: 30 passed on isolated loopback PostgreSQL 18 (13 staff assignment
+  and 17 meeting occurrence tests). Includes backend permissions/eligibility,
+  stable UUID foreign keys, assignment history, sync overwrite protection and
+  unchanged meeting records.
+- Backend catalogue/sync/LMS: 59 passed with personal_calendar.test_settings.
+- TypeScript: passed. Production build: passed. git diff --check: passed.
+
+Additional attempted cohort/pathway suite: 28 errors in existing fixture setup
+because ProgrammeChangeTests.setUp cannot find the required active programme
+mapping in the synthetic curriculum.programmes table. No backend implementation
+or fixtures were changed by this frontend task. These unrelated failures were
+left intact. An initial run with programme_suitability.test_settings also used
+the wrong root URL configuration for catalogue API tests; the relevant catalogue
+tests passed under their full-application test settings as reported above.
+
+SAFETY
+
+No live database/migrations, LMS requests/writes, MCM/PR modifications, RPL,
+Training Plan, academic assignment changes, Graph, meeting routing, commits or
+pushes. PostgreSQL writes were confined to the explicitly guarded synthetic
+loopback test database. Temporary browser files and test services were removed.

@@ -1,0 +1,80 @@
+APM / PCP permitted meeting weekday update
+10 December 2026
+
+Completed locally; no live database writes, migrations, commit or push.
+
+Rule
+----
+APM_L4 and PCP_L6 now permit Wednesday, Thursday and Friday for both Monthly
+Coaching Meetings and Progress Reviews. Tuesday is rejected for new selections.
+This defines permitted days, not verified Tutor/Coach calendar availability.
+
+One central PROJECT_MEETING_WEEKDAYS tuple in personal_calendar/recurring.py
+feeds programme rules, recurring choices and normalize() validation. Requirements
+and scheduling options already consume those rules, so date windows, slot
+generation, previews, save validation and future reservation/rebooking checks
+inherit the change without independent weekday lists. No duplicated frontend
+eligibility rule was introduced: SupportPreferences renders the server options
+and derives its weekday explanation from schedulingRules.weekdays.
+
+Project scheduling rule version is now 4. Marketing and unknown-programme rules
+remain version 3. Calendar edit context uses the applicable programme rule
+version, avoiding unnecessary Marketing snapshot/context changes. Both Marketing
+programmes retain their existing days, windows and recurrence behaviour.
+
+Affected consumers
+------------------
+The shared support-preference UI in Your Modules, Personal Learning Calendar
+and the disabled rebooking popup receives the same server choices and validation.
+Existing stale weekday choices are displayed as a disabled previous-preference
+option for review; an explicit new selection is required. Backend validation is
+authoritative even for old or manipulated client requests.
+
+Existing preferences
+--------------------
+No existing Tuesday record was moved, deleted or modified in a live database.
+Confirmed, externally booked and historical meetings retain existing protections.
+Future unconfirmed Tuesday preferences fail the new eligibility check through
+the existing reconciliation/rescheduling mechanism. Reads retain saved records
+and dates, show recurring issues/pending requirements, and request reconciliation.
+With normalized storage, saved display preferences/events remain persisted
+evidence; projected preferences carry needs_rescheduling until the learner
+explicitly saves through the existing workflow. That distinction was preserved.
+Isolated PostgreSQL tests verify unchanged full occurrence rows and UUIDs after
+reading the new rules, including a protected confirmed Tuesday review.
+
+Preserved rules
+---------------
+MCM remains within the final seven calendar days of the coaching month or the
+first seven of the following month, clipped to the learning period. PR windows,
+earliest feasible review and explicit time-exception rules are unchanged.
+Duration remains exactly 50 minutes, with Europe/London DST handling, full
+teaching/session/meeting conflict detection and strict 48-hour reservations.
+Training Plan approvals/signatures, RPL and academic assignments are unchanged.
+Reservation enforcement stays disabled in the production configuration.
+
+Verification
+------------
+94 backend tests passed: calendar, recurring rules, duration, catalog sync and
+wizard progress using personal_calendar.test_settings (network-isolated SQLite).
+61 isolated PostgreSQL tests passed: occurrences, reservation lifecycle,
+concurrency, query efficiency and staff-assignment preservation, using the
+existing dedicated loopback runner on port 55439, never the live database.
+38 frontend tests passed across four files: support UI, recurring/old preference
+handling, rebooking, API efficiency and compact Training Plan rendering.
+TypeScript check and production build passed. git diff --check passed.
+
+Coverage includes Friday MCM/PR acceptance for both project programmes, rejection
+of Tuesday patterns, unchanged Marketing Tuesday eligibility and snapshot/edit
+contexts, month/year boundaries, teaching conflicts and exact 50-minute ends.
+Existing fixtures that intentionally selected Tuesday for project programmes
+were updated to eligible weekdays while retaining their original assertions.
+Staff-assignment implementation was not changed; only its meeting test fixture
+uses the new permitted weekday.
+
+Logs: private/weekday-change/{backend,postgres,frontend,typescript,build}.log.
+The disposable PostgreSQL test container was stopped after verification.
+
+No staff ownership, assignments, external availability, Microsoft Graph,
+Outlook/Teams bookings or LMS writes were introduced. No new migrations or
+database schema changes are required. Real staff availability remains deferred.

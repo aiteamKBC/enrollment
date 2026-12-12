@@ -1,0 +1,236 @@
+DEVELOPMENT ACTIVATION COMPLETE ? 12 December 2026
+=================================================
+The Neon branch named production is the authorized DEVELOPMENT/TESTING database,
+not the final deployed production service. 0008_manager_progress_review was applied
+at 11:31:24 GMT on frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb only.
+Fresh verified snapshot snap-blue-mouse-aqqcl2ql and full local recovery backup
+preceded the exact migration. All 148 regular-table identities/permissions and
+147 protected record fingerprints were preserved. Only expected column/NOT NULL
+constraint and migration-history row were added. Counts remain 13 MCM / 6 PR /
+0 reservations. No migration source change or unrelated schema/search_path change.
+
+Six gates are TRUE in ignored local backend/.env and explicitly controllable via
+environment; shared source/.env.example default OFF. Current compatible local API
+is healthy on 127.0.0.1:8000. Worker NOT started; no extra Outlook events/invitations,
+no real staff assignments, no LMS writes, deployment, commit, push or merge.
+Original 18 steps and accepted three-participant workflow remain complete.
+
+Final validation: 220 isolated backend tests PASSED (349.039s); 63 frontend tests
+in 9 files PASSED; TypeScript PASSED; production build PASSED (10.43s); no migration
+changes detected for personal_calendar/programme_suitability/delivery sessions.
+Legacy JSON-only duration/recurrence fixtures were corrected to select their
+intended storage mode; actual learner/FK validation and academic logic unchanged.
+
+Use docs/DEVELOPMENT_MANUAL_TESTING.md for exact API/worker start/stop commands.
+Worker expiry and full Outlook lifecycle can be scoped to one reservation UUID;
+its database conflict checks remain global to relevant responsible resources.
+Authorize live Outlook writes separately before running that worker. No timer,
+paid infrastructure, polling service or unrestricted learner processing started.
+
+Merge preparation: source configuration stays default-off, .env/private backups
+ignored, configured-secret scan clean, acceptance fixture sanitized. No GitHub
+Actions workflows; webhook visibility unavailable, so check external auto-deploy
+integrations before manual push/merge. Dependency backup files already on main
+were preserved; no unrelated cleanup. The current working tree is not committed.
+Future deployment/runtime scheduler/SLA/monitoring remain separate approval items.
+Earlier readiness entries below are historical where superseded by this block.
+
+PRODUCTION ACTIVATION PREFLIGHT ? READ-ONLY
+12 December 2026 (Europe/London)
+
+Current result
+==============
+Original 18-step implementation and the tested three-participant live workflow
+remain COMPLETE/PASSED within their documented scopes. No new feature or phase.
+Deployment and production scheduler configuration are explicitly DEFERRED by the
+user until separate authorization. Only read-only checks/documentation completed.
+This preflight used only local reads, Neon metadata and SELECT queries against
+Enrolment Corner. No Graph/LMS requests, production writes, migration, deployment,
+flag change, staff assignment, scheduler start, commit or push.
+Evidence: private/production-activation-readonly-preflight-20261212.json.
+
+1. Verified production target and schema
+=======================================
+Project: frosty-hall-78301843 (Enrolment Corner), AWS us-east-1.
+Branch: production, br-wild-rain-aqcd99bk (ready, default).
+Database: neondb; PostgreSQL 18.7.
+Endpoint: ep-delicate-lab-aqejxa89.c-8.us-east-1.aws.neon.tech.
+Local DATABASE_URL's pooler hostname corresponds to this endpoint; deployment's
+actual environment/aliases still need host-level verification.
+Migrations personal_calendar 0001-0007 are applied; 0008 is NOT applied.
+manager_review is absent, matching the expected pre-0008 schema.
+All three meeting/reservation tables exist only in curriculum: 13 MCM, 6 PR,
+0 reservations. Existing learner/Training Plan FKs, unique-active reservation,
+48-hour, due/lease and resource index definitions were inspected. Eleven MCM
+occurrences remain needs_rescheduling; preserve them and use the existing
+validation/rebooking workflow, without retrospective booking or silent date changes. No relocation
+or search_path modification; current search_path is "$user", public.
+Staff migration 0032 is applied; local coach/tutor UUID columns have FKs to
+ enrolment."Staff_users"(uuid). No additional staff-storage migration is required.
+
+2. Migration 0008, compatibility and recovery
+===========================================
+0008_manager_progress_review depends only on 0007_outlook_hold_lifecycle.
+One AddField: manager_review JSONB, NOT NULL, ORM default=dict. No persistent DB
+default, data-backfill logic, index build, new table or relocation is introduced.
+Unchanged SHA256: 7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda.
+Source/production predecessor schema match; existing isolated migration tests
+prove preservation and old-writer incompatibility. They were not rerun here.
+Old reservation INSERTs omitting the new column fail after 0008; new full-row ORM
+reads fail before 0008. Flags OFF are not a substitute for schema compatibility.
+Do not perform an uncoordinated rolling deployment with old/new writers mixed.
+
+Recovery metadata: project history retention is 86,400 seconds (24 hours). Listed
+manual snapshots exist; newest is 7 December 2026, not an immediate pre-release
+recovery point. Before execution approve/verify a fresh snapshot or backup and
+usable recovery position plus an isolated current-data restore rehearsal. None
+was created/restored by this read-only task. Recovery window is time-limited.
+ALTER TABLE needs an exclusive lock even on the currently empty reservation table.
+Use reviewed short lock/statement timeouts and stop on unexpected blockers.
+Prefer compatible forward recovery; do not assume DB restore undoes Outlook work
+or reverse the column after new Manager evidence/history has been written.
+
+3. Deployment environment and scheduler
+======================================
+Confirmed repository runtime: standalone Django API + React/Vite; local Windows
+PowerShell/runserver configuration. Local allowed hosts/origins are localhost.
+No production manifest, target server identity, deployment pipeline or installed
+scheduler is established by this repository. Neon hosts PostgreSQL, not evidence
+that it hosts the Django process. The user explicitly deferred deployment/scheduler configuration. Actual production
+host and installed scheduler remain unverified and are not assumed.
+Redis/channels_redis are installed/configured for chat Channels only: this is not
+an existing durable delayed meeting queue. No Celery task runner was found.
+Production pg_cron/pgagent extensions are absent. The existing systemd proposal
+is uninstalled and valid only if the actual host provides systemd. Do not invent
+an available service from a proposal or install new infrastructure.
+
+Recommendation, pending actual host and SLA approval: use that host's existing
+native scheduler once per minute to invoke the existing command:
+  python manage.py expire_meeting_reservations --batch-size 200 --max-batches 10 --hold-limit 20
+Use systemd timer if the host is Linux/systemd, or its already available equivalent
+(Windows Task Scheduler/provider scheduler); verify restart/catch-up, service
+account, secrets loading, paths, non-overlap and exit logging. No new service/queue.
+This is indexed due-state processing, not calendar polling; idle runs make no
+Graph/OAuth requests. One minute = 1,440 checks/day; five minutes = 288. Recommend
+one minute for initial-hold/Manager-update responsiveness. Five minutes is an
+alternative only if its higher pending/cleanup latency is explicitly accepted.
+Add runtime/backlog, lease recovery and Retry-After to nominal cadence; neither
+interval guarantees completion time or extends the strict original deadline.
+The production compute is 0.25-8 CU with suspend_timeout_seconds=0 (default).
+Regular database checks can prevent suspension: neither cadence guarantees lower
+compute spend. Confirm actual cost/capacity after representative operation.
+No scheduler configuration was installed or started.
+
+4. Feature flags and staff prerequisites
+=======================================
+All six PERSONAL_CALENDAR flags are literal False in enrollment_service/settings.py:
+RESERVATIONS_ENABLED; OUTLOOK_HOLDS_ENABLED; OUTLOOK_WRITES_ENABLED;
+OUTLOOK_FINALISATION_ENABLED; OUTLOOK_INVITATIONS_ENABLED; MANAGER_REVIEW_ENABLED.
+These are NOT environment-parsed toggles. Approve the existing release/settings
+configuration mechanism; adding True to .env alone does not activate them.
+Dependencies: Manager review -> reservations + 0008; holds -> reservations;
+finalisation -> holds + its own gate; invitations -> finalisation + its own gate.
+Transport/worker additionally require OUTLOOK_WRITES_ENABLED. Occurrence storage
+must remain enabled; default/enrolment aliases must resolve to the same database.
+Deploy first with gates OFF; enable the coherent feature set only after all
+prerequisites, worker and approved rollout/rollback boundary are ready. Current
+flags are global, not a per-learner pilot allowlist. Actual deployed values are
+not verified without the deployment host/configuration.
+
+Marketing Level 4/6: actual applicable group's local Skills Coach owns MCM+PR.
+APM/PCP: exact selected module delivery active on MCM date supplies its Tutor;
+PR uses the Tutor of its own associated delivery. Preserve alternative deliveries,
+pinned revisions, original coaching-month identity, 50 minutes and all windows.
+Coach must be an eligible active Admin; Tutor must have the existing Tutor access;
+both need active login identities and correct stable staff UUID/email. PCP/APM
+coach field may remain optional, but responsible module Tutors are needed to book.
+Missing/inactive/ambiguous ownership blocks bookability without fallback. Current read-only catalogue counts: 0/88 groups have a local Coach and 0/73
+deliveries have a local Tutor. These are all-catalogue totals, not a claim that
+every group needs a Coach: apply the programme rules above to the rollout scope.
+No real assignments were made or individual eligibility changed. Before rollout validate the actual
+staff mailboxes and Teams/calendar permissions within separately approved read scope.
+The live acceptance proved Mohamed's mailbox, not every future Coach/Tutor mailbox.
+The approved app's effective calendar scope may be organization-wide; no Exchange
+mailbox isolation is claimed. Production policy/operational owner acceptance remains.
+
+5. Manager rescheduling and conflicting reservation evidence
+===========================================================
+LIVE: earlier controlled run integrated-fresh-20261212T085523 and completion-
+acceptance-final-20261212 verified actual single-PR replacement via real application
+routes/isolated database and real Graph: new PR hold, original MCM unchanged,
+Manager approval, original deadline and occurrence schedule preserved. That run's
+DB was dropped; independent pre/post PR-column snapshots were not retained. Do
+not claim a new independent database readback for that historical reschedule.
+The later successful full workflow (10:20 GMT) used ordinary Manager confirmation,
+not another reschedule; it independently verified both persisted Teams URL columns
+and all seven human checks. No successful live scenarios were repeated here.
+
+ISOLATED POSTGRESQL: existing Manager tests explicitly verify PR persistence,
+stable occurrence UUIDs, calendar revision/preferences/reservation-version updates,
+Manager evidence, no promotion until new holds verify, unchanged MCM/deadline,
+failure rollback/recovery and all four programmes. Reuse the 99-test lifecycle
+and dedicated Phase 16/17 evidence; suite counts overlap and are not additive.
+
+LIVE busy holds: actual created/read-back events were Busy, 50 minutes, with exact
+approved identity/time, following fresh availability. No two-real-learner competing
+save or deliberate external Outlook writer race was performed in that live test.
+ISOLATED tests prove atomic rejection when fresh Graph is Busy and only one of
+simultaneous overlapping reservations commits; code uses sorted staff-resource
+advisory locks and targeted cross-table/active reservation overlap queries.
+Busy visibility discourages/conflict-checks bookings; it is NOT an atomic Outlook
+lock against arbitrary external writers. External races cannot be claimed impossible.
+
+6. Exact proposed activation sequence (none executed)
+=====================================================
+A. Confirm production host/release artifact, owners, latency/cleanup SLA, cadence,
+   staff/mailbox eligibility, app policy acceptance and explicit execution scopes.
+B. Prepare approved fresh recovery point, current-data isolated rehearsal and
+   direct (non-pooler) migration connection. Recheck exact target/aliases and plan:
+   personal_calendar 0008 only. Preserve record/UUID/table baselines.
+C. Enter coordinated maintenance; drain old reservation writers/workers and
+   in-flight requests. Apply approved 0008 with bounded locks/timeouts. Stop on
+   an unexpected operation; do not auto-apply other migrations or modify search_path.
+D. Deploy the compatible API/frontend artifact with the six gates OFF; verify
+   manager_review type/nullability, unchanged existing data and required academic,
+   document, routing and calendar compatibility before reopening affected traffic.
+E. Complete/verify real staff assignments under separate approval. Configure the
+   approved existing-host timer, logging and recovery behaviour; keep it stopped
+   until the coordinated activation moment. Meet production-scale acceptance/SLA.
+F. Under separate activation approval enable the coherent gates, start the approved
+   existing worker/timer, and observe new legitimate activity with monitoring.
+   No retrospective reservation adoption, new test events or further writes are
+   authorized by this preflight. Pause new operations on unsafe integration states;
+   preserve controlled eligible cleanup/recovery, never blindly delete commitments.
+
+Downtime: a coordinated affected-workflow maintenance/drain window is required
+with the current migration; zero downtime is not demonstrated. The table is empty
+and ALTER should be small, but no minute estimate is defensible until actual
+host drain/restart and rehearsal lock timings are known. Approve the measured
+window after rehearsal; avoid claiming an unmeasured 5/10-minute guarantee.
+
+7. Outstanding performance/operations decisions
+===============================================
+Need actual concurrent enrolment volumes/Manager cohort sizes, UI/pending/cleanup
+latency targets, host scheduler support, worker capacity and named on-call owner.
+Existing local queue measurement: 100 synthetic learners ~11.046s/1,401 SQL after
+optimization, not a production SLA. Live two-event workflow ~18.809s is one scoped
+case, not throughput certification. Validate workload/Graph limits, lease recovery,
+Neon compute/egress and JSON history growth on the chosen release/host.
+Approve thresholds for last success/runtime/backlog, old pending replacements,
+expired cleanup, stale claims, 429/403/412, retry exhaustion/attention_required,
+identity ambiguity and duplicate/orphan detection. Use existing monitoring; no
+new paid infrastructure or alerting system is introduced here.
+Previously unexecuted actual elapsed-48-hour, crowded-calendar/external-race and
+host-downtime scenarios remain clearly scoped evidence gaps, not new development
+steps or a reason to repeat the successful three-participant acceptance.
+
+References
+==========
+Migration: backend/personal_calendar/migrations/0008_manager_progress_review.py.
+Existing runbooks/checklists: PRODUCTION_ACTIVATION_CHECKLIST.txt,
+PRODUCTION_READINESS_PHASE_17.txt, PHASE_18_ACCEPTANCE_PREPARATION.txt,
+FINAL_ACCEPTANCE_CHECKLIST.txt, MANUAL_ACCEPTANCE_CHECKPOINT.txt.
+Official defaults/recovery semantics consulted (not new infrastructure):
+https://neon.com/docs/introduction/scale-to-zero
+https://neon.com/docs/postgres/backup-restore/branch-restore
+https://docs.djangoproject.com/en/dev/ref/models/fields/#default

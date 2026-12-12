@@ -1,0 +1,141 @@
+Confirmed strict 48-hour business decision — implementation review
+9 December 2026
+
+Conclusion
+----------
+The implemented reservation logic already follows the confirmed business rule.
+No production scheduling, approval, issuance or signature logic needed changing
+for this follow-up. Only isolated tests and documentation were updated.
+
+Decision-to-implementation mapping
+----------------------------------
+1. One period starts on successful complete save:
+   reservations.reserve validates both recurring schedules using the existing
+   backend algorithms, saves authoritative occurrence rows and creates a single
+   reservation transactionally. It captures server UTC after validation/resource
+   lock waits; expires_at = created_at + the central timedelta(hours=48).
+   Partial/failed saves do not commit a reservation.
+
+2. No pause, extension or automatic restart:
+   No report-review, academic approval, Manager approval, issuance or signature
+   hook writes created_at/expires_at. Idempotent or duplicate saves return the
+   existing reservation. Document binding records document/version evidence only.
+   Deployment, login, status reads and expiry do not create a replacement lease.
+
+3. Manual Admin Training Plan creation is preserved:
+   Existing require_applied_plan and require_ready run before official issuance
+   and revision finalisation. The popup does not create or issue a Training Plan.
+   The Admin continues the existing report-review/academic approval/manual
+   document workflow. If that process consumes the whole window, the reservation
+   expires anyway. This is the accepted business outcome, not a reason to change
+   academic approval or introduce a deferred countdown.
+
+4. Exact applicable version and required signatures:
+   Trusted existing signature writers validate reservation ID, schedule version,
+   hash, current occurrence manifest and bound source Training Plan identity.
+   Real learner plus linked Manager signatures before the original deadline
+   produce confirmed_internally. Provider pending is allowed for this internal
+   status; the existing Training Plan fully_signed still requires all three.
+   Old-version, late or forged-party signatures cannot confirm a replacement.
+
+5. Expiry even without a document:
+   Effective status is expired at server now >= expires_at without consulting
+   document existence/approval state. Slot protection ignores elapsed temporary
+   reservations immediately; an optional cleanup command only materializes
+   status. Original occurrence/history rows are not deleted. New protected
+   progression/document actions require rebooking as applicable.
+
+6. Return and explicit rebooking:
+   On return/focus the gated learner status check opens the nondismissible popup.
+   Existing scheduling components preview and save both schedules inside it.
+   Successful save updates persisted occurrences, creates version n+1 with a
+   new 48-hour interval, retains prior version/history and broadcasts the shared
+   calendar refresh event. Mounted Your Modules/Calendar and document references
+   refresh without navigating away from the existing enrolment location.
+   Failed saves do not advance the version or unlock the popup.
+
+7. Next Training Plan and historical protection:
+   Current document derivation reads the newly saved occurrence rows. Existing
+   authorised sign-again revision/issuance binds the new schedule and requires
+   fresh signatures. Old signed content/signatures remain immutable; documents
+   are not silently reissued or updated by a background reservation refresh.
+
+Investigation of the two document-test failures
+----------------------------------------------
+Reproduced both failures in isolation before changing tests; log:
+private/reservations-decision-document-before.log.
+
+Affected tests in enrolment_api.document_templates.test_initial_signing:
+- test_finalized_successor_and_superseded_original_remain_locked
+- test_latest_signed_revision_satisfies_requirements_without_signing_old_versions
+
+Root cause: unsigned() creates a bare TrainingPlanDocument for a generic learner
+with no persisted verified Learning Plan. A newly requested Training Plan revision
+captures current academic data via snapshot_data. Finalisation correctly rejects
+the resulting unavailable cohort date, absent plan and unverified review context.
+The failures occur in the existing readiness gates before reservation validation.
+They do not imply that the 48-hour timer is paused or awaiting approval.
+
+Correction is TEST-ONLY: those two cases now reuse the existing isolated
+OfficialPlanReaderTests/ApprovedPlanTests fixtures. Those fixtures finalise the
+Suitability & RPL Report through the real report service, apply the official plan,
+and provide pinned local catalogue data. Both tests assert approved state and
+call the actual require_applied_plan/require_ready without mocking either gate.
+Only unrelated external enrichment readers are stubbed, consistent with that
+fixture; no LMS/production connection is used.
+
+Added negative test:
+test_unready_training_plan_revision_still_cannot_be_issued proves that the
+original unready learner is still rejected with HTTP 400, the original immutable
+snapshot is unchanged, and no new finalised revision is created.
+
+Verification
+------------
+Document/template/revision/initial-signature and official-plan-reader regression:
+58 tests PASSED. Includes both previously failed tests and the negative gate
+test. Log: private/reservations-decision-documents-full.log.
+Focused initial-signature suite: 6 PASSED; log:
+private/reservations-decision-document-after.log.
+
+New PostgreSQL regression cases:
+- test_delayed_manual_document_creation_keeps_original_deadline: a document
+  created 47 hours after reservation does not restart the timer; the Manager's
+  signature at the original boundary is rejected and rolled back.
+- test_expiry_before_any_document_never_renews_without_explicit_rebooking:
+  repeated returns after expiry do not create a lease; an attempted late
+  document binding rolls back; only an explicit complete rebooking creates
+  version 2 and a fresh exactly-48-hour window.
+Final PostgreSQL regression: 55 tests PASSED, including these two new cases,
+the existing reservation/occurrence suite and staff-assignment regressions.
+Log: private/reservations-decision-postgres.log. The dedicated PostgreSQL 18
+fixture used loopback 127.0.0.1:55439 and fresh occurrence_suite_* databases;
+no production restore, connection or migration was involved in this follow-up.
+
+Existing frontend/browser verification from the implementation phase remains
+applicable: no production frontend implementation changed in this follow-up.
+The four-programme popup evidence, 75 frontend passes, TypeScript and production
+build results are linked from MEETING_RESERVATIONS_PHASE_2.txt.
+
+Remaining activation blockers and restrictions
+----------------------------------------------
+- Staff ownership and actual calendar availability integration are intentionally
+  unfinished. Internal synthetic-resource locks do not establish live calendar
+  availability. Do not enable reservations for real learners yet.
+- Migration personal_calendar.0005_meeting_reservations remains unapplied live
+  and requires separate explicit approval, target/recovery-point verification
+  and the existing migration plan. No live migration was attempted here.
+  Reviewed file SHA-256:
+  342db7af3c121ebd913a91d47bcb821048bd3bd66582278ca7724b7b65d11c3a.
+- Separate approval is also required before enabling the real lifecycle once
+  ownership/availability work is complete.
+- Academic/issuance delays are no longer an undecided business blocker; the
+  strict deadline remains in force and will require rebooking when exceeded.
+
+The optional wider AdminPreview fixture's removed Employer reference recorded
+in the original report is separate from these two failures and was not altered
+by this narrow review; the entire unrelated document suite is not claimed green.
+
+Backend PERSONAL_CALENDAR_RESERVATIONS_ENABLED remains False. The frontend gate
+still requires its explicit VITE feature flag as well. No Coach/Tutor ownership,
+Graph, external booking, live schema/data update, LMS modification, global
+search_path change, commit or push was introduced.
