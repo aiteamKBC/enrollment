@@ -1063,6 +1063,9 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
             transaction.on_commit(lambda: retry_manager_activation(contract.pk), using=DB)
         from .phase8 import persist_employer_signed_pdf
         persist_employer_signed_pdf(contract.pk)
+        Organisation.objects.using(DB).filter(
+            pk=contract.organisation_id, status='Opportunity', merged_into_organisation_id__isnull=True,
+        ).update(status='Confirmed', updated_at=timezone.now())
         return signed
 
 
