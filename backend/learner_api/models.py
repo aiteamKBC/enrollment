@@ -400,6 +400,9 @@ class EnrolmentUser(models.Model):
             update_fields = kwargs.get("update_fields")
             if update_fields is not None and "learner_type" not in update_fields:
                 kwargs["update_fields"] = [*update_fields, "learner_type"]
+        from .reference_numbers import allocation_enabled, save_new_learner
+        if self._state.adding and allocation_enabled():
+            return save_new_learner(self, super().save, args, kwargs)
         super().save(*args, **kwargs)
 
     def __str__(self):

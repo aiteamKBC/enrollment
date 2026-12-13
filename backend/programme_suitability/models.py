@@ -8,6 +8,17 @@ from .catalog_models import (
     CatalogCohort, CatalogDelivery, CatalogGroup, CatalogKsb, CatalogModule, CatalogModuleRevision,
     CatalogProgramme, CatalogWeeklyTopic,
 )
+from .ilr_template_models import IlrProgrammeTemplateDraft, IlrProgrammeTemplateVersion, IlrTemplateAim, IlrTemplateEvent
+from .learner_ilr_models import (IlrLearnerEpisode, IlrLearningDelivery, IlrAimFam,
+    IlrAimFinancialRecord, IlrAimHoursRecord, IlrAimProviderMonitoring, IlrLearnerEvent)
+from .phase4b_identity_models import IlrProviderIdentity, IlrLearnerReference
+from .phase4b_models import (IlrProviderReportingConfig, IlrLearnerReportingProfile,
+    IlrLearnerFam, IlrProviderSpecLearnerMonitoring, IlrLogicalEpisode,
+    IlrLogicalAim, IlrCorrectionDraft, IlrReportingRevision,
+    IlrBatchDecision, IlrReportingAuditEvent)
+from .phase7_models import IlrBatch, IlrBatchMembership, IlrXmlArtifact
+from .phase8b_access_models import (IlrProviderStaffGrant, IlrLearnerProviderAssignment,
+    IlrProgrammeProviderAssignment)
 
 
 class CohortGroupPool(models.Model):

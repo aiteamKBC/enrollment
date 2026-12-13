@@ -174,8 +174,8 @@ def replace_record(history, previous_date, record, audit_event):
     return clean
 
 
-def ilr_records(history, on_date=None):
-    """Dated, effective 2026-27 ILR values; never emit guessed monitoring data."""
+def ilr_records(history, on_date=None, programme_start=None):
+    """Dated 2026-27 ILR values, with LOE only from evidenced employment dates."""
     target = on_date or date.today()
     records = []
     for item in history or []:
@@ -201,6 +201,18 @@ def ilr_records(history, on_date=None):
                                    "6" if hours <= 20 else "7" if hours <= 30 else "8"})
             if item.get("selfEmployed") is True:
                 monitoring.append({"type": "SEI", "code": "1"})
+            if programme_start:
+                try:
+                    employed_since = date.fromisoformat(_s(item.get("employmentStartDate")))
+                    measured_at = max(date.fromisoformat(str(programme_start)), applies)
+                except ValueError:
+                    employed_since = None
+                if employed_since and employed_since <= measured_at:
+                    months = (measured_at.year - employed_since.year) * 12 + measured_at.month - employed_since.month
+                    if measured_at.day < employed_since.day:
+                        months -= 1
+                    monitoring.append({"type": "LOE", "code": "1" if months <= 3 else
+                                       "2" if months <= 6 else "3" if months <= 12 else "4"})
         if status != "98" and item.get("fullTimeEducation") is True:
             monitoring.append({"type": "PEI", "code": "1"})
         if status == "11":

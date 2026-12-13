@@ -416,17 +416,16 @@ def _check_employer_id(fields, existing=None):
 
 
 def _check_learner_reference(fields, existing=None):
-    """Friendly uniqueness guard; the reviewed partial index closes races."""
-    reference = _s(fields.get("reference_number"))
-    if not reference:
+    """Ordinary creation and edits cannot assign or change a learner reference."""
+    if 'reference_number' not in fields:
         return
-    matches = EnrolmentUser.all_learners.using("enrolment").filter(
-        reference_number__iexact=reference
-    )
+    reference = _s(fields.get("reference_number"))
     if existing is not None:
-        matches = matches.exclude(pk=existing.pk)
-    if matches.exists():
-        raise ValidationError("Learner Reference Number is already assigned to another learner.")
+        if reference != _s(getattr(existing, 'reference_number', None)):
+            raise ValidationError('Learner Reference Number is permanent; use historical reconciliation for a correction.')
+        return
+    if reference:
+        raise ValidationError('Learner Reference Number is assigned automatically by the backend.')
 
 
 def _profile_is_apprenticeship(profile):

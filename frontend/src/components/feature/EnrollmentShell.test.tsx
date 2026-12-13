@@ -101,6 +101,7 @@ describe('Admin navigation', () => {
     const links = within(screen.getByRole('navigation', { name: 'Enrolment navigation' })).getAllByRole('link').filter(link => link.getAttribute('href') !== '/enrollment');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Users', '/users'],
+      ['ILR Management', '/users/ilr-management'],
       ['Organisations', '/users/organisations'],
       ['Contracts', '/users/contracts'],
       ['Eligibility Applications', '/users/eligibility-applications'],
