@@ -1,5 +1,7 @@
 # ILR post-merge team readiness — review checkpoint
 
+**Later read-only preflight and final cutover preparation:** [ILR shared cutover readiness](ILR_SHARED_CUTOVER_READINESS.md). This earlier checkpoint predates that preflight; use the linked note for current target facts, activation, backup and maintenance steps.
+
 **13 December 2026 · `feature/ilr-programme-aims` · local and synthetic only.** The feature branch contains the existing merge from `origin/main`. This note records the additive graph resolution and the final collection-year batch inclusion amendment. It is an instruction for a later, separately approved shared-database cutover; no shared or production database was inspected or migrated, and the branch has not been pushed.
 
 ## Migration graph and schema

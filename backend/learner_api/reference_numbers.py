@@ -25,7 +25,7 @@ def generate_reference() -> str:
 
 def allocation_enabled() -> bool:
     # Activation needs the reviewed 0037 schema on the *same* PostgreSQL
-    # database as enrolment.Created_users. No normal setting enables it yet.
+    # database as enrolment.Created_users. The normal setting is default-off.
     return bool(getattr(settings, 'ILR_REFERENCE_ALLOCATION_ENABLED', False))
 
 

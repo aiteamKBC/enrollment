@@ -10,8 +10,7 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.db import DatabaseError, connection, connections, transaction
-from django.db.models.deletion import ProtectedError
+from django.db import DatabaseError, IntegrityError, connection, connections, transaction
 from django.test import TransactionTestCase
 from django.utils import timezone
 
@@ -24,15 +23,15 @@ from .template_workflow import TemplateConflict, TemplateInvalid
 from .test_template_rules import synthetic_template
 
 
-@unittest.skipUnless(os.environ.get('ILR_DISPOSABLE_POSTGRES_APPROVED') == '1', 'Disposable PostgreSQL approval required')
+@unittest.skipUnless(os.environ.get('ILR_LEGACY_POSTGRES_APPROVED') == '1', 'Separate legacy PostgreSQL target required')
 class PostgreSqlTemplatePersistenceTests(TransactionTestCase):
     @classmethod
     def setUpClass(cls):
-        if os.environ.get('ILR_DISPOSABLE_POSTGRES_APPROVED') != '1':
+        if os.environ.get('ILR_LEGACY_POSTGRES_APPROVED') != '1':
             raise RuntimeError('These tests require the approved disposable PostgreSQL target')
         configured = connection.settings_dict
         if (configured['ENGINE'], configured['HOST'], str(configured['PORT']), configured['NAME']) != (
-            'django.db.backends.postgresql', '127.0.0.1', '55550', 'ilr_phase2b_disposable',
+            'django.db.backends.postgresql', '127.0.0.1', '55552', 'ilr_phase2b_disposable',
         ):
             raise RuntimeError('Refusing to run ILR persistence tests outside the disposable target')
         super().setUpClass()
@@ -144,8 +143,13 @@ class PostgreSqlTemplatePersistenceTests(TransactionTestCase):
         with self.assertRaises(ValueError):
             save_draft(self.programme.pk, '2026-27', expected_revision=1,
                        template=self.template, actor='test:editor')
-        with self.assertRaises(ProtectedError):
-            self.programme.delete()
+        # Current ORM delete collection walks later-phase relations that do
+        # not exist at this historical migration leaf. The database FK is the
+        # durable protection this test needs to establish.
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute('DELETE FROM programme_suitability_catalogprogramme '
+                               'WHERE id = %s', [str(self.programme.pk)])
 
     def test_revision_conflict_and_duplicate_publication(self):
         save_draft(self.programme.pk, '2026-27', expected_revision=0, template=self.template, actor='test:editor')

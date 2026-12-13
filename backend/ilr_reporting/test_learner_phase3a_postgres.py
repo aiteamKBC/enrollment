@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 import uuid
+from inspect import unwrap
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
@@ -13,6 +14,7 @@ from django.db import DatabaseError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_protect
 
 from programme_suitability.catalog_models import CatalogCohort, CatalogProgramme
 from programme_suitability.ilr_template_models import IlrProgrammeTemplateVersion
@@ -33,13 +35,13 @@ from .reconciliation import preview as reconciliation_preview, apply_selected as
 
 def _local_only():
     cfg = connection.settings_dict
-    if os.environ.get('ILR_DISPOSABLE_POSTGRES_APPROVED') != '1' or (
+    if os.environ.get('ILR_LEGACY_POSTGRES_APPROVED') != '1' or (
         cfg['ENGINE'], cfg['HOST'], str(cfg['PORT']), cfg['NAME']
-    ) != ('django.db.backends.postgresql', '127.0.0.1', '55550', 'ilr_phase2b_disposable'):
+    ) != ('django.db.backends.postgresql', '127.0.0.1', '55552', 'ilr_phase2b_disposable'):
         raise RuntimeError('Refusing Phase 3A tests outside approved disposable PostgreSQL')
 
 
-@unittest.skipUnless(os.environ.get('ILR_DISPOSABLE_POSTGRES_APPROVED') == '1', 'Disposable PostgreSQL approval required')
+@unittest.skipUnless(os.environ.get('ILR_LEGACY_POSTGRES_APPROVED') == '1', 'Separate legacy PostgreSQL target required')
 class LearnerIlrPostgresTests(TransactionTestCase):
     @classmethod
     def setUpClass(cls):
@@ -346,16 +348,23 @@ class LearnerIlrPostgresTests(TransactionTestCase):
 
     def test_api_permissions_gate_revision_and_audit_history(self):
         factory = RequestFactory()
+        # Provider-scope tables arrive in 0044. At this historical 0036 leaf,
+        # exercise the inner permission/revision view and retain CSRF checking.
+        legacy_episodes = unwrap(learner_episodes)
+        legacy_aim = csrf_protect(unwrap(learner_aim))
         path = f'/enrolment_api/learners/{self.learner_id}/ilr/episodes/'
         request = factory.get(path)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=False,
                                        is_superuser=False, pk='synthetic-reader')
-        self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 403)
+        # Provider scoping now hides unauthorised learner identity before the
+        # older endpoint permission gate runs.
+        self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 404)
+        self.assertEqual(legacy_episodes(request, learner_id=self.learner_id).status_code, 403)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True,
                                        is_superuser=True, pk='synthetic-admin')
         with override_settings(ILR_LEARNER_PERSISTENCE_ENABLED=False):
             self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 503)
-        self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 200)
+        self.assertEqual(legacy_episodes(request, learner_id=self.learner_id).status_code, 200)
         created = self._instantiate()
         aim = created['aims'][1]
         url = path + f'{created["id"]}/aims/{aim["id"]}/'
@@ -364,11 +373,11 @@ class LearnerIlrPostgresTests(TransactionTestCase):
                                 content_type='application/json')
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True,
                                        is_superuser=True, pk='synthetic-admin')
-        self.assertEqual(learner_aim(request, learner_id=self.learner_id,
+        self.assertEqual(legacy_aim(request, learner_id=self.learner_id,
                                      episode_id=uuid.UUID(created['id']),
                                      aim_id=uuid.UUID(aim['id'])).status_code, 403)
         request._dont_enforce_csrf_checks = True
-        self.assertEqual(learner_aim(request, learner_id=self.learner_id,
+        self.assertEqual(legacy_aim(request, learner_id=self.learner_id,
                                      episode_id=uuid.UUID(created['id']),
                                      aim_id=uuid.UUID(aim['id'])).status_code, 428)
         request = factory.patch(url, data=json.dumps({'changes': {'planned_end_date': '2027-06-30'},
@@ -377,14 +386,14 @@ class LearnerIlrPostgresTests(TransactionTestCase):
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True,
                                        is_superuser=True, pk='synthetic-admin')
         request._dont_enforce_csrf_checks = True
-        response = learner_aim(request, learner_id=self.learner_id,
+        response = legacy_aim(request, learner_id=self.learner_id,
                                episode_id=uuid.UUID(created['id']), aim_id=uuid.UUID(aim['id']))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.content)['aim']['planned_end_date'], '2027-06-30')
         request = factory.get(path)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True,
                                        is_superuser=True, pk='synthetic-admin')
-        history = json.loads(learner_episodes(request, learner_id=self.learner_id).content)['episodes'][0]['history']
+        history = json.loads(legacy_episodes(request, learner_id=self.learner_id).content)['episodes'][0]['history']
         self.assertEqual(history[0]['event_type'], 'aim_edited')
         self.assertEqual(history[0]['actor'], 'django:synthetic-admin')
 
@@ -522,9 +531,11 @@ class LearnerIlrPostgresTests(TransactionTestCase):
         request.user = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False,
                                        has_perm=lambda _: False, pk='reader')
         request._dont_enforce_csrf_checks = True
-        self.assertEqual(learner_aim_children(request, self.learner_id, eid, aid, 'hours').status_code, 403)
+        legacy_children = unwrap(learner_aim_children)
+        self.assertEqual(learner_aim_children(request, self.learner_id, eid, aid, 'hours').status_code, 404)
+        self.assertEqual(legacy_children(request, self.learner_id, eid, aid, 'hours').status_code, 403)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True, is_superuser=True, pk='editor')
-        response = learner_aim_children(request, self.learner_id, eid, aid, 'hours')
+        response = legacy_children(request, self.learner_id, eid, aid, 'hours')
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(json.loads(response.content)['aim']['hours_records']), 2)
 
@@ -671,7 +682,7 @@ class LearnerIlrPostgresTests(TransactionTestCase):
         self.assertEqual(IlrAimHoursRecord.objects.count(), 0)
 
 
-@unittest.skipUnless(os.environ.get('ILR_DISPOSABLE_POSTGRES_APPROVED') == '1', 'Disposable PostgreSQL approval required')
+@unittest.skipUnless(os.environ.get('ILR_LEGACY_POSTGRES_APPROVED') == '1', 'Separate legacy PostgreSQL target required')
 class LearnerIlrEmptyMigrationReversal(TransactionTestCase):
     def test_empty_reverse_and_reapply_preserve_catalogue(self):
         _local_only()
