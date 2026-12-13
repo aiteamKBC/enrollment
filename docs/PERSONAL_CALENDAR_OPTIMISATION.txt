@@ -1,0 +1,270 @@
+Personal Calendar query, reservation and access optimisation
+9 December 2026 — implemented locally; real reservation lifecycle DISABLED
+
+Final follow-up (10 December 2026)
+--------------------------------
+See RESERVATION_STORAGE_ACTIVATION.txt for the completed final review and live
+storage activation. Two safe deferred-field loads were removed: 42 -> 40
+calendar GET queries, 288 -> 286 cumulative rows, four -> three duplicate
+executions. Both 0005 and 0006 are now applied to Enrolment Corner production;
+the reservation table is empty and enforcement remains DISABLED. Statements
+below about pending migrations describe the preceding development phase.
+
+Outcome
+-------
+The learner calendar now loads its meeting rows once per build, queries exact
+teaching delivery identities in SQL, and uses a smaller explicit response
+projection in the recurring UI. Resource conflicts use indexed, bounded SQL
+existence checks against the separate MCM and PR tables. Expiry cleanup is
+bounded and bulk-updates only locked eligible reservation IDs. The generic
+Django-auth administrative bypass is closed; authorised staff and normal
+learner/Manager signing paths remain supported.
+
+0005 remains unapplied live and unchanged. New 0006 prepares TWO indexes only.
+No migration/index, learner record, preference or reservation was changed in the
+actual Enrolment database. No new countdown, popup, ownership assignment, Graph
+connection, booking, invitation, table relocation, global search_path change,
+commit or push occurred.
+
+Measured before and after — same actual learner
+-----------------------------------------------
+Enrolment Corner project frosty-hall-78301843, production branch
+br-wild-rain-aqcd99bk, neondb, using the existing guarded connection.
+All final live measurements used PostgreSQL transaction_read_only=on. The
+representative existing calendar still has 13 MCM and 6 PR records.
+
+Metric                                       Before          After
+Calendar GET SQL executions                      45              42
+Duplicate SQL executions after the first          6               4
+Cumulative DB rows returned                     455             288
+MCM + PR read queries inside calendar build        4               2
+MCM + PR rows fetched inside calendar build       38              19
+Teaching-session rows retrieved                 196              49
+Recurring UI response bytes                 283,623         109,995
+Events / requirements returned                 40/16           40/16
+Disabled reservation-status queries               0               0
+
+Reductions: 6.7% SQL executions; 36.7% returned DB rows; 75% teaching-session
+rows; 61.2% response bytes for the updated recurring UI.
+
+The 49 teaching rows represent FOUR exact delivery/revision/cohort/group tuples.
+They deliberately include original delivery sessions needed by existing
+provisional/Potential Prior Learning conflict comparisons, in addition to the
+24 selected teaching events rendered to the learner. Fetching only those 24
+would drop existing original-delivery compatibility checks. Other events are
+12 coaching meetings and 4 PRs. No dates or session times were manufactured.
+
+The full detailed API response remains available at the existing URL and still
+measures 283,623 bytes for compatibility. The updated frontend explicitly asks
+for ?projection=recurring. This omits the internal snapshot and per-date option
+grids, which the recurring UI does not consume; all dates, saved preferences,
+recurrence options, warnings, history summaries and event fields it uses remain.
+The detailed response and internal validation data were NOT deleted to produce
+a favourable measurement. The TypeScript options field is optional accordingly.
+
+Measurement limits: SQL counts/rows cover the actual Django GET handler and
+captured Enrolment connections, not login middleware or separate LMS drivers.
+RequestFactory supplies a verified in-memory account context; no session was
+created. Cumulative rows count repeated/metadata rows, not unique learner rows.
+Workstation wall time was 6.844 seconds before and 6.525 seconds for the compact
+request after; a detailed-request sample after was 7.133 seconds. WAN, cache and
+Python variability make these unsuitable as a production latency guarantee.
+The count/row/byte changes are the meaningful deterministic comparison.
+
+PostgreSQL plans and index usage
+--------------------------------
+Representative read-only EXPLAIN ANALYZE results:
+- Targeted teaching: 0.241 ms before, 0.121 ms after in these samples. The new
+  BitmapOr uses existing delivery_session_component_idx for the exact pinned
+  delivery/revision predicates, instead of reading the whole programme index.
+- MCM calendar read: 0.068 -> 0.055 ms; after uses the existing unique
+  monthlycoachingmeeting_learner_requirement index with explicit learner scope.
+- PR calendar read: 0.061 -> 0.052 ms; after uses existing
+  progressreview_learner_requirement.
+- Learner/status/date: 0.035 -> 0.035 ms using pc_monthlycoachingmeeting_date.
+- Learner/requirement sample: 0.047 -> 0.052 ms; the planner still chose a
+  learner-leading existing index. No claim that every tiny query became faster.
+No forced planner settings, live ANALYZE or statistics resets were used.
+
+Actual generated SQL/plans and comparison:
+- private/meeting-query-audit/audit.json and extra.json: original baseline.
+- private/calendar-optimisation-live/audit.json: final read-only measurements,
+  parameterized meeting SQL and exact targeted teaching SQL/EXPLAIN.
+- private/calendar-optimisation-comparison.json: compact comparison.
+No private event titles, descriptions or attendee data are included in these
+artifacts. Numeric identifiers/UUIDs may appear in query plans.
+
+Implementation details
+-----------------------
+1. Occurrence retrieval
+   occurrences.rows now filters BOTH calendar_id and learner_id in SQL. build
+   loads each existing occurrence table once and shares the resulting objects
+   with read/describe. This cache is operation-local, not a stale global cache.
+   The approved/original delivery readers share one batch of scoped deliveries.
+   Session curriculum reads select only id and source_curriculum.
+
+2. Pinned teaching scope
+   _rows accepts the union of selected and required-original delivery scopes.
+   SQL includes programme ID and exact delivery, curriculum revision, cohort and
+   group predicates. Source statuses, date-only sessions, missing-time warnings,
+   alternate cohorts and fingerprint/reconciliation behaviour are preserved.
+   Explicit staff synchronisation can still read a complete programme; learner
+   calendar projection no longer does so.
+
+3. Rebooking/persistence
+   reserve reuses its already validated build within the existing locked save;
+   service.save still performs its fresh final academic fingerprint check.
+   It does not hide concurrent academic changes behind a shared cache.
+   Curriculum module/delivery references are bulk-loaded, with required
+   module/group/cohort relationships eager-loaded. All FK/programme validation
+   remains in place. Learner identity reads select only required identity fields.
+
+4. Document and history reads
+   document_schedule loads only the learner's manifest-selected occurrence rows
+   once for hashing and document entries. A bound/signing operation reuses its
+   locked current reservation. Required immutable revision JSON fields are
+   read with learner/calendar predicates and cached on that row object for the
+   operation; the full historical curriculum is not fetched to read preferences.
+   Current historical/contingent UI summaries remain available. No historical
+   rows, signatures, stable UUIDs or previous document content were rewritten.
+
+5. Future resource conflicts
+   Locks still use stable sorted synthetic resource keys. Each occurrence table
+   is queried separately with SELECT 1 ... LIMIT 1, including resource identity,
+   exact occurrence-manifest membership, learner/calendar relationship, overlap,
+   occurrence status and effective reservation status/expiry predicates.
+   The resource expression index projects the existing binding arrays inside
+   Postgres with jsonb_path_query_array(..., '$.*[*]'). It requires NO new JSON
+   metadata format, duplicated schedule, backfill or new ownership table.
+   Signing confirmation uses the same resource locks before its final strict
+   deadline check, preventing a near-expiry confirmation from racing another
+   reservation into the same resource interval.
+   No responsible Coach/Tutor is resolved: production remains disabled and the
+   default adapter supplies no resources. Different synthetic resources can
+   reserve the same times independently. No global fallback resource was added.
+
+6. Efficient expiry
+   Status-only requests omit wide manifests/evidence columns. build reuses one
+   current reservation lookup. Effective expiry remains based on the original
+   server timestamp even if no cleanup has run.
+   The optional command selects only locked UUIDs in expiry order, using
+   skip_locked, default batch size 200 and max 10 batches. Each batch performs
+   one scoped bulk UPDATE of those UUIDs, setting expired_at=expires_at and the
+   existing reason. No occurrence data is touched. It is NOT scheduled or
+   continuously running and refuses execution while the feature is disabled.
+
+7. Frontend requests
+   Calendar/status GETs reuse createCachedResource with zero TTL: simultaneous
+   identical learner-keyed requests share in-flight work, but later focus reads
+   always revalidate. One caller's abort does not cancel another caller's read.
+   Existing learner-read invalidation also clears this resource.
+   A successful rebooking broadcasts its full server response; mounted calendar
+   and gate consumers use it without issuing duplicate calendar/status GETs.
+   Other learners' events are ignored. Necessary compliance-document refresh and
+   CSRF security requests are not claimed eliminated. No polling was introduced.
+
+Security verification
+----------------------
+- Normal platform learner requests retain account.subject_id ownership checks.
+- Cross-learner GET and POST are rejected with 404 before meeting storage SQL.
+- A generic authenticated Django identity without staff/superuser authority is
+  rejected for learner records and administrative endpoints.
+- Active Django staff/superusers retain supported administrative access.
+- Explicitly safe static GET/HEAD/OPTIONS views remain available to authenticated
+  Django identities; this does not permit publishing or learner data access.
+- Inactive Django identities are rejected. Platform staff still require existing
+  Enrolment/Super Admin grants; Manager signing uses existing linked identity.
+- A deliberately mismatched learner/calendar occurrence in isolated tests is
+  excluded by the new dual predicates. No live mismatch was inserted.
+The template permission test now expects gate-level 404, rather than reaching
+the handler's old 403, for a generic nonstaff Django identity.
+
+Isolated scale and concurrency verification
+-------------------------------------------
+Dedicated PostgreSQL 18 on loopback 127.0.0.1:55439; fresh occurrence_suite_*
+databases. The performance test explicitly refuses other targets.
+500 OTHER synthetic learners, 1,000 OTHER meeting rows and 500 revisions with
+large synthetic curriculum JSON were added in the isolated fixture only.
+
+Resource checks remained TWO existence queries before and after this growth,
+returning zero unrelated schedule rows for the no-conflict case. The planner
+used pc_reservation_resources and existing learner/FK occurrence indexes; the
+one matching resource was narrowed in SQL and the time predicates eliminated
+its nonoverlapping meetings. An overlapping change was then correctly rejected.
+The expiry range plan independently used pc_reservation_expiry.
+
+For comparison ONLY, the old global read shape was replayed on this synthetic
+database: one query fetched 500 reservation/revision rows and 5,011,500 bytes of
+logical serialized curriculum JSON alone. That number is measured JSON content,
+NOT a measured network-wire byte count. The new SQL fetches no curriculum JSON.
+These are isolated results, not measurements of enabled production reservations
+(whose table remains absent). Full plans/times:
+private/calendar-optimisation-scale.json.
+
+Regression results
+-------------------
+- PostgreSQL reservation/occurrence/staff/performance suite: 60 passed.
+- Final focused performance suite after plan-normalization checks: 5 passed.
+- Backend calendar/rules/duration/permissions/wizard/sync suite: 91 passed.
+- Document/template/revision/official-plan-reader suite: 58 passed.
+- Frontend calendar, cache, document, catalogue and staff suites: 80 passed,
+  10 files. Includes same-learner deduplication, separate learner keys, abort
+  isolation, zero idle polling and saved-response reuse without a refetch.
+- TypeScript and production build passed. Model/migration drift check passed.
+Logs: private/calendar-optimisation-{postgres,query-tests,backend,documents,
+frontend,typescript,build,model-drift}.log.
+Both previously failed document tests remain green using approved isolated
+fixtures; no approval/readiness/signature requirement was bypassed.
+
+Migration and activation requirements
+--------------------------------------
+Existing three-table architecture remains unchanged:
+curriculum.personal_calendar_monthly_coaching_meetings
+curriculum.personal_calendar_progress_reviews
+curriculum.personal_calendar_meeting_reservations
+
+0005_meeting_reservations remains UNAPPLIED live and byte-for-byte unchanged:
+SHA-256 342db7af3c121ebd913a91d47bcb821048bd3bd66582278ca7724b7b65d11c3a.
+
+New 0006_reservation_query_indexes depends on 0005 and learner_api.__first__:
+- Partial B-tree expires_at WHERE status='temporarily_reserved'.
+- Partial GIN jsonb_path_ops on jsonb_path_query_array(resource_bindings,
+  '$.*[*]') WHERE status IN ('temporarily_reserved','confirmed_internally').
+It only creates indexes on the new reservation table. No columns, data backfill,
+table merge, relocation, new extension or search_path change is included.
+django.contrib.postgres is registered for Django's GIN support/checks; that
+registration itself does not apply migrations or create database objects.
+Generated SQL: private/calendar-optimisation-0006.sql.
+
+No duplicate learner/FK/date index was added. Actual resource plans narrow to
+one responsible reservation before inspecting its small occurrence set; existing
+learner/calendar indexes handle that lookup. Additional interval indexes are
+not justified by the measured plans and should be evaluated against the future
+real ownership/availability workload, not installed speculatively.
+
+Future approval must separately review 0005 and 0006, exact Enrolment target,
+recovery point and current migration plan. If the table has become populated,
+review ordinary index-build locking before application. Reverse 0006 removes
+only its indexes; 0005's populated-table preservation guard remains in force.
+This phase applied both migrations only to isolated test databases.
+
+Remaining limitations
+----------------------
+Four duplicate SQL executions remain in the comparable full GET, down from six;
+the result is not claimed duplicate-free. Wider assessment/group/allocation
+context and migration-readiness reads were not replaced with a stale global
+cache. Further narrowing requires a separately measured shared read-context
+change that preserves the fresh authoritative academic decision checks.
+
+Existing employer enrichment still encounters the previously audited missing
+Organisations.Logo_url column; its helper catches the error. This phase did not
+change employer models/schema or certify complete live document enrichment.
+The wider unrelated AdminPreview fixture issue noted in the earlier audit is
+outside these passing suites and was not silently bypassed.
+
+Real Coach/Tutor meeting ownership, calendar availability, Microsoft Graph and
+external booking/idempotency/invitation integration remain deferred. The strict
+single 48-hour rule, 50-minute durations, manual Training Plan issuance, required
+Learner+Manager signatures and historical protections are unchanged.
+Reservation enforcement and mandatory popup activation remain OFF pending the
+separate implementation and explicit release approvals.

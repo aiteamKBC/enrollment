@@ -1,0 +1,3775 @@
+{
+  "fis_release": "2627.3",
+  "wpf_file_version": "2627.3.13",
+  "cli_reported_version": "0.0.0.0",
+  "reference_archive_sha256": "68fc0f801fb5f68a1fd12552837d26b4a108a66fae658edd9605d55468f35bd5",
+  "reference_generated_utc": "2026-09-24T11:08:09.9068692Z",
+  "reference_schema_version": "0.4.0",
+  "reference_data_versions": {
+    "CoFVersion": {
+      "Version": "1.0"
+    },
+    "CampusIdentifierVersion": {
+      "Version": "1.0"
+    },
+    "Employers": {
+      "Version": "5"
+    },
+    "LarsVersion": {
+      "Version": "Version_012"
+    },
+    "OrganisationsVersion": {
+      "Version": "Version 3.0.0 : 24 Sep 2026 10:52:42:423"
+    },
+    "PostcodesVersion": {
+      "Version": "2026.08.01"
+    },
+    "DevolvedPostcodesVersion": {
+      "Version": "2026.08.10"
+    },
+    "PostcodeFactorsVersion": {
+      "Version": "2026.08.01"
+    },
+    "EasFileDetails": {
+      "FileName": "N/A",
+      "UploadDateTime": null
+    }
+  },
+  "fis_available_rule_count": 854,
+  "fis_available_rule_ids": [
+    "AFinDate_05",
+    "AFinDate_06",
+    "AFinDate_07",
+    "AFinDate_08",
+    "AFinDate_09",
+    "AFinDate_12",
+    "AFinDate_13",
+    "AFinDate_14",
+    "AFinType_01",
+    "AFinType_02",
+    "AFinType_04",
+    "AFinType_07",
+    "AFinType_08",
+    "AFinType_10",
+    "AFinType_12",
+    "AFinType_13",
+    "AFinType_14",
+    "AFinType_15",
+    "AFinType_16",
+    "ALSCost_02",
+    "Accom_01",
+    "AchDate_02",
+    "AchDate_03",
+    "AchDate_04",
+    "AchDate_05",
+    "AchDate_07",
+    "AchDate_08",
+    "AchDate_09",
+    "AchDate_12",
+    "AchDate_13",
+    "AchDate_14",
+    "AchDate_15",
+    "AddLine1_03",
+    "AgreemId_01",
+    "AimSeqNumber_02",
+    "AimType_01",
+    "AimType_05",
+    "AimType_07",
+    "AimType_08",
+    "AimType_09",
+    "AimType_10",
+    "AppSerAgeEligibility_01",
+    "CampID_01",
+    "CampID_02",
+    "CompStatus_01",
+    "CompStatus_02",
+    "CompStatus_03",
+    "CompStatus_04",
+    "CompStatus_05",
+    "CompStatus_06",
+    "CompStatus_07",
+    "CompStatus_08",
+    "CompStatus_09",
+    "CompStatus_10",
+    "CompStatus_11",
+    "ConRefNumber_03",
+    "DateEmpStatApp_01",
+    "DateEmpStatApp_02",
+    "DateOfBirth_01",
+    "DateOfBirth_02",
+    "DateOfBirth_04",
+    "DateOfBirth_06",
+    "DateOfBirth_07",
+    "DateOfBirth_13",
+    "DateOfBirth_14",
+    "DateOfBirth_20",
+    "DateOfBirth_23",
+    "DateOfBirth_24",
+    "DateOfBirth_25",
+    "DateOfBirth_26",
+    "DateOfBirth_27",
+    "DateOfBirth_30",
+    "DateOfBirth_32",
+    "DateOfBirth_34",
+    "DateOfBirth_37",
+    "DateOfBirth_40",
+    "DateOfBirth_46",
+    "DateOfBirth_47",
+    "DateOfBirth_48",
+    "DateOfBirth_49",
+    "DateOfBirth_55",
+    "DateOfBirth_56",
+    "DateOfBirth_57",
+    "DateOfBirth_58",
+    "DateOfBirth_59",
+    "DateOfBirth_60",
+    "DateOfBirth_61",
+    "DateOfBirth_62",
+    "DateOfBirth_63",
+    "DelLocPostCode_03",
+    "DelLocPostCode_11",
+    "ELQ_01",
+    "ELQ_02",
+    "EPAOrgID_01",
+    "EPAOrgID_02",
+    "EPAOrgID_03",
+    "ESMType_01",
+    "ESMType_02",
+    "ESMType_05",
+    "ESMType_07",
+    "ESMType_08",
+    "ESMType_09",
+    "ESMType_10",
+    "ESMType_11",
+    "ESMType_12",
+    "ESMType_15",
+    "ESMType_16",
+    "ESMType_17",
+    "ESMType_18",
+    "ESMType_19",
+    "ESMType_20",
+    "ESMType_21",
+    "EmpId_01",
+    "EmpId_02",
+    "EmpId_10",
+    "EmpId_14",
+    "EmpStat_05",
+    "EmpStat_08",
+    "EmpStat_09",
+    "EmpStat_11",
+    "EmpStat_12",
+    "EmpStat_15",
+    "EmpStat_20",
+    "EmpStat_21",
+    "EmpStat_22",
+    "EmpStat_23",
+    "EmpStat_24",
+    "EngGrade_01",
+    "EngGrade_02",
+    "EngGrade_03",
+    "EngGrade_04",
+    "Entity_1",
+    "Ethnicity_01",
+    "FD_AFinAmount_AL",
+    "FD_AFinAmount_AR",
+    "FD_AFinAmount_MA",
+    "FD_AFinCode_AL",
+    "FD_AFinCode_MA",
+    "FD_AFinType_AL",
+    "FD_AFinType_AP",
+    "FD_AFinType_MA",
+    "FD_ALSCost_AL",
+    "FD_ALSCost_AR",
+    "FD_Accom_AL",
+    "FD_AddLine1_AL",
+    "FD_AddLine1_AP",
+    "FD_AddLine2_AL",
+    "FD_AddLine2_AP",
+    "FD_AddLine3_AL",
+    "FD_AddLine3_AP",
+    "FD_AddLine4_AL",
+    "FD_AddLine4_AP",
+    "FD_AgreemId_AL",
+    "FD_AgreemId_AP",
+    "FD_AimSeqNumber_AL",
+    "FD_AimSeqNumber_AR",
+    "FD_AimSeqNumber_MA",
+    "FD_AimType_AL",
+    "FD_AimType_MA",
+    "FD_CampId_AL",
+    "FD_CampId_AP",
+    "FD_CompStatus_AL",
+    "FD_CompStatus_MA",
+    "FD_ConRefNumber_AL",
+    "FD_DateEmpStatApp_MA",
+    "FD_DateLevelApp_MA",
+    "FD_DelLocPostCode_AL",
+    "FD_DelLocPostCode_AP",
+    "FD_DelLocPostCode_MA",
+    "FD_ELQ_AL",
+    "FD_EPAOrgID_AL",
+    "FD_EPAOrgID_AP",
+    "FD_ESMCode_AL",
+    "FD_ESMCode_MA",
+    "FD_ESMType_AL",
+    "FD_ESMType_AP",
+    "FD_ESMType_MA",
+    "FD_Email_AL",
+    "FD_Email_AP",
+    "FD_EmpId_AL",
+    "FD_EmpStat_AL",
+    "FD_EmpStat_MA",
+    "FD_EmploymentStatusMonitoring_EO",
+    "FD_EngGrade_AL",
+    "FD_EngGrade_AP",
+    "FD_Ethnicity_AL",
+    "FD_Ethnicity_MA",
+    "FD_FINAMOUNT_AL",
+    "FD_FINAMOUNT_AR",
+    "FD_FINAMOUNT_MA",
+    "FD_FINTYPE_AL",
+    "FD_FUNDLEV_AL",
+    "FD_FamilyName_AL",
+    "FD_FamilyName_AP",
+    "FD_FundModel_AL",
+    "FD_FundModel_MA",
+    "FD_GROSSFEE_AL",
+    "FD_GROSSFEE_AR",
+    "FD_GivenNames_AL",
+    "FD_GivenNames_AP",
+    "FD_HEPostCode_AL",
+    "FD_HEPostCode_AP",
+    "FD_HRSAmount_AL",
+    "FD_HRSAmount_AR",
+    "FD_HRSAmount_MA",
+    "FD_HRSCode_AL",
+    "FD_HRSCode_MA",
+    "FD_HRSType_AL",
+    "FD_HRSType_AP",
+    "FD_HRSType_MA",
+    "FD_LLDDCat_AL",
+    "FD_LLDDCat_MA",
+    "FD_LLDDHealthProb_AL",
+    "FD_LLDDHealthProb_MA",
+    "FD_LLDDandHealthProblem_EO",
+    "FD_LSDPostcode_AL",
+    "FD_LSDPostcode_AP",
+    "FD_LearnAimRef_AL",
+    "FD_LearnAimRef_AP",
+    "FD_LearnAimRef_MA",
+    "FD_LearnDelFAMCode_AL",
+    "FD_LearnDelFAMCode_AP",
+    "FD_LearnDelFAMCode_MA",
+    "FD_LearnDelFAMType_AL",
+    "FD_LearnDelFAMType_AP",
+    "FD_LearnDelFAMType_MA",
+    "FD_LearnFAMCode_AL",
+    "FD_LearnFAMCode_MA",
+    "FD_LearnFAMType_AL",
+    "FD_LearnFAMType_AP",
+    "FD_LearnFAMType_MA",
+    "FD_LearnPlanEndDate_MA",
+    "FD_LearnRefNumber_AL",
+    "FD_LearnRefNumber_AP",
+    "FD_LearnRefNumber_MA",
+    "FD_LearnStartDate_MA",
+    "FD_LearnerFAM_EO",
+    "FD_LearnerHEFinancialSupport_EO",
+    "FD_LearnerHE_EO",
+    "FD_LearningDeliveryHE_EO",
+    "FD_LearningDelivery_EO",
+    "FD_MODESTUD_AL",
+    "FD_MODESTUD_MA",
+    "FD_MSTUFEE_AL",
+    "FD_MSTUFEE_MA",
+    "FD_MathGrade_AL",
+    "FD_MathGrade_AP",
+    "FD_NETFEE_AL",
+    "FD_NETFEE_AR",
+    "FD_NINumber_AL",
+    "FD_NINumber_AP",
+    "FD_OtherFundAdj_AL",
+    "FD_OtherFundAdj_AR",
+    "FD_OutGrade_AL",
+    "FD_OutGrade_AP",
+    "FD_Outcome_AL",
+    "FD_PCOLAB_AL",
+    "FD_PCOLAB_AR",
+    "FD_PERMADDCOUNTRY_AL",
+    "FD_PERMADDCOUNTRY_AP",
+    "FD_PMUKPRN_AL",
+    "FD_PMUKPRN_AR",
+    "FD_PartnerUKPRN_AL",
+    "FD_PartnerUKPRN_AR",
+    "FD_PlanEEPHours_AL",
+    "FD_PlanEEPHours_AR",
+    "FD_PlanLearnHours_AL",
+    "FD_PlanLearnHours_AR",
+    "FD_PostcodePrior_AL",
+    "FD_PostcodePrior_AP",
+    "FD_PostcodePrior_MA",
+    "FD_Postcode_AL",
+    "FD_Postcode_AP",
+    "FD_Postcode_MA",
+    "FD_PrevLearnRefNumber_AL",
+    "FD_PrevLearnRefNumber_AP",
+    "FD_PrevUKPRN_AL",
+    "FD_PrevUKPRN_AR",
+    "FD_PrimaryLLDD_AL",
+    "FD_PriorLearnFundAdj_AL",
+    "FD_PriorLearnFundAdj_AR",
+    "FD_PriorLevel_MA",
+    "FD_ProgType_AL",
+    "FD_ProvSpecDelMonOccur_AL",
+    "FD_ProvSpecDelMonOccur_AP",
+    "FD_ProvSpecDelMonOccur_MA",
+    "FD_ProvSpecDelMon_AL",
+    "FD_ProvSpecDelMon_AP",
+    "FD_ProvSpecDelMon_MA",
+    "FD_ProvSpecLearnMonOccur_AL",
+    "FD_ProvSpecLearnMonOccur_AP",
+    "FD_ProvSpecLearnMonOccur_MA",
+    "FD_ProvSpecLearnMon_AL",
+    "FD_ProvSpecLearnMon_AP",
+    "FD_ProvSpecLearnMon_MA",
+    "FD_ProviderSpecDeliveryMonitoring_EO",
+    "FD_ProviderSpecLearnerMonitoring_EO",
+    "FD_QUALENT3_AL",
+    "FD_QUALENT3_AP",
+    "FD_SEC_AL",
+    "FD_SOC_AL",
+    "FD_SPECFEE_AL",
+    "FD_SPECFEE_MA",
+    "FD_SSN_AL",
+    "FD_SSN_AP",
+    "FD_STULOAD_AL",
+    "FD_STULOAD_AR",
+    "FD_SWSupAimId_AL",
+    "FD_SWSupAimId_AP",
+    "FD_Sex_AL",
+    "FD_Sex_AP",
+    "FD_Sex_MA",
+    "FD_StdCode_AL",
+    "FD_TTACCOM_AL",
+    "FD_TYPEYR_AL",
+    "FD_TYPEYR_MA",
+    "FD_TelNo_AL",
+    "FD_TelNo_AP",
+    "FD_Tlout_AL",
+    "FD_UCASPERID_AL",
+    "FD_UCASPERID_AP",
+    "FD_UCASPERID_AR",
+    "FD_UCASSCHEMECODE_AL",
+    "FD_UCASSCHEMECODE_AP",
+    "FD_ULN_AL",
+    "FD_ULN_AR",
+    "FD_ULN_MA",
+    "FD_WithdrawReason_AL",
+    "FD_WorkPlaceEmpId_AL",
+    "FD_WorkPlaceHours_AL",
+    "FD_WorkPlaceHours_AR",
+    "FD_WorkPlaceHours_MA",
+    "FD_WorkPlaceMode_AL",
+    "FD_WorkPlaceMode_MA",
+    "FD_WorkPlaceStartDate_MA",
+    "FD_YEARSTU_AL",
+    "FD_YEARSTU_AR",
+    "FD_YEARSTU_MA",
+    "FINTYPE_01",
+    "FINTYPE_02",
+    "FUNDLEV_01",
+    "FUNDLEV_02",
+    "FUNDLEV_03",
+    "FUNDLEV_04",
+    "FamilyName_01",
+    "Filename_1",
+    "Filename_2",
+    "Filename_3",
+    "Filename_4",
+    "Filename_5",
+    "Filename_6",
+    "Filename_7",
+    "Filename_8",
+    "FundModel_01",
+    "FundModel_03",
+    "FundModel_04",
+    "FundModel_05",
+    "FundModel_06",
+    "FundModel_07",
+    "FundModel_09",
+    "FundModel_10",
+    "FundModel_11",
+    "FundModel_15",
+    "FundModel_16",
+    "FundModel_17",
+    "FundModel_18",
+    "FundModel_19",
+    "FundModel_20",
+    "FundModel_21",
+    "FundModel_22",
+    "GROSSFEE_01",
+    "GROSSFEE_02",
+    "GROSSFEE_03",
+    "GivenNames_01",
+    "HEPostCode_01",
+    "HEPostCode_02",
+    "HRSAmount_01",
+    "HRSAmount_02",
+    "HRSAmount_03",
+    "HRSAmount_04",
+    "HRSAmount_05",
+    "HRSAmount_06",
+    "HRSType_01",
+    "HRSType_02",
+    "HRSType_04",
+    "HRSType_05",
+    "HRSType_06",
+    "HRSType_07",
+    "HRSType_08",
+    "HRSType_09",
+    "HRSType_10",
+    "HRSType_11",
+    "HRSType_12",
+    "HRSType_13",
+    "HRSType_14",
+    "HRSType_15",
+    "HRSType_16",
+    "HRSType_17",
+    "HRSType_18",
+    "Header_2",
+    "Header_3",
+    "Inconsistent UKPRN",
+    "LLDDCat_01",
+    "LLDDCat_02",
+    "LLDDHealthProb_01",
+    "LLDDHealthProb_04",
+    "LLDDHealthProb_06",
+    "LSDPostcode_01",
+    "LSDPostcode_02",
+    "LSDPostcode_03",
+    "LSDPostcode_04",
+    "LSDPostcode_05",
+    "LSDPostcode_06",
+    "LearnActEndDate_01",
+    "LearnActEndDate_04",
+    "LearnAimRef_01",
+    "LearnAimRef_102",
+    "LearnAimRef_103",
+    "LearnAimRef_104",
+    "LearnAimRef_105",
+    "LearnAimRef_110",
+    "LearnAimRef_111",
+    "LearnAimRef_112",
+    "LearnAimRef_113",
+    "LearnAimRef_114",
+    "LearnAimRef_115",
+    "LearnAimRef_116",
+    "LearnAimRef_117",
+    "LearnAimRef_118",
+    "LearnAimRef_119",
+    "LearnAimRef_120",
+    "LearnAimRef_121",
+    "LearnAimRef_122",
+    "LearnAimRef_123",
+    "LearnAimRef_124",
+    "LearnAimRef_125",
+    "LearnAimRef_126",
+    "LearnAimRef_127",
+    "LearnAimRef_129",
+    "LearnAimRef_131",
+    "LearnAimRef_132",
+    "LearnAimRef_133",
+    "LearnAimRef_134",
+    "LearnAimRef_135",
+    "LearnAimRef_136",
+    "LearnAimRef_137",
+    "LearnAimRef_138",
+    "LearnAimRef_139",
+    "LearnAimRef_140",
+    "LearnAimRef_141",
+    "LearnAimRef_142",
+    "LearnAimRef_143",
+    "LearnAimRef_144",
+    "LearnAimRef_145",
+    "LearnAimRef_146",
+    "LearnAimRef_147",
+    "LearnAimRef_148",
+    "LearnAimRef_149",
+    "LearnAimRef_150",
+    "LearnAimRef_151",
+    "LearnAimRef_152",
+    "LearnAimRef_153",
+    "LearnAimRef_154",
+    "LearnAimRef_155",
+    "LearnAimRef_156",
+    "LearnAimRef_157",
+    "LearnAimRef_158",
+    "LearnAimRef_159",
+    "LearnAimRef_160",
+    "LearnAimRef_30",
+    "LearnAimRef_56",
+    "LearnAimRef_78",
+    "LearnAimRef_79",
+    "LearnAimRef_81",
+    "LearnAimRef_84",
+    "LearnAimRef_85",
+    "LearnAimRef_88",
+    "LearnAimRef_90",
+    "LearnAimRef_94",
+    "LearnAimRef_95",
+    "LearnAimRef_96",
+    "LearnAimRef_97",
+    "LearnDelFAMDateFrom_01",
+    "LearnDelFAMDateFrom_02",
+    "LearnDelFAMDateFrom_03",
+    "LearnDelFAMDateFrom_04",
+    "LearnDelFAMDateFrom_05",
+    "LearnDelFAMDateFrom_06",
+    "LearnDelFAMDateFrom_07",
+    "LearnDelFAMDateTo_01",
+    "LearnDelFAMDateTo_02",
+    "LearnDelFAMDateTo_03",
+    "LearnDelFAMDateTo_04",
+    "LearnDelFAMDateTo_05",
+    "LearnDelFAMType_01",
+    "LearnDelFAMType_02",
+    "LearnDelFAMType_04",
+    "LearnDelFAMType_06",
+    "LearnDelFAMType_07",
+    "LearnDelFAMType_08",
+    "LearnDelFAMType_09",
+    "LearnDelFAMType_100",
+    "LearnDelFAMType_104",
+    "LearnDelFAMType_105",
+    "LearnDelFAMType_106",
+    "LearnDelFAMType_107",
+    "LearnDelFAMType_108",
+    "LearnDelFAMType_109",
+    "LearnDelFAMType_110",
+    "LearnDelFAMType_111",
+    "LearnDelFAMType_112",
+    "LearnDelFAMType_113",
+    "LearnDelFAMType_114",
+    "LearnDelFAMType_115",
+    "LearnDelFAMType_116",
+    "LearnDelFAMType_117",
+    "LearnDelFAMType_118",
+    "LearnDelFAMType_120",
+    "LearnDelFAMType_121",
+    "LearnDelFAMType_122",
+    "LearnDelFAMType_123",
+    "LearnDelFAMType_124",
+    "LearnDelFAMType_125",
+    "LearnDelFAMType_126",
+    "LearnDelFAMType_127",
+    "LearnDelFAMType_128",
+    "LearnDelFAMType_129",
+    "LearnDelFAMType_130",
+    "LearnDelFAMType_131",
+    "LearnDelFAMType_132",
+    "LearnDelFAMType_133",
+    "LearnDelFAMType_135",
+    "LearnDelFAMType_136",
+    "LearnDelFAMType_137",
+    "LearnDelFAMType_138",
+    "LearnDelFAMType_139",
+    "LearnDelFAMType_14",
+    "LearnDelFAMType_140",
+    "LearnDelFAMType_15",
+    "LearnDelFAMType_16",
+    "LearnDelFAMType_18",
+    "LearnDelFAMType_22",
+    "LearnDelFAMType_31",
+    "LearnDelFAMType_35",
+    "LearnDelFAMType_36",
+    "LearnDelFAMType_38",
+    "LearnDelFAMType_39",
+    "LearnDelFAMType_40",
+    "LearnDelFAMType_46",
+    "LearnDelFAMType_50",
+    "LearnDelFAMType_53",
+    "LearnDelFAMType_54",
+    "LearnDelFAMType_57",
+    "LearnDelFAMType_60",
+    "LearnDelFAMType_61",
+    "LearnDelFAMType_63",
+    "LearnDelFAMType_64",
+    "LearnDelFAMType_65",
+    "LearnDelFAMType_66",
+    "LearnDelFAMType_67",
+    "LearnDelFAMType_68",
+    "LearnDelFAMType_69",
+    "LearnDelFAMType_75",
+    "LearnDelFAMType_76",
+    "LearnDelFAMType_77",
+    "LearnDelFAMType_78",
+    "LearnDelFAMType_79",
+    "LearnDelFAMType_80",
+    "LearnDelFAMType_81",
+    "LearnDelFAMType_83",
+    "LearnDelFAMType_91",
+    "LearnDelFAMType_92",
+    "LearnDelFAMType_97",
+    "LearnDelFAMType_98",
+    "LearnDelFAMType_99",
+    "LearnDelFamType_134",
+    "LearnDelFamType_141",
+    "LearnDelFamType_142",
+    "LearnFAMType_01",
+    "LearnFAMType_03",
+    "LearnFAMType_09",
+    "LearnFAMType_10",
+    "LearnFAMType_11",
+    "LearnFAMType_14",
+    "LearnFAMType_15",
+    "LearnFAMType_16",
+    "LearnFAMType_17",
+    "LearnPlanEndDate_02",
+    "LearnPlanEndDate_03",
+    "LearnPlanEndDate_04",
+    "LearnStartDate_02",
+    "LearnStartDate_03",
+    "LearnStartDate_05",
+    "LearnStartDate_12",
+    "LearnStartDate_13",
+    "LearnStartDate_14",
+    "LearnStartDate_17",
+    "LearnStartDate_18",
+    "LearnStartDate_20",
+    "LearnStartDate_21",
+    "LearnerHE_02",
+    "LearningDeliveryHE_02",
+    "LearningDeliveryHE_03",
+    "LearningDeliveryHE_07",
+    "LearningDeliveryHE_08",
+    "LearningDeliveryHE_09",
+    "LearningDeliveryHE_10",
+    "MODESTUD_01",
+    "MODESTUD_03",
+    "MSTUFEE_01",
+    "MSTUFEE_02",
+    "MSTUFEE_03",
+    "MSTUFEE_04",
+    "MSTUFEE_05",
+    "MSTUFEE_06",
+    "MSTUFEE_07",
+    "MathGrade_01",
+    "MathGrade_02",
+    "MathGrade_03",
+    "MathGrade_04",
+    "NETFEE_01",
+    "NETFEE_02",
+    "NINumber_01",
+    "NINumber_02",
+    "Namespace_Mismatch",
+    "OrigLearnStartDate_01",
+    "OrigLearnStartDate_02",
+    "OrigLearnStartDate_03",
+    "OrigLearnStartDate_04",
+    "OrigLearnStartDate_06",
+    "OrigLearnStartDate_07",
+    "OrigLearnStartDate_08",
+    "OrigLearnStartDate_09",
+    "OrigLearnStartDate_10",
+    "OrigLearnStartDate_11",
+    "OtherFundAdj_01",
+    "OutGrade_01",
+    "OutGrade_04",
+    "OutGrade_05",
+    "OutGrade_06",
+    "OutGrade_07",
+    "Outcome_01",
+    "Outcome_04",
+    "Outcome_05",
+    "Outcome_09",
+    "Outcome_10",
+    "Outcome_11",
+    "Outcome_12",
+    "Outcome_13",
+    "PCOLAB_01",
+    "PERMADDCOUNTRY_01",
+    "PERMADDCOUNTRY_02",
+    "PMUKPRN_01",
+    "PartnerUKPRN_01",
+    "PartnerUKPRN_02",
+    "PartnerUKPRN_03",
+    "PlanEEPHours_01",
+    "PlanLearnHours_01",
+    "PlanLearnHours_02",
+    "PlanLearnHours_03",
+    "PlanLearnHours_04",
+    "PlanLearnHours_05",
+    "PostcodePrior_01",
+    "PostcodePrior_02",
+    "Postcode_14",
+    "Postcode_15",
+    "PrevUKPRN_01",
+    "PrimaryLLDD_01",
+    "PrimaryLLDD_02",
+    "PrimaryLLDD_03",
+    "PrimaryLLDD_04",
+    "PriorAttain_01",
+    "PriorAttain_03",
+    "PriorAttain_09",
+    "PriorAttain_10",
+    "PriorLearnFundAdj_01",
+    "ProgType_01",
+    "ProgType_02",
+    "ProgType_03",
+    "ProgType_06",
+    "ProgType_15",
+    "ProgType_16",
+    "ProgType_17",
+    "ProgType_18",
+    "ProgType_19",
+    "ProgType_20",
+    "ProgType_21",
+    "ProgType_22",
+    "ProgType_23",
+    "ProgType_24",
+    "ProgType_25",
+    "Protected_ZIP_file",
+    "ProvSpecDelMonOccur_01",
+    "ProvSpecLearnMonOccur_01",
+    "QUALENT3_01",
+    "QUALENT3_02",
+    "QUALENT3_03",
+    "R_06",
+    "R_07",
+    "R_100",
+    "R_101",
+    "R_102",
+    "R_104",
+    "R_105",
+    "R_106",
+    "R_110",
+    "R_114",
+    "R_119",
+    "R_121",
+    "R_122",
+    "R_123",
+    "R_124",
+    "R_125",
+    "R_126",
+    "R_129",
+    "R_130",
+    "R_131",
+    "R_132",
+    "R_134",
+    "R_135",
+    "R_136",
+    "R_137",
+    "R_138",
+    "R_139",
+    "R_140",
+    "R_141",
+    "R_142",
+    "R_143",
+    "R_144",
+    "R_146",
+    "R_147",
+    "R_148",
+    "R_149",
+    "R_150",
+    "R_151",
+    "R_152",
+    "R_153",
+    "R_154",
+    "R_155",
+    "R_156",
+    "R_157",
+    "R_158",
+    "R_159",
+    "R_160",
+    "R_161",
+    "R_162",
+    "R_30",
+    "R_31",
+    "R_43",
+    "R_45",
+    "R_49",
+    "R_50",
+    "R_51",
+    "R_52",
+    "R_56",
+    "R_58",
+    "R_59",
+    "R_61",
+    "R_63",
+    "R_66",
+    "R_67",
+    "R_68",
+    "R_72",
+    "R_73",
+    "R_89",
+    "R_90",
+    "R_96",
+    "R_97",
+    "SEC_01",
+    "SEC_02",
+    "SOC_02",
+    "SOC_04",
+    "SPECFEE_01",
+    "SPECFEE_02",
+    "SSN_02",
+    "SSN_03",
+    "STULOAD_04",
+    "SWSupAimId_01",
+    "Sex_01",
+    "StdCode_01",
+    "StdCode_02",
+    "StdCode_03",
+    "TTACCOM_01",
+    "TTACCOM_02",
+    "TTACCOM_04",
+    "TYPEYR_01",
+    "Tlout_01",
+    "Tlout_02",
+    "UCASSCHEMECODE_01",
+    "UCASSCHEMECODE_02",
+    "UKPRN_03",
+    "UKPRN_06",
+    "UKPRN_08",
+    "UKPRN_09",
+    "UKPRN_10",
+    "UKPRN_11",
+    "UKPRN_12",
+    "UKPRN_13",
+    "UKPRN_16",
+    "UKPRN_18",
+    "UKPRN_19",
+    "UKPRN_21",
+    "UKPRN_23",
+    "UKPRN_24",
+    "UKPRN_26",
+    "UKPRN_27",
+    "UKPRN_28",
+    "UKPRN_29",
+    "UKPRN_30",
+    "UKPRN_31",
+    "UKPRN_32",
+    "UKPRN_33",
+    "UKPRN_34",
+    "UKPRN_35",
+    "ULN_02",
+    "ULN_03",
+    "ULN_04",
+    "ULN_05",
+    "ULN_06",
+    "ULN_07",
+    "ULN_09",
+    "ULN_10",
+    "ULN_11",
+    "ULN_12",
+    "WithdrawReason_02",
+    "WithdrawReason_03",
+    "WithdrawReason_04",
+    "WithdrawReason_05",
+    "WithdrawReason_06",
+    "WorkPlaceEmpId_01",
+    "WorkPlaceEmpId_02",
+    "WorkPlaceEndDate_01",
+    "WorkPlaceEndDate_02",
+    "WorkPlaceMode_01",
+    "WorkPlaceStartDate_01",
+    "WorkPlaceStartDate_02",
+    "WorkPlaceStartDate_03",
+    "WorkPlaceStartDate_04",
+    "WorkPlacement_01",
+    "ZIP_CORRUPT",
+    "ZIP_EMPTY",
+    "ZIP_INCONSISTENT_FILENAME",
+    "dlock01",
+    "dlock02",
+    "dlock03",
+    "dlock04",
+    "dlock05",
+    "dlock06",
+    "dlock07",
+    "dlock08",
+    "dlock09",
+    "dlock10",
+    "dlock11",
+    "dlock12"
+  ],
+  "inputs": [
+    {
+      "group": "original",
+      "input": "positive-individual.xml",
+      "source_fixture": null,
+      "input_sha256": "878dff5a304f39d2428d468fa02472f0b0bd96ad0a8aa725695a9bcbb22f50b1",
+      "input_bytes": 3534,
+      "errors": 6,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 1,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 1,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 1,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-positive-individual",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "b0ecea22e0bbc10e647935b3a52ac934add927b7e1b24e33b5ca541d940aa7ac",
+          "bytes": 1680
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "d1e57ed27a69e5347a1af82ae50d14cd1a3dd332e1b1e2b1a2bf01da51862261",
+          "bytes": 13313
+        },
+        "validation-errors.json": {
+          "sha256": "71990de8e5875cfbe12ee540f9c0218c4c98fc7632cd9d4629424293338173cc",
+          "bytes": 1216
+        },
+        "desktop-context.json": {
+          "sha256": "55eaccd8b27cc24847b49f986a2b127c18ca613e58ddf110bdee66830dce93dc",
+          "bytes": 2537
+        },
+        "fis-log.csv": {
+          "sha256": "f877b8671e3af0ecfb9585d30167e367fc38c62fc016c6c122013c6c70128447",
+          "bytes": 86524
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-165534.xlsx": {
+          "sha256": "4ee6ed923ccee4c11bd98b2e8fdb6288ef043235eb746a217c8106c68beb2648",
+          "bytes": 27814
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-165534.xlsx": {
+          "sha256": "efec2cc0bceef7321ffe1c0633b15838cfbea20627744432221e64e8f23852fd",
+          "bytes": 112628
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-165534.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-165534.xlsx": {
+          "sha256": "8535e7a9c4c398ac22d60287ec2434d50693d5fe0bee812a74352538f4a17c1a",
+          "bytes": 20307
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-165534.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-165534.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-165534.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-165534.xlsx": {
+          "sha256": "229bdf32c42e95dc3e8c70f0a9422b828aff793e507e2d9004c541a2b4826f31",
+          "bytes": 6892
+        },
+        "all-generated-reports/FIS-CSV 20261212-165534.zip": {
+          "sha256": "4c36f4e3d6537c0a40113cd6d7b55c71c004ce8a2d2100d7199fef10d7a608a0",
+          "bytes": 19779
+        },
+        "all-generated-reports/Funding Summary Report 20261212-165534.xlsx": {
+          "sha256": "5c266b61a1d0f94a40ab2d3fb0f7505637d0d2727ae9b340b4c1587d771fe2e5",
+          "bytes": 16676
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-165534.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-165534.xlsx": {
+          "sha256": "a2b67782bfebb4a9a034a6f5f7c6544d41a48bff24ca1b2e452010d46ba80ca7",
+          "bytes": 21083
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-165534.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-165534.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-165534.xlsx": {
+          "sha256": "ecbbac5f9556900302258394b367171e6cc69ec9801fb439898fc5e4d4f8bfd4",
+          "bytes": 50362
+        },
+        "all-generated-reports/Rule Violation Report 20261212-165534.csv": {
+          "sha256": "b0ecea22e0bbc10e647935b3a52ac934add927b7e1b24e33b5ca541d940aa7ac",
+          "bytes": 1680
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-165534.xlsx": {
+          "sha256": "d1e57ed27a69e5347a1af82ae50d14cd1a3dd332e1b1e2b1a2bf01da51862261",
+          "bytes": 13313
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-165534.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "positive-batch.xml",
+      "source_fixture": null,
+      "input_sha256": "29b0cb5ae8e15117b22b9d396ad1596b3881ac5908d212a76df599e2707737b0",
+      "input_bytes": 6350,
+      "errors": 11,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-positive-batch",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "12843b273bda6cc00ea3f220a6298be75907caa5339ceab65b47bf7b14c1af4e",
+          "bytes": 2747
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "97afe892183cdf12a4a1090f3737bb47806cff71b09ab3b6038bb8a94cfcb768",
+          "bytes": 13325
+        },
+        "validation-errors.json": {
+          "sha256": "5afc48f39fee92075886da754bf12d03afc84e4c36a0077b0955b4317bec513b",
+          "bytes": 2304
+        },
+        "desktop-context.json": {
+          "sha256": "1d454ee91826ac6cdfee54e4c174e2cd1f364375fbeb81a96bca4281abd0c6e7",
+          "bytes": 2515
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "68d84b48ef9b22987761ee1b44d7763e9e449348e2d883d28e9f7a2e1dd1af4b",
+          "bytes": 143607
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-165751.xlsx": {
+          "sha256": "b644b7330bf0254cf6d2c26e53bb1cb66ad2ef81dc4c089ca48729c0a15f0855",
+          "bytes": 27824
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-165751.xlsx": {
+          "sha256": "1baa213949c4c9245eb6829a27fb7512edca84b9372586900b384333ecd41de4",
+          "bytes": 112631
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-165751.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-165751.xlsx": {
+          "sha256": "763a5919e41230511ebb0ce17e6f4dcded82f289d2fa46f418c3ab6e5ea496d1",
+          "bytes": 20318
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-165751.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-165751.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-165751.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-165751.xlsx": {
+          "sha256": "d71a64245794fc336a545daf4586e4969028bb89fd153cd6698234e553673d43",
+          "bytes": 6894
+        },
+        "all-generated-reports/FIS-CSV 20261212-165751.zip": {
+          "sha256": "162da6592f5567b73d4ceb7b7f5ee578a3db217aa1061a012f495618331b86f5",
+          "bytes": 20114
+        },
+        "all-generated-reports/Funding Summary Report 20261212-165751.xlsx": {
+          "sha256": "4202c8ff0fc4b3ba409778198eeabcd35aea0ec4486857e2868cfaea5d9255ff",
+          "bytes": 16676
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-165751.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-165751.xlsx": {
+          "sha256": "27fdd87891c61ec11c5b2d55d7156a139aa86d8932f4ae47fee0ae40d82c15b6",
+          "bytes": 21092
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-165751.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-165751.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-165751.xlsx": {
+          "sha256": "0a35a9ff1ff83e6e8834b27932f021a5e6b9eca3bd70c69deedb74b07a3b74b8",
+          "bytes": 50366
+        },
+        "all-generated-reports/Rule Violation Report 20261212-165751.csv": {
+          "sha256": "12843b273bda6cc00ea3f220a6298be75907caa5339ceab65b47bf7b14c1af4e",
+          "bytes": 2747
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-165751.xlsx": {
+          "sha256": "97afe892183cdf12a4a1090f3737bb47806cff71b09ab3b6038bb8a94cfcb768",
+          "bytes": 13325
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-165751.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-duplicate-uln.xml",
+      "source_fixture": null,
+      "input_sha256": "ad57162c8990a6e036d65871e608e7db184d015462f30e49050dfc2fd75c8f69",
+      "input_bytes": 6350,
+      "errors": 13,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "R59",
+          "official_rule_id": "R_59",
+          "count": 2,
+          "severity": "E",
+          "description": "The ILR file should not have more than one record with the same ULN"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-duplicate-uln",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "ffc3e1733e27a1ab5bef59ecdf168608c86a4fb9f1982f9f5e5fadd66b25168f",
+          "bytes": 3066
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "7a16e5a2288c5a3a2290db8d6bebecc548e79b7fd58a158cc370331b886adb96",
+          "bytes": 13390
+        },
+        "validation-errors.json": {
+          "sha256": "a791798ebf8b849a4830aad2e7b3ab2fe8642c6f1a049c9df47dd338845c66f5",
+          "bytes": 2738
+        },
+        "desktop-context.json": {
+          "sha256": "2577b53cf7e9c6e371fce5372a0505ae1f016e77ad151186d54341ce9bb40f7f",
+          "bytes": 2540
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "cf85151d6353d937395e7bfb5d312d1897951776db32acdbbcd6a303e41b1cb5",
+          "bytes": 200971
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-165917.xlsx": {
+          "sha256": "105781c725c8187f546a243fa461b11b8ac91fa1f86133e153f7e7f94e5d0870",
+          "bytes": 27824
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-165917.xlsx": {
+          "sha256": "445b3efd11eac3b4918643c081ac1aaa84c9d00ef95f63e16bad701acd672e38",
+          "bytes": 112636
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-165917.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-165917.xlsx": {
+          "sha256": "54ff68cd0eb8ee18c2b8e892b5dca7fd4379334ccf1101136b1c23452fe4a80c",
+          "bytes": 20323
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-165917.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-165917.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-165917.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-165917.xlsx": {
+          "sha256": "956b54b41dd5fa761c2f5fffbae717aaae73c7abf87dddb9370538c5046eb3c9",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-165917.zip": {
+          "sha256": "8bc07948d0fac7b0171de6aef1af95dec08b90513563f1116bb9232ab02dbcfe",
+          "bytes": 20183
+        },
+        "all-generated-reports/Funding Summary Report 20261212-165917.xlsx": {
+          "sha256": "8f0643988f949ad7a5d9fe4aada2ac30fc99f8cf3fc508d6921b363989e809ad",
+          "bytes": 16677
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-165917.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-165917.xlsx": {
+          "sha256": "beb6418c90eddfcb47c5312f8c201fc9f7fdf38b9fc93e63633f574381e84bf1",
+          "bytes": 21091
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-165917.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-165917.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-165917.xlsx": {
+          "sha256": "1d3f20b4a157bb49102d653f851db2e75a87d33fd246ad4d72c98322a3c950fd",
+          "bytes": 50367
+        },
+        "all-generated-reports/Rule Violation Report 20261212-165917.csv": {
+          "sha256": "ffc3e1733e27a1ab5bef59ecdf168608c86a4fb9f1982f9f5e5fadd66b25168f",
+          "bytes": 3066
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-165917.xlsx": {
+          "sha256": "7a16e5a2288c5a3a2290db8d6bebecc548e79b7fd58a158cc370331b886adb96",
+          "bytes": 13390
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-165917.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-missing-learner-facts.xml",
+      "source_fixture": null,
+      "input_sha256": "79c7513541c21ac5e96b11b98dbfab17c5a7960384710ddabbcd4a8bfc29717d",
+      "input_bytes": 6232,
+      "errors": 15,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "DateOfBirth_01",
+          "official_rule_id": "DateOfBirth_01",
+          "count": 1,
+          "severity": "E",
+          "description": "The Date of birth must be returned"
+        },
+        {
+          "fis_rule_id": "DateOfBirth_24",
+          "official_rule_id": "DateOfBirth_24",
+          "count": 1,
+          "severity": "E",
+          "description": "The Unique learner number has been returned and the Date of birth has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "FamilyName_01",
+          "official_rule_id": "FamilyName_01",
+          "count": 1,
+          "severity": "E",
+          "description": "The learner's Family name must be returned"
+        },
+        {
+          "fis_rule_id": "GivenNames_01",
+          "official_rule_id": "GivenNames_01",
+          "count": 1,
+          "severity": "E",
+          "description": "The learner's Given names must be returned"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-missing-learner-facts",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "2a4dc9086a72a0d9962c3102332614e14de06b63afca0c136cc77e240b81daa8",
+          "bytes": 3186
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "0c0e8496fc3e4f484a2fbcb0f4929cb7f4392839c4fe9f6885b83c4fb34bf621",
+          "bytes": 13563
+        },
+        "validation-errors.json": {
+          "sha256": "bba8ebc4c25b684a7c427201713451ad44c423d994fb42e64fa090194f01bcae",
+          "bytes": 2992
+        },
+        "desktop-context.json": {
+          "sha256": "3bb143d21afa9e8dce0657ef41c43ad161c39b19aae6243e91d5dcd9c5e56ccb",
+          "bytes": 2564
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "f37e75777df2725627a1cb06e5d590472ce1254a70c7a71dbe9d58bf477e3aa5",
+          "bytes": 258615
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170043.xlsx": {
+          "sha256": "2e4a1f7fc8a066be1fd35fe6a245cff2bd53d1c9d9b63e75b6830b9f160cec2a",
+          "bytes": 27862
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170043.xlsx": {
+          "sha256": "a3139ddda5ae90387a03715ab35244fde2f4f023ee509a6caed5a8fe4faf533f",
+          "bytes": 112626
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170043.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170043.xlsx": {
+          "sha256": "6bd32d7226df779f6d1a308e0c55e688ac0b355182de2e54e544924eb1dbb252",
+          "bytes": 20332
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170043.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170043.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170043.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170043.xlsx": {
+          "sha256": "126ec96f93767d3c405cc3aebb91c98f2d2a970876d0a1b3eb34b66073e07480",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-170043.zip": {
+          "sha256": "89c3dac861ac33f63293f146bf1a8bc2ccb3f5fe5924c2e50bfd410b640ea7a9",
+          "bytes": 20231
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170043.xlsx": {
+          "sha256": "f50a4c027fd528bb382063a8c9690457802de65e135947549b8122f9e6432bce",
+          "bytes": 16683
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170043.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170043.xlsx": {
+          "sha256": "43cd47e4059da4a44aab21bfff3e23323f9fb30f6c3f98d540f570019a8b3465",
+          "bytes": 21113
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170043.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170043.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170043.xlsx": {
+          "sha256": "51e80533d101caf54e9d21647b2d6673ddedd55d7241258a8d6916f5787e4f2d",
+          "bytes": 50373
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170043.csv": {
+          "sha256": "2a4dc9086a72a0d9962c3102332614e14de06b63afca0c136cc77e240b81daa8",
+          "bytes": 3186
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170043.xlsx": {
+          "sha256": "0c0e8496fc3e4f484a2fbcb0f4929cb7f4392839c4fe9f6885b83c4fb34bf621",
+          "bytes": 13563
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170043.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-financial.xml",
+      "source_fixture": null,
+      "input_sha256": "be2b8075d324b04518632ce51baec59224ae6604772ba993e85161709b04c69d",
+      "input_bytes": 6167,
+      "errors": 10,
+      "warnings": 1,
+      "findings": [
+        {
+          "fis_rule_id": "AFinType_10",
+          "official_rule_id": "AFinType_10",
+          "count": 1,
+          "severity": "W",
+          "description": "The end-point assessment price should be returned"
+        },
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-financial",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "03d6131cde3830450ec1bd78de2102a3b205a753eb228b1a60934614a4133a43",
+          "bytes": 2673
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "c3d81b9d28e8b998f8021e52a3b652f61ac123c942d72a2bb230a631ba33f6c4",
+          "bytes": 13372
+        },
+        "validation-errors.json": {
+          "sha256": "935e45fff77db8bf281ce2022b1ea3a091bdbd488111720a75ddda1cbee85e3e",
+          "bytes": 2344
+        },
+        "desktop-context.json": {
+          "sha256": "eea152b3f315de57891119474736fb25cc6f16a3cfd1d2e192eb5b89b6ba7715",
+          "bytes": 2528
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "105d897b91f21606eab0ccb812cbb72786c8fa90aa17ecf05f60019e558e487e",
+          "bytes": 315839
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170211.xlsx": {
+          "sha256": "a409c00b3039964469bda48b5b4dc8b6d3fe526646c532507dae16ecfce58e7e",
+          "bytes": 27826
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170211.xlsx": {
+          "sha256": "6ce90a72dc0f12e36758256b7625e466ef667eaaeab632028edfdc900ad22901",
+          "bytes": 112635
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170211.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170211.xlsx": {
+          "sha256": "c849513005f45fb504d9ccd1a70453d7cb7dd494181c51f9d1e7515526a1ae63",
+          "bytes": 20320
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170211.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170211.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170211.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170211.xlsx": {
+          "sha256": "b04225e724537dba145cf58dc7d200db783e4b1abe4242c07310b60911042acc",
+          "bytes": 6892
+        },
+        "all-generated-reports/FIS-CSV 20261212-170211.zip": {
+          "sha256": "f812336467f214649304f7b765b1cbc0077acbb7ab7a673f49e97568913b2db5",
+          "bytes": 20154
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170211.xlsx": {
+          "sha256": "5e065a1ff969400b5cfdddb4ac8263c146c334ccf6bc5a46ae3d252070f15c4b",
+          "bytes": 16675
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170211.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170211.xlsx": {
+          "sha256": "20959ac7113c91320cf243f9952071676937b7e93ba9ab5614508d575f2a5b90",
+          "bytes": 21094
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170211.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170211.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170211.xlsx": {
+          "sha256": "9abcfcbfdf55ed8013279be1af95d829cc81b9aaf10a3b74f7625064dbd99a1a",
+          "bytes": 50365
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170211.csv": {
+          "sha256": "03d6131cde3830450ec1bd78de2102a3b205a753eb228b1a60934614a4133a43",
+          "bytes": 2673
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170211.xlsx": {
+          "sha256": "c3d81b9d28e8b998f8021e52a3b652f61ac123c942d72a2bb230a631ba33f6c4",
+          "bytes": 13372
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170211.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-hours.xml",
+      "source_fixture": null,
+      "input_sha256": "6ff7566c70473a5b2dcef623b383015da0f72ad56244a7b2c7f59935b8d3641d",
+      "input_bytes": 6350,
+      "errors": 12,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "HRSAmount_03",
+          "official_rule_id": "HRSAmount_03",
+          "count": 1,
+          "severity": "E",
+          "description": "Planned hours for off the job training of an apprenticeship programme (HRS 1) must not be less than 187 hours"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-hours",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "389c0d85f9f211f68ff64cb95c1dd83a2ed05761903efa0fd9242038c3198501",
+          "bytes": 3090
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "55e1754e7a90f96579468a7df69fcf6856a40b30038c9180886156ffae492910",
+          "bytes": 13416
+        },
+        "validation-errors.json": {
+          "sha256": "8a2c4e2a638dc1c8890bcbfb1a399c4e9d5253ed9c6c38f6e03872aeb4fe5ba1",
+          "bytes": 2757
+        },
+        "desktop-context.json": {
+          "sha256": "1666eb7be964c9e639857f8d646a62e7807ae90add03e27a45ef314328e45e0b",
+          "bytes": 2516
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "85eb7e8d87a6273afd2d469613824f1d0f86c3a33964b26b422e8091c89e48a9",
+          "bytes": 372922
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170336.xlsx": {
+          "sha256": "bf88770c0b70660d49148e0a1192b7332a385f29accc9f0c6e19650b4172efb9",
+          "bytes": 27817
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170336.xlsx": {
+          "sha256": "6faf71816d0f77817901a672c74dba0416da58512ee26ea98ae2dd0c35b3d16d",
+          "bytes": 112626
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170336.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170336.xlsx": {
+          "sha256": "63bad03ed06926b1440e0d10d739dfd9b680d095793f353aeaae46fd6309e92b",
+          "bytes": 20311
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170336.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170336.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170336.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170336.xlsx": {
+          "sha256": "97036e844b1e3c1c7f915c2a269b7c59faa103c5df98aa83777b39d5a3eb40ad",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-170336.zip": {
+          "sha256": "a3fdfa59bcd61641298064e3c524b2b832409b2ebe2d8f55539807483d515139",
+          "bytes": 20241
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170336.xlsx": {
+          "sha256": "5b03468dec801882d6ad06e80656a6bb3036f94e03c65fa9d9ffaebb9430db6d",
+          "bytes": 16673
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170336.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170336.xlsx": {
+          "sha256": "6217c18a922a9617caf1237b54d6fd84b07f263e33b125b56917982b35bcd4f4",
+          "bytes": 21084
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170336.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170336.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170336.xlsx": {
+          "sha256": "259708560fe69c473c3b40014b9c6c9b0d6cfc4ace08fe9bdeb88976a2f1c747",
+          "bytes": 50365
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170336.csv": {
+          "sha256": "389c0d85f9f211f68ff64cb95c1dd83a2ed05761903efa0fd9242038c3198501",
+          "bytes": 3090
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170336.xlsx": {
+          "sha256": "55e1754e7a90f96579468a7df69fcf6856a40b30038c9180886156ffae492910",
+          "bytes": 13416
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170336.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-learning-date.xml",
+      "source_fixture": null,
+      "input_sha256": "4a5c6cfa0bb798c345b3cdc45a596d0ed0bdcb027a6dc6d55409103c4352daf1",
+      "input_bytes": 6350,
+      "errors": 18,
+      "warnings": 1,
+      "findings": [
+        {
+          "fis_rule_id": "AFinType_13",
+          "official_rule_id": "AFinType_13",
+          "count": 1,
+          "severity": "E",
+          "description": "There must be a price record that applies from the start of the programme"
+        },
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 1,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 1,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "EmpStat_12",
+          "official_rule_id": "EmpStat_12",
+          "count": 1,
+          "severity": "W",
+          "description": "The Employment status on the start date of an apprenticeship programme should be employed"
+        },
+        {
+          "fis_rule_id": "FundModel_05",
+          "official_rule_id": "FundModel_05",
+          "count": 1,
+          "severity": "E",
+          "description": "The Funding model is not valid for starts before 1 May 2017"
+        },
+        {
+          "fis_rule_id": "FundModel_09",
+          "official_rule_id": "FundModel_09",
+          "count": 1,
+          "severity": "E",
+          "description": "The funding model is not valid for this apprenticeship programme"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "LearnAimRef_88",
+          "official_rule_id": "LearnAimRef_88",
+          "count": 1,
+          "severity": "E",
+          "description": "The Learning aim reference is not valid in the LARS database for this Funding model and this Learning start date"
+        },
+        {
+          "fis_rule_id": "LearnPlanEndDate_03",
+          "official_rule_id": "LearnPlanEndDate_03",
+          "count": 1,
+          "severity": "E",
+          "description": "The Learning planned end date must not be 10 years or more after the Learning start date"
+        },
+        {
+          "fis_rule_id": "LearnStartDate_02",
+          "official_rule_id": "LearnStartDate_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The Learning start date is more than 10 years before the start of the current teaching year"
+        },
+        {
+          "fis_rule_id": "LearnStartDate_05",
+          "official_rule_id": "LearnStartDate_05",
+          "count": 1,
+          "severity": "E",
+          "description": "The Learning start date must not be on or before the learner's Date of birth"
+        },
+        {
+          "fis_rule_id": "R102",
+          "official_rule_id": "R_102",
+          "count": 1,
+          "severity": "E",
+          "description": "The aim must have an Apprenticeship contract type in the first day"
+        },
+        {
+          "fis_rule_id": "R131",
+          "official_rule_id": "R_131",
+          "count": 1,
+          "severity": "E",
+          "description": "There must be a prior attainment record matching the earliest learning aim start date for the learner"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-learning-date",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "39de262f9ba32ad2d05fe54c711c6b1d732768703e7da27e8bd269f0fc56e2c5",
+          "bytes": 4684
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "cc574587d59286eea973945b154bd226d0d5bed5a27c74a4a84fcdf1a67373c1",
+          "bytes": 13970
+        },
+        "validation-errors.json": {
+          "sha256": "a4e63ab6bbefb451f1f30265d62b2b45d720659e1f78c70df6f682cc1ca6efe3",
+          "bytes": 4236
+        },
+        "desktop-context.json": {
+          "sha256": "ce2e47e6e7055309d2b1f46d470062ff2b233c111a77d5ff9a8f3c0f6248af03",
+          "bytes": 2540
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "32bd897b7dc662f5d329b584145163367d68a1f578ba7a06f7aa19484a5b50a4",
+          "bytes": 430285
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170457.xlsx": {
+          "sha256": "7852c2649c45cb34f5294e542b5640a5c57a6146784550c7ec8627dc1de57869",
+          "bytes": 27825
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170457.xlsx": {
+          "sha256": "56125826c8e0a81af39f6357fe13f0e13b7f2b1d083ede2f54bd5bd3800863ee",
+          "bytes": 112630
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170457.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170457.xlsx": {
+          "sha256": "42fe1e3385e19a34ca8811c7bb33cff77ac4962ffcea1d2e3a05f773cec54da4",
+          "bytes": 20314
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170457.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170457.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170457.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170457.xlsx": {
+          "sha256": "d6bdcb44ba9e44fde9ffc09f7108827a587421822674ad98f1e29acee55131e6",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-170457.zip": {
+          "sha256": "c67e2aab74049960422d298896c59f6d72ce1f64edc134b292fcef5be8153b72",
+          "bytes": 20610
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170457.xlsx": {
+          "sha256": "d5cd1bd8e45f2df8cea472330d04cb6e7296c47b5211e35e039bade36d554f2c",
+          "bytes": 16676
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170457.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170457.xlsx": {
+          "sha256": "c992cb8d611a16ab54b978bbf1e25b440b3e21cbb972be3f9684619e068bfcac",
+          "bytes": 21093
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170457.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170457.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170457.xlsx": {
+          "sha256": "c1d428fe942c99569582bc6f4b051df620f299e03cd0b0ccececaf76f555898f",
+          "bytes": 50367
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170457.csv": {
+          "sha256": "39de262f9ba32ad2d05fe54c711c6b1d732768703e7da27e8bd269f0fc56e2c5",
+          "bytes": 4684
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170457.xlsx": {
+          "sha256": "cc574587d59286eea973945b154bd226d0d5bed5a27c74a4a84fcdf1a67373c1",
+          "bytes": 13970
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170457.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-learning-aim.xml",
+      "source_fixture": null,
+      "input_sha256": "fdad1fa6426337ef6734fafb41bd6ab821226a16a886d962882c9cd416e74f41",
+      "input_bytes": 6350,
+      "errors": 13,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "LearnAimRef_01",
+          "official_rule_id": "LearnAimRef_01",
+          "count": 1,
+          "severity": "E",
+          "description": "The Learning aim reference is not a valid lookup on LARS"
+        },
+        {
+          "fis_rule_id": "LearnAimRef_132",
+          "official_rule_id": "LearnAimRef_132",
+          "count": 1,
+          "severity": "E",
+          "description": "The aim must have ANY Validity category in the Validity table in the LARS database"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-learning-aim",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "c2504a81413572adea28583d7c161e87cc9a4ca7725b118effd14c51dff21f26",
+          "bytes": 3221
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "69b75334b40010368559041ba8b8352d0a849c084dadfadd898e8e06b6974cff",
+          "bytes": 13462
+        },
+        "validation-errors.json": {
+          "sha256": "e81ffec164d4b211fdbf18cad27cdbe454e5359bf21deac0e18deef4be2e88af",
+          "bytes": 2817
+        },
+        "desktop-context.json": {
+          "sha256": "ebd5eedee325412c892310531e8dd29970726ca7cf2668561fd1e87d837988f1",
+          "bytes": 2537
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "2d440a55275c39ed170cbab4ee31ef855d57be462aa74d0de5565a9048d4f9a3",
+          "bytes": 487613
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170622.xlsx": {
+          "sha256": "f6f545c6400a1b2751a140700b46568dff4224332bf29db9a680c65a17aa9d6a",
+          "bytes": 27817
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170622.xlsx": {
+          "sha256": "bbc672d13cc7be402da7320ed018b5ba5b58e31d8f1eb2c5e0beace550a71ca9",
+          "bytes": 112630
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170622.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170622.xlsx": {
+          "sha256": "81186234cf6fa1fa487ec274f6afbe3b4a5c90af324bd1226e6294cba884dcf7",
+          "bytes": 20311
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170622.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170622.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170622.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170622.xlsx": {
+          "sha256": "e198ab36af8fbdd33ba05768120c67ed65904b7b2cc4b91476748631afd9d55a",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-170622.zip": {
+          "sha256": "89a0e5b29d4d7137524d4fd48a52b6e78edaa6dee46e588b08ddc6cba92c2496",
+          "bytes": 20273
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170622.xlsx": {
+          "sha256": "9b8052650026af35b9533ea766381350516a91f7ff654b11465c074c3fb280b7",
+          "bytes": 16674
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170622.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170622.xlsx": {
+          "sha256": "cf956f9fa72a744b7e2559190d688c1ecc26790b44a0b1470bd791d9872f1160",
+          "bytes": 21083
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170622.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170622.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170622.xlsx": {
+          "sha256": "e23e82446fda349fb33e8249afa78ab14e72a0d9adcf9796db2a0491e757e183",
+          "bytes": 50359
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170622.csv": {
+          "sha256": "c2504a81413572adea28583d7c161e87cc9a4ca7725b118effd14c51dff21f26",
+          "bytes": 3221
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170622.xlsx": {
+          "sha256": "69b75334b40010368559041ba8b8352d0a849c084dadfadd898e8e06b6974cff",
+          "bytes": 13462
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170622.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "negative-transfer-consistency.xml",
+      "source_fixture": null,
+      "input_sha256": "1d7797706906002387f50bce747a7c75f4f1b0603b5a2dacab71dd17273406d8",
+      "input_bytes": 6350,
+      "errors": 14,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 2,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 2,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "R30",
+          "official_rule_id": "R_30",
+          "count": 1,
+          "severity": "E",
+          "description": "All aims that are part of a programme must have a corresponding programme aim with the same Programme type and Standard code"
+        },
+        {
+          "fis_rule_id": "R31",
+          "official_rule_id": "R_31",
+          "count": 1,
+          "severity": "E",
+          "description": "An open programme must have an associated learning aim with the same Programme type and Standard code"
+        },
+        {
+          "fis_rule_id": "R66",
+          "official_rule_id": "R_66",
+          "count": 1,
+          "severity": "E",
+          "description": "All funded component aims must have a corresponding programme aim with the same Programme type and Standard code"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-negative-transfer-consistency",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "237d9dd3421a2c655a2c2c77e0813ce28b3339cf07aa2e611395a35b03d7c0f5",
+          "bytes": 3537
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "8ba36fcab5318da6b78a8ff4a34904e0fa15ad185ddf456b9c90b98c0707fd5b",
+          "bytes": 13548
+        },
+        "validation-errors.json": {
+          "sha256": "ea3a9d055247bd88c6a752c88e40ba9c1e082d139243f1faae6ba2592def1c3d",
+          "bytes": 3127
+        },
+        "desktop-context.json": {
+          "sha256": "4fc9c1e815d2ca7c6b9c133a97b80226db3246a810998fb738b32bf36f334a8a",
+          "bytes": 2561
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "50cb4887eeef61cc82ac5cf567fb3d44544924816865a4fea9ec48e72a7bb8e5",
+          "bytes": 545226
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170748.xlsx": {
+          "sha256": "1e75cc5261690e60b8c7e09c67315abeb81504b28c9802b510e4e14fcef23288",
+          "bytes": 27863
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170748.xlsx": {
+          "sha256": "b8dae8ffb0ea06f6d23fec2e95df712ec2dc94a1e4b1ad15d157c5ce4e11a777",
+          "bytes": 112629
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170748.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170748.xlsx": {
+          "sha256": "2f27da972e2aa31c072d5242bd3f17d18105b901d4b9745e6173aa75a814d26b",
+          "bytes": 20338
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170748.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170748.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170748.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170748.xlsx": {
+          "sha256": "e9e4f6ad86443ea0fcb4901139246ce90ef7aa3c2fadfd7c0ae64e9d4ac5305c",
+          "bytes": 6895
+        },
+        "all-generated-reports/FIS-CSV 20261212-170748.zip": {
+          "sha256": "2e996ac1cd7516d1a7bc38bd9f744021cf519100e0060b34395f0add0d8d9f5e",
+          "bytes": 20348
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170748.xlsx": {
+          "sha256": "41304e64c477881acb3acee545ec95ca0f366fd8c66a6c83200ac4aa935c1239",
+          "bytes": 16683
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170748.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170748.xlsx": {
+          "sha256": "4b7f0a3af6bb33e88a6b090a26e013effea96a42822f0b0cb43b575cc02315d2",
+          "bytes": 21116
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170748.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170748.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170748.xlsx": {
+          "sha256": "23bc23e9e70b397fa780c716a7ad05d8b87d920552b60a29e389a50641084bac",
+          "bytes": 50387
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170748.csv": {
+          "sha256": "237d9dd3421a2c655a2c2c77e0813ce28b3339cf07aa2e611395a35b03d7c0f5",
+          "bytes": 3537
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170748.xlsx": {
+          "sha256": "8ba36fcab5318da6b78a8ff4a34904e0fa15ad185ddf456b9c90b98c0707fd5b",
+          "bytes": 13548
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170748.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "scenario-restart.xml",
+      "source_fixture": null,
+      "input_sha256": "3efaf77fd82e4ed4605ad60566cc5d59e6e4de6d9aae1aa04ffc239f13f33522",
+      "input_bytes": 5793,
+      "errors": 13,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 1,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "CompStatus_04",
+          "official_rule_id": "CompStatus_04",
+          "count": 2,
+          "severity": "E",
+          "description": "The Outcome must be returned for this completion status"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 1,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "Outcome_12",
+          "official_rule_id": "Outcome_12",
+          "count": 2,
+          "severity": "E",
+          "description": "If the Learning Actual End Date has been returned then the Outcome must be returned"
+        },
+        {
+          "fis_rule_id": "R122",
+          "official_rule_id": "R_122",
+          "count": 1,
+          "severity": "E",
+          "description": "The achievement date is not known, therefore the Date applies to record must be the same as the Learning actual end date"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-scenario-restart",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "ccbc5025acb472200aca4d2f091a376e6c0453059da59a0b91997b013280d3e7",
+          "bytes": 3325
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "92a8d5b2974face289159987f13e525fd6925fa19180c20db18880b00210d952",
+          "bytes": 13561
+        },
+        "validation-errors.json": {
+          "sha256": "58cc750a11fea38661377b17c51b6231c69f3f47440db17ea08582f0030fac46",
+          "bytes": 2838
+        },
+        "desktop-context.json": {
+          "sha256": "a36164f0c8943a75ab2cd82b73de2a93528a6ddcd95612bfd3935266c0ed95fe",
+          "bytes": 2522
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "9194c3499df728883bb54100529f78d352bae3efd3c784619120f6027cf9ec7e",
+          "bytes": 602379
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-170914.xlsx": {
+          "sha256": "414f36a5a903de37829d1833836605512e3dc34e58d554bb82063edb9871daa0",
+          "bytes": 27821
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-170914.xlsx": {
+          "sha256": "a94e0fdfb7459476e4e20b69caa895ed116301d7e5b8bd58f8feed69d0e8940c",
+          "bytes": 112633
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-170914.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-170914.xlsx": {
+          "sha256": "27ad7882ff6e79e15a88d5a3d3059f6ccbcf92b76cfbc79a3368d29d3fa6ecd5",
+          "bytes": 20317
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-170914.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-170914.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-170914.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-170914.xlsx": {
+          "sha256": "c08f83da86488a280d3ac044fb6794f989919b68ef0b1d26aca114760c8f520c",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-170914.zip": {
+          "sha256": "18dcb1f3693bde89574418a048a7b4dec8fba4911ba8b280af2eb1a580dbcf6d",
+          "bytes": 20240
+        },
+        "all-generated-reports/Funding Summary Report 20261212-170914.xlsx": {
+          "sha256": "c156bd2558a1b103fa8fcd9a2c2b881958b96f603a69d5a4a91634fe199435b9",
+          "bytes": 16673
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-170914.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-170914.xlsx": {
+          "sha256": "fd124a884de9413d6b32163d6b41409123b1a7992b5fbb6b7aa3316753ef0a57",
+          "bytes": 21088
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-170914.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-170914.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-170914.xlsx": {
+          "sha256": "768dbd341bd674e7973fa10b000e8c940a1b4380fc30476b6b48f990ccc6c07d",
+          "bytes": 50367
+        },
+        "all-generated-reports/Rule Violation Report 20261212-170914.csv": {
+          "sha256": "ccbc5025acb472200aca4d2f091a376e6c0453059da59a0b91997b013280d3e7",
+          "bytes": 3325
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-170914.xlsx": {
+          "sha256": "92a8d5b2974face289159987f13e525fd6925fa19180c20db18880b00210d952",
+          "bytes": 13561
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-170914.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "original",
+      "input": "scenario-transfer.xml",
+      "source_fixture": null,
+      "input_sha256": "99ff84aa0c9e51966bbe6890aea037f8197c6780625732a796fe53a29538214b",
+      "input_bytes": 4946,
+      "errors": 13,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "Addline1_03",
+          "official_rule_id": "AddLine1_03",
+          "count": 1,
+          "severity": "E",
+          "description": "Address line 1 has not been returned"
+        },
+        {
+          "fis_rule_id": "CompStatus_04",
+          "official_rule_id": "CompStatus_04",
+          "count": 1,
+          "severity": "E",
+          "description": "The Outcome must be returned for this completion status"
+        },
+        {
+          "fis_rule_id": "EPAOrgID_02",
+          "official_rule_id": "EPAOrgID_02",
+          "count": 2,
+          "severity": "E",
+          "description": "The End point assessment organisation payment record has been returned but there is no record of the End point assessment organisation"
+        },
+        {
+          "fis_rule_id": "ESMType_02",
+          "official_rule_id": "ESMType_02",
+          "count": 1,
+          "severity": "E",
+          "description": "The learner's Employment status is 'in paid employment' and the Employment intensity indicator has not been returned"
+        },
+        {
+          "fis_rule_id": "ESMType_09",
+          "official_rule_id": "ESMType_09",
+          "count": 2,
+          "severity": "E",
+          "description": "The Length of employment has not been returned"
+        },
+        {
+          "fis_rule_id": "EmpStat_09",
+          "official_rule_id": "EmpStat_09",
+          "count": 1,
+          "severity": "E",
+          "description": "An Employment status record has not been returned that applies prior to the Learning start date"
+        },
+        {
+          "fis_rule_id": "HRSType_09",
+          "official_rule_id": "HRSType_09",
+          "count": 1,
+          "severity": "E",
+          "description": "Actual hours for off the job training of an apprenticeship programme must be returned for withdrawn learners"
+        },
+        {
+          "fis_rule_id": "Header_3",
+          "official_rule_id": "Header_3",
+          "count": 1,
+          "severity": "E",
+          "description": "The UKPRN in the filename does not match the UKPRN in the Header"
+        },
+        {
+          "fis_rule_id": "Outcome_12",
+          "official_rule_id": "Outcome_12",
+          "count": 1,
+          "severity": "E",
+          "description": "If the Learning Actual End Date has been returned then the Outcome must be returned"
+        },
+        {
+          "fis_rule_id": "R122",
+          "official_rule_id": "R_122",
+          "count": 1,
+          "severity": "E",
+          "description": "The achievement date is not known, therefore the Date applies to record must be the same as the Learning actual end date"
+        },
+        {
+          "fis_rule_id": "WithdrawReason_03",
+          "official_rule_id": "WithdrawReason_03",
+          "count": 1,
+          "severity": "E",
+          "description": "The Withdrawal reason must be returned for this Completion status"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/original-scenario-transfer",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "a3a83398298d8520192b33fe1f78c7f2ebf955f44c81a2d2aa23ae780d9f9279",
+          "bytes": 3426
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "f6211e3371e0481509ca88cc47eebce065d0fd391889b593c8f7b28b6194936e",
+          "bytes": 13702
+        },
+        "validation-errors.json": {
+          "sha256": "010ac1cafee6773c6044bf39da434ee5d8c55dfe37d48ee573185d54fa8b4a0a",
+          "bytes": 3047
+        },
+        "desktop-context.json": {
+          "sha256": "b77dc76e86217d9e94bae0cfb2a75d66bea85e844d1f29171a8c9ca3db20c4d0",
+          "bytes": 2525
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "6e424585ccef33022a14cde7165c0d21f0962995cbab1575081f7f988167cefc",
+          "bytes": 659567
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-171052.xlsx": {
+          "sha256": "7aa25ecc68b64d749e2859f3c2ae03f65d807e226bdd30b8258e0954384f5c36",
+          "bytes": 27823
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-171052.xlsx": {
+          "sha256": "2f1b3ab42210f8e27b037a9d240622101f487349fcc48854d86cc2ee558c1f8d",
+          "bytes": 112633
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-171052.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-171052.xlsx": {
+          "sha256": "849040a2c64f8c7619dfa116d67d9c37d2b895603a556af7aee403a80e6a8143",
+          "bytes": 20314
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-171052.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-171052.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-171052.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-171052.xlsx": {
+          "sha256": "0c7ec1f040977f24a358a4b7b2dbbb1c65479238e577be6cac316123069b3992",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-171052.zip": {
+          "sha256": "eb2edaf2be9f4285a9ea6f3416a94d01caf8c17d828963f3b03565a9ad19b88b",
+          "bytes": 20268
+        },
+        "all-generated-reports/Funding Summary Report 20261212-171052.xlsx": {
+          "sha256": "25fcb488a7bff4913ff36bbc25c237c8fe4854109a14d95febdc3287822e8348",
+          "bytes": 16676
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-171052.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-171052.xlsx": {
+          "sha256": "2c4be2a8594141128121b794909b6b505423c545f7b7a6810fa24922bb1859c5",
+          "bytes": 21089
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-171052.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-171052.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-171052.xlsx": {
+          "sha256": "b4ceb0849443d308aaa8c3b9857125413b3977aec97b5b614dffb533d95515e2",
+          "bytes": 50366
+        },
+        "all-generated-reports/Rule Violation Report 20261212-171052.csv": {
+          "sha256": "a3a83398298d8520192b33fe1f78c7f2ebf955f44c81a2d2aa23ae780d9f9279",
+          "bytes": 3426
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-171052.xlsx": {
+          "sha256": "f6211e3371e0481509ca88cc47eebce065d0fd391889b593c8f7b28b6194936e",
+          "bytes": 13702
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-171052.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "corrected",
+      "input": "ILR-42897208-2627-20261212-161708-01.XML",
+      "source_fixture": "positive-individual.xml",
+      "input_sha256": "e2e2cde4310dc9dfed94c9a1ba658c42b7e4b066222417005da7562534ee96f0",
+      "input_bytes": 3799,
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/corrected-ILR-42897208-2627-20261212-161708-01",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "fb3817b6971bd21100a0b3a27cd466a898b523c8877e47d866bffbef0618f7d7",
+          "bytes": 12902
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "desktop-context.json": {
+          "sha256": "064c67ee8b5e89cdffaaf1c1a2b8fbad9ba3ce589b837582e4304d878913b721",
+          "bytes": 2591
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "3fbebd48b2d541ddc3a3369f23eb3ff0cff4d886926b6272b6c11172a9aa66de",
+          "bytes": 717599
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-171312.xlsx": {
+          "sha256": "be602470dd7969e510206d45a8e7a0f11eaa9f3e7111a74167f75219c0439090",
+          "bytes": 27867
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-171312.xlsx": {
+          "sha256": "3e4074422efb6702ad14d7142b604b85f18dfbfe0dda4f7ae6f8d7de4a4e6b98",
+          "bytes": 112631
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-171312.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-171312.xlsx": {
+          "sha256": "52c04b7bbf5d8145917652670f37b112f166876cc3a262e406f15bef74523552",
+          "bytes": 20349
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-171312.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-171312.csv": {
+          "sha256": "60c271d3ebf58f99e9ec7281e44180fc796374f31ce4d3f8a70d0468e28eb735",
+          "bytes": 11176
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-171312.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-171312.xlsx": {
+          "sha256": "a9c16be5ba3a35d20ccbd21713727209b59e811487938a5f43f8012d1c0f091f",
+          "bytes": 6894
+        },
+        "all-generated-reports/FIS-CSV 20261212-171312.zip": {
+          "sha256": "8c57366cab149d1316f704d6f6d359b4466d96ac6a43d1be25d72b95b35f410e",
+          "bytes": 21187
+        },
+        "all-generated-reports/Funding Summary Report 20261212-171312.xlsx": {
+          "sha256": "f595b2313b844650067ff7015fb7427412be2dae9cf119383bd8f64c21448fc7",
+          "bytes": 16768
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-171312.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-171312.xlsx": {
+          "sha256": "81370ea064ae12c9760a655a6b086145b5b7bfa1273fe45dc9b76873774b052d",
+          "bytes": 21122
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-171312.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-171312.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-171312.xlsx": {
+          "sha256": "30fca027e9369c7c4281a84140c358185b9241006966adad8308ecff7c7236d5",
+          "bytes": 50390
+        },
+        "all-generated-reports/Rule Violation Report 20261212-171312.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-171312.xlsx": {
+          "sha256": "fb3817b6971bd21100a0b3a27cd466a898b523c8877e47d866bffbef0618f7d7",
+          "bytes": 12902
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-171312.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "corrected",
+      "input": "ILR-42897208-2627-20261212-161708-02.XML",
+      "source_fixture": "positive-batch.xml",
+      "input_sha256": "fef414f0cc2cc8a2e9dfab5e26f83a32b98c857cdcd32ac1adcc2ec09fccbc3a",
+      "input_bytes": 6880,
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/corrected-ILR-42897208-2627-20261212-161708-02",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "8a846d52d4035784c2aed770187587c202582c673b7f479b54b21c0c990657f7",
+          "bytes": 12897
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "desktop-context.json": {
+          "sha256": "75a32da1f274b262f3a49950d5ba22f3111ca868938215ec95e30269efde3e03",
+          "bytes": 2590
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "62aef281d86ea2ddbc13b7f3e3538300e8f5079756754952181af436407bddbf",
+          "bytes": 775631
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-171438.xlsx": {
+          "sha256": "a8ca53fabfaf8c116800a94524ffba0f84b46beaa8a1ce3aa65745303e464219",
+          "bytes": 27868
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-171438.xlsx": {
+          "sha256": "8b9d349038ff06f0ffb18cf61358eaf97a5e5bfa311dbc751c237cab21676834",
+          "bytes": 112635
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-171438.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-171438.xlsx": {
+          "sha256": "3463b77477fdac063a5f80b6a35faa32603a074a0aaaf091a9c48e152699966a",
+          "bytes": 20343
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-171438.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-171438.csv": {
+          "sha256": "c8742f3ef7959de07b19cdd574f3ebcee706c5df8eae0df93a577c835f7531af",
+          "bytes": 14132
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-171438.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-171438.xlsx": {
+          "sha256": "7a2c0324bec1ebfbb5143471026e68442fd933e9f35c1e412d6da7d016afc409",
+          "bytes": 6892
+        },
+        "all-generated-reports/FIS-CSV 20261212-171438.zip": {
+          "sha256": "ee7bf3e8e2b13fcc6ebd46df899a0c39530f80e1ac6530149c3660d93aaf8905",
+          "bytes": 22086
+        },
+        "all-generated-reports/Funding Summary Report 20261212-171438.xlsx": {
+          "sha256": "f36ddb115f6a37ba1bbc8a6da70c1c073e400f3b1c04f28801ca334b6bb61693",
+          "bytes": 16786
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-171438.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-171438.xlsx": {
+          "sha256": "3bc460e27148d59cb559f500b971849169af0ce3d7f6a9b2885d428ef05f4aa0",
+          "bytes": 21121
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-171438.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-171438.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-171438.xlsx": {
+          "sha256": "a791208f14972d72a40ca0d43783d4628d9366fd464d459bc6c884242476ff76",
+          "bytes": 50395
+        },
+        "all-generated-reports/Rule Violation Report 20261212-171438.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-171438.xlsx": {
+          "sha256": "8a846d52d4035784c2aed770187587c202582c673b7f479b54b21c0c990657f7",
+          "bytes": 12897
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-171438.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "corrected",
+      "input": "ILR-42897208-2627-20261212-161708-03.XML",
+      "source_fixture": "negative-duplicate-uln.xml",
+      "input_sha256": "eb8ebd5cda5a079f72576e0bd37ee6d41e9813124ff7358ef241ed6487c4d508",
+      "input_bytes": 6880,
+      "errors": 2,
+      "warnings": 0,
+      "findings": [
+        {
+          "fis_rule_id": "R59",
+          "official_rule_id": "R_59",
+          "count": 2,
+          "severity": "E",
+          "description": "The ILR file should not have more than one record with the same ULN"
+        }
+      ],
+      "evidence_dir": "ilr-phase8a-fis-evidence/corrected-ILR-42897208-2627-20261212-161708-03",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "82df5fb526b129c32130b035ffc01785c308f6c9a969698ef902328e03854c84",
+          "bytes": 833
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "5e2ea7eaf89b7e5a52f7a2c7b3a715fa2cf2c02cb02155e85d43b1258db039a2",
+          "bytes": 12957
+        },
+        "validation-errors.json": {
+          "sha256": "0d40970f3917393f683dfa67cd38d46e841157b434b148a2d2269492dcc9290f",
+          "bytes": 435
+        },
+        "desktop-context.json": {
+          "sha256": "c9abc0c7136baaa1065f90a14880b021e5d1aebdf4215865d20bc0c75033ba8a",
+          "bytes": 2591
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "6e853bdb3a0e63468ac474d84a5becc2b7eaadee5c6f1fd78cb980bf81247eed",
+          "bytes": 833658
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-171620.xlsx": {
+          "sha256": "669832f91f9c531c8821da14d7aa8d89469a61afcb1f34797e907593bd67c0af",
+          "bytes": 27870
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-171620.xlsx": {
+          "sha256": "f284d75f6e09e5d53c325a0b6f7c73d5e0c732cbd202e4cb1109f1bca2fd64a1",
+          "bytes": 112625
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-171620.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-171620.xlsx": {
+          "sha256": "f48aead2f469408fadc84ae97c0141e41edffd83c2ec389662c41c0308383a1a",
+          "bytes": 20343
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-171620.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-171620.csv": {
+          "sha256": "e15a39a8d9142154e59c077aa1387fe62378686d8772839bda734acb59386cc2",
+          "bytes": 8218
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-171620.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-171620.xlsx": {
+          "sha256": "454dbbc401ae70be0e0d5e69baf068918c76adf625612383f9455ebdeda542b5",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-171620.zip": {
+          "sha256": "f88912b29c89b225803dd83c925887fdad85620beb61c3589ebbf2eceac6df0c",
+          "bytes": 19823
+        },
+        "all-generated-reports/Funding Summary Report 20261212-171620.xlsx": {
+          "sha256": "fb2ef6871e3763a615f5242cd84d4f33989701fdaedc57f4c848dad671a3fda7",
+          "bytes": 16688
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-171620.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-171620.xlsx": {
+          "sha256": "f7ad5f33def538347dc0f401f6b6d21db37b5d11c38e085af78154985a7e8143",
+          "bytes": 21124
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-171620.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-171620.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-171620.xlsx": {
+          "sha256": "7c6f5c45af8912cd0f7bd685d658e7acd79f18ec7900a193f62376068afd44d7",
+          "bytes": 50388
+        },
+        "all-generated-reports/Rule Violation Report 20261212-171620.csv": {
+          "sha256": "82df5fb526b129c32130b035ffc01785c308f6c9a969698ef902328e03854c84",
+          "bytes": 833
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-171620.xlsx": {
+          "sha256": "5e2ea7eaf89b7e5a52f7a2c7b3a715fa2cf2c02cb02155e85d43b1258db039a2",
+          "bytes": 12957
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-171620.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "corrected",
+      "input": "ILR-42897208-2627-20261212-161708-04.XML",
+      "source_fixture": "scenario-restart.xml",
+      "input_sha256": "8cca0f14568254dae3938165fb74d604d34339fa78865b06f9c0d6ecdd178463",
+      "input_bytes": 6175,
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/corrected-ILR-42897208-2627-20261212-161708-04",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "b0bcbe75ad70458be3dfcff337a91078888675a22242db5454b2ee592054f6a4",
+          "bytes": 12903
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "desktop-context.json": {
+          "sha256": "8971a61b2516af2b2a7d3193f945f4dee6d1fe6b1a123eee11148aacbdeb17d1",
+          "bytes": 2591
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "78ef9122776afb895121a7b30772c19a6d18ab8f1b51596f10aa842d2140f804",
+          "bytes": 891690
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-171831.xlsx": {
+          "sha256": "17643d3910c47220dcff2526e95c304ca84582b3966cc7916e9db059660aa67f",
+          "bytes": 27870
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-171831.xlsx": {
+          "sha256": "2634702f876dd1a25121d5cf049ad28c4f254d8d750eee6f31e45b6deff12eac",
+          "bytes": 112633
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-171831.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-171831.xlsx": {
+          "sha256": "66d1639bb5291d0cac19a94031929787bdd5ded9c967a5c2975ba81850ba2688",
+          "bytes": 20348
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-171831.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-171831.csv": {
+          "sha256": "6b15f9ae1007d6715d8f49786c50f37560250f14b144c2192e930f0bf042c6c2",
+          "bytes": 14144
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-171831.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-171831.xlsx": {
+          "sha256": "652953360f6a94e569b0d46e45340557f3a6a971157ff5086c19b1edb03771d9",
+          "bytes": 6894
+        },
+        "all-generated-reports/FIS-CSV 20261212-171831.zip": {
+          "sha256": "12da6dc0b0fc47e2e12cf3e1c7714eda645977506877153a733f1ed2be8cebd9",
+          "bytes": 21979
+        },
+        "all-generated-reports/Funding Summary Report 20261212-171831.xlsx": {
+          "sha256": "8711b29d151c5120c6151a85fde4b019baf51c2832f0523a1be17bad45920f87",
+          "bytes": 16786
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-171831.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-171831.xlsx": {
+          "sha256": "3aa7d416c38fe1c0129c4afccfcce3fd3dc1da2596eb552c01355be55b2b36c5",
+          "bytes": 21124
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-171831.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-171831.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-171831.xlsx": {
+          "sha256": "ef53707a5e7d70b66ef3be0397394619ca954cfddcddf3a5b54fc7f31d4cb6f6",
+          "bytes": 50396
+        },
+        "all-generated-reports/Rule Violation Report 20261212-171831.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-171831.xlsx": {
+          "sha256": "b0bcbe75ad70458be3dfcff337a91078888675a22242db5454b2ee592054f6a4",
+          "bytes": 12903
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-171831.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "group": "corrected",
+      "input": "ILR-42897208-2627-20261212-161708-05.XML",
+      "source_fixture": "scenario-transfer.xml",
+      "input_sha256": "c7ea86c10b8c148bbec4e629831b989ff4333c17a3eed4ad2e23fceae9c22e98",
+      "input_bytes": 5433,
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/corrected-ILR-42897208-2627-20261212-161708-05",
+      "reports": {
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "177465c5499aba4abc065c35149e57fcd5a434ad7414304c7b8e368ac3933e77",
+          "bytes": 12896
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "desktop-context.json": {
+          "sha256": "dd4ae069b1934807bbce29793901ecde934041cdffff3a0f2a0c8a91cfd3d50b",
+          "bytes": 2591
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "fis-log.csv": {
+          "sha256": "e100724c9d8a60d6b9a907ba3bd353da4a96c7bd1321bf91cea37e53318e271e",
+          "bytes": 949722
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-172003.xlsx": {
+          "sha256": "3e17fa1b932f985a8a0d2e60473e755ecfa0104c463ccf6095a60fd8e6811b12",
+          "bytes": 27864
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-172003.xlsx": {
+          "sha256": "cdb9f2b8be46540c8a3fd2e5472ed8cf9788b5b0cc5bf2867c0f58564731692a",
+          "bytes": 112632
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-172003.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-172003.xlsx": {
+          "sha256": "59fe20719472556439a509398770099bae2c0f75111475a21c0a1405412b84ee",
+          "bytes": 20346
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-172003.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-172003.csv": {
+          "sha256": "814716393165bd86037076cc86a1006cbdf8011b59efc1319af35ac2c4341366",
+          "bytes": 12730
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-172003.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-172003.xlsx": {
+          "sha256": "2de4ce398fce7c503a219ebfedd3820a59e9d8097341846ca6f0a1c2836cad94",
+          "bytes": 6892
+        },
+        "all-generated-reports/FIS-CSV 20261212-172003.zip": {
+          "sha256": "d013b8428b86cb5b2b5c40189908dd43d6ba9b0e08bd3ffdba31ee9d1338a893",
+          "bytes": 21781
+        },
+        "all-generated-reports/Funding Summary Report 20261212-172003.xlsx": {
+          "sha256": "d401244c6cd33048ecc229c2ec429778359b1699af6e9baecc3a75286329c837",
+          "bytes": 16783
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-172003.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-172003.xlsx": {
+          "sha256": "d1cefa45ea6b2c7ec9e2325df265f08b8360ba015eb24141cb294bdea15e7efb",
+          "bytes": 21117
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-172003.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-172003.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-172003.xlsx": {
+          "sha256": "15aec7214d214b41a249efcc788ae860bca7f51cc3c5b95d97235ec1aefb0d56",
+          "bytes": 50389
+        },
+        "all-generated-reports/Rule Violation Report 20261212-172003.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-172003.xlsx": {
+          "sha256": "177465c5499aba4abc065c35149e57fcd5a434ad7414304c7b8e368ac3933e77",
+          "bytes": 12896
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-172003.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    }
+  ],
+  "application_artifacts": [
+    {
+      "name": "individual",
+      "artifact_sha256": "f8827fd6082efe1583f631a8664003e3506fdbfff77e343290ffeaabf3a15e7c",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180052-01.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180052-01.XML",
+      "revision_ids": [
+        "404c9316-988d-475c-9a62-99cbe056211f"
+      ],
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/application-individual",
+      "reports": {
+        "desktop-context.json": {
+          "sha256": "c8b8949327c6010792622743507b6eafcd97e1d254676854f3df264cdb8f08f0",
+          "bytes": 2561
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "cli-output.txt": {
+          "sha256": "5dc4a7ee16646ea9918fce7745d30f92889de7049d349be17cf484b483aa4a01",
+          "bytes": 480
+        },
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "fc0f7a3dd4614f2b93bb6defadf8985dfc66b066c024202ee5b7a698b25f9b99",
+          "bytes": 12898
+        },
+        "fis-log.csv": {
+          "sha256": "61639ce260ffc871fdb901ffe36538a3bd1594a23ccb48495231265c04626840",
+          "bytes": 58022
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-180153.xlsx": {
+          "sha256": "1de295827f965f9b06b53f42cb9c7973615d937cbd09e36b69bb026e2f6d56ed",
+          "bytes": 27870
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-180153.xlsx": {
+          "sha256": "ba331238d1efddbbcec4ae70f1637cf06399789b611984ad6e45f6a10f438b67",
+          "bytes": 112625
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-180153.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-180153.xlsx": {
+          "sha256": "4a6ba6ebecab2d7fe34373bd6dfe399e15c6e9aaee490dc8cfa4f52cbaebd548",
+          "bytes": 20349
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-180153.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-180153.csv": {
+          "sha256": "37ae5623302c8a656a608ee05099a042da9b486fe9d1c949e099d6c02193f9a7",
+          "bytes": 11172
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-180153.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-180153.xlsx": {
+          "sha256": "70bfad5ec771a4e1ca737c757dd40f0db2041c4b30b7d47a66d5d1b96d66ed01",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-180153.zip": {
+          "sha256": "7c2e3f0c5ab3e128b0e3963bfe3815ee508edc12d2881aeab0489b2290748fcc",
+          "bytes": 21182
+        },
+        "all-generated-reports/Funding Summary Report 20261212-180153.xlsx": {
+          "sha256": "8bdb465ed4c83d11af1d12d57518bf55731a77bf50b3458343cfe06fce26b72b",
+          "bytes": 16767
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-180153.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-180153.xlsx": {
+          "sha256": "d0b0fc1dad2a2c629c6da38b99d560fc9c95b7d469e720a0c32c0eae531db2bc",
+          "bytes": 21121
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-180153.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-180153.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-180153.xlsx": {
+          "sha256": "9a2a6746d70fb67fe711e857df70c0cefc5681e23f0f0c84cdb543d6322a5353",
+          "bytes": 50389
+        },
+        "all-generated-reports/Rule Violation Report 20261212-180153.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-180153.xlsx": {
+          "sha256": "fc0f7a3dd4614f2b93bb6defadf8985dfc66b066c024202ee5b7a698b25f9b99",
+          "bytes": 12898
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-180153.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "name": "restart",
+      "artifact_sha256": "98d99d166f42945c8dae767baeb7586f0b0ed6bbefe2172a18a31ea7cc7384e4",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-01.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-01.XML",
+      "revision_ids": [
+        "91be756e-8afb-4591-9f2a-3beae47c39c0"
+      ],
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/application-restart",
+      "reports": {
+        "desktop-context.json": {
+          "sha256": "4a4cf263c21b12af8e403af38d933ed5d4baa8e8989c8180291007f6bb9280fe",
+          "bytes": 2558
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "cli-output.txt": {
+          "sha256": "79e16e49ae3302c657a0edfdc3b8cfb6a91bad2c0a08b325c9fde0d7dcc83646",
+          "bytes": 239
+        },
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "0d2faac9d3b93788ea67a713c590c25dea69ba1aa01c5ca862fa6f2724facd35",
+          "bytes": 12905
+        },
+        "fis-log.csv": {
+          "sha256": "ce0f69ccde788b69e15e419f8e4dfd49f7cef6c42f3cb561a41d8973d2bd144d",
+          "bytes": 115882
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-180425.xlsx": {
+          "sha256": "6d43b74be88895665103442ad266146e9847502faf62e7842563cd0d3b90607b",
+          "bytes": 27871
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-180425.xlsx": {
+          "sha256": "38d8dc8c90954542c51e842e22453f98994f5104d2f95fc0288ce2328112a934",
+          "bytes": 112635
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-180425.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-180425.xlsx": {
+          "sha256": "68856938195f7c26838dd03bfcb017e4edbdd6c50d0a22d834d1003032aca32c",
+          "bytes": 20350
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-180425.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-180425.csv": {
+          "sha256": "5fe2d677043b469f1d1fd86949cdf30ee471dcc7e89aa78029532cc06556eb54",
+          "bytes": 14144
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-180425.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-180425.xlsx": {
+          "sha256": "1dc4742ef7444e8c327c97353d59ec169da0344a01abfad0d1af7953d488c3da",
+          "bytes": 6894
+        },
+        "all-generated-reports/FIS-CSV 20261212-180425.zip": {
+          "sha256": "05d1ce00bf31c4d602dd172e5c9b277d87292b34e4aa9e1bbe1936a1183baab4",
+          "bytes": 22000
+        },
+        "all-generated-reports/Funding Summary Report 20261212-180425.xlsx": {
+          "sha256": "6aee88fdb3b4ffe05f5d3b1a66bd84f2483b346a60e371149de5a3dcb3c837c0",
+          "bytes": 16784
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-180425.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-180425.xlsx": {
+          "sha256": "7365443cfcfac11578ceb089cb0f3f383edbe5cf2f480854315eef28bca41fc4",
+          "bytes": 21123
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-180425.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-180425.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-180425.xlsx": {
+          "sha256": "cdd5aea7bc09ebb60ca433147ba8240b47f143fb470f6ce762288fee182da9d2",
+          "bytes": 50396
+        },
+        "all-generated-reports/Rule Violation Report 20261212-180425.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-180425.xlsx": {
+          "sha256": "0d2faac9d3b93788ea67a713c590c25dea69ba1aa01c5ca862fa6f2724facd35",
+          "bytes": 12905
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-180425.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "name": "transfer",
+      "artifact_sha256": "9fcdfa240b0b57b07e748e0b4dae94536940b3ffc7568b2dfae5957289aede00",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-02.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-02.XML",
+      "revision_ids": [
+        "2cf13d93-43be-46cc-9b30-792dbe3b4ff5"
+      ],
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/application-transfer",
+      "reports": {
+        "desktop-context.json": {
+          "sha256": "14797ae01dde5442fd718b4b98ed97caef26f8acf2f775d3513726a74d54a789",
+          "bytes": 2559
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "cli-output.txt": {
+          "sha256": "79e16e49ae3302c657a0edfdc3b8cfb6a91bad2c0a08b325c9fde0d7dcc83646",
+          "bytes": 239
+        },
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "50d36fd1358a9f2ce8e38bc6971c5665f9b5dc6379cddabc0ce7918a542e2dd6",
+          "bytes": 12891
+        },
+        "fis-log.csv": {
+          "sha256": "089a7e231daa8f488aa056a2483e18c914cf7b5912f65a296680a88cea3f9b73",
+          "bytes": 173760
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-180552.xlsx": {
+          "sha256": "d8d9e70003e2b3a67c5efa780ea5334eb00587e9aaf017ece17c41904691f7d5",
+          "bytes": 27866
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-180552.xlsx": {
+          "sha256": "c6fdbfbe04711e64fa4b249e6e2a947e9f89bff9cd925018272e635208c74894",
+          "bytes": 112627
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-180552.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-180552.xlsx": {
+          "sha256": "84c7c9b5ec90fa2d4100157ca9f825c1692f1204717b5a519187569d6b542070",
+          "bytes": 20336
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-180552.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-180552.csv": {
+          "sha256": "bc320cebfbc6d8751480b6544abccc62d052026e7aa226507aa307246d594658",
+          "bytes": 12733
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-180552.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-180552.xlsx": {
+          "sha256": "d5e402bd9b67338f66c9536a7b2a9b26914803a8f5b6f1c4ae6ab99095c7ccb6",
+          "bytes": 6893
+        },
+        "all-generated-reports/FIS-CSV 20261212-180552.zip": {
+          "sha256": "bb05c19f0bf1786bd38e1ed518c38691ad6b480d86703607ee36cb320f177775",
+          "bytes": 21797
+        },
+        "all-generated-reports/Funding Summary Report 20261212-180552.xlsx": {
+          "sha256": "879f0cac15713828a358ea045b5646d6cd4e4d3a8d1c6b55bf46f749a9245ef0",
+          "bytes": 16783
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-180552.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-180552.xlsx": {
+          "sha256": "947afc1376735cecabb9978d4960f6b0f5362a5a33fe49fb6817b8c93ecf8d8a",
+          "bytes": 21117
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-180552.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-180552.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-180552.xlsx": {
+          "sha256": "3463cbebc8ba8687fd7a5545e4257f253595dd982e9a20b24787be5414a4a610",
+          "bytes": 50378
+        },
+        "all-generated-reports/Rule Violation Report 20261212-180552.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-180552.xlsx": {
+          "sha256": "50d36fd1358a9f2ce8e38bc6971c5665f9b5dc6379cddabc0ce7918a542e2dd6",
+          "bytes": 12891
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-180552.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    },
+    {
+      "name": "batch",
+      "artifact_sha256": "23cdc75db4e13e9515bff8bfbfc039446eafcdc756e9ea597babc378cec72cf1",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-03.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-03.XML",
+      "revision_ids": [
+        "404c9316-988d-475c-9a62-99cbe056211f",
+        "ea38f6ce-ffc2-42fe-b273-a49f84c2be6b"
+      ],
+      "errors": 0,
+      "warnings": 0,
+      "findings": [],
+      "evidence_dir": "ilr-phase8a-fis-evidence/application-batch",
+      "reports": {
+        "desktop-context.json": {
+          "sha256": "3472feaed31a14e8666e9a78db928ad7e3ea7da8c157eac8af7fe6a0fb9e9c21",
+          "bytes": 2556
+        },
+        "validation-errors.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "cli-output.txt": {
+          "sha256": "79e16e49ae3302c657a0edfdc3b8cfb6a91bad2c0a08b325c9fde0d7dcc83646",
+          "bytes": 239
+        },
+        "rule-violations.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "rule-violation-summary.xlsx": {
+          "sha256": "c498e11b1af45834d2aefe85a88b5217c1f1d1f56945057961ed0e040f7337ba",
+          "bytes": 12904
+        },
+        "fis-log.csv": {
+          "sha256": "7675e83819973f0377889eb82a5c7e630e53f9739f5f7afa7559f87c3285f3e2",
+          "bytes": 231584
+        },
+        "all-generated-reports/16-19 Funded Student Summary Report 20261212-180720.xlsx": {
+          "sha256": "db19421928ec9ccf11c2a18deb0dc58d00dcde8b74d90d73bb787fda4a8cebd6",
+          "bytes": 27873
+        },
+        "all-generated-reports/16-19 Funding Calculation Full Output Report 20261212-180720.xlsx": {
+          "sha256": "73bba777c4969e38538fc763b897073a2b5a313d96ddb7c41bc2e7230fc95cdd",
+          "bytes": 112631
+        },
+        "all-generated-reports/16-19 Summary of Funding by Student Report 20261212-180720.csv": {
+          "sha256": "d22ca5de23349644a00ea61abced70f262a7771f6f7f4ee01eade7640e5720d8",
+          "bytes": 462
+        },
+        "all-generated-reports/Adult Funding Claim Report 20261212-180720.xlsx": {
+          "sha256": "fffec8de6f9f94b08956fca6c632d50aab3060bb2071ea5f977f6ebed10a8134",
+          "bytes": 20347
+        },
+        "all-generated-reports/ALLB Occupancy Report 20261212-180720.csv": {
+          "sha256": "d51b321b8d88d7c9c0fa3017e4d554c30deceeb5b7f8042de2e047b09f69b10c",
+          "bytes": 4605
+        },
+        "all-generated-reports/Apps Indicative Earnings Report 20261212-180720.csv": {
+          "sha256": "458f8f25b7b809bc7a3cb13461415923c4f542d15fd42c07d06f50d8578b2b87",
+          "bytes": 14128
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Occupancy Report 20261212-180720.csv": {
+          "sha256": "2658b7afb5efde6394f152562b633e11c48fb5b6c49c167ec362babea7ad8b43",
+          "bytes": 6586
+        },
+        "all-generated-reports/Devolved Adult Skills Funding Summary Report 20261212-180720.xlsx": {
+          "sha256": "c3532057d3ea447a9c0e0259a0fe96eca44e93c59f9149befbee8bb0464a8790",
+          "bytes": 6895
+        },
+        "all-generated-reports/FIS-CSV 20261212-180720.zip": {
+          "sha256": "683804cd0619d6200947a7b5bc330e0f777f90d7004f22e9069d07541d5c3402",
+          "bytes": 22086
+        },
+        "all-generated-reports/Funding Summary Report 20261212-180720.xlsx": {
+          "sha256": "a0025e7c6035e3dec9147221eef50b1a20b4c8965bc7e56f3a80373f0e73e8cf",
+          "bytes": 16792
+        },
+        "all-generated-reports/High Needs Students Detail Report 20261212-180720.csv": {
+          "sha256": "902873cd304772f6c579508dae7723b6f704a485df4ef5ba06dfac520180f3d3",
+          "bytes": 301
+        },
+        "all-generated-reports/High Needs Students Summary Report 20261212-180720.xlsx": {
+          "sha256": "571b61c3171d7447fc56c3c2c2dae7b21030a3300be0f67153f547470f9db495",
+          "bytes": 21126
+        },
+        "all-generated-reports/Main Occupancy Report 20261212-180720.csv": {
+          "sha256": "871555353f394c450946b65eae046467f7bc0b9180778afb8ee917def2d13cdf",
+          "bytes": 5085
+        },
+        "all-generated-reports/Maths and English Report 20261212-180720.csv": {
+          "sha256": "981166d03ebaa3518d5ed5be8d18f783e2b5d7547c4d381cb627719ae1430b4a",
+          "bytes": 189
+        },
+        "all-generated-reports/OfS HE Quality Control Report 20261212-180720.xlsx": {
+          "sha256": "cb3b894564c02537318c4d3b299ddacecf653ba8e7659ce77d82dc434a8dbb85",
+          "bytes": 50390
+        },
+        "all-generated-reports/Rule Violation Report 20261212-180720.csv": {
+          "sha256": "9e82f523122971309e723205fbf0cb6822d58033aaff6d4cdc167f2e40f50ea7",
+          "bytes": 514
+        },
+        "all-generated-reports/Rule Violation Summary Report 20261212-180720.xlsx": {
+          "sha256": "c498e11b1af45834d2aefe85a88b5217c1f1d1f56945057961ed0e040f7337ba",
+          "bytes": 12904
+        },
+        "all-generated-reports/Summary of Funding Model 35 Funding Report 20261212-180720.csv": {
+          "sha256": "50b773fa0bbc8165dee389c8bb73f5ed622ffc72aee76db42567478187ff3b27",
+          "bytes": 3729
+        }
+      }
+    }
+  ]
+}

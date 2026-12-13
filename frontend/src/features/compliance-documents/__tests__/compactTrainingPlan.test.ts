@@ -28,6 +28,12 @@ const pdfFor = (v: ActivitiesOverview) => {const p=payloadFor('training-plan',tr
   p.data.activitiesOverview=v;return renderManagedDocument(p.template,p.data)!;};
 
 describe('new compact module Training Plan presentation', () => {
+  it('prints persisted meeting times and original coaching month without calculating new dates',()=>{
+    const value=fixture();value.modules[0].activities[1]={...value.modules[0].activities[1],start:'2027-02-20T11:00:00Z',end:'2027-02-20T11:50:00Z',coachingMonth:'2027-01'};
+    value.reviews[0]={...value.reviews[0],start:'2027-04-01T12:00:00Z',end:'2027-04-01T12:50:00Z'};
+    const html=compactTrainingPlanHtml(value);
+    expect(html).toContain('11:00–11:50 UK');expect(html).toContain('Coaching month 2027-01');expect(html).toContain('13:00–13:50 UK');
+  });
   it('renders one table per module, each real Week once, no individual Week or resource sections', () => {
     const v=fixture(), before=structuredClone(v), dom=domFor(v);
     decorateBrandedContent(dom);

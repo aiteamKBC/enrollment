@@ -1,0 +1,167 @@
+{
+  "retrieved_utc": "2026-12-11T14:41:57.067863+00:00",
+  "source": "DfE 2026/27 ILR specification",
+  "pages": [
+    {
+      "path": "LearningDelivery/field/AimType",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/AimType",
+      "archive_entry": "01-LearningDelivery_field_AimType.html",
+      "sha256": "03a795636cf5cee06c41ff30ccce1ebbc5207583d92b64314a906e1dc497b29c",
+      "bytes": 22438
+    },
+    {
+      "path": "LearningDelivery/field/FundModel",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/FundModel",
+      "archive_entry": "02-LearningDelivery_field_FundModel.html",
+      "sha256": "a80690e49ba337e6166c84e1fb979a1859105ca2151d93cf1091dc8556ccd1c5",
+      "bytes": 25820
+    },
+    {
+      "path": "LearningDelivery/field/ProgType",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/ProgType",
+      "archive_entry": "03-LearningDelivery_field_ProgType.html",
+      "sha256": "657c6e377dbb48e2d6a1af8dfc5d7b1e96c7d79d253d0a4cc46e662f027dc61a",
+      "bytes": 22231
+    },
+    {
+      "path": "LearningDelivery/field/CompStatus",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/CompStatus",
+      "archive_entry": "04-LearningDelivery_field_CompStatus.html",
+      "sha256": "1054fb4dd0c34d1a1bf21ebc50fbb1788f50c7b56e34a0c4aa456272ab494139",
+      "bytes": 21562
+    },
+    {
+      "path": "LearningDelivery/field/Outcome",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/Outcome",
+      "archive_entry": "05-LearningDelivery_field_Outcome.html",
+      "sha256": "dcfc15dcda75097ddfa8b225d0fff75d80dee33fe3d53613d019b2a3e8d3aca2",
+      "bytes": 21630
+    },
+    {
+      "path": "LearningDelivery/field/OutGrade",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/OutGrade",
+      "archive_entry": "06-LearningDelivery_field_OutGrade.html",
+      "sha256": "114e10c265c173cfaf689e633c88d710038648243ef5747ffbb5ac477266fc58",
+      "bytes": 331942
+    },
+    {
+      "path": "LearningDelivery/field/WithdrawReason",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/WithdrawReason",
+      "archive_entry": "07-LearningDelivery_field_WithdrawReason.html",
+      "sha256": "2bebe1d01320e4809bed962e5cd2cd9a1f8fc220395b9550feafb1e1fd2638ce",
+      "bytes": 25998
+    },
+    {
+      "path": "LearningDelivery/field/LearnPlanEndDate",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/LearnPlanEndDate",
+      "archive_entry": "08-LearningDelivery_field_LearnPlanEndDate.html",
+      "sha256": "d0e9dfb163c97b920c7d085ffff2af8638507b878b4264db1c131408a2cd7925",
+      "bytes": 20033
+    },
+    {
+      "path": "LearningDelivery/field/LearnActEndDate",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/LearnActEndDate",
+      "archive_entry": "09-LearningDelivery_field_LearnActEndDate.html",
+      "sha256": "363bf84dcedd8bb4e4445c541f228cdf95baf5667ed02f22402b0fb7a5fab717",
+      "bytes": 19650
+    },
+    {
+      "path": "LearningDelivery/field/AchDate",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/AchDate",
+      "archive_entry": "10-LearningDelivery_field_AchDate.html",
+      "sha256": "80cca07d4809999bc9192f4d62f43bf2ca1bb7a16567103dc48b2c4bf37f2872",
+      "bytes": 20510
+    },
+    {
+      "path": "LearningDelivery/field/AimSeqNumber",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/AimSeqNumber",
+      "archive_entry": "11-LearningDelivery_field_AimSeqNumber.html",
+      "sha256": "2e3f26f5ff68a603f9c8e6b4913883d680825947ffb608d394aa98edc804acb2",
+      "bytes": 18671
+    },
+    {
+      "path": "LearningDelivery/field/SWSupAimId",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDelivery/field/SWSupAimId",
+      "archive_entry": "12-LearningDelivery_field_SWSupAimId.html",
+      "sha256": "3449c4e880990adb3388b9f7fd914a7a9986fa0e1f56a389874cb041a3af5a59",
+      "bytes": 19477
+    },
+    {
+      "path": "LearningDeliveryFAM/field/LearnDelFAMType",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType",
+      "archive_entry": "13-LearningDeliveryFAM_field_LearnDelFAMType.html",
+      "sha256": "d23e55778cb2a9e9653a710a339cd309c74c508e62bc7b5c455255ed0dff9262",
+      "bytes": 28809
+    },
+    {
+      "path": "LearningDeliveryFAM/field/LearnDelFAMType/attribute/SOF",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/SOF",
+      "archive_entry": "14-LearningDeliveryFAM_field_LearnDelFAMType_attribute_SOF.html",
+      "sha256": "84749bf9c93df91045c4d017e90c18be407385f2be4de3b83957b67e0b9cb866",
+      "bytes": 35295
+    },
+    {
+      "path": "LearningDeliveryFAM/field/LearnDelFAMType/attribute/RES",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/RES",
+      "archive_entry": "15-LearningDeliveryFAM_field_LearnDelFAMType_attribute_RES.html",
+      "sha256": "3ec584ee7be6824839b8bbbb905cb8b4d488ef12a25646fc7e2c3cf95a6b0f0d",
+      "bytes": 19546
+    },
+    {
+      "path": "LearningDeliveryFAM/field/LearnDelFAMType/attribute/EEF",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/EEF",
+      "archive_entry": "16-LearningDeliveryFAM_field_LearnDelFAMType_attribute_EEF.html",
+      "sha256": "26583d3a41b008bc5d5b1f4da291837955318b5f0d0d34218164c0a3e57bcb1a",
+      "bytes": 20262
+    },
+    {
+      "path": "LearningDeliveryFAM/field/LearnDelFAMType/attribute/ACT",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/ACT",
+      "archive_entry": "17-LearningDeliveryFAM_field_LearnDelFAMType_attribute_ACT.html",
+      "sha256": "2fb463e93a59fb6de58ee11c1db3961cde0239b7e03ab44e6b9c1a362d7cce33",
+      "bytes": 21228
+    },
+    {
+      "path": "HRSRecord/field/HRSType",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/HRSRecord/field/HRSType",
+      "archive_entry": "18-HRSRecord_field_HRSType.html",
+      "sha256": "0290bb07aa7ff6361020a9edff92d79be606d31555741ccfc81210b1a2fcbda6",
+      "bytes": 23823
+    },
+    {
+      "path": "HRSRecord/field/HRSCode",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/HRSRecord/field/HRSCode",
+      "archive_entry": "19-HRSRecord_field_HRSCode.html",
+      "sha256": "7ae56480aa29682c59244b6e19fa2f5c8ef57b81c98cd10233cd2edb65d9b214",
+      "bytes": 22742
+    },
+    {
+      "path": "AppFinRecord/field/AFinType",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/AppFinRecord/field/AFinType",
+      "archive_entry": "20-AppFinRecord_field_AFinType.html",
+      "sha256": "baca8937f1bebdaf5d99a9b28525c7d680be9918543052d2df3ffaed702fc1cb",
+      "bytes": 22458
+    },
+    {
+      "path": "AppFinRecord/field/AFinType/attribute/TNP",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/AppFinRecord/field/AFinType/attribute/TNP",
+      "archive_entry": "21-AppFinRecord_field_AFinType_attribute_TNP.html",
+      "sha256": "2edf022a8b395115b8b0d78fed4035dd4290885358eafa9ffc29ffcf3a136e65",
+      "bytes": 22278
+    },
+    {
+      "path": "AppFinRecord/field/AFinType/attribute/PMR",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/AppFinRecord/field/AFinType/attribute/PMR",
+      "archive_entry": "22-AppFinRecord_field_AFinType_attribute_PMR.html",
+      "sha256": "b40885fec2cdabfb8c5714b0501a21a5aec9dc39ff3e1cccee4a06aca7d4f9c1",
+      "bytes": 20271
+    },
+    {
+      "path": "AppFinRecord/field/AFinType/attribute/RIP",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/AppFinRecord/field/AFinType/attribute/RIP",
+      "archive_entry": "23-AppFinRecord_field_AFinType_attribute_RIP.html",
+      "sha256": "72d35d8a18d7ec9ba22d4c4880c7e356b58b32a518160c86d5fba7eb6eeaddde",
+      "bytes": 18355
+    }
+  ]
+}

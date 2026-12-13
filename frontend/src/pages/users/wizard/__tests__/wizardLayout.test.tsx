@@ -154,7 +154,7 @@ describe('validation against a layout', () => {
     expect(missingForLayoutStep(step(layout), badEmail, layout)[0]).toMatch(/^Email — /);
   });
 
-  it('keeps pronouns optional for learners even on a published layout that requires them', () => {
+  it('keeps pronouns optional even when an older published version requires them', () => {
     const published = defaultLayout();
     const ilr = published.steps.find(step => step.slug === 'ilr-details')!;
     ilr.items = ilr.items.map(item => item.key === 'ild.pronouns' ? { ...item, required: true } : item);

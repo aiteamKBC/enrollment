@@ -1,0 +1,34 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {getMeetingAvailability} from './api';
+import type {CalendarData,MeetingAvailability} from './types';
+
+/** One learner interaction only. No timer, polling or persistent storage. */
+export function useMeetingAvailability(kind:string,id:string,data?:CalendarData,disabled=false){
+ const [value,setValue]=useState<MeetingAvailability>();const [error,setError]=useState('');const [loading,setLoading]=useState(false);
+ const current=useRef(value);const pending=useRef<Promise<MeetingAvailability>|undefined>(undefined);const sequence=useRef(0);
+ const context=data?.contextKey;const enabled=data?.status==='ready'&&data.availabilityMode==='on_demand'&&!disabled;
+ const refresh=useCallback(async(retry=false)=>{
+  if(!enabled)return undefined;
+  if(pending.current)return pending.current;
+  const cached=current.current;
+  if(!retry&&cached?.contextKey===context&&Date.parse(cached.expiresAt)>Date.now())return cached;
+  const generation=sequence.current;setLoading(true);setError('');
+  const operation=getMeetingAvailability(kind,id,context!,retry).then(result=>{
+   if(generation!==sequence.current)throw new Error('The meeting schedule changed. Refresh availability.');
+   if(result.contextKey!==context)throw new Error('The staff assignments or schedule changed. Reload the schedule.');
+   current.current=result;setValue(result);return result;
+  }).catch(reason=>{if(generation===sequence.current){setError(reason instanceof Error?reason.message:'Could not check staff availability.');current.current=undefined;setValue(undefined);}throw reason;})
+   .finally(()=>{if(generation===sequence.current){pending.current=undefined;setLoading(false);}});
+  pending.current=operation;return operation;
+ },[enabled,context,kind,id]);
+ useEffect(()=>{
+  ++sequence.current;current.current=undefined;pending.current=undefined;setValue(undefined);setError('');setLoading(false);
+  if(enabled)void refresh().catch(()=>{});
+  return()=>{++sequence.current;pending.current=undefined;};
+ },[refresh,enabled]);
+ const interact=useCallback(()=>{if(enabled)void refresh().catch(()=>{});},[enabled,refresh]);
+ const ready=!!value&&value.contextKey===context;
+ return {enabled,value:ready?value:undefined,loading,error,refresh,interact,
+  data:enabled&&data?{...data,recurringOptions:ready?value.recurringOptions:{coaching:[],progress:[]},availabilityCheckedAt:ready?value.checkedAt:undefined}:data,
+  controls:enabled?{loading,error,ready,issues:value?.issues??[],retry:()=>{void refresh(true).catch(()=>{});},interact}:undefined};
+}

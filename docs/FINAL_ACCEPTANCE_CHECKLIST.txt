@@ -1,0 +1,552 @@
+DEVELOPMENT ACTIVATION COMPLETE ? 12 December 2026
+=================================================
+The Neon branch named production is the authorized DEVELOPMENT/TESTING database,
+not the final deployed production service. 0008_manager_progress_review was applied
+at 11:31:24 GMT on frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb only.
+Fresh verified snapshot snap-blue-mouse-aqqcl2ql and full local recovery backup
+preceded the exact migration. All 148 regular-table identities/permissions and
+147 protected record fingerprints were preserved. Only expected column/NOT NULL
+constraint and migration-history row were added. Counts remain 13 MCM / 6 PR /
+0 reservations. No migration source change or unrelated schema/search_path change.
+
+Six gates are TRUE in ignored local backend/.env and explicitly controllable via
+environment; shared source/.env.example default OFF. Current compatible local API
+is healthy on 127.0.0.1:8000. Worker NOT started; no extra Outlook events/invitations,
+no real staff assignments, no LMS writes, deployment, commit, push or merge.
+Original 18 steps and accepted three-participant workflow remain complete.
+
+Final validation: 220 isolated backend tests PASSED (349.039s); 63 frontend tests
+in 9 files PASSED; TypeScript PASSED; production build PASSED (10.43s); no migration
+changes detected for personal_calendar/programme_suitability/delivery sessions.
+Legacy JSON-only duration/recurrence fixtures were corrected to select their
+intended storage mode; actual learner/FK validation and academic logic unchanged.
+
+Use docs/DEVELOPMENT_MANUAL_TESTING.md for exact API/worker start/stop commands.
+Worker expiry and full Outlook lifecycle can be scoped to one reservation UUID;
+its database conflict checks remain global to relevant responsible resources.
+Authorize live Outlook writes separately before running that worker. No timer,
+paid infrastructure, polling service or unrestricted learner processing started.
+
+Merge preparation: source configuration stays default-off, .env/private backups
+ignored, configured-secret scan clean, acceptance fixture sanitized. No GitHub
+Actions workflows; webhook visibility unavailable, so check external auto-deploy
+integrations before manual push/merge. Dependency backup files already on main
+were preserved; no unrelated cleanup. The current working tree is not committed.
+Future deployment/runtime scheduler/SLA/monitoring remain separate approval items.
+Earlier readiness entries below are historical where superseded by this block.
+
+READ-ONLY READINESS CHECKS FINISHED ? DEPLOYMENT/SCHEDULER DEFERRED
+=================================================================
+User explicitly deferred deployment and production scheduler configuration until
+separate authorization. No host access or configuration is required in this turn.
+Production target/schema/migrations/constraints and staff-storage FKs are verified.
+Catalogue assignments currently: local Coach 0/88 groups; local Tutor 0/73 deliveries
+(all-catalogue totals; only programme-applicable assignments are required). Eleven
+existing MCM occurrences remain needs_rescheduling and were not modified.
+0008 is compatible with the observed predecessor schema, but old/new writers need
+coordinated maintenance. Six source flags remain literal False. Deployment host,
+actual runtime flags, approved cadence/SLA, fresh recovery/rehearsal and operations
+ownership remain pending. No production changes or live Graph/LMS checks performed.
+See PRODUCTION_ACTIVATION_PREFLIGHT.txt for the exact deferred activation sequence.
+
+PRODUCTION READ-ONLY PREFLIGHT COMPLETE ? 12 December 2026
+========================================================
+Neon target and pre-0008 schema verified; migration 0008 remains unapplied.
+All implementation and tested three-participant acceptance results remain PASSED.
+Production activation still awaits host/SLA/ownership inputs and separate approval.
+Current source flags are six literal False values, not environment-read toggles.
+No actual production app host or installed scheduler is established from this repo.
+Recommend existing-host one-minute bounded worker processing, subject to host/SLA
+approval; five minutes only if the extra pending latency is accepted. No new queue.
+See PRODUCTION_ACTIVATION_PREFLIGHT.txt for source/live/isolated evidence boundaries,
+exact deployment sequence, recovery requirements and unmeasured downtime limits.
+No Graph/LMS requests, migration, production write, deployment, activation or commit.
+
+TESTED THREE-PARTICIPANT LIVE WORKFLOW: PASSED ? 12 December 2026
+================================================================
+All seven manual checks confirmed by the user: Mohamed verified both calendar
+meetings, Organizer identity and Teams links; Gamal received both invitations
+with Teams links; Ahmed received PR with its link and no MCM invitation.
+Combined with actual Graph states and independent PostgreSQL URL readback, the
+tested synthetic complete-schedule live workflow is PASSED. This is not approval
+for production activation, human Teams attendance, all production staff calendars,
+all failure scenarios or actual elapsed 48-hour/scheduler acceptance.
+AUTHORIZED CLEANUP COMPLETE: both retained exact owned events verified with fresh
+GET/ETag, DELETE returned 204 each, then exact-ID GET returned 404 ErrorItemNotFound
+each at 10:34 GMT. No additional event creation; cumulative budget remains 11/11.
+Historical operations/events and evidence preserved. The original two uncertain
+attempts remain unresolved; global historical cleanup is NOT certified.
+Evidence: private/controlled-live-approved-20261211/manual-cleanup-20261212T103436.json
+and manual-human-acceptance-and-cleanup-20261212.json in the same directory.
+Production migration/deployment/flags/scheduler remain UNAPPROVED and unchanged.
+See docs/PRODUCTION_ACTIVATION_CHECKLIST.txt for remaining activation gates.
+Prior run-status entries below are historical; this block is the current result.
+
+LIVE GRAPH ACCEPTANCE PASSED ? MANUAL CHECKPOINT, 12 December 2026 10:20 GMT
+=========================================================================
+Both approved MCM/PR meetings remain in Outlook for human inspection. Same event
+IDs finalised, Teams enabled, both URLs independently verified in PostgreSQL,
+exact Organizer/attendees verified and both operations attendees_synced. Original
+48-hour deadline preserved. Graph HTTP errors: zero. Two new creation attempts;
+cumulative 11/11. ZERO cleanup/deletions for this successful run.
+MCM: 29 Dec 2026, UK 11:30-12:20 / Egypt 13:30-14:20; learner only.
+PR: 14 Dec 2026, UK 09:00-09:50 / Egypt 11:00-11:50; learner + Manager.
+Mohamed is Organizer of both, never an attendee. Receipt remains UNVERIFIED until
+Gamal/Ahmed confirm; Mohamed's manual calendar inspection is also pending.
+See docs/MANUAL_ACCEPTANCE_CHECKPOINT.txt for exact identities, evidence and the
+prepared cleanup command. DO NOT delete these meetings before user confirmation.
+The pre-invitation versions matched in this run; do not claim reproduction of the
+old version-change timing. Corrected version-adoption logic has offline coverage.
+Historical ledger and both original unresolved attempts preserved. Production
+activation/operational gates remain pending. Prior entries below are historical
+supporting evidence and do not override this current manual checkpoint.
+
+Offline ETag correction ? 12 December 2026
+=========================================
+Production teams_invite_conflicts now revalidates newer versions against the
+signed event, Organizer, exact interval, unchanged Teams URL, attendee state and
+external conflicts before adopting their ETag; If-Match remains mandatory.
+Already applied invitations reconcile instead of resending. Unexpected changes
+still fail closed. 15 focused regressions and the guarded isolated workflow passed.
+Exact expected live tokens were recovered from the retained database; returned
+literal tokens/full response bodies were not retained. Their change source remains
+unknown; no claim of exact historical-response replay or proven Teams-side cause.
+Own-response fixtures are now retained before cleanup for future authorized tests.
+See docs/ETAG_INVITATION_VALIDATION.txt for evidence, limits and code references.
+ZERO live Graph requests this investigation. Ledger remains 9/9; original uncertain
+attempts preserved. Final three-participant live/manual acceptance remains pending.
+
+Latest controlled full-schedule attempt: 12 December 2026, 10:07 GMT
+=================================================================
+STOPPED before native invitation requests. Cumulative creation attempts 9/9.
+Two new 50-minute Busy holds, ordinary Manager approval, one-signature temporary
+state, two trusted signatures and internal confirmation PASSED without extending
+the original deadline. Both SAME Outlook events were finalised and Teams enabled.
+Independent learner-scoped PostgreSQL ORM readback verified both actual Teams URLs
+were stored and matched their operation URLs (hashes retained in the report).
+Both operations then failed at teams_invite_conflicts: event_identity_review,
+HTTP 200, exactly one matching event, complete coverage, etagMatches=false.
+This is an observed version mismatch; the underlying reason for the ETag changes
+has not been established. No Graph HTTP error was returned. No safety check was
+weakened and no retry or replacement was attempted. Native invitation requests in
+this run: ZERO. Recipient delivery and manual acceptance remain UNVERIFIED.
+As required on failure, both exact owned test events were deleted (204) followed
+by exact-ID 404 absence verification. No successful events remain for manual review.
+Database dump and sanitized operation snapshots were retained before teardown:
+private/controlled-live-approved-20261211/integrated-fresh-20261212T100729.json
+private/controlled-live-approved-20261211/manual-evidence-occurrence_suite_f551c57595384db19819e2742e3093f0.dump
+private/controlled-live-approved-20261211/http-diagnostics-9ccca2d7-2008-41f3-9bde-ad3d7c3b1443.jsonl
+Historical operations and invitation accounting are unchanged. The two original
+uncertain attempts remain unresolved, with no cleanup certification. Production
+flags remain disabled; no production database/LMS access or activation occurred.
+Harness-only preparation: explicit 7+2=9 authorization and one new event per kind;
+separate per-approved-run invitation accounting preserving the historical ledger;
+normal Manager confirmation without rescheduling; dump before isolated teardown;
+successful-run retention and exact-ID cleanup tooling for later human confirmation.
+Verification: 3 new authorization tests, 45 guard regressions, and the complete
+mocked-Graph/isolated-PostgreSQL two-event workflow passed before live execution.
+These are supporting evidence, not a claim that complete live acceptance passed.
+
+FINAL INTEGRATED ACCEPTANCE — EXECUTION CHECKLIST
+12 December 2026 (Europe/London)
+
+Overall: NOT READY FOR PRODUCTION ACTIVATION.
+Recipient-confirmed evidence (12 December): MCM Teams meeting creation, delivery
+of its actual Outlook invitation with a Teams join link, and the later cancellation
+notification are VERIFIED by the learner. Human Teams attendance is not claimed.
+Offline attention_required investigation: the exact historical PR trigger cannot
+be reconstructed. The failed isolated DB was dropped; per-operation validation
+reasons and historical Teams URL column readback were not retained. No Graph HTTP
+error or guard exception explains that stage. PR invitation processing remains
+unverified; recipient delivery does not prove database URL persistence.
+Confirmed diagnostic retention defects are corrected locally: durable sanitized
+stage/status/Graph code/request ID/retryability and precise validation context,
+outer request-ID fallback, and independent ORM Teams URL snapshots before teardown.
+Focused PostgreSQL tests verify URL persistence through PR failure and recovery
+without duplicate events/invitations. 13 selected regressions passed; final five
+diagnostic cases and one metadata edge case passed. These do not claim to reproduce
+the unknown live trigger. ZERO live Graph requests; ledger unchanged at 7/7, with
+both original uncertain attempts preserved. No further live acceptance authorized.
+Latest completion attempt (12 December, 08:55 UTC): response-identity blocker FIXED
+in the test guard. Production already used the correct 201-ID then filtered-GET
+contract. Three new events were created; MCM/PR holds and Manager PR replacement
+passed, with unaffected MCM and original deadline preserved. One signature remained
+temporary; both trusted signatures confirmed internally. Later calendar integration
+reported attention_required, so the run stopped. The ledger records an MCM attendee
+update attempt (learner only); no PR attendee update was attempted. Delivery is
+unverified, and full finalisation/Teams URL persistence acceptance is not certified.
+ALL THREE new events were deleted with exact-ID absence verified. Cumulative
+attempts: 7/7; no budget remains. Original two uncertain attempts remain unchanged
+and UNCERTIFIED. This partial run is not a production activation or full live PASS.
+See completion-acceptance-final-20261212.json and the latest report entry below.
+Fresh authorized live run (12 December, 08:37-08:39 UTC): INCOMPLETE; STOPPED on
+test-guard identity response validation. Corrected application serializer reached
+Graph successfully: TWO temporary Busy events returned 201 Created. Full identity
+was subsequently verified during cleanup and BOTH new events were deleted and
+verified absent by exact GET/ErrorItemNotFound. New-run cleanup is VERIFIED.
+Manager PR replacement, two-signature final Outlook booking, Teams URLs and native
+invitations were NOT reached. Zero invitation-bearing meetings. Cumulative attempts
+are 4/5 (2 new of 3 authorized); one unused attempt does not authorize a restart.
+Fresh UUID 91a1298e-83c3-44d7-9cfd-3a88890faf68 is recorded inside the original
+ledger, with both older uncertain operations unchanged. Their residual risk was
+explicitly accepted for this run only; their cleanup remains UNCERTIFIED.
+Discovery reads omitted extended-property markers until an explicit property-ID
+filter was used in $expand. That read-only cleanup correction kept all identity,
+owner, attendee, interval and ETag checks; acceptance was not resumed after error.
+See CONTROLLED_GRAPH_ACCEPTANCE.txt and fresh-acceptance-final-20261212.json.
+Latest conditional retry reconciliation (11 December, 23:03 UTC): STOPPED BEFORE
+NEW WRITES. One guarded read-only batch completed all four subrequests: exact
+run/operation discovery returned zero matches, but complete original-day coverage
+contained one overlapping event for the MCM interval and two for the PR interval.
+Those events are NOT identified as test events; no private titles/attendees were
+read and no unknown event was modified/deleted. The stronger absence check could
+not certify resolution. Original run, both uncertain attempts and invitation
+budget remain preserved; cleanup_verified=false. Zero additional attempts used
+from the conditionally approved three (maximum five cumulative). No live retry
+or invitations were executed. Sanitized HTTP status/request IDs were captured.
+The original ledger was archived before adding the new read observations.
+Only targeted guard/diagnostic checks were rerun: 51 passed; the completed
+105 application regressions and isolated workflow were not repeated.
+Application batch Content-Type defect corrected locally at the shared production
+serializer, covering all 17 transport stages. 105 scoped regression tests and
+the separate guarded isolated workflow PASSed. The prior failure is confirmed
+as outer HTTP 400 telemetry, not two individual Graph subrequest rejections;
+its original raw error body was not retained. Original ledger/evidence, uncertain
+attempts, charged budget and cleanup_verified=false are unchanged. No new live
+Graph request occurred during this correction. Separate retry authorization and
+resolution of the guarded uncertainty/budget prerequisites remain required.
+This local fix supersedes the earlier "production builder unchanged" defect
+status below; it does not pass the outstanding live or production activation gates.
+Latest controlled attempt (11 December): administrator scope/recipient evidence
+accepted for this limited test; access is potentially organization-wide, with no
+Exchange-side mailbox isolation claimed. Real HTTP transport was guarded and
+tested offline before dispatch. Availability/working hours succeeded. Creation
+batch failed with outer HTTP 400; zero event IDs/Teams URLs/invitations verified.
+Exact run/operation reconciliation returned zero matches for both attempted
+creations. The ledger retains two uncertain attempts and its spent budget;
+cleanup_verified is false, and no automatic retry or budget reset was performed.
+Missing JSON Content-Type on body-bearing batch subrequests was identified;
+test-only builder/guard corrected OFFLINE, 48 guard/transport tests passed.
+The corrected full isolated workflow also passes with simulated HTTP. No further
+live write was attempted. Real integrated acceptance remains FAILED/INCOMPLETE.
+See the final attempt entry in CONTROLLED_GRAPH_ACCEPTANCE.txt.
+Controlled live preflight update: organizer authentication/calendar access and
+Teams capability passed read-only on 11 December. Overall acceptance stopped
+BEFORE WRITES because effective tenant mailbox scope and independent recipient
+identity checks were not established within the permitted read scope. Three
+Graph reads, one OAuth request, zero SQL/event writes/invitations. No prior live
+write acceptance gate is passed by this result; see CONTROLLED_GRAPH_ACCEPTANCE.txt.
+Follow-up local audit: no tenant RBAC/AAP evidence is stored in local configuration.
+The preflight tool retains its organizer-scoped read path. A separate acceptance-only
+write/batch guard is now implemented and verified by 42 offline tests, including
+durable budgets, exact event identity, attendee restrictions and safe cleanup.
+This is offline guard evidence, not real Outlook acceptance or Exchange scope proof.
+Administrator scope/recipient verification was subsequently supplied by the user;
+the limited live attempt above supersedes that earlier pending-evidence status.
+Further writes are stopped on the failed run and retained uncertainty/budget.
+No authentication/calendar checks were repeated.
+Local release checks are separate from unexecuted real-calendar/portal/production
+acceptance. Phase 19 itself authorises none of those live actions.
+
+Continuity / frozen behaviour
+=============================
+Branch MCM-PR-and-TP-Calendar, HEAD 9908d82e; integrated main d11a767b.
+Preserved the three uncommitted Phase 18 fixture/test changes, its report and
+schema-verification tool. No Git operation changed branch/history/remotes.
+Source requirements/evidence: Phase 16 report, Temporary Hold Lifecycle report,
+Phase 17 readiness report and Phase 18 acceptance checklist. Their unresolved
+requirements remain applicable; this checklist does not replace their runbooks.
+
+Manager approval and verified PR replacements remain temporarily_reserved under
+the original 48-hour deadline. Only both trusted signatures on the applicable
+current Training Plan trigger confirmed_internally through the existing workflow.
+The supporting readiness reviews introduced no Provider-signature condition,
+Outlook conversion, invitation, email, Teams meeting, signature transfer,
+affected-MCM change or deadline reset. The subsequent original-roadmap Step 17
+adds gated final Outlook promotion in isolation; see OUTLOOK_FINAL_BOOKINGS_STEP_17.txt.
+It does not complete any outstanding real-calendar or production acceptance gate.
+
+Original roadmap checkpoint
+===========================
+Steps 1–15 retain their previously documented implementation/verification scope.
+Step 16 Manager PR confirmation/rescheduling remains implemented in isolation.
+Step 17 final booking implementation uses the existing two-signature authority,
+durable hold ledger and worker, with its new production flag explicitly False.
+Step 18 Teams/native Outlook attendee synchronisation is now implemented in
+isolation; its new production flag is explicitly False. The original roadmap's
+18 development steps retain their documented verification scopes. Additional
+readiness reviews are supporting evidence, not replacement roadmap stages. All external,
+migration, deployment, scheduler, monitoring and activation gates below remain.
+Step 17 local evidence: 107 affected backend tests passed; the final targeted
+29-test run includes all 19 current Step 17 tests plus the existing ten Manager
+Temporary Hold Lifecycle scenarios (overlapping runs, not additive totals).
+14 frontend tests, TypeScript and production build passed. No live acceptance
+is inferred. Step 18 corrected the earlier isolated integrated fixture setup
+failures without changing production academic/router logic or weakening gates.
+The routed local API academic/Manager/document/signature/Teams workflow passed
+with mocked Graph. This does not establish full browser/real-calendar acceptance.
+Step 18 evidence: 138 affected backend tests passed, then all 19 current Step 18
+tests passed after final scoped locking/additional scenarios (overlapping runs).
+45 frontend tests, TypeScript and production build passed. Storage/read contract,
+actual SQL/Graph counts and limitations: TEAMS_INVITATIONS_STEP_18.txt.
+
+Status key
+==========
+PASS = completed in the stated evidence scope only.
+FAIL = demonstrated requirement failure.
+BLOCKED — APPROVAL OR INPUT REQUIRED = exact approval/input prevents that action.
+NOT YET EXECUTED = not performed; no success is inferred from mocked tests.
+
+Consolidated completion map
+==========================
+01 PASS — Latest integrated source/main and prior work preserved.
+   Evidence: Phase 18 preflight graph/diff, current HEAD/status/hash checks.
+   No new main integration since Phase 18; no pull/fetch/rebase/reset. The small
+   Manager queue performance correction below was regression-tested explicitly.
+
+02 PASS (isolated) — K1 optional Create reason, unchanged mandatory Edit reason.
+   Evidence: Phase 18 14-test reason run; final 19-test frontend run. Test-only fix.
+
+03 PASS (saved schema + isolated PostgreSQL) — K2 main Organisation mapping.
+   Evidence: phase18-organisation-schema.json, actual router, four source paths,
+   no Logo_url selection, no new production column. Current deployed schema is
+   NOT independently verified and remains part of row 20.
+
+04 PASS (isolated) — K3 twelve formerly blocked first-issue tests.
+   Evidence: phase18-first-issue.log and 108-test document/official-plan run.
+   No removed assertions or bypassed approval/issuance/signature gate.
+
+05 PASS (isolated, reused) — Four programmes, staff ownership, 50 minutes, UK/DST,
+   academic/RPL constraints, temporary-hold separation, original deadline,
+   signatures/history, safe replacement/expiry/rebooking.
+   Evidence: original 10 scenarios/97 tests plus the NEW 99-test regression run
+   after the queue correction, including two projection/authority regressions.
+   The original lifecycle cases all pass again; counts overlap, not 196 tests.
+   Broader unchanged Graph/ownership and Phase 18 document evidence is reused.
+
+06 PASS — Final TypeScript and production artifact compilation on current source.
+   Evidence: private/phase19-typecheck.log; private/phase19-build.log.
+   TypeScript passed; frontend production build passed in 19.27 seconds.
+   Compilation is not production deployment or end-to-end acceptance.
+
+07 PASS (tested application/accounts) ? Admin permission evidence and recipient
+   identities accepted for the controlled test. Calendars.ReadWrite application
+   consent verified; effective access treated as potentially organization-wide.
+   No Exchange-side mailbox isolation is claimed. Production policy/permission
+   acceptance and real staff mailbox eligibility remain separate activation gates.
+
+08 PASS (controlled scope) ? Actual full-schedule MCM/PR temporary Busy holds,
+   same-ID finalisation, Teams and native invitation synchronization, independent
+   PostgreSQL URL readback and all seven human checks. Exactly two new events in
+   the successful 10:20 GMT run; original deadline and all approved rules preserved.
+   Not certification of every calendar, programme, window or failure scenario.
+
+09 PARTIAL PASS ? Actual Manager approval in the successful run and previously
+   verified single-PR replacement with unchanged MCM/deadline. Original isolated
+   recurring-review/lifecycle tests remain valid. Broader multi-PR recurring live
+   replacement coverage is not claimed and remains unexecuted.
+
+10 PARTIAL PASS ? Exact-ID/owner/marker/ETag cleanup verified for both successful
+   test events after manual approval: DELETE 204 then GET 404 each. Failure-path
+   live cleanup also previously verified. Deliberate lost-response/process crash,
+   throttling and compensation fault cases retain isolated evidence only; scoped
+   actual-host/live recovery acceptance remains unexecuted where required.
+
+11 NOT YET EXECUTED (same approval) — External Outlook writer conflict/race.
+   Internal database locking is not atomic exclusion of external Outlook edits.
+   Required evidence: deliberately scoped TEST-event interference, observed
+   behaviour and approved operational handling of any externally created overlap.
+   Do not claim absolute calendar exclusion or silently accept an unsafe result.
+
+12 PASS (source/mocked safety), live acceptance NOT YET EXECUTED — Pagination.
+   Existing calendarView rejects @odata.nextLink/incomplete pages; no silent page
+   truncation and no full-pagination claim. Required live evidence: crowded test
+   day safely unavailable; operator retry/support procedure accepted. A real-world
+   blocker would justify a small separately tested fix; no such live observation
+   has been authorised or made yet.
+
+13 PARTIAL PASS ? Actual application routing + isolated synthetic academic,
+   schedule, Manager, Training Plan/signature and live Graph workflow PASSED;
+   Organizer and both recipients completed human Outlook acceptance. Desktop/
+   mobile portal-wide notifications, issue/reissue and rebooking remain covered
+   by existing isolated/component evidence; no complete live browser-portal or
+   actual hosting/deployment acceptance is claimed.
+
+14 NOT YET EXECUTED — Actual 48-hour elapsed-deadline scenario and rebooking.
+   Start only after scoped test approval; record T0 and original T0+48h, exercise
+   actual elapsed time, eventual safe cleanup and rebooking. Isolated fake-clock
+   boundary tests already pass but cannot substitute for this elapsed scenario.
+
+15 PASS for successful retained run / HISTORICAL UNCERTAINTY OPEN ? Both
+   positively identified final test commitments decommissioned under explicit
+   owner approval after human verification, with exact-ID absence confirmed.
+   All nine acknowledged events across runs are now recorded deleted. Original
+   two uncertain outer-400 attempts remain preserved/unresolved, not certified
+   absent. No unidentified calendar event was modified or deleted.
+
+16 PASS (isolated evidence) — Worker bounded claims, leases/concurrency, idempotency,
+   stale-lease/unknown-create recovery, retry/backoff, database disconnect,
+   compensation, retired cleanup and confirmed-commitment protection.
+   Evidence: Phase 17 hold/connection-loss regressions and the new 99-test run.
+   Zero-work Graph behaviour additionally
+   measured in the Phase 19 capacity harness. No production scheduler or production worker was started. Scoped synchronous
+   live worker acceptance is now verified under row 13; broader host recovery
+   remains pending.
+
+17 NOT YET EXECUTED — Production-size/SLA acceptance.
+   New synthetic capacity measurements: private/phase19-capacity.json/.log and
+   tools/measure_phase19_capacity.py. Method/results/limits below.
+   Need actual Manager cohort sizes, operating volumes and acceptable UI latency;
+   synthetic measurements alone do not establish host/Neon/Graph capacity or cost.
+
+18 BLOCKED — APPROVAL OR INPUT REQUIRED — Existing-host scheduler validation and
+   cadence. Need actual hosting platform/service account/paths/capacity, accepted
+   initial-hold and Manager pending latency, cleanup SLA and named owner. Existing
+   proposal is not installed infrastructure. No scheduler/service was started.
+
+19 BLOCKED — APPROVAL OR INPUT REQUIRED — Monitoring/recovery ownership.
+   Need named technical/on-call and cleanup owners, alerts/escalation and reviewed
+   targeted intervention. Existing state-count diagnostics are not an implemented
+   alerting dashboard or arbitrary replay authorisation. Procedures below.
+
+20 PASS (authorized development database) ? Exact target, current schema,
+   metadata/history, recovery snapshot and full backup verified. All inspected
+   records/table identities preserved. Actual final deployment host remains future.
+
+21 PASS (development activation) ? personal_calendar.0008_manager_progress_review
+   applied alone with 5s lock / 120s statement timeouts after draining old local
+   APIs. No backward-compatibility workaround, data rewrite or unrelated migration.
+   Actual ORM queries and Django checks pass. New compatible local API restarted.
+
+22 PASS (explicit development configuration) ? All SIX gates enabled in ignored
+   local .env; shared source/example defaults OFF, dependencies validated. No pilot
+   mechanism or new business feature introduced. Future deployment chooses its
+   explicit configuration separately; flags no longer require editing literals.
+
+23 READY, WORKER STOPPED ? Existing command now supports one-reservation UUID scope
+   for expiry and hold/finalisation/Teams/invitation processing. Exact interactive
+   start/stop commands documented. Do not run live writes before separate account/
+   reservation authorization. No real assignments or new Outlook events created.
+
+24 PASS (development verification) ? 220 backend + 63 frontend tests, TypeScript,
+   production build and migration consistency pass. Read-only full-column live ORM
+   checks pass. Existing records/academic/document workflows preserved. Actual
+   future deployment monitoring/performance validation remains pending, as intended.
+
+New isolated evidence and performance correction
+===============================================
+tools/measure_phase19_capacity.py creates a guarded disposable loopback PostgreSQL
+database using the existing isolated runner, actual database router and synthetic
+staff/learners/academic/teaching fixtures. It provisions real per-learner catalogue
+records, distinct eligible tutors to avoid fixture slot collisions and 1,600
+persisted occurrences across 100 learners. Graph transport is fully mocked.
+Scratch-only schema setup is not a production migration or a restored-production
+acceptance rehearsal. No real Graph/OAuth or production DB connection occurred.
+
+Found: queue() rendered full calendars/candidate grids for every already approved
+learner before finding that no popup was needed. Fixed only that read path:
+service.build(validation_only=True) still resolves current academic requirements,
+saved occurrence identities and ownership; queue review retains current-Manager
+authorisation and the SAME validate() function. A fresh full view is loaded if a
+popup is required. No cache, skipped freshness check, table/index, booking rule,
+signature/expiry rule or persistent availability layer was added.
+
+Both added regressions compare lightweight/full decisions for unchanged and changed
+PR requirements, unchanged PR windows, inactive staff, changed saved dates, pending
+replacement and Manager reassignment. All existing lifecycle cases were rerun
+because this implementation changed: 99 tests PASS in 184.600 seconds, including
+the original ten scenarios and 97 cases plus two new regressions.
+Evidence: private/phase19-lifecycle-regressions.log. Python compilation passed.
+
+Instrumented local queue measurements, all schedules already Manager-approved:
+Learners   Before seconds   After seconds   Before SQL   After SQL
+1          1.135            0.107           18           15
+25        30.560            2.700          426          351
+100      116.433           11.046         1701         1401
+All measured queue calls made ZERO Graph requests. Before/after JSON and logs:
+private/phase19-capacity-before.json/.log and private/phase19-capacity.json/.log.
+The final capacity fixture passed in 121.356 seconds, including its preparation.
+
+These measurements include SQL capture and tracemalloc instrumentation. Academic
+resolution/teaching are fixtures; real academic source latency is not included.
+They are NOT raw production response times, real Graph throughput, complete portal
+measurements, statistical load certification or evidence of an acceptable user SLA.
+Real Manager distribution was not supplied; 1/25/100 are explicit synthetic tiers.
+The queue still validates learners linearly (14N+1 SQL in this fixture). That
+remaining scaling cost must be checked against actual Manager sizes and network
+latency before global activation; it is not hidden by a constant-cost claim.
+
+Worker creation measurements: 1/24/75 pending reservations (16 holds each) took
+0.073/2.023/10.091 seconds locally, with 48/1,152/3,600 mocked Graph suboperations
+in 3/72/225 batches. No duplicate creation or additional Manager Graph requests
+were observed. These runs use a limit of 100, not the proposed timer's limit 20;
+they do not certify live processing capacity. An empty worker used 3 SQL statements,
+5.99 ms and ZERO Graph/OAuth calls.
+
+Storage-growth probe used synthetic retired/deleted-history payloads, not 100
+real Outlook replacements: 0/25/100 replacements gave 16/116/416 operations and
+9,245/94,749/351,327 serialized JSON bytes. Traced request peak grew approximately
+1.13 -> 2.50 MiB; this is incremental Python allocation including SQL capture,
+not process RSS. Current source/render data remained valid and no history was
+pruned. Arbitrarily large histories are not certified; monitor per-row growth.
+Existing staff/resource overlap and due/lease index query shapes are unchanged;
+reuse the Phase 17 EXPLAIN evidence rather than inventing new indexes. Actual
+Neon workload/compute cost and existing-host capacity remain unmeasured.
+
+Cadence and operations decision
+==============================
+One minute: 1,440 daily invocations, nominal 0–1 minute wait before processing.
+Five minutes: 288 daily invocations, nominal 0–5 minutes wait before processing.
+Add runtime, backlog, Retry-After and downtime; lease recovery can add its five-
+minute abandonment window. These are not guaranteed completion/cleanup times.
+
+Five minutes may be unacceptable for an interactive initial hold or Manager
+replacement requiring manual refresh. One minute must also meet measured capacity
+and cost constraints. Fewer invocations alone does not prove lower cost: either
+cadence can keep Neon awake depending on suspend settings and other traffic;
+workload/Graph time per invocation also matters. No current cost claim is made.
+FINAL INTERVAL NOT SELECTED until actual host/SLA inputs and controlled timings
+are available. Do not infer an accepted five-minute UX from the older comparison.
+
+The existing systemd proposal generator can produce either interval. Local Windows
+tooling inspection did not establish the production host/platform or a suitable
+approved Linux service environment. Do not install new infrastructure solely to
+pretend target-host verification occurred. Validate paths, credentials loading,
+locking/overlap behaviour, limits and unit syntax on the approved isolated target
+before separately approving production installation/start.
+
+Monitoring/operator requirements reuse Phase 18 procedures: record last successful
+run/exit/runtime, oldest pending replacement and original deadline, expired hold
+cleanup age, retry exhaustion/attention_required, retired cleanup versus current
+readiness, stale leases, 429/403/412, duplicate/orphan identities and DB workload.
+Use existing-host logs/monitoring where possible, not new calendar polling/services.
+
+Before targeted recovery: identify one reservation/operation, pause competing new
+changes, respect a valid lease, re-read current signatures/status/deadline, discover
+unknown creations by the same marker, verify exact mailbox/event/interval/empty
+attendees/ETag, obtain approval for the exact retry/cleanup and reconcile the ledger.
+Never bulk-reset retries, erase identities, extend expiry or delete confirmed holds.
+Step 18 monitoring additionally distinguishes final Outlook state, Teams join-URL
+readiness, attendee synchronisation, unsupported calendars and permission failures.
+attendees_synced never means verified email delivery. Uncertain attendee updates
+must reconcile the exact event/ETag before any scoped retry; do not blindly resend.
+
+Rollback remains compatible forward recovery where possible. Do not reverse 0008
+after evidence/hold history exists, restore production over unrelated newer data,
+or assume DB restore undoes Outlook side effects. Restore to isolation first;
+retain approved compatible cleanup for eligible unconfirmed commitments while new
+affected operations are paused. Phase 17/18 runbooks remain the detailed procedure.
+
+Approval/input boundary
+=======================
+A single consolidated question requests Tutor A/B + Skills Coach test UPNs,
+approved app/tenant (no secret/token in chat), restricted mailbox permissions and
+admin consent, technical/cleanup owners, event budget/window and exact permitted
+read/create/verify/delete scope; also actual host/SLA information. The authorised
+test window must cover the actual 48-hour scenario plus cleanup/reconciliation.
+No reply/elapsed time is treated as approval. No calendar or production action
+can cross its boundary before the exact required authorisation arrives.
+Step 18 also requires explicit controlled Teams-enable/native invitation scope
+and approved test recipient addresses. Earlier read/create/delete-only or
+no-invitation approval does not authorise invitation tests. No actual invitation,
+Teams operation, production migration, feature flag or scheduler was activated.

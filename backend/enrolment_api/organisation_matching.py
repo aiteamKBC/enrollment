@@ -65,6 +65,7 @@ def resolve_application_organisation(row):
                     and SequenceMatcher(None, _key(org.name), _key(name)).ratio() >= 0.8]
         organisation = Organisation.objects.create(
             name=name, post_code=postcode, country="United Kingdom",
+            status="Opportunity",
             edrs_ern_number=DEFAULT_ORGANISATION_EDRS_ERN,
             **submitted, potential_match_ids=possible,
         )

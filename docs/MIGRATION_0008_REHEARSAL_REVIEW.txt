@@ -1,0 +1,132 @@
+DEVELOPMENT ACTIVATION COMPLETE ? 12 December 2026
+=================================================
+The Neon branch named production is the authorized DEVELOPMENT/TESTING database,
+not the final deployed production service. 0008_manager_progress_review was applied
+at 11:31:24 GMT on frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb only.
+Fresh verified snapshot snap-blue-mouse-aqqcl2ql and full local recovery backup
+preceded the exact migration. All 148 regular-table identities/permissions and
+147 protected record fingerprints were preserved. Only expected column/NOT NULL
+constraint and migration-history row were added. Counts remain 13 MCM / 6 PR /
+0 reservations. No migration source change or unrelated schema/search_path change.
+
+Six gates are TRUE in ignored local backend/.env and explicitly controllable via
+environment; shared source/.env.example default OFF. Current compatible local API
+is healthy on 127.0.0.1:8000. Worker NOT started; no extra Outlook events/invitations,
+no real staff assignments, no LMS writes, deployment, commit, push or merge.
+Original 18 steps and accepted three-participant workflow remain complete.
+
+Final validation: 220 isolated backend tests PASSED (349.039s); 63 frontend tests
+in 9 files PASSED; TypeScript PASSED; production build PASSED (10.43s); no migration
+changes detected for personal_calendar/programme_suitability/delivery sessions.
+Legacy JSON-only duration/recurrence fixtures were corrected to select their
+intended storage mode; actual learner/FK validation and academic logic unchanged.
+
+Use docs/DEVELOPMENT_MANUAL_TESTING.md for exact API/worker start/stop commands.
+Worker expiry and full Outlook lifecycle can be scoped to one reservation UUID;
+its database conflict checks remain global to relevant responsible resources.
+Authorize live Outlook writes separately before running that worker. No timer,
+paid infrastructure, polling service or unrestricted learner processing started.
+
+Merge preparation: source configuration stays default-off, .env/private backups
+ignored, configured-secret scan clean, acceptance fixture sanitized. No GitHub
+Actions workflows; webhook visibility unavailable, so check external auto-deploy
+integrations before manual push/merge. Dependency backup files already on main
+were preserved; no unrelated cleanup. The current working tree is not committed.
+Future deployment/runtime scheduler/SLA/monitoring remain separate approval items.
+Earlier readiness entries below are historical where superseded by this block.
+
+MIGRATION 0008 ? FINAL ISOLATED REHEARSAL EVIDENCE REVIEW
+12 December 2026 (Europe/London)
+
+RESULT: EXISTING ISOLATED REHEARSAL EVIDENCE IS SUFFICIENT; NO RERUN NEEDED.
+No migration, database restore, test suite, production query or Graph/LMS operation
+was executed during this review. Migration files and implementation are unchanged.
+
+Evidence reviewed
+=================
+1. private/phase17-postgres-final.log records 141 tests PASSED in 218.064s.
+   The collected Manager tests include:
+   test_migration_only_adds_manager_metadata_and_preserves_original_state:
+   seeds a reservation, snapshots every old field and its table OID, migrates back
+   to 0007, asserts the forward plan contains ONLY 0008, applies 0008 and verifies
+   every old field unchanged, manager_review={} and identical table OID.
+   test_migration_requires_draining_old_writers_without_database_default:
+   verifies NOT NULL/no database default and reproduces an old-0007 historical ORM
+   INSERT after 0008; it fails specifically for omitted manager_review as expected.
+   This expected old-writer rejection is a deployment constraint, not a migration defect.
+
+2. private/phase19-lifecycle-regressions.log records 99 tests PASSED in 184.600s,
+   including Manager approval/rescheduling persistence and four-programme lifecycle.
+   test_confirm_identity_version_no_graph_or_mcm_mutation verifies actual persisted
+   Manager approval with original deadline and no arbitrary signature confirmation.
+   test_reschedule_publishes_only_after_verification_preserves_mcm_and_deadline
+   verifies PR rows remain unchanged while pending; after hold verification it
+   reloads the reservation, checks version 2 and Manager confirmation, unchanged
+   deadline/MCM rows, stable PR UUIDs, correct notification and idempotent reschedule.
+   Existing related tests cover preferences/calendar revisions, partial failures,
+   concurrency and recovery. These overlapping suite totals are NOT additive.
+
+3. Later current-code evidence: private/etag-final-regressions.log has 15 selected
+   regressions PASSED; private/manual-acceptance-corrected-etag-live.log records the
+   accepted isolated application workflow (actual routing and PostgreSQL URL reads,
+   with separately authorized live Graph at that time). No live test was repeated
+   for this migration review. Subsequent ETag corrections add operation JSON keys,
+   not schema changes or changes to the Manager/migration contract.
+
+Applicability to current source and verified production predecessor
+==================================================================
+Current models.py, manager_review.py, test_manager_review.py and 0008 match the
+recorded private/phase19-continuation-baseline.json source hashes. The model and
+0008 also match the earlier rehearsal baseline. No relevant untested Manager or
+migration source divergence was found.
+0007 unchanged SHA256:
+2c30c33c535e0f28c362b2b5135edf1880cb5412da6fd234d3da9c5ba9da5254
+0008 unchanged SHA256:
+7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda
+
+The previously completed read-only production preflight on 12 December verified
+frosty-hall-78301843 / production br-wild-rain-aqcd99bk / neondb: migrations through
+0007, no manager_review column, existing 25-column predecessor reservation table,
+expected FKs/constraints/indexes and 0 production reservations. Existing 13 MCM and
+6 PR occurrences are separate tables untouched by 0008. This matches the migration
+predecessor; the populated isolated test is stronger than an empty-table-only test
+for verifying reservation data preservation. It is not a fresh restore of every
+current production learner/document record, and no such restore is claimed here.
+
+Expected schema delta
+=====================
+Only personal_calendar.0008_manager_progress_review after 0007_outlook_hold_lifecycle:
+add manager_review JSONB NOT NULL, application default=dict, to the EXISTING
+curriculum.personal_calendar_meeting_reservations table. Existing rows receive {};
+there is no persistent database default and no automatic Manager-review adoption.
+No extra table, schema relocation, search_path change, index build or occurrence
+rewrite. No migration error or unexpected operation was found in retained evidence.
+New application ORM and Manager persistence are verified against this schema.
+
+Remaining production-specific risks / future approvals
+======================================================
+- Old reservation writers cannot coexist with the new NOT NULL/no-DB-default field;
+  new full-row ORM reads need 0008 first. Drain old writers/workers/in-flight work,
+  apply approved 0008, then deploy compatible code with all six gates OFF.
+- ALTER TABLE requires an exclusive lock. No production lock timing or maintenance
+  duration was measured by the isolated rehearsal. The prior read-only snapshot
+  saw no >5-minute transactions, but that is NOT a guarantee for deployment time.
+  Recheck immediately before execution; use bounded lock/statement timeouts and
+  stop on a blocker, unrelated operation or target mismatch.
+- A fresh approved recovery point and usable restoration procedure are required at
+  actual deployment time. Previously verified project retention is only 24 hours;
+  the latest listed manual snapshot was 7 December. No fresh snapshot/Neon branch
+  was created, no restore executed, and none is silently certified by this review.
+- Prefer compatible forward recovery once Manager/document/hold evidence exists.
+  Database restoration does not undo Outlook side effects; never overwrite newer
+  unrelated records or blindly drop manager_review after use.
+- Actual deployment host, artifact/runtime environment, maintenance window, real
+  staff/mailbox readiness, scheduler/cadence, monitoring owners and performance SLA
+  remain deferred/pending as documented. Source flags remain literal False.
+
+Readiness conclusion
+====================
+The isolated 0008 rehearsal and current-code compatibility checks are PASSED on
+existing evidence. No defect requiring a migration change was found. Production
+execution remains separately authorized and deferred; this review does not deploy,
+activate flags, start a scheduler, assign staff, write LMS, commit or push.

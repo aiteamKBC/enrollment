@@ -1,0 +1,268 @@
+Phase 15 - slot reservation locking and temporary Outlook hold lifecycle
+Verification date: 11 December 2026, Europe/London
+
+Storage-only activation update: 0007 was subsequently approved and applied to
+Enrolment production on 11 December 2026. See PHASE_15_STORAGE_ACTIVATION.txt.
+Reservation enforcement, Outlook writes and production scheduling remain disabled.
+The implementation/rehearsal details below describe the original isolated phase.
+
+IMPLEMENTATION AND SAFETY
+
+Implemented for isolated verification. Production activation is NOT approved.
+Existing uncommitted scheduling, academic retrieval and staff assignment work
+was retained. No live migrations, learner/staff updates, LMS changes, Outlook
+writes, invitations, Teams meetings, scheduler installation, commit or push.
+All test Graph creation/deletion responses are synthetic. No .env changes.
+
+The normal enrollment_service settings explicitly leave all three gates false:
+PERSONAL_CALENDAR_RESERVATIONS_ENABLED
+PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED
+PERSONAL_CALENDAR_OUTLOOK_WRITES_ENABLED
+
+No Celery, Redis broker, pg_cron, webhook, subscription, persistent availability
+cache, calendar polling, new package or paid infrastructure was introduced.
+
+ATOMIC COMPLETE-SCHEDULE RESERVATION
+
+personal_calendar/reservations.py:
+- An idempotent same-request retry returns its original reservation/deadline.
+- Local ownership reservations perform new on-demand Graph verification before
+  entering the write transaction. Client availability tokens are not accepted
+  as a substitute for this fresh save-time verification.
+- The transaction locks the learner, relevant local group/delivery assignments,
+  responsible staff/accounts, calendar and stable staff resource identities.
+- The latest academic/ownership context and signed short-lived observation must
+  still match. Teaching, meeting and complete recurring preference validation
+  run again inside the transaction. No Graph work executes under these locks.
+- Existing indexed cross-table overlap checks cover both MCM and PR for shared
+  staff across programmes, groups and cohorts. Sorted advisory locks serialize
+  competing complete reservations. An incomplete/conflicting save rolls back.
+- One reservation and one original created_at + 48-hour deadline cover the
+  complete schedule. Occurrence UUIDs and academic month identities are retained.
+
+Explicit injected resources remain available to existing isolated unit tests;
+the HTTP endpoint always uses the actual local staff resolver and fresh Graph.
+
+DURABLE PERSISTENCE
+
+Migration: personal_calendar.0007_outlook_hold_lifecycle
+Dependency: personal_calendar.0006_reservation_query_indexes
+Target: curriculum.personal_calendar_meeting_reservations only.
+
+Adds five fields, preserving the existing three-table meeting architecture:
+hold_operations JSONB; hold_state; hold_next_attempt_at; hold_lease_id;
+hold_lease_until. Two partial indexes cover due work and abandoned claims:
+pc_hold_due and pc_hold_lease. Two CHECK constraints validate lifecycle states
+and require a complete lease only while processing.
+
+Every operation is persisted before external execution and includes reservation
+UUID/version, occurrence UUID, staff UUID, exact mailbox, UTC start/end, stable
+UUID5 operation identity, immutable Outlook event ID once known, verification
+and cleanup stage, attempts, retry time, safe error code and uncertainty state.
+The reservation FK already retains the exact schedule revision.
+
+This ledger is per reservation/version, NOT the mutable occurrence event ID.
+Rebooking produces new operation/event identities while preserving old ledgers.
+There is no retroactive adoption, backfill, relocation, FK replacement or change
+to global search_path. Existing reservations default to not_requested.
+
+The isolated migration test checks preservation of existing occurrence data,
+reservation fields/UUIDs/FKs and existing public table OIDs across 0006 -> 0007.
+Migration/model state consistency is checked using makemigrations --check.
+No production migration was applied. Review production lock duration before
+approval: ALTER TABLE and CHECK validation require locks; this is not online
+CONCURRENTLY DDL. The change affects only the existing reservation table.
+
+GRAPH SAGA
+
+personal_calendar/graph_holds.py and holds.py:
+- Reuses existing PR & MCM application credentials and OAuth token cache.
+- Serial batches of at most 20 operations use the existing four-request network
+  semaphore; no unbounded task spawning. Subresponses are matched by ID.
+- Each hold is a 50-minute busy appointment with a temporary reservation title,
+  no attendees, no online meeting and no reminder. No invitations are requested.
+- transactionId and a private extended-property marker use the stable operation
+  identity. Prefer: IdType="ImmutableId" is sent on event operations.
+- Marker discovery precedes creation. A successful POST is followed by an exact
+  GET verification; partial success never becomes a ready complete hold set.
+- A crash after POST is recovered through the persisted lease and marker search.
+  Unknown POST results are not declared absent after one empty discovery. Retry
+  exhaustion of an uncertain creation requires administrative review.
+- Definitive creation failure releases the internal reservation for rescheduling
+  and compensates successful/uncertain temporary creations. Its deadline remains
+  unchanged. Verified external identities and historical versions are retained.
+- No private subjects, descriptions, attendee lists, tokens or raw Graph errors
+  are stored in the operation ledger or diagnostic output. Event GETs request
+  only the fields needed for identity/safety checks.
+
+EXPIRY, RETRY AND SIGNATURE COORDINATION
+
+The existing expire_meeting_reservations command is extended, not replaced.
+Expiry selects bounded indexed temporary rows with SKIP LOCKED; default 200
+rows/batch, ten batches. Hold work defaults to twenty reservation claims/run.
+No learners/calendar collections are scanned. Empty runs construct no Graph
+client and generate no OAuth or Graph requests.
+
+Already-expired outstanding operations, retry-due failures and expired worker
+leases are selected through indexed predicates. Leases last five minutes and
+renew before each bounded batch; claim UUID checks reject stale result writers.
+Network operations run after committing row claims, outside DB transactions.
+
+Deletion requires the stored mailbox/event ID, matching marker/interval and no
+attendees/online meeting. A conditional If-Match request uses the verified ETag.
+412 forces re-verification. A changed/unrelated event is not deleted. Only the
+specific ErrorItemNotFound result for the exact persisted event endpoint is an
+idempotent already-deleted success; a generic 404 is an administrative failure.
+
+Only unsuccessful operations retry, with exponential backoff, a one-hour normal
+backoff cap and eight failed attempts per phase. Graph Retry-After overrides the normal
+backoff and survives expiry transitions. Exhaustion exposes attention_required;
+it never extends expires_at. Diagnostics:
+  python manage.py expire_meeting_reservations --diagnostics
+This is a privileged host command showing state counts, not private event data.
+Learner-facing status distinguishes pending, ready, cleanup and review states.
+
+Confirmation and cleanup use the SAME reservation row lock. Both trusted learner
+and Manager signatures must match the applicable issued version before the
+original deadline; Provider signature is not required for reservation confirmation.
+Calendar synchronisation does not delay or invalidate otherwise valid signatures.
+A confirmed reservation's holds remain protected even if Graph work is pending.
+The hold operation is still reported incomplete until every hold is verified.
+An expired/cleanup-claimed reservation cannot be resurrected by a late signature.
+
+Reservation, learner, calendar and assignment locks use NO KEY UPDATE for writer
+serialization with compatible FK checks. Learner-kind filtering uses a scoped
+calendar subquery, keeping reservation reads from also locking joined calendars.
+The isolated race test exposed a document/reservation FK deadlock. Training Plan
+source locks now use PostgreSQL FOR NO KEY UPDATE: writers still serialize, but
+reservation FK checks can take KEY SHARE without deadlocking the signer. This
+applies to the original and revision source lock. No approval/signature rules
+were weakened. SKIP LOCKED may defer physical expiry when a rejected signer has
+the row; effective expiry applies immediately and the next command catches up.
+
+AVAILABILITY
+
+Other learners' active internal reservations remain excluded through existing
+targeted resource/time queries. Expiry releases internal blocking at the original
+deadline, while a remaining Outlook busy hold continues to block externally.
+
+getSchedule does not expose event IDs, so anonymous busy intervals are NEVER
+subtracted. For the learner's own verified live holds only, a bounded on-demand
+calendarView read checks the exact marker and ALL overlapping events. An own
+hold can be excluded only when no other busy event overlaps and existing working
+hours/coverage checks pass. Failed or paginated reads fail closed. Expired holds
+never qualify for this exclusion. Manager availability remains unimplemented.
+
+SCHEDULER PROPOSAL (NOT INSTALLED)
+
+tools/propose_meeting_cleanup_scheduler.py prints a systemd service/timer proposal:
+  python tools/propose_meeting_cleanup_scheduler.py --interval-minutes 1
+  python tools/propose_meeting_cleanup_scheduler.py --interval-minutes 5
+
+Both configurations are tested as rendered proposals. Persistent=true handles
+missed wall-clock invocations; OnBootSec provides startup recovery. A host-level
+oneshot service avoids overlapping timer invocations; DB claims additionally
+protect independently launched commands. Paths, service account, permissions,
+logs, service supervision, credentials and deployment OS still need verification.
+The proposal is for a host already providing systemd; it does not procure hosting.
+Prefer the five-minute proposal if up to five minutes of normal Outlook cleanup
+delay is acceptable; use one minute only if the faster cleanup justifies the
+extra wake-ups. This is a recommendation, not an activated interval decision.
+
+One minute: 1,440 invocations/day, normally up to about one-minute cleanup delay.
+Five minutes: 288 invocations/day, normally up to about five-minute delay.
+These are invocation arithmetic/delay bounds, not live scheduling experiments.
+Neither configuration changes the strict internal 48-hour deadline. Network
+outages, busy workers, leases and Retry-After can increase physical cleanup delay.
+
+Frequent queries may keep Neon awake. One-minute checks defeat the usual
+five-minute inactivity window; five-minute checks may also prevent suspension or
+repeatedly wake compute. This phase did not change compute settings or purchase
+capacity. Final interval and scheduler deployment require separate approval.
+
+VERIFICATION AND REMAINING ACTIVATION GATES
+
+See the measurements/test appendix produced from private/phase15-*.log.
+All PostgreSQL tests use a disposable occurrence_suite_* database on verified
+loopback port 55439, no .env or production settings. The existing local cluster
+credential file is reused only by isolated test settings/runner; no credentials
+are printed. Migrations run only inside these disposable databases.
+
+Before production: approve/apply 0007 after recovery/locking preflight; verify the
+actual host scheduler and service account; select interval; separately approve
+feature activation and controlled Graph write validation. Calendars.ReadWrite,
+mailbox restrictions, marker query support, immutable IDs, transactionId recovery
+and conditional event DELETE semantics must be verified in a disposable mailbox
+before real learner holds are enabled. Current verification mocks Graph writes;
+it does not claim that real write permissions or remote race guarantees passed.
+
+Staff can manually overlap an Outlook hold; fresh reads and internal resource
+locks cannot create a distributed transaction with Exchange. A later real booking
+phase must recheck external conflicts. This phase creates no actual invitations
+or final Teams meetings. Confirmed internal reservations protect their busy
+appointments without silently changing historical meetings or issuing documents.
+
+Rollback/recovery: keep the new ledger/schema when rolling application code back.
+Do not reverse 0007 after external operations exist: that would discard recovery
+identities. Stop new saves through approved maintenance controls, reconcile or
+drain outstanding operations under the reviewed worker configuration, retain an
+export/recovery point, and obtain approval before any schema reversal. A process
+restart alone needs no manual reset: expired leases and due retries recover.
+
+Technical references:
+https://learn.microsoft.com/en-us/graph/api/user-post-events?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/json-batching
+https://learn.microsoft.com/en-us/graph/throttling
+https://learn.microsoft.com/en-us/graph/api/event-delete?view=graph-rest-1.0
+https://learn.microsoft.com/en-us/graph/api/singlevaluelegacyextendedproperty-get?view=graph-rest-1.0
+https://neon.com/docs/introduction/scale-to-zero
+
+MEASUREMENTS AND TEST APPENDIX
+
+Final isolated lifecycle suite: 25 tests passed; final combined run also included
+the two existing reservation concurrency tests (27 passed together).
+Related PostgreSQL regression suite: 94 tests passed.
+Final follow-up after lock/query refinements: 51 reservation, ownership,
+query-efficiency and on-demand tests passed, plus the focused zero-extra-query
+summary/idempotency check.
+Calendar/recurrence/duration regression suite: 79 tests passed.
+Document/signature/revision regression suite: 82 tests passed.
+Additional existing-reservation migration preservation check: passed.
+Focused frontend calendar and Training Plan suites: 56 tests passed, including
+three new hold-status assertions. Calendar-only follow-up: 38 tests passed.
+TypeScript: passed. Production build: passed. Model/migration consistency: passed.
+
+The broader frontend calendar/document run had 329 passes and one failure:
+createDocument.test.tsx expects 'Reason for creating document (required)', while
+LearnerRevisionEditor.tsx renders '(optional)'. Both files have the same mismatch
+in HEAD and were not modified in this phase. It is documented, not bypassed.
+No academic approval or document reason requirement was changed to pass tests.
+
+Synthetic indexed dataset: 10,001 reservations: 10,000 closed historical
+versions plus one active schedule containing 16 MCM/PR operations. Historical
+ledgers are empty; this tests due-query scaling, not production I/O throughput.
+The actual bounded claim SQL used BitmapOr across pc_hold_due and pc_hold_lease,
+returned one due row, and used SKIP LOCKED; EXPLAIN execution time was
+0.094 ms (planning additional).
+
+Observed warm-process timings with MOCKED Graph writes, NOT Outlook latency:
+- Empty enabled cleanup: 6 SQL statements, 6.26 ms, zero OAuth/Graph calls.
+  These are two SELECTs plus two BEGIN/COMMIT pairs; no data modifications.
+- Complete 16-hold creation: 35 SQL statements, 52.02 ms,
+  48 Graph suboperations in 3 HTTP batch envelopes
+  (16 discovery GETs + 16 POSTs + 16 verification GETs).
+- Complete cleanup: 28 SQL statements, 33.88 ms,
+  32 Graph suboperations in 2 HTTP batch envelopes
+  (16 identity verification GETs + 16 conditional DELETEs).
+- One throttled creation among sixteen: 47 initial suboperations in
+  3 batches; retry performs only 3 suboperations in
+  3 batches for the failed hold. Fifteen successful holds are not recreated.
+- An authentication transport test sends two synthetic batches through the actual
+  batch implementation and verifies one token request and one token reuse.
+
+At one minute, empty invocations imply 2,880 due SELECTs/day (8,640 statements
+including transaction boundaries); at five minutes, 576 SELECTs/day (1,728 total).
+These figures assume all invocations are empty and enabled. Django startup,
+connection establishment, other traffic and real Graph network time are excluded
+from the warm-process measurements. Actual Neon CU cost was not benchmarked.
+Raw sanitized plans/measurements: private/phase15-performance.json.

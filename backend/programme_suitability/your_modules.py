@@ -90,10 +90,12 @@ def published_layout(kind, learner_id):
     return (current[0], current[1]) if current else (None, None)
 
 
-def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None, scope_pathway=True):
-    row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
+def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None, scope_pathway=True, assessment=None):
+    row = assessment if assessment is not None else Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
         programme_definitions=KeyTransform('programmes', 'configuration'),
-    ).only('selected_programme', 'selection_confirmed_at').first()
+    ).only('selected_programme', 'selection_confirmed_at', 'review').first()
+    if assessment is not None and (assessment.learner_kind != kind or assessment.learner_id != learner_id):
+        raise ValueError('Assessment does not belong to the requested learner.')
     if not row or not row.selection_confirmed_at or not row.selected_programme:
         return unavailable('Confirm your programme in Programme Suitability before viewing Your Modules.')
     version, layout = published_layout(kind, learner_id) if require_layout else (None, {})

@@ -6,7 +6,7 @@ import { formatHoursMinutes } from '@/lib/format';
 import { drawWeeklyTrainingPlan, weeklyTrainingPlanHtml } from './weeklyTrainingPlan';
 import { drawCompactTrainingPlan, compactTrainingPlanHtml } from './compactTrainingPlan';
 
-export interface Activity { id: string; title: string; kind?: string; hours: number | null; date?: string | null; timing?: string; source?: string; reviewTypeCode?: string; scheduleKind?: string; weekId?: string; parentComponentId?: string }
+export interface Activity { id: string; title: string; kind?: string; hours: number | null; date?: string | null; timing?: string; source?: string; reviewTypeCode?: string; scheduleKind?: string; weekId?: string; parentComponentId?: string; start?:string; end?:string; coachingMonth?:string; deliveryId?:string; reviewNumber?:number }
 interface Review extends Activity { templateId: string; date: string; participants: string | null; scheduleKind: 'projected' | 'booked' | 'completed' }
 export interface PlanWeek { sourceId: string; title: string | null; weekNumber?: number | null; order?: number | null }
 export interface WeekSummary { id: string; title: string; kind: 'topic' | 'assignment'; hours: number | null;

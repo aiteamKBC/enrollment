@@ -78,6 +78,11 @@ export function ilrDetailsMissing(d: WizardDraft, layout: WizardLayout = DEFAULT
   return step ? missingForLayoutStep(step, d, layout) : [];
 }
 
+/** Historical incomplete ILRs can be completed; a successfully signed complete ILR is immutable. */
+export function signedIlrComplete(draft: WizardDraft, layout: WizardLayout, finalisedAt?: string): boolean {
+  return Boolean(finalisedAt) && ilrDetailsMissing(draft, layout).length === 0;
+}
+
 /**
  * Unfilled fields for one step, by index into the layout's visible steps.
  * Matched on the step's own items rather than its position, so reordering the
@@ -131,9 +136,11 @@ export function firstIncompleteStep(draft: WizardDraft, stepCount: number, layou
  * Furthest step a learner is allowed to open: the first step that cannot be
  * passed, or the last step once navigation requirements are satisfied.
  */
-export function maxReachableStep(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT): number {
+export function maxReachableStep(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT, ilrFinalised = true): number {
   const gap = firstIncompleteStep(draft, stepCount, layout);
-  return gap === -1 ? stepCount - 1 : gap;
+  const reachable = gap === -1 ? stepCount - 1 : gap;
+  const ilrIndex = visibleSteps(layout).findIndex(step => step.slug === 'ilr-details');
+  return !ilrFinalised && ilrIndex >= 0 ? Math.min(reachable, ilrIndex) : reachable;
 }
 
 /** Every unfilled field across the whole wizard, in step order. */

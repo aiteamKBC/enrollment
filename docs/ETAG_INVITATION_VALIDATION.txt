@@ -1,0 +1,111 @@
+ETAG INVESTIGATION ? CONTROLLED MCM/PR ACCEPTANCE
+12 December 2026 (Europe/London)
+
+Outcome
+=======
+The production pre-invitation version-handling defect is corrected locally and
+verified offline. No live Graph request was made. Budget remains 9/9. Complete
+three-participant live acceptance and recipient delivery are still unverified.
+
+Established evidence and limits
+===============================
+Source: private/controlled-live-approved-20261211/integrated-fresh-20261212T100729.json,
+its original PostgreSQL dump and sanitized HTTP diagnostics. The dump was restored
+ONLY to local PostgreSQL 127.0.0.1:55439, database occurrence_etag_evidence_20261212.
+The historical report, dump, ledger and original two uncertain operations are retained.
+Both operations reached confirmed_internally, finalisedAt and actual stored Teams
+URLs. Both then failed at teams_invite_conflicts with HTTP 200, one matching event,
+complete coverage and etagMatches=false. There was no guard exception or Graph
+HTTP failure. Both newly created events were subsequently exactly deleted/404 verified.
+
+Exact expected ETags recovered from reservation.hold_operations in PostgreSQL:
+MCM/PR: literal values retained only in ignored private/controlled-live-approved-20261211/etag-evidence-extracted.json.
+These are version tokens, not credentials. Returned conflict-read ETags were NOT
+retained. Cleanup overwrote the guard proofs; the report retained only the mismatch
+boolean. HTTP diagnostics retain statuses/request IDs, not response bodies. No raw
+response fixtures exist for this run. Returned literal values, earlier literal
+versions and the agent responsible for the version change cannot be reconstructed.
+Do not describe synthetic offline fixtures as the exact historical Graph responses.
+
+Version lifecycle and origins
+=============================
+1. Creation returns a candidate immutable ID; verification must read full identity.
+   Production hold verification then stores its verified ETag in the operation.
+2. Final promotion PATCH uses that ETag in If-Match. A subsequent exact final GET
+   verifies the signed event and replaces the operation ETag with the verified version.
+3. Teams enable PATCH also uses If-Match. Its acknowledgement does not supply the
+   durable next-stage version: teams_verify GET verifies the event, stores its ETag
+   and actual join URL, then advances to teams_invite_conflicts.
+4. Operation JSON and occurrence URL persistence are local database writes. They
+   do not issue Graph writes or update an Outlook event version.
+5. In the live harness, conflict calendarView exposes only minimal unrelated-event
+   fields. ProductBridge replaces its OWN event with a fresh guarded exact-ID GET.
+   Guard verifies run/operation markers, owner, signed subject/stamp, interval,
+   attendees and other safety fields, and caches that response's fresh ETag proof.
+6. The worker still holds the preceding teams_verify ETag. Production
+   finalisation.interval_clear compared the newer full-read event with that older
+   operation token. invitations.apply made the HTTP-200 mismatch terminal. It did
+   not distinguish a revalidatable state-equivalent newer version from an unsafe edit.
+   Thus the rejection is in production version handling, not a stale guard proof.
+   The original reason for either live version change remains unknown. Normal
+   application writes can change versions, but these records do NOT prove Teams
+   background processing caused these particular changes or exclude external edits.
+
+Small correction
+================
+Only invitations.py pre-invitation validation admits revalidation of a newer
+version; generic hold/finalisation conflict checks remain strict and unchanged.
+The same immutable event ID, responsible Organizer, signed subject/stamp and
+operation marker, exact start/end, Busy state, single-instance/not-cancelled/not-
+all-day/non-recurring state, Teams provider and SAME previously verified join URL
+must all validate. Attendees must be empty or the full approved set; unexpected
+or partial recipient changes fail closed. Complete interval coverage, exactly one
+own event and no other overlapping busy event are still required.
+Only after all checks pass is the new ETag adopted. Attendee PATCH retains If-Match
+with this exact version. An already applied attendee set routes to exact-read
+reconciliation, never another invitation PATCH. A later race/412 retains existing
+bounded exact-read recovery. No unconditional retry, event creation or silent
+acceptance of a mismatch was added. Validation establishes acceptable current
+properties; it does not infer who changed the version or inspect private event bodies.
+
+Diagnostic retention
+====================
+integration_diagnostics.py now stores bounded ETag fingerprints for failed checks.
+Accepted version changes retain old/new fingerprints, stage, request IDs and which
+safety checks passed. The acceptance-only bridge now retains exact own-event
+versions and selected verification response fixtures with batch/exact-GET provenance
+before cleanup. No unrelated calendar content, bodies/descriptions, display names,
+credentials or tokens are retained. The guard itself and production authorization,
+signature, reservation, recurrence and ownership logic were not changed in this fix.
+
+Focused verification
+====================
+15 selected PostgreSQL/unit regressions passed in 29.640 seconds, including
+state-equivalent version changes, external edits, owner/time/duration/subject/marker/
+Teams URL/provider/cancellation/attendee changes, missing or duplicate own events,
+partial coverage, external busy conflicts, 412 recovery, uncertain invite recovery,
+all four programmes and URL persistence without duplicate events/invitations.
+Merge-ready tests use sanitized expected versions and the retained mismatch
+contract, plus clearly labelled synthetic returned versions/event properties.
+Historical literal expected tokens remain preserved in ignored private evidence. They demonstrate the
+old rejection and corrected behaviour, not missing historical response content.
+
+The actual production serializer + existing safety guard + isolated approved-plan,
+Manager, Training Plan and signature workflow passed with mocked HTTP and a new
+synthetic version introduced after Teams activation: 1 workflow, 11.530 seconds.
+Two events only; both new versions adopted after full verification; correct
+If-Match enforced by guard and mock server; both database URLs matched; no real OAuth
+or Graph activity. That run retained 26 own-response trace records, including both
+changed versions from guarded exact GETs. Test logs:
+private/etag-final-regressions.log
+private/etag-guarded-workflow-final.log
+
+Readiness
+=========
+Offline version-handling correction is verified. Historical returned ETags and
+cause of the live version changes remain unavailable, so exact historical-response
+replay and proof of the original change source cannot be claimed. Real integration
+success remains subject to separately authorized controlled acceptance and manual
+Coach/Learner/Manager verification. No further live authorization or budget exists.
+No production migration/deployment/activation, LMS access, permission changes,
+commit or push occurred. Existing live cleanup/uncertainty status is unchanged.

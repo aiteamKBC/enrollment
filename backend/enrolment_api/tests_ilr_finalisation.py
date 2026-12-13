@@ -9,7 +9,7 @@ from django.db import DatabaseError
 from django.test import RequestFactory, SimpleTestCase
 
 from . import extended_ilr
-from .ilr_finalisation import legacy_review_required, signed_snapshot, validate_finalisation
+from .ilr_finalisation import legacy_review_required, signed_snapshot, validate_finalisation, validate_correction_signature
 
 
 PERSONAL = {
@@ -100,6 +100,29 @@ class FinalisationValidationTests(SimpleTestCase):
     def test_pronouns_remain_optional(self):
         self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, 'pronouns': ''}})
 
+    def test_correction_requires_a_fresh_dated_declaration(self):
+        previous = {**SNAPSHOT, 'correctionPending': {'startedAt': '2026-12-12T12:00:00Z'}}
+        for value in ('2026-11-04T12:00:00Z', '', 'invalid', '2026-02-31T12:00:00Z', '2026-12-12T12:01:00'):
+            with self.subTest(value=value), self.assertRaisesMessage(ValueError, 'Sign the corrected ILR again'):
+                validate_correction_signature({'personalDetails': {'signatureDeclaration': {'confirmedAt': value}}}, previous)
+        validate_correction_signature({'personalDetails': {'signatureDeclaration': {'confirmedAt': '2026-12-12T12:01:00Z'}}}, previous)
+
+    def test_explicit_blanks_cannot_fall_back_to_a_previous_profile_value(self):
+        for key in ('title', 'dob', 'currentPostcode'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check({'personalDetails': {**PERSONAL, key: ''}, 'ilrDetails': DETAILS})
+
+    def test_invalid_years_at_address_are_not_completion(self):
+        for years in (-1, 121, True, '3', float('nan')):
+            with self.subTest(years=years), self.assertRaisesMessage(ValueError, 'How long'):
+                self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, 'yearsAtAddress': years}})
+
+    def test_pending_legacy_correction_can_be_loaded_without_fabricating_a_finalisation_date(self):
+        pending = {**SNAPSHOT, 'finalisedAt': '', 'correctionPending': {'id': 'synthetic-token'}}
+        row = SimpleNamespace(ilr_finalised_at=None, ilr_signed_snapshot=pending)
+        with patch('enrolment_api.ilr_finalisation.finalisation', return_value=row):
+            self.assertEqual(signed_snapshot(41), pending)
+
     def test_missing_required_or_signature_does_not_finalise(self):
         with self.assertRaisesMessage(ValueError, 'Employment status'):
             self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, 'employmentStatus': '', 'workingHoursPerWeek': ''}})
@@ -146,6 +169,77 @@ class FinalisationEndpointTests(SimpleTestCase):
                                        content_type='application/json')
         request.login_account = SimpleNamespace(role='learner', subject_id=41, id=7, is_active=True)
         return request
+
+    def test_starting_a_correction_preserves_original_snapshot_and_other_steps(self):
+        from copy import deepcopy
+        before = deepcopy(SNAPSHOT)
+        saved_draft = {'policies': {'acknowledged': {'policy': True}}, 'custom': {'elsewhere': 'retained'}}
+        with patch.object(extended_ilr, '_read_extended_ilr_row', return_value={'draft': saved_draft}), \
+                patch.object(extended_ilr, 'project_draft') as project, \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create') as saved, \
+                patch.object(extended_ilr.WizardIlrLearnerDetails.objects, 'filter') as details, \
+                patch.object(extended_ilr, 'read_extended_ilr', return_value={'meta': {}}):
+            details.return_value.update.return_value = 1
+            details.return_value.values_list.return_value.first.return_value = 7
+            extended_ilr._begin_ilr_correction('apprenticeship', 41, 'Synthetic', None, SimpleNamespace(id=7), SNAPSHOT)
+        self.assertEqual(SNAPSHOT, before)
+        archived = details.return_value.update.call_args.kwargs['ilr_signed_snapshot']
+        self.assertEqual(archived['personalDetails'], before['personalDetails'])
+        self.assertEqual(archived['finalisedAt'], before['finalisedAt'])
+        self.assertEqual(archived['finalisedBy'], 7)
+        self.assertEqual(archived['correctionPending']['startedBy'], 7)
+        self.assertTrue(archived['correctionPending']['id'])
+        correction = project.call_args.args[2]
+        self.assertEqual(correction['personalDetails']['signature'], '')
+        self.assertIsNone(correction['personalDetails']['signatureDeclaration'])
+        self.assertIsNone(correction['ilrDetails']['signature'])
+        self.assertEqual(saved.call_args.kwargs['defaults']['wizard_draft']['policies'], saved_draft['policies'])
+        self.assertEqual(saved.call_args.kwargs['defaults']['wizard_draft']['custom'], saved_draft['custom'])
+
+    def test_stale_tab_cannot_write_during_a_correction(self):
+        learner_model = MagicMock()
+        learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic')
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic')
+        pending = {**SNAPSHOT, 'correctionPending': {'id': 'current-token', 'startedAt': '2026-12-12T12:00:00Z'}}
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=pending), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create') as saved:
+            response = extended_ilr.extended_ilr(self.request({'policies': {}}), 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 409)
+        saved.assert_not_called()
+
+    def test_revision_start_requires_current_version_and_does_not_apply_a_stale_request(self):
+        learner_model = MagicMock()
+        learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic')
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic')
+        request = self.request(None)
+        request._body = json.dumps({'reviseIlr': True, 'expectedIlrFinalisedAt': 'old-version'}).encode()
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=SNAPSHOT), \
+                patch.object(extended_ilr, '_begin_ilr_correction') as begin:
+            response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 409)
+        begin.assert_not_called()
+
+    def test_old_correction_token_cannot_replace_a_newly_signed_version(self):
+        learner_model = MagicMock()
+        learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic')
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic')
+        request = self.request({'personalDetails': PERSONAL, 'ilrDetails': DETAILS}, True)
+        body = json.loads(request.body)
+        request._body = json.dumps({**body, 'ilrCorrectionToken': 'finished-token'}).encode()
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=SNAPSHOT), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create') as saved:
+            response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 409)
+        saved.assert_not_called()
 
     def test_forged_post_sign_change_is_rejected_before_any_write(self):
         learner_model = MagicMock()
@@ -209,6 +303,7 @@ class FinalisationEndpointTests(SimpleTestCase):
                 patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
                 patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
                 patch.object(extended_ilr, 'signed_snapshot', return_value=SNAPSHOT), \
+                patch.object(extended_ilr, 'validate_finalisation') as validate, \
                 patch.object(extended_ilr, 'published_ilr_custom_keys', return_value=set()), \
                 patch.object(extended_ilr, 'read_extended_ilr', return_value={'meta': {'ilrFinalisedAt': SNAPSHOT['finalisedAt']}}), \
                 patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create') as save:
@@ -216,6 +311,7 @@ class FinalisationEndpointTests(SimpleTestCase):
                 'personalDetails': PERSONAL, 'ilrDetails': DETAILS,
             }, True), 'apprenticeship', 41)
         self.assertEqual(response.status_code, 200)
+        validate.assert_called_once()
         save.assert_not_called()
 
     def test_signed_ilr_does_not_block_later_extended_ilr_answers(self):
@@ -223,7 +319,7 @@ class FinalisationEndpointTests(SimpleTestCase):
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic Learner')
         learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner', programme_status='Onboarding')
         row = MagicMock()
-        previous = SimpleNamespace(wizard_draft={'personalDetails': {'staff': 'retained'}})
+        previous = SimpleNamespace(wizard_draft={'personalDetails': {'staff': 'retained'}}, save=MagicMock())
         request = self.request({'personalDetails': PERSONAL, 'ilrDetails': DETAILS, 'policies': {'acknowledged': {}}})
         request._body = json.dumps({'answers': {'contact': {'byEmail': True}}, 'draft': {
             'personalDetails': PERSONAL, 'ilrDetails': DETAILS, 'policies': {'acknowledged': {}},
@@ -241,7 +337,9 @@ class FinalisationEndpointTests(SimpleTestCase):
             saved_row.return_value.first.return_value = previous
             response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(save.call_args.kwargs['defaults']['wizard_draft']['personalDetails'], {'staff': 'retained'})
+        save.assert_not_called()
+        previous.save.assert_called_once()
+        self.assertEqual(previous.wizard_draft['personalDetails'], {'staff': 'retained'})
         self.assertEqual(project.call_args.args[2], {'policies': {'acknowledged': {}}})
 
     def test_failed_projection_does_not_mark_ilr_finalised(self):
@@ -291,3 +389,41 @@ class FinalisationEndpointTests(SimpleTestCase):
         self.assertEqual(saved['ilr_finalised_by'], 7)
         self.assertEqual(saved['ilr_signed_snapshot']['personalDetails']['signature'], PERSONAL['signature'])
         self.assertEqual(json.loads(response.content)['meta']['ilrFinalisedAt'], saved['ilr_signed_snapshot']['finalisedAt'])
+
+    def test_resigning_archives_original_versions_and_captures_required_profile_fields(self):
+        from copy import deepcopy
+        learner_model = MagicMock()
+        learner = MagicMock(username='Synthetic Learner', title='Ms', current_postcode='CT1 1AA')
+        learner_model.objects.filter.return_value.first.return_value = learner
+        learner_model.objects.select_for_update.return_value.get.return_value = learner
+        older = {'personalDetails': {'signature': 'older-signature'}, 'ilrDetails': {}, 'finalisedAt': '2026-01-01T12:00:00Z'}
+        original = {**deepcopy(SNAPSHOT), 'previousVersions': [older],
+                    'correctionPending': {'id': 'token', 'startedAt': '2026-12-12T12:00:00Z'}}
+        before = deepcopy(original)
+        personal = {**PERSONAL, 'signature': 'new-signature', 'signatureDeclaration': {
+            **PERSONAL['signatureDeclaration'], 'confirmedAt': '2026-12-12T12:01:00Z'}}
+        request = self.request({'personalDetails': personal, 'ilrDetails': DETAILS}, True)
+        request._body = json.dumps({**json.loads(request.body), 'ilrCorrectionToken': 'token'}).encode()
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=original), \
+                patch.object(extended_ilr, 'validate_finalisation'), \
+                patch.object(extended_ilr, 'project_draft'), \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: None)), \
+                patch.object(extended_ilr, 'published_ilr_custom_keys', return_value=set()), \
+                patch.object(extended_ilr, 'learner_record', return_value={'dateOfBirth': '1991-06-12'}), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create', return_value=(MagicMock(), False)), \
+                patch.object(extended_ilr.WizardIlrLearnerDetails.objects, 'filter') as details, \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            details.return_value.update.return_value = 1
+            response = extended_ilr.extended_ilr(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 200)
+        current = details.return_value.update.call_args.kwargs['ilr_signed_snapshot']
+        self.assertEqual(current['personalDetails']['signature'], 'new-signature')
+        self.assertEqual(current['personalDetails']['dob'], '1991-06-12')
+        self.assertEqual(current['previousVersions'], [older, SNAPSHOT])
+        self.assertNotIn('correctionPending', current)
+        self.assertEqual(original, before)
+        self.assertEqual(json.loads(response.content)['meta']['ilrCorrectionToken'], '')

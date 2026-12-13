@@ -9,21 +9,25 @@ from datetime import date
 from .policy import draft_times, local_interval, policy
 from .availability import overlaps
 
-VERSION = 3
+VERSION = 4
+BASE_RULES_VERSION = 3  # Marketing and unknown-programme rules are unchanged.
 MARKETING = {'ME_L4', 'MM_L6'}
 PROJECT = {'PCP_L6', 'APM_L4'}
+PROJECT_MEETING_WEEKDAYS = (2, 3, 4)  # Python weekday: Wednesday through Friday.
 WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 
 def rules(academic):
     identity = academic.get('confirmedProgrammeId')
     category = 'marketing' if identity in MARKETING else 'project' if identity in PROJECT else 'unknown'
-    return {'version': VERSION, 'programmeId': identity, 'category': category, 'meetingMinutes': policy()['meeting_minutes'],
-            'weekdays': [1, 2, 3] if category == 'project' else list(range(7)) if category == 'marketing' else []}
+    return {'version': VERSION if category == 'project' else BASE_RULES_VERSION,
+            'programmeId': identity, 'category': category, 'meetingMinutes': policy()['meeting_minutes'],
+            'weekdays': list(PROJECT_MEETING_WEEKDAYS) if category == 'project' else list(range(7)) if category == 'marketing' else []}
 
 
-def participants(kind):
-    return ['Learner', 'Skills Coach', 'Manager'] if kind == 'progress' else ['Learner', 'Skills Coach']
+def participants(kind, category='marketing'):
+    responsible = 'Tutor' if category == 'project' else 'Skills Coach'
+    return ['Learner', responsible, 'Manager'] if kind == 'progress' else ['Learner', responsible]
 
 
 def choices(category, kind):
@@ -33,10 +37,10 @@ def choices(category, kind):
         if category == 'project':
             return [{'key': f'{period}:{weekday}', 'label': f'{WEEKDAYS[weekday]} — {label}'}
                     for period, label in [('last', 'Last week of month'), ('next', 'First week of next month')]
-                    for weekday in (1, 2, 3)]
+                    for weekday in PROJECT_MEETING_WEEKDAYS]
         return [{'key': str(day), 'label': f'Day {day}'} for day in range(22, 32)]
     return [{'key': str(day), 'label': WEEKDAYS[day]}
-            for day in ([1, 2, 3] if category == 'project' else range(7))]
+            for day in (PROJECT_MEETING_WEEKDAYS if category == 'project' else range(7))]
 
 
 def candidate_dates(item, key, category):

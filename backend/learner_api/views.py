@@ -416,17 +416,16 @@ def _check_employer_id(fields, existing=None):
 
 
 def _check_learner_reference(fields, existing=None):
-    """Friendly uniqueness guard; the reviewed partial index closes races."""
-    reference = _s(fields.get("reference_number"))
-    if not reference:
+    """Ordinary creation and edits cannot assign or change a learner reference."""
+    if 'reference_number' not in fields:
         return
-    matches = EnrolmentUser.all_learners.using("enrolment").filter(
-        reference_number__iexact=reference
-    )
+    reference = _s(fields.get("reference_number"))
     if existing is not None:
-        matches = matches.exclude(pk=existing.pk)
-    if matches.exists():
-        raise ValidationError("Learner Reference Number is already assigned to another learner.")
+        if reference != _s(getattr(existing, 'reference_number', None)):
+            raise ValidationError('Learner Reference Number is permanent; use historical reconciliation for a correction.')
+        return
+    if reference:
+        raise ValidationError('Learner Reference Number is assigned automatically by the backend.')
 
 
 def _profile_is_apprenticeship(profile):
@@ -1017,6 +1016,10 @@ def enrolment_user_detail(request, pk):
             validate_learner_dates(fields, user)
         except ValidationError as exc:
             return _error(str(exc), 400)
+        if str(fields.get('onboarding_status','')).casefold() in ('submitted','completed'):
+            from personal_calendar.reservations import progression_error
+            reservation_error=progression_error(request,'enrolment_user_finish')
+            if reservation_error is not None:return reservation_error
         if (getattr(request, 'learner_self_write', False)
                 and str(fields.get('onboarding_status', '')).strip().casefold() == 'submitted'):
             from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
@@ -1179,6 +1182,9 @@ def enrolment_user_finish(request, pk):
     if request.method != "POST":
         return _error("Method not allowed.", 405)
 
+    from personal_calendar.reservations import progression_error
+    reservation_error=progression_error(request,'enrolment_user_finish')
+    if reservation_error is not None:return reservation_error
     try:
         user = EnrolmentUser.all_learners.filter(pk=pk).first()
     except DatabaseError as exc:

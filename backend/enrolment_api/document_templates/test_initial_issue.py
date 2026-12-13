@@ -6,12 +6,25 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from . import test_learner_documents as learner_fixtures
 from . import service, original_pdf, views as template_views, revisions
-from .registry import seed, REVIEW_KEYS
+from .registry import seed as registry_seed, REVIEW_KEYS
 from .models import IssuedTemplate, RenderHistory, TemplateVersion, LearnerDocumentRevision
 from learner_api import apprenticeship_agreement as aa, ilr_document as ilr, training_plan_document as tp, written_agreement as wa, review_form as review
 from learner_api.models import EnrolmentReview
 
 PDF = b'%PDF-1.4\nsynthetic original artifact for storage tests\n%%EOF'
+
+
+def seed(key):
+    """Use the current issuable Training Plan blueprint in publication fixtures.
+
+    Full content-equality/immutability assertions stay in place. The runtime's
+    existing Activities Overview upgrade is tested by its dedicated suite.
+    """
+    value=registry_seed(key)
+    if key=='training-plan':
+        from learner_api.training_plan_activities import new_content
+        return new_content(value)
+    return value
 
 
 class InitialIssueTests(learner_fixtures.LearnerDocumentTests):

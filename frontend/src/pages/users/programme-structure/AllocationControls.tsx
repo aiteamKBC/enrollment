@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { catalogRequest, programmePath, programmesPath, type Cohort, type Detail, type Group, type ProgrammeListRecord } from './catalogApi';
 
 type Availability = { assigned: number | null; available: number | null; status: string; maximumCapacity: number;
@@ -58,9 +58,10 @@ function groupNumber(name: string) {
   return Number(name.match(/^\s*(?:G|Group\s*)([1-9][0-9]*)\b/i)?.[1] ?? Number.MAX_SAFE_INTEGER);
 }
 
-function GroupCapacityRow({ programmeId, group, canEdit, preview, refreshKey, onSaved, onOpen, onVerify }: {
+function GroupCapacityRow({ programmeId, group, canEdit, preview, refreshKey, onSaved, onOpen, onVerify, renderSkillsCoach }: {
   programmeId: string; group: Group; canEdit: boolean; preview: boolean; refreshKey: number;
   onSaved: () => void; onOpen: () => void; onVerify: () => void;
+  renderSkillsCoach?: (group: Group) => ReactNode;
 }) {
   const [state, setState] = useState<Availability>();
   const [capacity, setCapacity] = useState(String(group.maximum_capacity ?? 20));
@@ -128,15 +129,17 @@ function GroupCapacityRow({ programmeId, group, canEdit, preview, refreshKey, on
         checked={accepting} disabled={!canEdit || preview || busy || capacityChanged || !verified || Boolean(group.archived_at)}
         onChange={event => void save(state?.maximumCapacity ?? group.maximum_capacity ?? 20, event.target.checked)} />{accepting ? 'On' : 'Off'}
     </label></td>
+    <td className="px-4 py-3">{renderSkillsCoach?.(group) ?? 'Unassigned'}</td>
     <td className="px-4 py-3">{!verified && canEdit && !preview && !group.archived_at
       ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={onVerify}>Verify roster</button>
       : <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={onOpen}>View group</button>}</td>
   </tr>;
 }
 
-export function GroupCapacityTable({ programmeId, cohortId, groups, canEdit, preview, onSaved, onOpenGroup }: {
+export function GroupCapacityTable({ programmeId, cohortId, groups, canEdit, preview, onSaved, onOpenGroup, renderSkillsCoach }: {
   programmeId: string; cohortId: string; groups: Group[]; canEdit: boolean; preview: boolean;
   onSaved: () => void; onOpenGroup: (id: string) => void;
+  renderSkillsCoach?: (group: Group) => ReactNode;
 }) {
   const [verifyGroupId, setVerifyGroupId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -146,12 +149,12 @@ export function GroupCapacityTable({ programmeId, cohortId, groups, canEdit, pre
     <div className="overflow-x-auto rounded-xl border border-background-200 bg-background-50">
       <table className="w-full min-w-[1100px] text-left text-sm">
         <thead className="bg-background-100 text-xs font-medium text-foreground-600"><tr>
-          {['Group', 'Status', 'Maximum Capacity', 'Current Learners', 'Remaining Seats', 'Accept New Learners', 'Actions'].map(label =>
+          {['Group', 'Status', 'Maximum Capacity', 'Current Learners', 'Remaining Seats', 'Accept New Learners', 'Skills Coach', 'Actions'].map(label =>
             <th key={label} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}
         </tr></thead>
         <tbody>{ordered.map(group => <GroupCapacityRow key={group.id} programmeId={programmeId} group={group}
           canEdit={canEdit} preview={preview} refreshKey={refreshKey} onSaved={onSaved}
-          onOpen={() => onOpenGroup(group.id)} onVerify={() => setVerifyGroupId(group.id)} />)}</tbody>
+          onOpen={() => onOpenGroup(group.id)} onVerify={() => setVerifyGroupId(group.id)} renderSkillsCoach={renderSkillsCoach} />)}</tbody>
       </table>
       {!ordered.length && <p className="p-4 text-sm text-foreground-600">No groups in this cohort. Add a group to schedule modules.</p>}
     </div>

@@ -65,7 +65,8 @@ function fieldsFor(resource: EditorState['resource'], detail: Detail | null, pre
     ];
     case 'groups': return [
       { ...named, label: 'Group name' },
-      { name: 'coach_id', label: 'Skills Coach', optional: true, nullable: true, staffRole: 'coaches' },
+      { name: 'coach_id', label: preview ? 'Skills Coach' : 'Previous/source Skills Coach', optional: true, nullable: true, staffRole: 'coaches',
+        help: preview ? undefined : 'Local Skills Coach assignments are managed in the cohort Groups table. This separate field retains the previous/source information.' },
       { name: 'weekday', label: 'Day of week', options: weekdays.map((label, index) => ({ value: String(index + 1), label })) },
       { name: 'start_time', label: 'Start time', type: 'time' },
       { name: 'end_time', label: 'End time', type: 'time' },
@@ -81,7 +82,10 @@ function fieldsFor(resource: EditorState['resource'], detail: Detail | null, pre
       { name: 'module_revision_id', label: 'Module and revision',
         defaultValue: (previous.curriculum as PinnedCurriculum | undefined)?.id, options: moduleChoices(detail, previous) },
       start, { name: 'end_date', label: 'End date', type: 'date' },
-      { name: 'tutor_id', label: 'Tutor', optional: Boolean(previous.id && !previous.tutor_id), staffRole: 'tutors' },
+      { name: 'tutor_id', label: !preview && [detail?.programme.code, detail?.programme.external_id].some(code => code && ['PROG-PCP-L6', 'PROG-APM-L4', 'PROG-20260907141619067932'].includes(code)) ? 'Previous/source Tutor' : 'Tutor',
+        optional: Boolean(previous.id && !previous.tutor_id), staffRole: 'tutors',
+        help: !preview && [detail?.programme.code, detail?.programme.external_id].some(code => code && ['PROG-PCP-L6', 'PROG-APM-L4', 'PROG-20260907141619067932'].includes(code))
+          ? 'Local Tutor assignments are managed in the Scheduled modules table. This separate field retains the previous/source information.' : undefined },
     ];
     case 'ksbs': return [{ name: 'code', label: 'KSB code', maxLength: 40 }, { ...description, maxLength: 5000 }];
   }

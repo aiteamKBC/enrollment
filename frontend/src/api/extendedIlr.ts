@@ -8,7 +8,8 @@ import { readLearnerJson } from './learnerRead';
 // ============================================================================
 import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/users/types';
 import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, invalidateCachedResource } from './cachedRequest';
+import { primeEnrolmentBoard } from './enrolmentUsers';
 import type { LearnerKind } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
 
@@ -41,6 +42,7 @@ export interface ExtendedIlrMeta {
   completed: boolean;
   updatedAt: string;
   ilrFinalisedAt?: string;
+  ilrCorrectionToken?: string;
   ilrLegacyReadOnly?: boolean;
 }
 
@@ -116,6 +118,7 @@ export async function fetchWizardBootstrap(
   const key = `${kind}/${learnerId}`;
   const data = await bootstrapResource.read(key, options);
   ilrResource.prime(key, data.ilr);
+  if (kind === 'apprenticeship') primeEnrolmentBoard(learnerId, data.board);
   // Keyed on the programme, not the learner — that is how the curriculum cache
   // holds it (one profile serves every learner on a programme). This is what
   // lets the wizard's seeding resolve without a request of its own.
@@ -156,6 +159,7 @@ export function invalidateWizardCache(kind: LearnerKind, learnerId: string): voi
   const key = `${kind}/${learnerId}`;
   bootstrapResource.invalidate(key);
   ilrResource.invalidate(key);
+  invalidateCachedResource('enrolment-board', learnerId);
 }
 
 /**
@@ -178,9 +182,9 @@ export function invalidateWizardCacheById(learnerId: string): void {
 export async function saveExtendedIlr(
   kind: LearnerKind,
   learnerId: string,
-  answers: IlrForm,
+  answers: IlrForm | undefined,
   draft?: Partial<WizardDraftRest>,
-  versioning: { layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
+  versioning: { mergeDraft?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
 ): Promise<ExtendedIlrResponse> {
   const key = `${kind}/${learnerId}`;
   const body = {
@@ -197,6 +201,18 @@ export async function saveExtendedIlr(
   ilrResource.prime(key, saved);
   // The bootstrap's copy of the ILR is now behind, and its board may be too
   // (the wizard patches learner fields on finish), so it is dropped outright.
+  bootstrapResource.invalidate(key);
+  invalidateCachedResource('enrolment-board', learnerId);
+  return saved;
+}
+
+/** Explicit learner correction; the server preserves the previous signed version. */
+export async function beginIlrCorrection(kind: LearnerKind, learnerId: string, expectedIlrFinalisedAt: string): Promise<ExtendedIlrResponse> {
+  const key = `${kind}/${learnerId}`;
+  const saved = await request<ExtendedIlrResponse>(`${BASE}/${key}/`, {
+    method: 'PUT', body: JSON.stringify({ reviseIlr: true, expectedIlrFinalisedAt }),
+  });
+  ilrResource.prime(key, saved);
   bootstrapResource.invalidate(key);
   return saved;
 }

@@ -1,0 +1,38 @@
+{
+  "source": "Sanitized contract derived from the retained private mismatch evidence. Historical literal tokens/identities remain only in ignored private evidence.",
+  "limitation": "Returned historical ETags and bodies were not retained; all event properties and version strings used in this committed fixture are synthetic.",
+  "operations": [
+    {
+      "identity": "00000000-0000-4000-8000-000000000001",
+      "meetingType": "coaching",
+      "etag": "W/\"synthetic-expected-1\"",
+      "returnedEtag": null,
+      "lastFailure": {
+        "stage": "teams_invite_conflicts",
+        "reason": "event_identity_review",
+        "httpStatus": 200,
+        "validationContext": {
+          "coverageComplete": true,
+          "matchingEventCount": 1,
+          "etagMatches": false
+        }
+      }
+    },
+    {
+      "identity": "00000000-0000-4000-8000-000000000002",
+      "meetingType": "progress",
+      "etag": "W/\"synthetic-expected-2\"",
+      "returnedEtag": null,
+      "lastFailure": {
+        "stage": "teams_invite_conflicts",
+        "reason": "event_identity_review",
+        "httpStatus": 200,
+        "validationContext": {
+          "coverageComplete": true,
+          "matchingEventCount": 1,
+          "etagMatches": false
+        }
+      }
+    }
+  ]
+}

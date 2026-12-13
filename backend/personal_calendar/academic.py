@@ -6,6 +6,7 @@ from copy import deepcopy
 from decimal import Decimal
 
 from django.utils import timezone
+from django.db.models.fields.json import KeyTransform
 
 from enrolment_api.models import ExtendedIlr
 from learner_api.mappers import stored_training_plan
@@ -46,19 +47,22 @@ def _delivery(item, academic_id=None):
 
 def resolve(kind, learner_id, today=None):
     today = today or timezone.localdate()
-    source = EnrolmentUser.all_learners.filter(pk=learner_id).first()
+    source = EnrolmentUser.all_learners.only('id', 'group', 'coach_name', 'coach_email').filter(pk=learner_id).first()
     if source is None:
         raise LookupError('Learner not found.')
-    row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).first()
+    row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).annotate(
+        programme_definitions=KeyTransform('programmes', 'configuration'),
+    ).only('id', 'learner_id', 'learner_kind', 'selected_programme', 'selection_confirmed_at',
+           'review', 'modules_configuration', 'modules_selection').first()
     if row is None or not row.selection_confirmed_at:
         return {'status': 'unavailable', 'issues': [{'code': 'programme_not_confirmed', 'message': 'Confirm Programme Suitability to view the learning calendar.'}], 'deliveries': [], 'originalDeliveries': []}
     review = row.review or {}
     frozen = review.get('yourModulesProposal') or {}
     frozen_data = bool(review.get('learnerFinishCompleted') and frozen.get('data'))
-    data = deepcopy(frozen['data']) if frozen_data else learner_data(kind, learner_id, today=today, require_layout=False)
+    data = deepcopy(frozen['data']) if frozen_data else learner_data(kind, learner_id, today=today, require_layout=False, assessment=row)
     if data.get('status') != 'ready':
         return {'status': 'unavailable', 'issues': [{'code': 'academic_schedule_unavailable', 'message': data.get('message') or 'Academic schedule unavailable.'}], 'deliveries': [], 'originalDeliveries': []}
-    state = frozen.get('state') if frozen_data else context(kind, learner_id, data)
+    state = frozen.get('state') if frozen_data else context(kind, learner_id, data, assessment=row)
     state = state or {}
     module_ids = {m['id'] for m in data.get('modules', []) if not data.get('requiresModuleSelection') or m['id'] in state.get('screening', {})}
     offerings = {o['id']: o for o in data.get('offerings', [])}
@@ -76,10 +80,14 @@ def resolve(kind, learner_id, today=None):
                 issues.append({'code': 'proposal_pending', 'message': 'Review the existing Your Modules selections before completing this proposed calendar.'})
         if not proposal or not proposal.get('complete'):
             issues.append({'code': 'proposal_incomplete', 'message': 'Some module delivery choices are still pending in Your Modules.'})
+    delivery_ids = {o['id'] for o in [*original, *selected]}
+    matches = {str(d.pk): d for d in CatalogDelivery.objects.filter(pk__in=delivery_ids,
+        module__programme_id=data['programmeId']).select_related('group__cohort', 'module_revision').only(
+            'id','module_id','group_id','module_revision_id','tutor_id','start_date','end_date_override',
+            'group__id','group__cohort_id','group__name','group__cohort__id','group__cohort__name',
+            'module_revision__id','module_revision__name','module_revision__weeks')}
     def project(offerings_to_read):
         result = []
-        ids = [o['id'] for o in offerings_to_read]
-        matches = {str(d.pk): d for d in CatalogDelivery.objects.filter(pk__in=ids, module__programme_id=data['programmeId']).select_related('group__cohort', 'module_revision')}
         for offering in offerings_to_read:
             delivery = matches.get(offering['id'])
             if not delivery or str(delivery.module_revision_id) != offering.get('revisionId') or str(delivery.group_id) != offering.get('groupId'):
@@ -94,11 +102,15 @@ def resolve(kind, learner_id, today=None):
               'confirmedProgrammeId': row.selected_programme,
               'period': {'start': data['homeCohort']['start'], 'end': data['homeCohort']['end']}, 'homeCohort': data['homeCohort'],
               'coach': {'name': source.coach_name or '', 'email': source.coach_email or ''},
+              'learnerGroup': source.group or '',
               'deliveries': project(selected), 'originalDeliveries': home_deliveries,
               'contingentDeliveries': [d for d in home_deliveries if d['academicModuleId'] in excluded],
               'issues': issues, 'templates': _templates(data['programmeId']), 'report': None, 'reductions': []}
     marker = review.get('trainingPlanApproval') or {}
     if marker.get('status') == 'approved':
+        # The authoritative plan adapter needs the complete learner snapshot;
+        # load it once only on this branch, rather than deferred fields one by one.
+        source = EnrolmentUser.all_learners.get(pk=learner_id)
         report = SuitabilityRplReport.objects.filter(pk=marker.get('reportId'), learner_id=learner_id, learner_kind=kind).prefetch_related('reductions').first()
         plan = stored_training_plan(source)
         application = marker.get('application') or (report.source_versions.get('planApplication') if report else {}) or {}

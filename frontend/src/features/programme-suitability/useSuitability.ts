@@ -40,8 +40,8 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
     if (!enabled) return;
     let cancelled = false;
     setLoading(!peekAssessment(kind, learnerId, version)); setError('');
-    // Both requests are shared across StrictMode mounts and stay independent of CV saving.
-    void prefetchAssessmentSecurity().catch(() => {});
+    // The shared read needs no CSRF token. Warm it only when the assessment
+    // opens; a write still obtains/verifies it through the request layer.
     getAssessment(kind, learnerId, version).then((saved) => { if (!cancelled) accept(saved); })
       .catch((e: Error) => { if (!cancelled) setError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -49,7 +49,7 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
   }, [enabled, kind, learnerId, version, accept]);
   return useMemo(() => ({ state, loading: enabled && (loading || (!state && !error)), error, open, continueToken, enabled,
     required: enabled && !legacyComplete && (state?.required ?? true), status: completion(state), selectionConfirmed: selectionConfirmed(state),
-    refresh, accept, start: () => setOpen(true), close: () => setOpen(false),
+    refresh, accept, start: () => { void prefetchAssessmentSecurity().catch(() => {}); setOpen(true); }, close: () => setOpen(false),
     submitted: accept,
     continued: (saved: AssessmentState) => { accept(saved); if (selectionConfirmed(saved)) { setOpen(false); setContinueToken((n) => n + 1); } },
   }), [state, loading, error, open, continueToken, enabled, legacyComplete, refresh, accept]);

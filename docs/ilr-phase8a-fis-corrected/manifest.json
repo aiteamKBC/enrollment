@@ -1,0 +1,35 @@
+{
+  "purpose": "Synthetic FIS retests only; original 11 inputs remain unchanged",
+  "inputs": [
+    {
+      "file": "ILR-42897208-2627-20261212-161708-01.XML",
+      "source_fixture": "positive-individual.xml",
+      "sha256": "e2e2cde4310dc9dfed94c9a1ba658c42b7e4b066222417005da7562534ee96f0",
+      "bytes": 3799
+    },
+    {
+      "file": "ILR-42897208-2627-20261212-161708-02.XML",
+      "source_fixture": "positive-batch.xml",
+      "sha256": "fef414f0cc2cc8a2e9dfab5e26f83a32b98c857cdcd32ac1adcc2ec09fccbc3a",
+      "bytes": 6880
+    },
+    {
+      "file": "ILR-42897208-2627-20261212-161708-03.XML",
+      "source_fixture": "negative-duplicate-uln.xml",
+      "sha256": "eb8ebd5cda5a079f72576e0bd37ee6d41e9813124ff7358ef241ed6487c4d508",
+      "bytes": 6880
+    },
+    {
+      "file": "ILR-42897208-2627-20261212-161708-04.XML",
+      "source_fixture": "scenario-restart.xml",
+      "sha256": "8cca0f14568254dae3938165fb74d604d34339fa78865b06f9c0d6ecdd178463",
+      "bytes": 6175
+    },
+    {
+      "file": "ILR-42897208-2627-20261212-161708-05.XML",
+      "source_fixture": "scenario-transfer.xml",
+      "sha256": "c7ea86c10b8c148bbec4e629831b989ff4333c17a3eed4ad2e23fceae9c22e98",
+      "bytes": 5433
+    }
+  ]
+}

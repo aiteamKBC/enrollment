@@ -5,6 +5,7 @@ from django.conf import settings
 
 UK = ZoneInfo('Europe/London')
 SUPPORT_MEETING_MINUTES = 50
+MEETING_RESERVATION_DURATION = timedelta(hours=48)
 
 
 def policy():

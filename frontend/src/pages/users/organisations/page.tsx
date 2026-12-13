@@ -264,7 +264,7 @@ export default function OrganisationsPage() {
             </label>
             <div className="flex items-center gap-2">
               <button type="button" className={`${btnSecondary} od-button od-button-secondary`} onClick={clearFilters}>Clear all</button>
-              <button type="submit" className={`${btnPrimary} od-button`}><AppIcon className="ri-filter-3-line" />Apply filters</button>
+              <button type="submit" className={`${btnPrimary} od-button`}><AppIcon className="ri-search-line" />Search</button>
             </div>
           </div>
         </form>

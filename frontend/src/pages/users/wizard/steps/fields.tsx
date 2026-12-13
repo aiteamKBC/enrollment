@@ -179,6 +179,7 @@ export function SignatureField({
   missingBeforeSign,
   missingKey,
   readOnly = false,
+  beforeSign,
 }: {
   label?: string;
   value?: string;
@@ -199,6 +200,7 @@ export function SignatureField({
   /** This signature's label in the step's validation list: red once Next is pressed unsigned. */
   missingKey?: string;
   readOnly?: boolean;
+  beforeSign?: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const unsigned = Boolean(useMissing(missingKey)) && !value;
@@ -206,17 +208,25 @@ export function SignatureField({
     unsigned ? 'border-red-500 text-red-500' : 'border-foreground-200 text-foreground-400'
   }`;
   const [triedToSign, setTriedToSign] = useState(false);
+  const [preparingSignature, setPreparingSignature] = useState(false);
+  const [signatureError, setSignatureError] = useState('');
   const isImage = Boolean(value && value.startsWith('data:image/'));
   const hasSaved = Boolean(savedValue && savedValue.startsWith('data:image/'));
   const outstanding = missingBeforeSign ?? [];
   /** Sign — unless something is still unanswered, in which case say what. */
-  const sign = (action: () => void) => {
+  const sign = async (action: () => void) => {
+    if (preparingSignature) return;
     if (outstanding.length > 0) {
       setTriedToSign(true);
       return;
     }
     setTriedToSign(false);
-    action();
+    setSignatureError('');
+    if (!beforeSign) { action(); return; }
+    setPreparingSignature(true);
+    try { await beforeSign(); action(); }
+    catch { setSignatureError('Could not prepare your signature. Please retry.'); }
+    finally { setPreparingSignature(false); }
   };
 
   return (
@@ -239,7 +249,7 @@ export function SignatureField({
           ) : (
             <span className="px-4 py-6 border border-foreground-200 rounded-lg text-[13px] italic text-foreground-700 bg-background-50" style={{ fontFamily: 'cursive' }}>{value}</span>
           )}
-          <button onClick={() => setEditing(true)} className="text-[12px] text-primary-600 hover:underline cursor-pointer inline-flex items-center gap-1">
+          <button disabled={preparingSignature} onClick={() => beforeSign ? void sign(() => setEditing(true)) : setEditing(true)} className="text-[12px] text-primary-600 hover:underline cursor-pointer inline-flex items-center gap-1">
             <i className="ri-pen-nib-line" />Re-sign
           </button>
           <button onClick={() => onChange('')} className="text-[12px] text-red-500 hover:underline cursor-pointer">Clear</button>
@@ -266,6 +276,7 @@ export function SignatureField({
       )}
 
       {unsigned && !editing && !(triedToSign && outstanding.length > 0) && <div><FieldError message="Please sign here." /></div>}
+      {signatureError && <p role="alert" className="text-[12px] text-red-600">{signatureError}</p>}
 
       {!value && triedToSign && outstanding.length > 0 && (
         <div role="alert" className="mt-2 max-w-md rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">

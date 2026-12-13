@@ -6,6 +6,8 @@ import { fetchLearnerFirstSession } from '@/api/learnerCalendar';
 import { useMyLearner, rememberLearner } from '@/hooks/useMyLearner';
 import { fetchEnrolmentBoard } from '@/api/enrolmentUsers';
 import { canManageEnrolment, hasOwnEnrolment } from '@/lib/enrollmentAccess';
+import {MeetingReservationGate} from '@/features/personal-calendar/MeetingReservationGate';
+import {ManagerScheduleGate} from '@/features/personal-calendar/ManagerScheduleGate';
 
 
 export function AccessGate() {
@@ -25,7 +27,7 @@ export function AccessGate() {
       (!['/', '/choose-workspace', '/enrollment', '/lms'].includes(pathname) && !mayAccessRoute(pathname, auth.account))) {
     return <div role="alert" className="p-6">Your account does not have access to this enrolment page.</div>;
   }
-  return <Outlet />;
+  return <><Outlet /><MeetingReservationGate /><ManagerScheduleGate /></>;
 }
 
 export function LearnerStart() {

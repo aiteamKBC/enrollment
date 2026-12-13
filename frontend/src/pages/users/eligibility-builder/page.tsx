@@ -701,7 +701,7 @@ function ItemRow({
         {otherSections.length > 0 && (
           <select
             aria-label={`Move ${label} to another section`}
-            className={`${inputClass} !w-28 shrink-0 cursor-pointer !border-foreground-100 !bg-background-50/70 !px-2 !py-1 !text-[11px] !text-foreground-600`}
+            className={`${inputClass} !h-10 !w-32 shrink-0 cursor-pointer !border-foreground-100 !bg-background-50/70 !px-3 !py-2 !text-[13px] !text-foreground-600`}
             value=""
             disabled={workplace}
             onChange={(e) => e.target.value && edit((l) => moveItemToSection(l, item.key, e.target.value))}
@@ -711,26 +711,26 @@ function ItemRow({
           </select>
         )}
         <div className="flex shrink-0 items-center">
-          <button type="button" className={iconBtn} disabled={first || workplace} aria-label={`Move ${label} up`} onClick={() => edit((l) => moveItem(l, section.slug, item.key, -1))}>
-            <AppIcon className="ri-arrow-up-line" />
+          <button type="button" className={`${iconBtn} !h-10 !w-10`} disabled={first || workplace} aria-label={`Move ${label} up`} onClick={() => edit((l) => moveItem(l, section.slug, item.key, -1))}>
+            <AppIcon className="ri-arrow-up-line text-lg" />
           </button>
-          <button type="button" className={iconBtn} disabled={last || workplace} aria-label={`Move ${label} down`} onClick={() => edit((l) => moveItem(l, section.slug, item.key, 1))}>
-            <AppIcon className="ri-arrow-down-line" />
+          <button type="button" className={`${iconBtn} !h-10 !w-10`} disabled={last || workplace} aria-label={`Move ${label} down`} onClick={() => edit((l) => moveItem(l, section.slug, item.key, 1))}>
+            <AppIcon className="ri-arrow-down-line text-lg" />
           </button>
           {((item.builtin && (slots.length > 0 || list)) || !item.builtin) && (
             <button
               type="button"
-              className={`${iconBtn}${item.builtin && expanded ? ' !bg-primary-50 !text-primary-700' : ''}`}
+              className={`${iconBtn} !h-10 !w-10${item.builtin && expanded ? ' !bg-primary-50 !text-primary-700' : ''}`}
               aria-label={`Edit ${label}`}
               aria-expanded={item.builtin ? expanded : undefined}
               onClick={item.builtin ? () => { setShowAnswers(false); setExpanded((open) => !open); } : onEdit}
             >
-              <AppIcon className="ri-pencil-line" />
+              <AppIcon className="ri-pencil-line text-lg" />
             </button>
           )}
           {!removalProtected && !workplace && (
-            <button type="button" className={`${iconBtn} hover:!text-red-600`} aria-label={`Remove ${label}`} onClick={remove}>
-              <AppIcon className="ri-delete-bin-line" />
+            <button type="button" className={`${iconBtn} !h-10 !w-10 hover:!text-red-600`} aria-label={`Remove ${label}`} onClick={remove}>
+              <AppIcon className="ri-delete-bin-line text-lg" />
             </button>
           )}
         </div>

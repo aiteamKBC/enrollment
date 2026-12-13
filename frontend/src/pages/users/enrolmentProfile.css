@@ -63,17 +63,11 @@
 .enrolment-details-page .ep-contact-facts dd { grid-column: 2; font-size: 13px; }
 .enrolment-details-page .ep-contact-facts img { max-width: 100%; width: 165px; height: 42px; object-fit: contain; background: #fff; border-color: #dfd2ec; border-radius: 8px; padding: 3px; }
 .enrolment-details-page .ep-programme-facts { gap: 7px 22px; }
-.enrolment-details-page .ep-programme-facts > div { display: grid; grid-template-columns: minmax(90px, .85fr) minmax(0, 1.3fr); gap: 10px; grid-column: auto; }
+.enrolment-details-page .ep-programme-facts > div { display: grid; grid-template-columns: minmax(90px, .85fr) minmax(0, 1.3fr); gap: 10px; }
 .enrolment-details-page .ep-programme-facts dt { text-transform: none; letter-spacing: 0; color: #25113c; font-weight: 650; font-size: 13px; }
 .enrolment-details-page .ep-programme-facts dd { font-size: 13px; margin: 0; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Programme'] { order: 1; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Cohort'] { order: 2; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Type'] { order: 3; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Cohort end'] { order: 4; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Cohort start'] { order: 5; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Onboarding'] { order: 6; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Enrolled'] { order: 7; }
-.enrolment-details-page .ep-programme-facts > [data-fact='Onboarding completed'] { order: 9; }
+.enrolment-details-page .ep-programme-facts > [data-fact='Programme'],
+.enrolment-details-page .ep-programme-facts > [data-fact='Enrolled'] { grid-column: 1 / -1; }
 .enrolment-details-page .ep-overview-row:nth-of-type(2) .ep-card > div > div > div, .enrolment-details-page .ep-card[aria-label='Learner Team'] > div > div > div { border-color: #e3d4f4; border-radius: 14px; background: linear-gradient(#fcf8ff, #f6effe); box-shadow: 0 2px 4px #6331830a; }
 .enrolment-details-page .ep-card[aria-label='Learner Team'] select { width: 100%; max-width: none; color: #35164f; background: #fffaff; border-color: #d7c6e9; }
 .enrolment-details-page .ep-card[aria-label='Learner Team'] p { color: #3f2858; font-size: 13px; line-height: 1.4; }

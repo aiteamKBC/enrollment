@@ -1,0 +1,43 @@
+.dialog { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:min(94vw,950px); max-height:90vh; margin:0; padding:0; overflow:auto; border:1px solid #e1d8ea; border-radius:22px; background:#fff; color:#21132e; box-shadow:0 18px 60px #23123752; }
+.dialog::backdrop { background:#251c3c6b; }
+.header { display:flex; align-items:flex-start; gap:18px; padding:23px 25px 19px; border-bottom:1px solid #eee8f2; }
+.header>svg { flex:none; color:#6724a0; margin-top:2px; }
+.header div { flex:1; }
+.header h2 { margin:0; font-size:22px; line-height:1.25; font-weight:750; }
+.header p { margin:5px 0 0; color:#41344f; font-size:13px; line-height:1.45; }
+.header button { padding:3px; color:#342148; }
+.content { display:grid; gap:23px; padding:15px 22px 24px; }
+.section h3 { display:flex; align-items:center; gap:14px; margin:0; padding:10px 16px; border-radius:15px; background:linear-gradient(90deg,#f6edff,#ead5fa); color:#401277; font-size:19px; font-weight:750; }
+.section h3 svg { color:#6522a8; flex:none; }
+.sectionBody { display:grid; gap:19px; padding:15px 21px 23px; border:1px solid #eee6f3; border-top:0; border-radius:0 0 14px 14px; box-shadow:0 2px 4px #2817330b; }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 42px; }
+.sectionBody label,.reason { display:block; font-size:13px; line-height:1.3; font-weight:700; }
+.sectionBody b,.reason b { color:#d72232; }
+.sectionBody input:not([type=checkbox]):not([type=radio]),.sectionBody select,.sectionBody textarea,.reason textarea { display:block; width:100%; min-height:40px; margin-top:6px; padding:8px 14px; border:1px solid #c9c1d8; border-radius:9px; background:white; color:#21132e; font-size:15px; font-weight:550; }
+.sectionBody input.readonly,.sectionBody textarea[readonly] { background:#f1eff5; color:#342848; }
+.sectionBody textarea { min-height:78px; resize:vertical; }
+.sectionBody input:focus-visible,.sectionBody select:focus-visible,.reason textarea:focus-visible,.footer button:focus-visible,.header button:focus-visible { outline:2px solid #7624af; outline-offset:2px; }
+.sectionBody .checkboxRow { display:flex; align-items:flex-start; gap:15px; padding-top:6px; }
+.checkboxRow>input,.verificationCheck span input { width:23px; height:23px; margin:0; accent-color:#6821a7; flex:none; }
+.checkboxRow span { display:grid; gap:7px; }
+.checkboxRow small { font-size:13px; font-weight:400; }
+.inclusionGroup { display:grid; gap:12px; }
+.exclusionControl { display:grid; grid-template-columns:minmax(0,1fr) 160px; align-items:start; gap:16px; }
+.sectionBody .yearLabel { min-width:0; }
+.inclusionChoices { display:grid; gap:6px; margin:0; padding:0; border:0; }
+.inclusionChoices legend { padding:0 0 3px; font-size:13px; font-weight:700; }
+.inclusionChoices .checkboxRow { padding:5px 0; font-weight:400; }
+.inclusionChoices .checkboxRow strong { font-size:13px; }
+.inclusionChoices .checkboxRow input:disabled { opacity:.6; }
+.verificationCheck span { display:flex; align-items:center; gap:10px; font-weight:500; }
+.verificationCheck span input:disabled { opacity:.65; }
+.details { margin-top:-2px; }
+.note { margin:0; color:#765129; font-size:12px; }
+.reason { padding:0 5px; }
+.reason textarea { resize:vertical; }
+.error { margin:0; color:#b62430; font-size:12px; }
+.footer { display:flex; justify-content:flex-end; gap:15px; padding:12px 16px 17px; border-top:1px solid #eee8f2; }
+.footer button { min-width:104px; padding:10px 18px; border:1px solid #e8dcf1; border-radius:12px; background:#faf7fd; color:#301a4b; font-size:14px; font-weight:700; }
+.footer button[type=submit] { min-width:153px; background:#6819b0; border-color:#6819b0; color:white; }
+.footer button:disabled { opacity:.55; cursor:not-allowed; }
+@media(max-width:650px) { .dialog { width:96vw; } .header { gap:10px; padding:17px; } .header h2 { font-size:19px; } .content { padding:13px; gap:18px; } .section h3 { font-size:16px; } .sectionBody { padding:14px; } .grid { grid-template-columns:1fr; gap:14px; } .exclusionControl { grid-template-columns:1fr; gap:8px; } .footer { position:sticky; bottom:0; background:#fff; } }

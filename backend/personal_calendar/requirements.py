@@ -59,7 +59,7 @@ def requirements(academic, today):
             key = f'coaching:{cursor:%Y-%m}'
             result.append({'id': key, 'type': 'coaching', 'title': f'Monthly Coaching Meeting — {cursor:%B %Y}',
                            'month': f'{cursor:%Y-%m}', 'dates': valid, 'minutes': rules['meeting_minutes'], 'organiser': coach,
-                           'template': templates.get('coaching'), 'required': True, 'participants': participants('coaching'),
+                           'template': templates.get('coaching'), 'required': True, 'participants': participants('coaching', programme['category']),
                            'windowStart': (final - timedelta(days=6)).isoformat(), 'windowEnd': window_end.isoformat()})
             if not valid:
                 issues.append({'code': 'monthly_date_exception', 'requirementId': key, 'message': f'{cursor:%B %Y} has no eligible future date in its programme-specific window inside the learning period. Staff review is required.'})
@@ -76,7 +76,7 @@ def requirements(academic, today):
                     'dates': dates, 'windowStart': first_month.isoformat(), 'windowEnd': (first_month + timedelta(days=13)).isoformat(),
                     'minutes': rules['meeting_minutes'], 'organiser': coach, 'template': templates.get('progress'),
                     'deliveryId': delivery['id'], 'moduleId': delivery['academicModuleId'], 'required': required,
-                    'moduleName': delivery['name'], 'reviewNumber': ordinal, 'participants': participants('progress'),
+                    'moduleName': delivery['name'], 'reviewNumber': ordinal, 'participants': participants('progress', programme['category']),
                     'equivalencePending': bool(delivery.get('equivalencePending')) and academic['status'] != 'approved',
                     'status': 'approved_assignment' if academic['status'] == 'approved' else 'provisional'}
             (result if required else contingent).append(item)

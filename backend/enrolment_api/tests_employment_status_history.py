@@ -65,6 +65,15 @@ class EmploymentStatusHistoryTests(SimpleTestCase):
         self.assertEqual(records[1]["monitoring"], [
             {"type": "LOU", "code": "2"}, {"type": "BSI", "code": "5"}])
 
+    def test_apprenticeship_length_of_employment_uses_evidenced_start_date(self):
+        history = [{"employmentStatus": "In paid employment", "dateStatusApplies": "2026-09-09",
+                    "employmentStartDate": "2026-01-10", "workingHoursPerWeek": "35"}]
+        rows = ilr_records(history, date(2026, 12, 8), programme_start=date(2026, 9, 10))
+        self.assertIn({"type": "LOE", "code": "3"}, rows[0]["monitoring"])
+        history[0]["employmentStartDate"] = ""
+        rows = ilr_records(history, date(2026, 12, 8), programme_start=date(2026, 9, 10))
+        self.assertNotIn("LOE", [item["type"] for item in rows[0]["monitoring"]])
+
     def test_effective_status_does_not_replace_learner_onboarding_answers(self):
         existing = {"employmentStatus": "In paid employment", "jobTitle": "Old role", "workingHoursPerWeek": "40"}
         new = {"employmentStatus": "Not known / not provided", "dateStatusApplies": "2026-09-01",
@@ -187,16 +196,13 @@ class IlrIdentifierValidationTests(SimpleTestCase):
                 with self.assertRaises(ValidationError):
                     write_fields({"learnerReferenceNumber": invalid})
 
-    @patch("learner_api.views.EnrolmentUser.all_learners")
-    def test_learner_reference_is_unique_case_insensitively_and_stable_on_update(self, manager):
-        matches = manager.using.return_value.filter.return_value
-        matches.exists.return_value = True
-        with self.assertRaisesMessage(ValidationError, "already assigned"):
+    def test_learner_reference_is_backend_assigned_and_stable_on_update(self):
+        with self.assertRaisesMessage(ValidationError, "assigned automatically"):
             _check_learner_reference({"reference_number": "ABC123"})
-        existing = SimpleNamespace(pk=42)
-        matches.exclude.return_value.exists.return_value = False
+        existing = SimpleNamespace(pk=42, reference_number='ABC123')
         _check_learner_reference({"reference_number": "ABC123"}, existing)
-        matches.exclude.assert_called_once_with(pk=42)
+        with self.assertRaisesMessage(ValidationError, "permanent"):
+            _check_learner_reference({"reference_number": "XYZ123"}, existing)
 
     def test_organisation_official_identifier_rules(self):
         self.assertEqual(write_organisation_fields({"edrsErnNumber": "999999999"})["edrs_ern_number"], "999999999")

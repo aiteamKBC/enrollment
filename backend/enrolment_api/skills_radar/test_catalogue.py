@@ -166,6 +166,8 @@ class VersionAndApiTests(TestCase):
     def request(self, method='GET', data=None, staff=True, csrf=True, path='/'):
         request = self.factory.get(path) if method == 'GET' else self.factory.post(path, data) if method == 'POST' else self.factory.put(path, json.dumps(data), content_type='application/json')
         request.user = SimpleNamespace(pk=91, is_authenticated=True, is_staff=staff, is_superuser=False, get_username=lambda: 'synthetic-admin')
+        if not staff:
+            request.login_account = SimpleNamespace(pk=91,id=91,role='learner',subject_type='learner',subject_id=self.source.pk,is_active=True)
         request._dont_enforce_csrf_checks = csrf
         return request
 
@@ -207,11 +209,11 @@ class VersionAndApiTests(TestCase):
 
     def test_non_staff_and_missing_csrf_cannot_import_save_or_publish_catalogues(self):
         from enrolment_api.wizard_layout import publish_wizard_layout
-        self.assertEqual(views.catalogue_admin(self.request(staff=False)).status_code, 403)
-        self.assertEqual(views.catalogue_draft(self.request('PUT', {}, staff=False)).status_code, 403)
+        self.assertEqual(views.catalogue_admin(self.request(staff=False)).status_code, 404)
+        self.assertEqual(views.catalogue_draft(self.request('PUT', {}, staff=False)).status_code, 404)
         self.assertEqual(views.catalogue_admin(self.request('POST', {}, csrf=False), 'ME_L4').status_code, 403)
         self.assertEqual(views.catalogue_draft(self.request('PUT', {}, csrf=False)).status_code, 403)
-        self.assertEqual(publish_wizard_layout(self.request('PUT', {'layout': {KEY: {}}, 'baseVersion': 11}, staff=False)).status_code, 403)
+        self.assertEqual(publish_wizard_layout(self.request('PUT', {'layout': {KEY: {}}, 'baseVersion': 11}, staff=False)).status_code, 404)
         self.assertEqual(publish_wizard_layout(self.request('PUT', {'layout': {KEY: {}}, 'baseVersion': 11}, csrf=False)).status_code, 403)
 
     def test_valid_csrf_is_accepted_bad_origin_and_anonymous_access_are_rejected(self):
@@ -228,7 +230,7 @@ class VersionAndApiTests(TestCase):
         request = self.request(); request.user.is_authenticated = False
         self.assertEqual(views.catalogue_admin(request).status_code, 401)
         request = self.request(); request.login_account = SimpleNamespace(is_active=True, role='learner', subject_id=999)
-        self.assertEqual(views.learner_catalogue(request, 'apprenticeship', self.source.pk).status_code, 404)
+        self.assertEqual(views.learner_catalogue(request, kind='apprenticeship', learner_id=self.source.pk).status_code, 404)
 
     def test_all_four_started_programmes_keep_their_own_original_ids_and_catalogue(self):
         from programme_suitability.programme_assignment import CATALOGUE_NAMES
@@ -308,7 +310,7 @@ class VersionAndApiTests(TestCase):
         self.assertNotIn('catalogueToken', incoming['skillsRadar'])
         ExtendedIlr.objects.create(learner_kind='apprenticeship', learner_id=self.source.pk, learner_name='Synthetic', wizard_draft=incoming)
         stored = ExtendedIlr.objects.get().wizard_draft
-        refreshed = views.learner_catalogue(self.request(staff=False), 'apprenticeship', self.source.pk)
+        refreshed = views.learner_catalogue(self.request(staff=False), kind='apprenticeship', learner_id=self.source.pk)
         self.assertEqual(refreshed.status_code, 200, refreshed.content)
         self.assertEqual(json.loads(refreshed.content)['catalogue'], candidate)
         self.assertEqual(stored['skillsRadar']['assessments'][candidate['records'][0]['id']], answer)
@@ -414,10 +416,10 @@ class VersionAndApiTests(TestCase):
         with patch.object(extended_ilr.transaction, 'atomic', side_effect=lambda using=None, **kw: real_atomic(using='default', **kw)), \
              patch.object(extended_ilr, 'read_projection', return_value={}), patch.object(extended_ilr, 'project_custom_fields'), \
              patch.object(EnrolmentUser.objects, 'select_for_update', wraps=EnrolmentUser.objects.select_for_update) as lock:
-            response = extended_ilr.extended_ilr(self.request('PUT', data, staff=False), 'apprenticeship', self.source.pk)
+            response = extended_ilr.extended_ilr(self.request('PUT', data, staff=False), kind='apprenticeship', learner_id=self.source.pk)
             self.assertEqual(response.status_code, 200, response.content)
             lock.assert_called_once()
-            second = extended_ilr.extended_ilr(self.request('PUT', {'draft': {}}, staff=False), 'apprenticeship', self.source.pk)
+            second = extended_ilr.extended_ilr(self.request('PUT', {'draft': {}}, staff=False), kind='apprenticeship', learner_id=self.source.pk)
             self.assertEqual(second.status_code, 200, second.content)
         row = ExtendedIlr.objects.get()
         self.assertEqual(row.wizard_draft['skillsRadar']['catalogueVersions'], {'ME_L4': candidate['version']})
@@ -437,9 +439,12 @@ class VersionAndApiTests(TestCase):
         from enrolment_api.models import WizardKsbAssessment
         WizardKsbAssessment.objects.create(learner_kind='apprenticeship', learner_id=self.source.pk,
             ksb_id=record['id'], level='rarely', note='Legacy note', evidence_files=['legacy.pdf'])
-        response = views.learner_catalogue(self.request(staff=False), 'apprenticeship', self.source.pk)
+        response = views.learner_catalogue(self.request(staff=False), kind='apprenticeship', learner_id=self.source.pk)
         self.assertEqual(json.loads(response.content)['catalogue'], initial('ME_L4'))
-        payload = extended_ilr._read_extended_ilr_row('apprenticeship', self.source.pk, 'Synthetic')
+        # This fixture exercises legacy KSB recovery, not other wizard sections
+        # whose production reader uses a separate enrolment transaction alias.
+        with patch.object(extended_ilr,'read_projection',return_value={}):
+            payload = extended_ilr._read_extended_ilr_row('apprenticeship', self.source.pk, 'Synthetic')
         self.assertEqual(payload['draft']['skillsRadar'], radar)
         self.assertEqual(payload['draft']['cvJob']['experienceText'], 'Keep CV')
         self.assertNotIn('skillsRadar', ExtendedIlr.objects.get().wizard_draft)  # Read-only recovery.

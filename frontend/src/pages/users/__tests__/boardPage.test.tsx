@@ -18,7 +18,10 @@ const toast = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), error: vi.fn(
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => toast }));
 const authState = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: authState.isAdmin, auth: { user: { fullName: 'Staff Member' } } }) }));
-vi.mock('../components/LearnerHeaderDates', () => ({ LearnerHeaderDates: () => <div>Learner dates</div> }));
+vi.mock('../components/LearnerHeaderDates', () => ({
+  LearnerHeaderDates: () => <div>Learner dates</div>,
+  LearnerDatesEditor: () => <div>Staff learner dates editor</div>,
+}));
 vi.mock('../components/FirstSessionReschedule', () => ({ FirstSessionReschedule: () => null }));
 
 const api = vi.hoisted(() => ({
@@ -648,7 +651,7 @@ describe('the enrolment board', () => {
     renderBoard('/users/20');
     await screen.findByRole('heading', { name: 'Sam Example' });
     expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, '').trim())).toEqual([
-      'Overview', 'Modules', 'Suitability & RPL Report', 'Documents', 'Skills & progress', 'Activity',
+      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'Skills & progress', 'Activity',
     ]);
     expect(screen.queryByRole('region', { name: 'Assigned LMS modules' })).not.toBeInTheDocument();
     fireEvent.click(tab(/^Modules$/));
@@ -661,6 +664,22 @@ describe('the enrolment board', () => {
     fireEvent.click(tab(/^Overview$/));
     expect(screen.queryByRole('region', { name: 'Assigned LMS modules' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Contact details' })).toBeVisible();
+  });
+
+  it('opens the learner ILR interface directly from profile navigation', async () => {
+    api.fetchEnrolmentBoard.mockResolvedValue(makeBoard());
+    renderBoard('/users/20');
+    await screen.findByRole('heading', { name: 'Sam Example' });
+    expect(screen.queryByRole('heading', { name: 'Education Level' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Employment Status' })).not.toBeInTheDocument();
+    fireEvent.click(tab(/^ILR$/));
+    expect(location).toBe('/users/20?tab=ilr');
+    const sections = screen.getByRole('tablist', { name: 'ILR sections' });
+    expect(within(sections).getAllByRole('tab').map(row => row.textContent)).toEqual(['ILR', 'Admin', 'Extended ILR']);
+    expect(within(sections).getByRole('tab', { name: 'ILR' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'ILR learner details' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit ILR' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close Edit ILR' })).not.toBeInTheDocument();
   });
 
   it('shows pending assessor approval without representing cohort curriculum as assigned', async () => {

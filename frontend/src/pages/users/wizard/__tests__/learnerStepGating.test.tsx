@@ -8,7 +8,7 @@
  * stop the enrolment team correcting a single field on a half-filled record.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { signatureDeclaration } from '../signatureDeclaration';
@@ -16,10 +16,12 @@ import { FieldValidationError } from '@/api/fieldValidation';
 
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
+const beginIlrCorrection = vi.fn();
 
 vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: (...args: unknown[]) => fetchExtendedIlr(...args),
   saveExtendedIlr: (...args: unknown[]) => saveExtendedIlr(...args),
+  beginIlrCorrection: (...args: unknown[]) => beginIlrCorrection(...args),
   // The provider reads the cache synchronously to hydrate on its first frame.
   // Undefined here so these tests keep exercising the async path they were
   // written for; the primed path has its own coverage in the api tests.
@@ -139,6 +141,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  beginIlrCorrection.mockReset();
   // This fixture opens on ILR, after the learner continued past both guidance pages.
   fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
     completedContentSteps: { introduction: true, 'before-you-begin': true },
@@ -151,6 +154,104 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('learner step gating', () => {
+  it('deduplicates correction preparation and preserves typing and queued saves while it is in flight', async () => {
+    let controls!: ReturnType<typeof useWizard>;
+    function Probe() { controls = useWizard(); return null; }
+    fetchExtendedIlr.mockResolvedValueOnce({ answers: COMPLETE_EXTENDED_ILR,
+      draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: { ...COMPLETE_ILR_DETAILS, yearsAtAddress: null } },
+      meta: { updatedAt: 'saved', ilrFinalisedAt: 'old-version' } });
+    let release!: (value: unknown) => void;
+    beginIlrCorrection.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    saveExtendedIlr.mockResolvedValueOnce({ meta: { updatedAt: 'saved-draft', ilrCorrectionToken: 'current-token' } });
+    renderShell('learner', vi.fn(), <Probe />);
+    await waitFor(() => expect(controls.ready).toBe(true));
+    expect(beginIlrCorrection).not.toHaveBeenCalled();
+    const years = screen.getByRole('spinbutton', { name: 'Years at this address' });
+    fireEvent.change(years, { target: { value: '3' } });
+    fireEvent.change(years, { target: { value: '12' } });
+    await waitFor(() => expect(beginIlrCorrection).toHaveBeenCalledTimes(1));
+    expect(controls.draft.ilrDetails.yearsAtAddress).toBe(12);
+    let saving!: Promise<void>;
+    act(() => { saving = controls.saveIlr(); });
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    await act(async () => {
+      release({ meta: { updatedAt: 'prepared', ilrCorrectionToken: 'current-token' },
+        draft: { personalDetails: { ...COMPLETE_PERSONAL_DETAILS, signature: '' },
+          ilrDetails: { ...COMPLETE_ILR_DETAILS, yearsAtAddress: null } } });
+      await saving;
+    });
+    expect(controls.draft.ilrDetails.yearsAtAddress).toBe(12);
+    expect(saveExtendedIlr).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', expect.anything(),
+      expect.objectContaining({ personalDetails: expect.objectContaining({ signature: '' }),
+        ilrDetails: expect.objectContaining({ yearsAtAddress: 12 }) }),
+      expect.objectContaining({ ilrCorrectionToken: 'current-token' }));
+  });
+
+  it('does not report a successful save if correction preparation fails', async () => {
+    let controls!: ReturnType<typeof useWizard>;
+    function Probe() { controls = useWizard(); return null; }
+    fetchExtendedIlr.mockResolvedValueOnce({ answers: COMPLETE_EXTENDED_ILR,
+      draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: { ...COMPLETE_ILR_DETAILS, yearsAtAddress: null } },
+      meta: { updatedAt: 'saved', ilrFinalisedAt: 'old-version' } });
+    beginIlrCorrection.mockRejectedValueOnce(new Error('Synthetic unavailable backend'));
+    renderShell('learner', vi.fn(), <Probe />);
+    await waitFor(() => expect(controls.ready).toBe(true));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Years at this address' }), { target: { value: '5' } });
+    await waitFor(() => expect(controls.ilrCorrectionError).toMatch(/could not be prepared/));
+    expect(controls.draft.ilrDetails.yearsAtAddress).toBe(5);
+    await act(async () => { await expect(controls.saveIlr()).rejects.toThrow(/could not be prepared/); });
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+  });
+
+  it('requires a signed learner to correct missing answers and freshly sign before saving Next', async () => {
+    let controls!: ReturnType<typeof useWizard>;
+    function Probe() { controls = useWizard(); return null; }
+    const details = { ...COMPLETE_ILR_DETAILS, yearsAtAddress: null, sinceBirth: false };
+    const reviewed = { introduction: true, 'before-you-begin': true };
+    fetchExtendedIlr.mockResolvedValueOnce({ answers: COMPLETE_EXTENDED_ILR,
+      draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: details, completedContentSteps: reviewed },
+      meta: { updatedAt: 'saved', ilrFinalisedAt: '2026-11-03T10:00:00Z' } });
+    const unsigned = { ...COMPLETE_PERSONAL_DETAILS, signature: '', signatureDate: '', signatureDeclaration: null };
+    beginIlrCorrection.mockResolvedValueOnce({ answers: COMPLETE_EXTENDED_ILR,
+      draft: { personalDetails: unsigned, ilrDetails: details, completedContentSteps: reviewed },
+      meta: { updatedAt: 'correcting', ilrFinalisedAt: '', ilrCorrectionToken: 'correction-token' } });
+    const navigate = renderShell('learner', vi.fn(), <Probe />);
+    await waitFor(() => expect(controls.ready).toBe(true));
+    expect(beginIlrCorrection).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Complete / correct ILR and sign again' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).queryByText('Complete')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    const years = screen.getByRole('spinbutton', { name: 'Years at this address' });
+    expect(years).toBeEnabled();
+    fireEvent.change(years, { target: { value: '3' } });
+    await waitFor(() => expect(controls.ilrCorrectionToken).toBe('correction-token'));
+    expect(beginIlrCorrection).toHaveBeenCalledExactlyOnceWith('apprenticeship', '20', '2026-11-03T10:00:00Z');
+    expect(controls.draft.personalDetails.signature).toBe('');
+    expect(controls.draft.personalDetails.signatureDeclaration).toBeNull();
+    expect(controls.draft.ilrDetails.yearsAtAddress).toBe(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    await act(async () => controls.setSection('personalDetails', { ...COMPLETE_PERSONAL_DETAILS,
+      signatureDeclaration: { text: signatureDeclaration(), confirmedAt: '2026-12-12T15:00:00Z' } }));
+    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).queryByText('Complete')).not.toBeInTheDocument();
+    saveExtendedIlr.mockResolvedValueOnce({ meta: { updatedAt: 'newly-signed', ilrFinalisedAt: '2026-12-12T15:00:01Z' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(3));
+    expect(saveExtendedIlr).toHaveBeenCalledWith('apprenticeship', '20', expect.anything(),
+      expect.objectContaining({ ilrDetails: expect.objectContaining({ yearsAtAddress: 3 }) }),
+      expect.objectContaining({ finalizeIlr: true, ilrCorrectionToken: 'correction-token' }));
+    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).getByText('Complete')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Re-sign' })).not.toBeInTheDocument();
+    const before = controls.draft.personalDetails;
+    await act(async () => controls.setSection('personalDetails', { ...before, title: 'Dr' }));
+    expect(controls.draft.personalDetails).toEqual(before);
+    expect(beginIlrCorrection).toHaveBeenCalledTimes(1);
+  });
+
   it('counts only the two reviewed guidance pages for a newly created learner', async () => {
     renderShell('learner');
     await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
@@ -344,7 +445,7 @@ describe('learner step gating', () => {
 
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(3));
     expect(saveExtendedIlr).toHaveBeenCalledWith(
-      'apprenticeship', '20', expect.anything(), expect.anything(),
+      'apprenticeship', '20', undefined, expect.anything(),
       expect.objectContaining({ finalizeIlr: true }),
     );
   });
@@ -407,7 +508,7 @@ describe('learner step gating', () => {
         plr: { uln: '', records: [] },
         completedContentSteps: { introduction: true, 'before-you-begin': true, 'programme-suitability': true },
       },
-      meta: { updatedAt: '2026-08-01T00:00:00Z' },
+      meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
     });
     const onNavigateStep = renderShell('learner', vi.fn(), undefined, 6);
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Skills Radar' })).toHaveAttribute('aria-disabled', 'true'));
@@ -417,7 +518,7 @@ describe('learner step gating', () => {
 
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(7));
     await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledWith(
-      'apprenticeship', '20', expect.anything(), expect.objectContaining({
+      'apprenticeship', '20', undefined, expect.objectContaining({
         completedContentSteps: expect.objectContaining({ plr: true }),
       }), expect.anything(),
     ));
@@ -489,7 +590,7 @@ describe('learner step gating', () => {
         release = () => resolve({
           answers: null,
           draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: COMPLETE_ILR_DETAILS },
-          meta: { updatedAt: '2026-08-01T00:00:00Z' },
+          meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
         });
       })
     );
@@ -518,7 +619,7 @@ describe('learner step gating', () => {
     fetchExtendedIlr.mockResolvedValue({
       answers: null,
       draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: COMPLETE_ILR_DETAILS },
-      meta: { updatedAt: '2026-08-01T00:00:00Z' },
+      meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
     });
     let releaseKsbs!: () => void;
     fetchKsbProfile.mockImplementationOnce(

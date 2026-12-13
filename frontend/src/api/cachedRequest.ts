@@ -143,7 +143,12 @@ export function clearCachedResourcesContaining(fragment: string): void {
 }
 
 /** Invalidate one registered resource even when its consuming page is unmounted. */
-export function invalidateCachedResource(name: string): void {
-  caches.get(name)?.clear();
-  inFlight.get(name)?.clear();
+export function invalidateCachedResource(name: string, key?: string): void {
+  if (key === undefined) {
+    caches.get(name)?.clear();
+    inFlight.get(name)?.clear();
+  } else {
+    caches.get(name)?.delete(key);
+    inFlight.get(name)?.delete(key);
+  }
 }

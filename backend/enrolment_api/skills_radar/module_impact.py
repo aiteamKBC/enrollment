@@ -57,10 +57,12 @@ def _unavailable(items, reason, **scope):
                          'reason': reason, 'ksbs': []} for item in items]}
 
 
-def learner_module_impact(kind, learner_id):
+def learner_module_impact(kind, learner_id, *, assessment=None):
     """At most one query per relevant table; no catalogue-wide reads or writes."""
-    assessment = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).only(
-        'selected_programme', 'selection_confirmed_at', 'modules_configuration', 'modules_selection').first()
+    if assessment is not None and (assessment.learner_kind != kind or assessment.learner_id != learner_id):
+        raise ValueError('Assessment does not belong to the requested learner.')
+    assessment = assessment if assessment is not None else Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).only(
+        'selected_programme', 'selection_confirmed_at', 'modules_configuration', 'modules_selection', 'review').first()
     if not assessment or not assessment.selection_confirmed_at:
         return _unavailable([], 'programme_not_confirmed')
     selected = selected_modules(assessment)

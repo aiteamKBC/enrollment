@@ -14,7 +14,7 @@ from django.http import JsonResponse
 
 from .auth import is_authenticated
 from .document_templates import revisions, service
-from .document_templates.models import IssuedTemplate, LearnerDocumentRevision
+from .document_templates.models import IssuedTemplate, LearnerDocumentRevision, RenderHistory
 from .document_templates.registry import REVIEW_KEYS, seed
 from learner_api.models import ApprenticeshipAgreement, EnrolmentReview, EnrolmentUser, IlrDocument, TrainingPlanDocument, WrittenAgreement
 

@@ -2,7 +2,8 @@ import uuid
 from datetime import timedelta
 from django.db import models
 from django.db.models import Q, F
-from .policy import SUPPORT_MEETING_MINUTES
+from django.contrib.postgres.indexes import GinIndex, OpClass
+from .policy import SUPPORT_MEETING_MINUTES, MEETING_RESERVATION_DURATION
 
 
 class ProgrammeSessionSnapshot(models.Model):
@@ -49,7 +50,8 @@ class MeetingOccurrence(models.Model):
     """Current occurrence state. Immutable earlier values live in calendar history.
 
     The calendar holds the recurring preference; preference_revision identifies
-    its exact saved specification. No staff assignments are populated here.
+    its exact saved specification. Validated local ownership snapshots (including
+    the staff UUID) live in metadata and immutable calendar revision history.
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     calendar = models.ForeignKey(LearningCalendar, on_delete=models.PROTECT, related_name='%(class)s_occurrences')
@@ -119,4 +121,55 @@ class ProgressReview(MeetingOccurrence):
             models.UniqueConstraint(fields=('learner','academic_module','review_number'),condition=Q(required=True,status__in=('unverified_preference','availability_verified','confirmed','needs_rescheduling')),name='pc_pr_active_requirement'),
             models.CheckConstraint(condition=~Q(status='unverified_preference') | Q(academic_module__isnull=False,module_delivery__isnull=False,review_number__in=(1,2),window_start__isnull=False,window_end__isnull=False),name='pc_pr_provisional_refs'),
             models.CheckConstraint(condition=Q(window_start__isnull=True) | Q(window_end__gte=F('window_start')),name='pc_pr_window_order'),
+        ]
+
+
+class MeetingReservation(models.Model):
+    """One lease for a complete schedule; occurrence history stays in calendar revisions."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    calendar = models.ForeignKey(LearningCalendar, on_delete=models.PROTECT, related_name='reservations')
+    learner = models.ForeignKey('learner_api.EnrolmentUser', on_delete=models.PROTECT, related_name='+')
+    schedule_revision = models.ForeignKey(LearningCalendarRevision, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    request_id = models.UUIDField()
+    status = models.CharField(max_length=30, default='temporarily_reserved')
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    confirmed_at = models.DateTimeField(null=True)
+    expired_at = models.DateTimeField(null=True)
+    reason = models.CharField(max_length=200, blank=True)
+    supersedes = models.ForeignKey('self', null=True, on_delete=models.PROTECT)
+    occurrence_ids = models.JSONField(default=list)
+    schedule_hash = models.CharField(max_length=64)
+    resource_bindings = models.JSONField(default=dict)
+    training_plan = models.ForeignKey('learner_api.TrainingPlanDocument', null=True, on_delete=models.PROTECT, related_name='+')
+    document_revision_id = models.UUIDField(null=True)
+    document_hash = models.CharField(max_length=64, blank=True)
+    signature_evidence = models.JSONField(default=dict)
+    # Immutable per-version identities; never reuse occurrence-level event IDs.
+    hold_operations = models.JSONField(default=list)
+    hold_state = models.CharField(max_length=24, default='not_requested')
+    hold_next_attempt_at = models.DateTimeField(null=True)
+    hold_lease_id = models.UUIDField(null=True)
+    hold_lease_until = models.DateTimeField(null=True)
+    manager_review = models.JSONField(default=dict)
+
+    class Meta:
+        db_table = '"curriculum"."personal_calendar_meeting_reservations"'
+        indexes = [
+            models.Index(fields=('hold_next_attempt_at',), condition=Q(hold_state__in=('pending','cleanup_pending')), name='pc_hold_due'),
+            models.Index(fields=('hold_lease_until',), condition=Q(hold_state='processing'), name='pc_hold_lease'),
+            models.Index(fields=('expires_at',), condition=Q(status='temporarily_reserved'), name='pc_reservation_expiry'),
+            GinIndex(OpClass(models.Func('resource_bindings', models.Value('$.*[*]'),
+                     function='jsonb_path_query_array',output_field=models.JSONField()),name='jsonb_path_ops'),
+                     condition=Q(status__in=('temporarily_reserved','confirmed_internally')), name='pc_reservation_resources'),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(hold_state__in=('not_requested','pending','processing','ready','cleanup_pending','cleaned','attention_required')),name='pc_hold_state'),
+            models.CheckConstraint(condition=(Q(hold_state='processing',hold_lease_id__isnull=False,hold_lease_until__isnull=False) | (~Q(hold_state='processing') & Q(hold_lease_id__isnull=True,hold_lease_until__isnull=True))),name='pc_hold_claim'),
+            models.UniqueConstraint(fields=('calendar','version'), name='pc_reservation_version'),
+            models.UniqueConstraint(fields=('calendar','request_id'), name='pc_reservation_request'),
+            models.UniqueConstraint(fields=('calendar',), condition=Q(status__in=('temporarily_reserved','confirmed_internally')), name='pc_reservation_active'),
+            models.CheckConstraint(condition=Q(status__in=('temporarily_reserved','confirmed_internally','expired','superseded','requires_rescheduling')), name='pc_reservation_status'),
+            models.CheckConstraint(condition=Q(expires_at=F('created_at')+MEETING_RESERVATION_DURATION),name='pc_reservation_48_hours'),
         ]
