@@ -320,7 +320,7 @@ export function SelectMenu({
         type="button"
         id={id}
         disabled={disabled}
-        title={disabled ? disabledHint : undefined}
+        title={disabled ? disabledHint : selected?.label}
         onClick={() => (open ? closeMenu(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
         role="combobox"
@@ -434,7 +434,7 @@ export function SelectMenu({
             )}
           </div>
         </div>,
-        document.body,
+        triggerRef.current?.closest('dialog[open]') || document.body,
       )}
     </div>
   );

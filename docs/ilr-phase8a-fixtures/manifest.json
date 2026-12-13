@@ -1,0 +1,94 @@
+{
+  "xsd_sha256": "ffdc38e373f85a5eb5fb0ab7acf9de2c18fc9192c5dcaa4ad4f21d538d086c29",
+  "fis_release": "2627.3 (executed offline on 2026-12-12; results in ../ilr-phase8a-fis-evidence/summary.json)",
+  "inputs": [
+    {
+      "file": "positive-individual.xml",
+      "sha256": "878dff5a304f39d2428d468fa02472f0b0bd96ad0a8aa725695a9bcbb22f50b1",
+      "bytes": 3534,
+      "xsd_valid": true,
+      "intent": "Structurally valid one-learner diagnostic",
+      "xsd_error": null
+    },
+    {
+      "file": "positive-batch.xml",
+      "sha256": "29b0cb5ae8e15117b22b9d396ad1596b3881ac5908d212a76df599e2707737b0",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "Structurally valid two-learner diagnostic with distinct identities",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-duplicate-uln.xml",
+      "sha256": "ad57162c8990a6e036d65871e608e7db184d015462f30e49050dfc2fd75c8f69",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "R_59 duplicate known ULN across learner records",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-missing-learner-facts.xml",
+      "sha256": "79c7513541c21ac5e96b11b98dbfab17c5a7960384710ddabbcd4a8bfc29717d",
+      "bytes": 6232,
+      "xsd_valid": true,
+      "intent": "FamilyName_01, GivenNames_01 and DateOfBirth_24 missing for known ULN",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-financial.xml",
+      "sha256": "be2b8075d324b04518632ce51baec59224ae6604772ba993e85161709b04c69d",
+      "bytes": 6167,
+      "xsd_valid": true,
+      "intent": "AFinType_10 missing assessment price TNP2/TNP4",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-hours.xml",
+      "sha256": "6ff7566c70473a5b2dcef623b383015da0f72ad56244a7b2c7f59935b8d3641d",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "HRSAmount_03 planned OTJ hours below minimum",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-learning-date.xml",
+      "sha256": "4a5c6cfa0bb798c345b3cdc45a596d0ed0bdcb027a6dc6d55409103c4352daf1",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "LearnStartDate_05 learning starts before birth",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-learning-aim.xml",
+      "sha256": "fdad1fa6426337ef6734fafb41bd6ab821226a16a886d962882c9cd416e74f41",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "External LARS lookup: synthetic unknown aim code",
+      "xsd_error": null
+    },
+    {
+      "file": "negative-transfer-consistency.xml",
+      "sha256": "1d7797706906002387f50bce747a7c75f4f1b0603b5a2dacab71dd17273406d8",
+      "bytes": 6350,
+      "xsd_valid": true,
+      "intent": "R_30 programme/component standard mismatch, a transfer continuity probe",
+      "xsd_error": null
+    },
+    {
+      "file": "scenario-restart.xml",
+      "sha256": "3efaf77fd82e4ed4605ad60566cc5d59e6e4de6d9aae1aa04ffc239f13f33522",
+      "bytes": 5793,
+      "xsd_valid": true,
+      "intent": "Synthetic linked restart episode; FIS outcome pending independent validation",
+      "xsd_error": null
+    },
+    {
+      "file": "scenario-transfer.xml",
+      "sha256": "99ff84aa0c9e51966bbe6890aea037f8197c6780625732a796fe53a29538214b",
+      "bytes": 4946,
+      "xsd_valid": true,
+      "intent": "Synthetic linked transfer episode; FIS outcome pending independent validation",
+      "xsd_error": null
+    }
+  ]
+}

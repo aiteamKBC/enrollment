@@ -22,8 +22,6 @@ import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgree
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerHeaderDates } from './components/LearnerHeaderDates';
-import { EmploymentStatusCard } from './components/EmploymentStatusCard';
-import { EducationLevelDateCard } from './components/EducationLevelDateCard';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
@@ -81,6 +79,7 @@ import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigati
 import type { LearnerKind } from '@/api/extendedIlr';
 import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportTab';
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
+import { LearnerIlrProfile } from '@/features/learner-ilr/EditIlr';
 import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import type { EnrolmentBoard } from './types';
@@ -1532,7 +1531,7 @@ export default function BoardPage() {
 // writes any more appear only for learners who have some.                     //
 // --------------------------------------------------------------------------- //
 
-type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'documents' | 'skills' | 'activity';
+type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'ilr' | 'documents' | 'skills' | 'activity';
 
 /** A titled card, with an optional count and actions. */
 function Card({
@@ -1677,6 +1676,7 @@ function BoardView({
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
     { id: 'modules', label: 'Modules', icon: Layers },
     ...(isAdmin ? [{ id: 'suitability-rpl' as const, label: 'Suitability & RPL Report', icon: FileCheck2 }] : []),
+    ...(isCommercial ? [] : [{ id: 'ilr' as const, label: 'ILR', icon: ClipboardList }]),
     // The compliance paperwork, reviews and uploads are apprenticeship-only.
     ...(isCommercial ? [] : [{ id: 'documents' as const, label: 'Documents', icon: FolderOpen }]),
     { id: 'skills', label: 'Skills & progress', icon: Target, count: board.competencies.length },
@@ -1804,7 +1804,7 @@ function BoardView({
             enrolledAt={board.programme.enrolledAt}
             dates={
               <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-                <LearnerHeaderDates learnerId={userId} startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
+                <LearnerHeaderDates startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
                 {/* Renders nothing unless this learner has a booked first
                     session. Moving it rewrites the programme start date, hence
                     the reload. */}
@@ -1842,6 +1842,8 @@ function BoardView({
           {tab === 'suitability-rpl' && isAdmin && (
             <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
+
+          {tab === 'ilr' && !isCommercial && <LearnerIlrProfile board={board} canEditAdmin={isAdmin} onDatesSaved={onReload} />}
 
           {tab === 'modules' && <>
             {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}
@@ -1889,12 +1891,9 @@ function BoardView({
                 >
                   <Facts variant="programme" items={[
                     { label: 'Programme', value: board.programme.name, wide: true },
-                    { label: 'Type', value: board.programme.type },
                     { label: 'Cohort', value: board.programme.cohort },
                     { label: 'Group', value: board.contact.groupMembership },
-                    { label: 'Cohort start', value: board.programme.startDate },
-                    { label: 'Cohort end', value: board.programme.endDate },
-                    { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' ') },
+                    { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' '), wide: true },
                     { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
                     { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
                   ]} />
@@ -1907,8 +1906,6 @@ function BoardView({
                 <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
                 <EmploymentDetailsCard details={board.employmentDetails} />
               </div>
-              {isAdmin && <EducationLevelDateCard kind={kind} learnerId={userId} />}
-              {isAdmin && <EmploymentStatusCard kind={kind} learnerId={userId} />}
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>

@@ -1,0 +1,10 @@
+0/9 - Pre Processing
+1/9 - File Validation
+2/9 - Reference Data
+3/9 - Validation
+4/9 - Funding Calculation
+5/9 - Store Desk Context
+6/9 - Export Data to CSV
+7/9 - Report Generation
+8/9 - Post Processing
+9/9 - Processing Complete

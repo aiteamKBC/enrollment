@@ -11,6 +11,7 @@ const Users = lazy(() => import('@/pages/users/page'));
 const Organisations = lazy(() => import('@/pages/users/organisations/page'));
 const OrganisationProfile = lazy(() => import('@/pages/users/organisations/OrganisationProfilePage'));
 const Board = lazy(() => import('@/pages/users/BoardPage'));
+const IlrManagement = lazy(() => import('@/pages/users/ilr-management/page'));
 const Wizard = lazy(() => import('@/pages/users/wizard/WizardPage'));
 const WizardBuilder = lazy(() => import('@/pages/users/wizard-builder/page'));
 const ProgrammeStructure = lazy(() => import('@/pages/users/programme-structure/catalogPage'));
@@ -68,6 +69,7 @@ export const enrollmentRoutes: RouteObject[] = [
     // Keep its admin-only AccessGate rule, but open the Enrolment admin console.
     { path: '/workspace/admin', element: <Home /> },
     { path: '/users', element: <Users /> },
+    { path: '/users/ilr-management', element: <IlrManagement /> },
     { path: '/users/organisations', children: [
       { index: true, element: <Organisations /> },
       { path: ':organisationId', element: <OrganisationProfile /> },

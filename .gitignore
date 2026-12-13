@@ -14,6 +14,12 @@ __pycache__/
 *.zip
 *.tar*
 *.csv
+!docs/ILR_PHASE_5_RULE_COVERAGE.csv
+!docs/ILR_PHASE_7_RULE_COVERAGE.csv
+!docs/ILR_PHASE_8A_RULE_COVERAGE.csv
+!docs/ILR_PHASE_8A_REMAINING_APPLICABLE.csv
+!docs/ilr-reference/2026-27/validation-rules-v5.csv
+!docs/ilr-reference/2026-27/official-schema.zip
 *.pem
 *.key
 private/

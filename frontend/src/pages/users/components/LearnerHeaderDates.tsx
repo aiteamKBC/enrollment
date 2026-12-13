@@ -2,10 +2,29 @@ import { useEffect, useState } from 'react';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { DatePickerField } from '@/components/feature/DatePickerField';
 
-export function LearnerHeaderDates({ learnerId, startDate = '', endDate = '' }: {
+function displayDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || 'Not recorded';
+}
+
+export function LearnerHeaderDates({ startDate = '', endDate = '' }: {
+  startDate?: string;
+  endDate?: string;
+}) {
+  return <dl className="grid w-full min-w-0 grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+    {([['Start date', startDate], ['End date', endDate]] as const).map(([label, value]) =>
+      <div key={label} className="flex min-w-0 flex-col gap-1.5">
+        <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</dt>
+        <dd className="flex h-[42px] items-center text-[13px] font-semibold text-foreground-900">{displayDate(value)}</dd>
+      </div>)}
+  </dl>;
+}
+
+export function LearnerDatesEditor({ learnerId, startDate = '', endDate = '', onSaved }: {
   learnerId: string;
   startDate?: string;
   endDate?: string;
+  onSaved: () => void;
 }) {
   const [start, setStart] = useState(startDate);
   const [end, setEnd] = useState(endDate);
@@ -39,6 +58,7 @@ export function LearnerHeaderDates({ learnerId, startDate = '', endDate = '' }: 
         setEnd(next.end);
         setSaved(next);
         setMessage('Dates saved');
+        onSaved();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not save dates. Please try again.');
       } finally {

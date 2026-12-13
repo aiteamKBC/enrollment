@@ -70,7 +70,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
     ['/learner/learning-calendar', 'Learning calendar'],
     ['/learner/first-session', 'First learning session'], ['/lms?self=1', 'Continue to LMS'],
   ] : employer ? [[`/employers/${auth.account?.subjectId}/documents`, 'Documents to sign']] : [
-    ['/users', 'Users'], ['/users/organisations', 'Organisations'],
+    ['/users', 'Users'], ['/users/ilr-management', 'ILR Management'], ['/users/organisations', 'Organisations'],
     ...(contractUiEnabled && auth.account?.role === 'admin' ? [['/users/contracts', 'Contracts']] : []),
     ['/users/eligibility-applications', 'Eligibility Applications'],
     ['/users/eligibility-builder', 'Eligibility Form Builder'], ['/users/wizard-builder', 'Enrolment Form Builder'],

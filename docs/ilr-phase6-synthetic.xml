@@ -1,0 +1,86 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<Message xmlns="ILR/2026-27">
+  <Header>
+    <CollectionDetails>
+      <Collection>ILR</Collection>
+      <Year>2627</Year>
+      <FilePreparationDate>2026-12-12</FilePreparationDate>
+    </CollectionDetails>
+    <Source>
+      <ProtectiveMarking>OFFICIAL-SENSITIVE-Personal</ProtectiveMarking>
+      <UKPRN>12345678</UKPRN>
+      <SoftwareSupplier>KBC</SoftwareSupplier>
+      <SoftwarePackage>Individual diagnostic export</SoftwarePackage>
+      <SerialNo>1</SerialNo>
+      <DateTime>2026-12-12T12:30:00+00:00</DateTime>
+    </Source>
+  </Header>
+  <LearningProvider>
+    <UKPRN>12345678</UKPRN>
+  </LearningProvider>
+  <Learner>
+    <LearnRefNumber>KBC7M4X9Q2RD</LearnRefNumber>
+    <ULN>1000000001</ULN>
+    <Ethnicity>31</Ethnicity>
+    <Sex>F</Sex>
+    <LLDDHealthProb>2</LLDDHealthProb>
+    <PostcodePrior>SW1A 1AA</PostcodePrior>
+    <Postcode>SW1A 1AA</Postcode>
+    <LearningDelivery>
+      <LearnAimRef>ZPROG001</LearnAimRef>
+      <AimType>1</AimType>
+      <AimSeqNumber>1</AimSeqNumber>
+      <LearnStartDate>2026-09-10</LearnStartDate>
+      <LearnPlanEndDate>2027-09-01</LearnPlanEndDate>
+      <FundModel>36</FundModel>
+      <ProgType>25</ProgType>
+      <StdCode>1</StdCode>
+      <DelLocPostCode>SW1A 1AA</DelLocPostCode>
+      <CompStatus>1</CompStatus>
+      <SWSupAimId>c58b55b9-a0c5-4c0e-ab53-fbdc0bd21e30</SWSupAimId>
+      <LearningDeliveryFAM>
+        <LearnDelFAMType>SOF</LearnDelFAMType>
+        <LearnDelFAMCode>105</LearnDelFAMCode>
+      </LearningDeliveryFAM>
+      <LearningDeliveryFAM>
+        <LearnDelFAMType>ACT</LearnDelFAMType>
+        <LearnDelFAMCode>1</LearnDelFAMCode>
+        <LearnDelFAMDateFrom>2026-09-10</LearnDelFAMDateFrom>
+      </LearningDeliveryFAM>
+      <HRSRecord>
+        <HRSType>HRS</HRSType>
+        <HRSCode>1</HRSCode>
+        <HRSAmount>200</HRSAmount>
+      </HRSRecord>
+      <AppFinRecord>
+        <AFinType>TNP</AFinType>
+        <AFinCode>1</AFinCode>
+        <AFinDate>2026-09-10</AFinDate>
+        <AFinAmount>10000</AFinAmount>
+      </AppFinRecord>
+      <AppFinRecord>
+        <AFinType>TNP</AFinType>
+        <AFinCode>2</AFinCode>
+        <AFinDate>2026-09-10</AFinDate>
+        <AFinAmount>2000</AFinAmount>
+      </AppFinRecord>
+    </LearningDelivery>
+    <LearningDelivery>
+      <LearnAimRef>Z0001946</LearnAimRef>
+      <AimType>3</AimType>
+      <AimSeqNumber>2</AimSeqNumber>
+      <LearnStartDate>2026-09-10</LearnStartDate>
+      <LearnPlanEndDate>2027-09-01</LearnPlanEndDate>
+      <FundModel>36</FundModel>
+      <ProgType>25</ProgType>
+      <StdCode>1</StdCode>
+      <DelLocPostCode>SW1A 1AA</DelLocPostCode>
+      <CompStatus>1</CompStatus>
+      <SWSupAimId>ec8c1f4c-b321-4281-8af1-ccfded0523d8</SWSupAimId>
+      <LearningDeliveryFAM>
+        <LearnDelFAMType>SOF</LearnDelFAMType>
+        <LearnDelFAMCode>105</LearnDelFAMCode>
+      </LearningDeliveryFAM>
+    </LearningDelivery>
+  </Learner>
+</Message>

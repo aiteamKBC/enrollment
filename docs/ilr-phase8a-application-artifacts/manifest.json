@@ -1,0 +1,120 @@
+{
+  "purpose": "Exact application API downloaded synthetic artifacts; FIS copies change filename only",
+  "provider_ukprn": 42897208,
+  "artifacts": [
+    {
+      "name": "individual",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180052-01.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180052-01.XML",
+      "artifact_sha256": "f8827fd6082efe1583f631a8664003e3506fdbfff77e343290ffeaabf3a15e7c",
+      "bytes": 3873,
+      "revision_ids": [
+        "404c9316-988d-475c-9a62-99cbe056211f"
+      ],
+      "original_path": "docs/ilr-phase8a-application-artifacts/individual/DIAGNOSTIC-ILR-42897208-2627-20261212-180052-01.XML",
+      "fis_path": "docs/ilr-phase8a-application-artifacts/individual/ILR-42897208-2627-20261212-180052-01.XML",
+      "event_id": "2c21ced2-9499-4de9-ae9d-e072a1da891b",
+      "profile_ids": [
+        "a38632a8-c3f3-4c57-8903-41e4dffe8902"
+      ],
+      "snapshot_sha256": [
+        "da43f835255c7a1d65609ac25fe0c73abba2f1d065588be55e594741cfdc6a21"
+      ],
+      "source_digest": [
+        "9cae9c9763023644dd2e3456dd336ba9ba7266ae20f6e7a88804f7a57f88556c"
+      ],
+      "api_status": 200
+    },
+    {
+      "name": "restart",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-01.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-01.XML",
+      "artifact_sha256": "98d99d166f42945c8dae767baeb7586f0b0ed6bbefe2172a18a31ea7cc7384e4",
+      "bytes": 6280,
+      "revision_ids": [
+        "91be756e-8afb-4591-9f2a-3beae47c39c0"
+      ],
+      "original_path": "docs/ilr-phase8a-application-artifacts/restart/DIAGNOSTIC-ILR-42897208-2627-20261212-180053-01.XML",
+      "fis_path": "docs/ilr-phase8a-application-artifacts/restart/ILR-42897208-2627-20261212-180053-01.XML",
+      "event_id": "45466e63-2361-402a-919d-c62027bb4f43",
+      "profile_ids": [
+        "fc9d1d6f-1cad-4a2d-a750-b961e79862fd"
+      ],
+      "snapshot_sha256": [
+        "4bf8d7064c9fcceac5df4005e4ab428166e92701f323153e8e5bba5acf78ddbe"
+      ],
+      "source_digest": [
+        "2afa4f5bbc9f06d69a697880c12899306f18b659615df801e50f2b817c596da9"
+      ],
+      "api_status": 200
+    },
+    {
+      "name": "transfer",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-02.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-02.XML",
+      "artifact_sha256": "9fcdfa240b0b57b07e748e0b4dae94536940b3ffc7568b2dfae5957289aede00",
+      "bytes": 5580,
+      "revision_ids": [
+        "2cf13d93-43be-46cc-9b30-792dbe3b4ff5"
+      ],
+      "original_path": "docs/ilr-phase8a-application-artifacts/transfer/DIAGNOSTIC-ILR-42897208-2627-20261212-180053-02.XML",
+      "fis_path": "docs/ilr-phase8a-application-artifacts/transfer/ILR-42897208-2627-20261212-180053-02.XML",
+      "event_id": "3090f27c-f482-4683-b0d9-f8e7dfb774d7",
+      "profile_ids": [
+        "9a3b0586-6f17-4bd8-bf3a-605d2d91bb76"
+      ],
+      "snapshot_sha256": [
+        "795998a6869f9c3a8653397b6baceb03977df3733053b05a6d5e8f25e0687f14"
+      ],
+      "source_digest": [
+        "5b3a12a033e9028f0be2b4cf3814d3b797029e4ab76158b9a08be2ed8cf23976"
+      ],
+      "api_status": 200
+    },
+    {
+      "name": "batch",
+      "original_filename": "DIAGNOSTIC-ILR-42897208-2627-20261212-180053-03.XML",
+      "fis_filename": "ILR-42897208-2627-20261212-180053-03.XML",
+      "artifact_sha256": "23cdc75db4e13e9515bff8bfbfc039446eafcdc756e9ea597babc378cec72cf1",
+      "bytes": 7030,
+      "revision_ids": [
+        "404c9316-988d-475c-9a62-99cbe056211f",
+        "ea38f6ce-ffc2-42fe-b273-a49f84c2be6b"
+      ],
+      "original_path": "docs/ilr-phase8a-application-artifacts/batch/DIAGNOSTIC-ILR-42897208-2627-20261212-180053-03.XML",
+      "fis_path": "docs/ilr-phase8a-application-artifacts/batch/ILR-42897208-2627-20261212-180053-03.XML",
+      "batch_id": "805601c7-4324-4d09-975e-69037532c0bb",
+      "members": [
+        {
+          "learner_id": 1,
+          "reference": "KBCP39FP5ANM",
+          "revision_id": "404c9316-988d-475c-9a62-99cbe056211f",
+          "revision_number": 1,
+          "snapshot_sha256": "da43f835255c7a1d65609ac25fe0c73abba2f1d065588be55e594741cfdc6a21",
+          "source_digest": "9cae9c9763023644dd2e3456dd336ba9ba7266ae20f6e7a88804f7a57f88556c",
+          "validation_digest": "cfd7b1cdaf2f669832696375f0e1910e3e727101d72af87e8de0a364cca234c4",
+          "aim_count": 2,
+          "qa_verified": false
+        },
+        {
+          "learner_id": 2,
+          "reference": "KBC8RSQCC7FJ",
+          "revision_id": "ea38f6ce-ffc2-42fe-b273-a49f84c2be6b",
+          "revision_number": 1,
+          "snapshot_sha256": "e933f72bd624aa4a1e12d978acce9bcad23da322764e18e2fc195d5452b52c31",
+          "source_digest": "1332bbf1fe8bc2bf700d0dec0558f2f2b8f7e9fe7ea5c3fd8f456dfd62a270dd",
+          "validation_digest": "66acaa611a304478dab93cd242658110999d0174fba357fbc0dfe0c6014628c7",
+          "aim_count": 2,
+          "qa_verified": false
+        }
+      ],
+      "api_status": 201
+    }
+  ],
+  "duplicate_uln_blocked": true,
+  "duplicate_uln_api_status": 409,
+  "duplicate_uln_response": {
+    "error": "R_59: The batch contains more than one learner with this ULN.",
+    "code": "batch_identity"
+  }
+}
