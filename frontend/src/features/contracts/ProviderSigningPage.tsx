@@ -60,7 +60,7 @@ export default function ProviderSigningPage() {
         <button type="button" className="contract-button-secondary" disabled={busy} onClick={() => void open()}>Open issued PDF</button>
         {document ? <><p>Issue {document.issueId} · Terms {document.termsVersion}</p><iframe title="Issued Contract of Services PDF for provider review" src={document.url} className="contract-issued-pdf" /><p className="contract-field-hint">Unsigned SHA-256: {document.sha256}</p>
           <label className="contract-section-confirmation"><input type="checkbox" checked={reviewed} disabled={reviewed || busy} onChange={() => void review()} /><span>I reviewed this exact issued PDF.</span></label></> : null}
-        {reviewed ? <><label className="contract-section-confirmation"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /><span>I accept the provider obligations in Terms version {document?.termsVersion} and am authorised to countersign for Kent Business College.</span></label>
+        {reviewed ? <><label className="contract-section-confirmation"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /><span>I accept the provider obligations in Terms version {document?.termsVersion} and am authorised to countersign for the Learning Provider named in the issued document.</span></label>
           {!showSignature ? <button type="button" className="contract-button-primary" disabled={!accepted || busy} onClick={() => setShowSignature(true)}>Continue to countersignature</button> : <SignaturePad signatoryName={auth.user?.fullName || ''} onCommit={sign} onCancel={() => setShowSignature(false)} />}</> : null}</>}
     </Panel></main></div>;
 }

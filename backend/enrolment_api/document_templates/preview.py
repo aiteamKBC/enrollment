@@ -108,6 +108,8 @@ def sample(key, programmes):
 
 
 def learner_data(key, learner):
+    from learner_api.learning_providers import provider_snapshot
+    provider = provider_snapshot(learner, include_logo=True)
     roles = seed(key)['signatureRoles']
     data = {'signatures': {role: {'signed': False, 'name': '', 'signedAt': None} for role in roles}, 'marks': {role: '' for role in roles}}
     if key == 'apprenticeship-agreement':
@@ -121,8 +123,8 @@ def learner_data(key, learner):
         data.update(learnerDetails=derive_learner_details(learner), answers=derive_answers(learner))
     elif key in ('written-agreement', 'training-plan'):
         from learner_api import written_agreement, training_plan_document
-        data.update(written_agreement.derive_content(learner) if key == 'written-agreement'
-                    else training_plan_document.derive_content(learner, activities=True))
+        data.update(written_agreement.derive_content(learner, provider=provider) if key == 'written-agreement'
+                    else training_plan_document.derive_content(learner, activities=True, provider=provider))
     else:
         from learner_api.models import EnrolmentReview
         from learner_api.review_form import _serialize_form, _learner_information
@@ -133,6 +135,8 @@ def learner_data(key, learner):
         data = _serialize_form(review, learner, None)
         data['learnerInformation'] = _learner_information(learner, verified=True)
         data.pop('template', None)
+    if provider:
+        data['learningProvider'] = provider
     return data
 
 
@@ -142,6 +146,8 @@ def render_payload(content, learner=None):
     if learner is None: learner, data = sample(key, content['programmes'])
     else: data = learner_data(key, learner)
     result = reference(content)
+    if 'learningProvider' in data:
+        result['learningProvider'] = data.pop('learningProvider')
     values = field_values(key, learner, data)
     for role in seed(key)['signatureRoles']:
         state = (data.get('signatures') or {}).get(role) or {}

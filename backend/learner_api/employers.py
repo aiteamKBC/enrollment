@@ -65,6 +65,11 @@ from login.services import sync_account
 # The picker in the reference UI pages ten rows at a time.
 PAGE_SIZE = 10
 LAST_OUR_ORGANISATION = "At least one organisation must have the type Our Organisation. Set another organisation to this type first."
+DEFAULT_PROVIDER = "Set another organisation as the default Learning Provider first."
+
+
+def _assigned_as_provider(pk):
+    return EnrolmentUser.all_learners.filter(learning_provider_id=pk).exists()
 
 
 def _our_organisations():
@@ -75,8 +80,7 @@ def _our_organisations():
 
 
 def _lock_our_organisation_changes():
-    # Lock before reading or locking individual rows so concurrent requests
-    # cannot both remove one of the last two providers.
+    # Serialize organisation role changes and default switches before locking rows.
     with connections["enrolment"].cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ["organisation-branding"])
 
@@ -192,6 +196,8 @@ def organisations(request):
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload, require_create=True)
+            if "isDefault" in payload:
+                return _error("Set the default Learning Provider from Edit organisation.", 400)
             contact_fields = write_organisation_contact_fields(payload)
             _check_training_provider_fields(fields)
         except ValidationError as exc:
@@ -245,19 +251,32 @@ def organisation_detail(request, pk):
         try:
             payload = _parse_body(request)
             fields = write_organisation_fields(payload)
+            change_default = "isDefault" in payload
+            if change_default:
+                if getattr(getattr(request, "login_account", None), "role", None) != "admin":
+                    return _error("Only an admin can change the default Learning Provider.", 403)
+                if payload["isDefault"] is not True or payload.get("confirmDefaultChange") is not True:
+                    return _error("Confirm the replacement default Learning Provider.", 400)
             contact_fields = write_organisation_contact_fields(payload)
         except ValidationError as exc:
             return _error(str(exc), 400)
         try:
             with transaction.atomic(using="enrolment"):
-                if "organisation_type" in fields:
+                if change_default or {"organisation_type", "status"} & fields.keys():
                     _lock_our_organisation_changes()
                 org = Organisation.objects.select_for_update().get(pk=pk)
                 if org.merged_into_organisation_id is not None:
                     return _error("This organisation was merged. Edit its active target.", 409)
                 _check_training_provider_fields(fields, org.organisation_type)
                 next_type = fields.get("organisation_type", org.organisation_type)
+                next_status = fields.get("status", org.status)
+                provider_type = next_type in ORGANISATION_TYPES_WITH_UKPRN_AND_LOGO
+                if (change_default or org.is_default) and (not provider_type or next_status != "Confirmed"):
+                    return _error(DEFAULT_PROVIDER if org.is_default else
+                                  "Only a confirmed Our Organisation or Training Provider can be the default.", 409)
                 if next_type != org.organisation_type:
+                    if not provider_type and _assigned_as_provider(pk):
+                        return _error("Reassign its learners before changing this Learning Provider to an Employer.", 409)
                     if _is_last_our_organisation(org):
                         return _error(LAST_OUR_ORGANISATION, 409)
                     if next_type == OUR_ORGANISATION:
@@ -279,6 +298,9 @@ def organisation_detail(request, pk):
                     contact = contacts.create(
                         organisation_id=pk, is_primary=True, contact_type=REPRESENTATIVE, **contact_fields,
                     )
+                if change_default and not org.is_default:
+                    Organisation.objects.filter(is_default=True).update(is_default=False, updated_at=timezone.now())
+                    fields["is_default"] = True
                 for attr, value in fields.items():
                     setattr(org, attr, value)
                 if fields or contact_fields:
@@ -440,11 +462,13 @@ def delete_organisation(request, pk):
         with transaction.atomic(using="enrolment"):
             _lock_our_organisation_changes()
             org = Organisation.objects.select_for_update().get(pk=pk)
+            if org.is_default:
+                return _error(DEFAULT_PROVIDER, 409)
             if _is_last_our_organisation(org):
                 return _error(LAST_OUR_ORGANISATION, 409)
             if org.merged_into_organisation_id or Organisation.objects.filter(merged_into_organisation_id=pk).exists():
                 return _error("This organisation is part of a merge history and cannot be deleted.", 409)
-            if EnrolmentUser.all_learners.filter(organisation_id=pk).exists():
+            if EnrolmentUser.all_learners.filter(organisation_id=pk).exists() or _assigned_as_provider(pk):
                 return _error("This organisation has linked learners. You can archive it from Edit organisation.", 409)
             if OrganisationContact.objects.filter(organisation_id=pk).exists():
                 return _error("This organisation has linked contacts. You can archive it from Edit organisation.", 409)
@@ -486,6 +510,10 @@ def merge_organisation(request, pk):
                 return _error("Organisation not found.", 404)
             if source.merged_into_organisation_id or target.merged_into_organisation_id:
                 return _error("Both organisations must be active.", 409)
+            if source.is_default:
+                return _error(DEFAULT_PROVIDER, 409)
+            if _assigned_as_provider(pk):
+                return _error("Reassign its learners before merging this Learning Provider.", 409)
             if _is_last_our_organisation(source):
                 return _error(LAST_OUR_ORGANISATION, 409)
             # Contact and learner changes are checked together at commit.

@@ -21,6 +21,11 @@ def snapshot_data(learner, content, template):
         template['sourceContentHash'] = template.get('contentHash')
         template['contentHash'] = digest(content)
     data = copy.deepcopy(learner_data(key, learner))
+    # A new learner document uses the current provider. Historical revisions
+    # retain the provider already stored with their own template.
+    template.pop('learningProvider', None)
+    if 'learningProvider' in data:
+        template['learningProvider'] = data.pop('learningProvider')
     roles = required_roles(key, data)
     for name in ('template', 'documentRevision', 'signatureProvenance', 'unansweredTemplate'):
         data.pop(name, None)

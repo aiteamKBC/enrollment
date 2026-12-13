@@ -167,6 +167,7 @@ def to_edit_fields(u):
         "lineManagerContactId": getattr(u, "line_manager_contact_id", None),
         "representativeContactId": getattr(u, "representative_contact_id", None),
         "organisationId": getattr(u, "organisation_id", None),
+        "learningProviderId": getattr(u, "learning_provider_id", None),
         "learnerReferenceNumber": _s(getattr(u, "reference_number", "")),
         "organization": _s(u.organization),
         "lineManager": _s(u.line_manager),
@@ -898,6 +899,7 @@ def write_fields(payload, *, require_create=False):
         fields["learning_plan"] = _normalize_training_plan(payload["trainingPlan"])
     fields.update(_contact_id_fields(payload))
     fields.update(_id_field(payload, "organisationId", "organisation_id"))
+    fields.update(_id_field(payload, "learningProviderId", "learning_provider_id"))
     _blank_attendance_type_to_null(fields)
     if require_create and not _s(fields.get("programme_status")):
         # Every account starts at 'Fresh user'. Left unset it was stored NULL,
@@ -1390,6 +1392,7 @@ def to_organisation_row(o, contact=None):
         "status": _s(o.status),
         "name": _s(o.name),
         "type": o.organisation_type,
+        "isDefault": getattr(o, "is_default", False),
         "category": ", ".join(categories),
         "categories": categories,
         "ukprn": _s(o.ukprn),

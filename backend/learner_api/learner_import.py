@@ -397,7 +397,7 @@ def template_workbook(references):
         ("6", "Choose a Super Admin from the Case owners sheet. Optional Line manager contact ID comes from the Line managers sheet."),
         ("7", "Upload for preview, correct any listed errors, then import. If any row is invalid, no students are saved."),
         ("8", "Existing learner or platform-account emails and repeated emails are rejected. Existing records are never updated."),
-        ("9", "New students are commercial learners (Type User, subscription FullUser). Country defaults to United Kingdom; Kent Business College is always the training provider."),
+        ("9", "New students are commercial learners (Type User, subscription FullUser). Country defaults to United Kingdom. Imports use the current default Learning Provider."),
         ("10", "The selected case owner hosts the first session. Accounts are created without sending emails. Send invitations from Accounts when ready."),
     ])
     workbook["Instructions"].column_dimensions["B"].width = 135

@@ -67,7 +67,7 @@ def assignment_due(component, week, window=None):
     return None, None
 
 
-def build(learner):
+def build(learner, *, delivery_responsibility=MAIN_PROVIDER):
     """Capture the existing confirmed plan, verified activities and Step 6B dates.
 
     Never saves a plan, allocates a group, creates a booking or sums activities
@@ -98,7 +98,7 @@ def build(learner):
         'startDate': text(start_value)[:10], 'endDate': end.isoformat() if end else '',
         'source': 'programme_structure' if local else 'lms',
         'endDateSource': 'Programme Structure home cohort' if local else 'LMS curriculum.cohorts.end_date',
-        'deliveryResponsibility': MAIN_PROVIDER,
+        'deliveryResponsibility': delivery_responsibility,
         'deliverySchedule': 'Activities follow the recorded LMS order within each module. Dates are shown only for verified assignment deadlines and planned Monthly Coaching Meetings. Projected dates are not appointment bookings.',
         'modules': [], 'reviews': [], 'unassignedMeetings': [], 'unclassifiedMeetings': [], 'blockers': [], 'warnings': []}
     if not start:
