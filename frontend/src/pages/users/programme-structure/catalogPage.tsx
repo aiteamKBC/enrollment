@@ -15,7 +15,6 @@ import { CatalogLmsPanel } from './CatalogLmsPanel';
 import { CatalogReviews } from './CatalogReviews';
 import { CatalogPathways } from './CatalogPathways';
 import { ProgrammeDetails } from './ProgrammeDetails';
-import { IlrConfiguration } from './IlrConfiguration';
 import { GroupCapacityTable, ReferenceCurriculumControls } from './AllocationControls';
 import { CatalogModuleCountsEditor } from './CatalogModuleCountsEditor';
 import { SkillsRadarThreshold } from './SkillsRadarThreshold';
@@ -526,10 +525,10 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                   className={`border-b-2 px-1.5 py-2 text-sm font-medium ${focus} ${section === key ? 'border-primary-600 text-primary-700' : 'border-transparent text-foreground-600 hover:text-primary-700'}`}
                   onClick={() => navigateProgramme(programme.id, key)}>{label}</button>)}
               </nav>
-              {section !== 'ilr' && <label className="inline-flex items-center gap-2 pb-3 text-sm">
+              <label className="inline-flex items-center gap-2 pb-3 text-sm">
                 <input type="checkbox" checked={showArchived} className="accent-primary-600" onChange={event => setShowArchived(event.target.checked)} />
                 Show archived delivery and curriculum records
-              </label>}
+              </label>
             </div>}
             {!preview && !cohort && !template && programme.source_system === 'lms' && <CatalogLmsPanel
               programme={programme} onImported={id => { refresh(); navigateProgramme(id); }} onUpdated={refresh} />}
@@ -539,8 +538,6 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                   if (preview) setMemory(rows => rows.map(row => row.programme.id === saved.id ? { ...row, programme: saved } : row));
                   else refresh();
                 }} savePreview={preview ? draft => ({ ...programme, ...draft, revision: programme.revision + 1 }) : undefined} />} />}
-            {!cohort && !template && section === 'ilr' && <IlrConfiguration key={programme.id} programme={programme}
-              canEdit={isAdmin && !programme.archived_at && !preview} onDirtyChange={navigation.setDirty} />}
             {!cohort && !template && section === 'reviews' && <CatalogReviews key={programme.id} programme={programme} preview={preview} />}
             {!cohort && !template && section === 'pricing' && <PricingWorkspace key={`${programme.id}:${programme.revision}`} detail={detail} preview={preview} revision={revision}
               onDirtyChange={navigation.setDirty} onBusyChange={setBusy} onSaved={saved => {

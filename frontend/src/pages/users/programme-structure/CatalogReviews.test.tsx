@@ -19,9 +19,10 @@ const result: ReviewsResult = {
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps Reviews after Curriculum alongside ILR Configuration and preserves its navigation state', () => {
-  expect(sections.map(s => s[1])).toEqual(['Overview', 'ILR Configuration', 'Pricing breakdown', 'Cohorts', 'Curriculum', 'Reviews']);
+it('keeps the remaining programme sections in order and preserves navigation state', () => {
+  expect(sections.map(s => s[1])).toEqual(['Overview', 'Pricing breakdown', 'Cohorts', 'Curriculum', 'Reviews']);
   expect(catalogueView(catalogueSearch({ programmeId: 'stable-id', section: 'reviews' }))).toMatchObject({ programmeId: 'stable-id', section: 'reviews' });
+  expect(catalogueView('?programme=stable-id&tab=ilr')).toMatchObject({ programmeId: 'stable-id', section: 'overview' });
 });
 
 it('loads only the selected programme and displays source statuses, counts and complete details', async () => {
