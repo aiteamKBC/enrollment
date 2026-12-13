@@ -315,7 +315,17 @@
 .cos-admin { --cos-ink: #27104f; --cos-muted: #493760; --cos-border: #e2d3f0; --cos-divider: #efe6fa; max-width: 1760px; padding: 0; color: var(--cos-ink); font-size: 15px; line-height: 1.5; }
 .cos-admin-hero { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 142px; margin: 0 0 18px; padding: 18px 28px; overflow: hidden; border-radius: 20px; background: linear-gradient(100deg, #f5ebfb, #f4eafb80); }
 .cos-admin-hero-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.cos-admin-hero-art { position: absolute; z-index: 1; right: 3%; bottom: -10px; width: clamp(260px, 17vw, 340px); height: auto; object-fit: contain; pointer-events: none; }
+.cos-admin-hero-art {
+  position: absolute;
+  z-index: 1;
+  right: 3%;
+  bottom: 2px;
+  width: clamp(248px, 17vw, 324px);
+  height: auto;
+  /* Offset the PNG's transparent bottom margin to align the artwork with the wave. */
+  transform: translateY(19%);
+  pointer-events: none;
+}
 .cos-admin-hero-copy { position: relative; z-index: 1; display: flex; align-items: center; gap: 22px; min-width: 0; }
 .cos-admin-hero-copy > div { max-width: 900px; min-width: 0; padding-left: 22px; padding-right: 250px; border-left: 1px solid #ab6edf; }
 .cos-admin-hero-icon { display: grid; place-items: center; flex: 0 0 72px; height: 72px; border-radius: 16px; color: white; background: linear-gradient(145deg, #dcadef, #62189c 80%); box-shadow: 0 5px 8px #57227d26; }
