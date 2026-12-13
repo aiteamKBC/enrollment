@@ -132,8 +132,8 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     {import.meta.env.DEV && preview ? <div className="cos-admin-preview"><ShieldCheck size={17} /> Fictional contract records · original incomplete Terms source · no database connection or actions</div> : null}
     {tab === 'contracts' ? <><section className="cos-admin-hero" aria-labelledby="cos-admin-hero-title">
       <svg className="cos-admin-hero-wave" viewBox="0 0 1600 120" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cos-admin-wave-fill"><stop stopColor="#f5eafa"/><stop offset="1" stopColor="#dfc1f7"/></linearGradient></defs><path fill="url(#cos-admin-wave-fill)" d="M0 0H800C940 0 930 120 1110 120C1340 120 1390 -25 1550 30Q1600 45 1600 80V120H0Z"/><path fill="none" stroke="#e9bd43" strokeWidth="1.5" d="M630 0H800C940 0 930 120 1110 120"/></svg>
+      <img className="cos-admin-hero-art" src="/images/contracts-hero.png" alt="" aria-hidden="true" />
       <div className="cos-admin-hero-copy"><span className="cos-admin-hero-icon" aria-hidden="true"><FileText size={38} strokeWidth={1.7}/></span><div><h1 id="cos-admin-hero-title">Contract of Services</h1><p>Review drafts, resolve corrections and manage approved template versions.</p></div></div>
-      <button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={18} /> Refresh</button>
     </section>
     <div className="cos-admin-stats"><div><span>Total Contracts</span><strong>{summary.total}</strong></div><div><span>Needs Review</span><strong>{summary.needsReview}</strong></div><div><span>Completed Contracts</span><strong>{summary.completed}</strong></div></div></> : null}
     {!templateOnly && <div className="cos-admin-tabs" role="tablist" aria-label="Contract management">
@@ -144,7 +144,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     {loading ? <div className="cos-admin-card">{templateOnly ? 'Loading contract template…' : 'Loading contracts…'}</div> : null}
     {templateOnly && error ? <button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Retry contract template</button> : null}
     {!loading && tab === 'contracts' ? <div className="cos-admin-grid">
-      <section className="cos-admin-card"><div className="cos-admin-card-head"><h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span></div>
+      <section className="cos-admin-card"><div className="cos-admin-card-head"><h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span><button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Refresh</button></div>
         <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} />
         <div className="cos-admin-filters"><label><Search size={15} /><input aria-label="Search contracts" placeholder="Search learner, organisation, programme or contract ID" value={query} onChange={event => setQuery(event.target.value)} /></label><label><Filter size={15} /><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{(preview ? Array.from(new Set(rows.map(row => row.status))) : statuses).map(value => <option key={value} value={value}>{human(value)}</option>)}</select></label></div>
         <label className="cos-admin-check cos-admin-quick-filter"><input type="checkbox" checked={needsReview} onChange={event => setNeedsReview(event.target.checked)} /> Needs My Review</label>
