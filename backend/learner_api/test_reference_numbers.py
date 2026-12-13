@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 
 from .reference_numbers import (
     ALPHABET, PREFIX, ReferenceAllocationError,
-    _is_reference_collision, generate_reference, save_new_learner,
+    _database_alias, _is_reference_collision, generate_reference, save_new_learner,
 )
 
 
@@ -22,6 +22,21 @@ def integrity_error(constraint):
 
 
 class LearnerReferencePolicyTests(SimpleTestCase):
+    @patch('learner_api.reference_numbers.router.db_for_write', return_value='enrolment')
+    @patch('learner_api.reference_numbers.connections')
+    def test_same_postgres_database_accepts_implicit_default_port(self, connections, _router):
+        common = {'ENGINE': 'django.db.backends.postgresql', 'NAME': 'neondb',
+                  'HOST': 'child.example.test', 'USER': 'neondb_owner'}
+        connections.__getitem__.side_effect = {
+            'default': SimpleNamespace(settings_dict={**common, 'PORT': '5432'}),
+            'enrolment': SimpleNamespace(settings_dict={**common, 'PORT': ''},
+                                         vendor='postgresql'),
+        }.__getitem__
+        self.assertEqual(_database_alias(SimpleNamespace(), None), 'enrolment')
+        connections['enrolment'].settings_dict['HOST'] = 'source.example.test'
+        with self.assertRaisesRegex(ReferenceAllocationError, 'colocated'):
+            _database_alias(SimpleNamespace(), None)
+
     def test_secure_generator_format_and_alphabet(self):
         with patch('learner_api.reference_numbers.secrets.choice', return_value='7') as choice:
             self.assertEqual(generate_reference(), 'KBC777777777')

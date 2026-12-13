@@ -36,8 +36,14 @@ def _database_alias(instance, requested):
     if alias != 'default':
         source = connections[alias].settings_dict
         target = connections['default'].settings_dict
-        keys = ('ENGINE', 'NAME', 'HOST', 'PORT', 'USER')
-        if any(str(source.get(key) or '') != str(target.get(key) or '') for key in keys):
+        keys = ('ENGINE', 'NAME', 'HOST', 'USER')
+        same_target = all(str(source.get(key) or '') == str(target.get(key) or '')
+                          for key in keys)
+        # database_from_url leaves an omitted PostgreSQL port blank, whereas
+        # the default alias explicitly uses 5432 for the same physical DB.
+        source_port = str(source.get('PORT') or '5432')
+        target_port = str(target.get('PORT') or '5432')
+        if not same_target or source_port != target_port:
             raise ReferenceAllocationError('Learner and ILR registry databases must be colocated')
     return alias
 
