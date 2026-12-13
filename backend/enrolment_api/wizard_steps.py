@@ -10,7 +10,8 @@ retain their existing replacement behavior. PLR drafts add entries only;
 authorized record operations own changes and deletions so stale drafts are safe.
 """
 import logging
-from django.db import DatabaseError, transaction
+from contextlib import nullcontext
+from django.db import DatabaseError, connections, router, transaction
 
 from .ilr_health import working_hours_value
 from .models import (
@@ -146,6 +147,29 @@ def _list(value):
     return value if isinstance(value, list) else []
 
 
+def _project_row(model, *, defaults, **scope):
+    """Keep row locking and creation safety without rewriting unchanged answers.
+
+    The wizard normally already holds its learner transaction. Reusing it
+    avoids per-section nested savepoints on every Next. Standalone callers
+    still get an atomic operation and the same unique-key creation handling.
+    """
+    using = router.db_for_write(model)
+    atomic = nullcontext() if connections[using].in_atomic_block else transaction.atomic(using=using)
+    with atomic:
+        row, created = model.objects.using(using).select_for_update().get_or_create(**scope, defaults=defaults)
+        if not created:
+            changed = [key for key, value in defaults.items()
+                       if getattr(row, key) != model._meta.get_field(key).to_python(value)]
+            if changed:
+                for key in changed:
+                    setattr(row, key, defaults[key])
+                # Preserve auto_now/pre_save behaviour when real answers change.
+                automatic = [field.name for field in model._meta.local_concrete_fields if getattr(field, 'auto_now', False)]
+                row.save(using=using, update_fields=[*changed, *automatic])
+        return row, created
+
+
 def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_types=None):
     """Write `draft` into the per-step tables for one learner.
 
@@ -158,7 +182,7 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
     if "personalDetails" in draft:
         pd = _dict(draft["personalDetails"])
         sig = _s(pd.get("signature"))
-        WizardPersonalDetails.objects.update_or_create(
+        _project_row(WizardPersonalDetails,
             **scope,
             defaults={
                 "first_name": _s(pd.get("firstName")),
@@ -177,7 +201,7 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
 
     if ILR_DETAILS_KEY in draft:
         d = _dict(draft[ILR_DETAILS_KEY])
-        WizardIlrLearnerDetails.objects.update_or_create(
+        _project_row(WizardIlrLearnerDetails,
             **scope,
             defaults={
                 "years_at_address": _int(d.get("yearsAtAddress")),
@@ -211,11 +235,14 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
 
     if "skillsRadar" in draft:
         sr = _dict(draft["skillsRadar"])
-        WizardSkillsRadar.objects.update_or_create(
+        _project_row(WizardSkillsRadar,
             **scope, defaults={"standard_id": _s(sr.get("standardId"))}
         )
 
         assessments = _dict(sr.get("assessments"))
+        # One learner-scoped read instead of an upsert/read/savepoint per
+        # unchanged assessment on every unrelated wizard Next.
+        existing = {row.ksb_id: row for row in WizardKsbAssessment.objects.filter(**scope)}
         seen = []
         for ksb_id, raw in assessments.items():
             a = _dict(raw)
@@ -223,20 +250,26 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
             level = _s(a.get("level"))
             if level and level.lower() not in RAG_LEVELS:
                 level = None  # ignore an unknown RAG value rather than storing junk
-            WizardKsbAssessment.objects.update_or_create(
-                **scope,
-                ksb_id=str(ksb_id),
-                defaults={
-                    "level": level.lower() if level else None,
-                    "score": LEVEL_SCORES.get(level.lower()) if level else None,
-                    "note": _s(a.get("note")),
-                    "action_text": _s(plan.get("text")),
-                    "action": _s(plan.get("action")),
-                    "goal": _s(plan.get("goal")),
-                    "due_date": _date(plan.get("dueDate")),
-                    "evidence_files": _list(a.get("evidenceFiles")),
-                },
-            )
+            values = {
+                "level": level.lower() if level else None,
+                "score": LEVEL_SCORES.get(level.lower()) if level else None,
+                "note": _s(a.get("note")),
+                "action_text": _s(plan.get("text")),
+                "action": _s(plan.get("action")),
+                "goal": _s(plan.get("goal")),
+                "due_date": _date(plan.get("dueDate")),
+                "evidence_files": _list(a.get("evidenceFiles")),
+            }
+            row = existing.get(str(ksb_id))
+            if row is None:
+                WizardKsbAssessment.objects.update_or_create(**scope, ksb_id=str(ksb_id), defaults=values)
+            else:
+                changed = {key: value for key, value in values.items()
+                           if (getattr(row, key).isoformat() if key == 'due_date' and getattr(row, key) else getattr(row, key)) != value}
+                if changed:
+                    for key, value in changed.items():
+                        setattr(row, key, value)
+                    row.save(update_fields=[*changed, 'updated_at'])
             seen.append(str(ksb_id))
         # Drop assessments the learner has since cleared.
         WizardKsbAssessment.objects.filter(**scope).exclude(ksb_id__in=seen).delete()
@@ -289,7 +322,7 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
 
     if "cvJob" in draft:
         cv = _dict(draft["cvJob"])
-        WizardCvJob.objects.update_or_create(
+        _project_row(WizardCvJob,
             **scope,
             defaults={
                 "cv_file": _s(cv.get("cvFile")),
@@ -312,7 +345,7 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
         seen = []
         for policy_id, value in acknowledged.items():
             is_ack = bool(value)
-            row, _created = WizardPolicyAck.objects.update_or_create(
+            row, _created = _project_row(WizardPolicyAck,
                 **scope, policy_id=str(policy_id), defaults={"acknowledged": is_ack}
             )
             # Only stamp the first time it flips to acknowledged, so re-saving the

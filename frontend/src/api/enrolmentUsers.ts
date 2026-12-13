@@ -7,6 +7,7 @@ import type { UserListRow, EnrolmentBoard } from '@/pages/users/types';
 import { invalidateWizardCacheById } from './extendedIlr';
 import { invalidateLearnerDetailCache } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
+import { createCachedResource } from './cachedRequest';
 
 const BASE = '/learner_api/enrolment-users';
 export type FunctionalSkillsStatus = 'EXEMPT' | 'NOT_EXEMPT' | 'OPT_OUT';
@@ -219,9 +220,15 @@ export async function fetchEnrolmentUsers(learnerType?: LearnerType): Promise<Us
   return data.results;
 }
 
-/** Full read-only board for a single user. */
-export function fetchEnrolmentBoard(id: string): Promise<EnrolmentBoard> {
-  return request<EnrolmentBoard>(`${BASE}/${id}/`);
+const boardResource = createCachedResource<EnrolmentBoard>('enrolment-board', id => request<EnrolmentBoard>(`${BASE}/${id}/`));
+
+/** The route gate, entry resolver and page share the same short-lived read. */
+export function fetchEnrolmentBoard(id: string, options: { force?: boolean } = {}): Promise<EnrolmentBoard> {
+  return boardResource.read(id, options);
+}
+
+export function primeEnrolmentBoard(id: string, board: EnrolmentBoard): void {
+  boardResource.prime(id, board);
 }
 
 /**

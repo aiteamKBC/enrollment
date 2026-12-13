@@ -83,8 +83,11 @@ export interface WizardContextValue {
    */
   readOnly: boolean;
   /** Persist the Extended ILR answers to enrolment."Extended_ILR". */
-  saveIlr: (options?: { finalizeIlr?: boolean; skillsRadarCheckpoint?: boolean; submitted?: boolean; completedStep?: string; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
+  saveIlr: (options?: { finalizeIlr?: boolean; skillsRadarCheckpoint?: boolean; yourModulesCheckpoint?: boolean; submitted?: boolean; completedStep?: string; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
   ilrFinalisedAt?: string;
+  ilrCorrectionToken?: string;
+  ilrCorrectionError?: string;
+  prepareIlrSignature?: () => Promise<void>;
   ilrLegacyReadOnly?: boolean;
   /** Persist only module choices through their revision-checked endpoint. */
   saveModules: (selection: import('@/features/programme-suitability/modules/configuration').ProgrammeModuleSelection) => Promise<void>;

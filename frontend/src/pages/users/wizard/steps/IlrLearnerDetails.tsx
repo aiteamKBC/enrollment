@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ageFromDob, useWizard } from "../WizardContext.helpers";
 import { fetchIlrLearnerRecord, type IlrLearnerRecord } from '@/api/ilrLearnerRecord';
 import { FieldRow, YesNoRadio, inputClass } from '../../components/ui';
 import { LabeledInput, LabeledSelect, SignatureField, StepHeading } from './fields';
-import { ILR_SIGNATURE_LABEL, ilrDetailsMissing } from '../validation';
+import { ILR_SIGNATURE_LABEL, ilrDetailsMissing, signedIlrComplete } from '../validation';
 import { FieldError, invalidClass } from '../stepErrors';
 import { fieldMessage, requiredMessage, useMissing, useMissingCheck } from "../stepErrors.helpers";
 import { NI_RE } from '../layout/registry';
@@ -66,8 +66,9 @@ function displayDate(value: string): string {
 
 export default function IlrLearnerDetails() {
   const { auth, isAdmin } = useAuth();
-  const { userId, isCommercial, draft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly, readOnly } = useWizard();
+  const { userId, isCommercial, draft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly, ilrCorrectionToken, ilrCorrectionError, readOnly } = useWizard();
   const locked = Boolean((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnly);
+  const completedReadOnly = !isCommercial && !readOnly && signedIlrComplete(draft, layout, ilrFinalisedAt);
   const title = useStepTitle('ilr-details', 'ILR');
   const t = useText();
   const missing = useMissingCheck();
@@ -78,13 +79,17 @@ export default function IlrLearnerDetails() {
   const [record, setRecord] = useState<IlrLearnerRecord | null>(null);
   const [recordError, setRecordError] = useState<string | null>(null);
   const [healthSearch, setHealthSearch] = useState('');
+  const recordRead = useRef<{ key: string; promise: Promise<IlrLearnerRecord> } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetchIlrLearnerRecord(isCommercial ? 'commercial' : 'apprenticeship', userId)
+    const requestKey = `${isCommercial}:${userId}:${ilrCorrectionToken ?? ''}`;
+    if (recordRead.current?.key !== requestKey) recordRead.current = { key: requestKey,
+      promise: fetchIlrLearnerRecord(isCommercial ? 'commercial' : 'apprenticeship', userId) };
+    recordRead.current.promise
       .then((r) => { if (!cancelled) setRecord(r); })
       .catch((e: Error) => { if (!cancelled) setRecordError(e.message); });
     return () => { cancelled = true; };
-  }, [userId, isCommercial]);
+  }, [userId, isCommercial, ilrCorrectionToken]);
 
   useEffect(() => {
     if (!record?.dateOfBirth || locked || draft.personalDetails.dob === record.dateOfBirth) return;
@@ -269,7 +274,7 @@ export default function IlrLearnerDetails() {
     ),
     'ild.ni': ({ required }) => (
       <>
-        <FieldRow label={t('ild.ni.label')} required={required}>
+        <FieldRow label={t('ild.ni.label')} required={required || !isCommercial}>
           <input
             value={d.niNumber}
             onChange={(e) => set({ niNumber: e.target.value.toUpperCase(), niApplied: e.target.value.trim() ? null : d.niApplied })}
@@ -557,11 +562,13 @@ export default function IlrLearnerDetails() {
   return (
     <div>
       <StepHeading title={title} subtitle={t('step.ilr-details.subtitle')} />
-      <p className="mb-4 text-[13px] text-foreground-700" role="status">{locked
-        ? ilrFinalisedAt ? 'Your ILR has been signed and submitted. You can view your information, but you can no longer make changes.'
-          : 'This historical ILR is read-only pending review. Its original signing state has not been changed.'
-        : 'Please review your information carefully. Once you sign and continue, you will not be able to edit your ILR.'}</p>
-      <fieldset disabled={locked} className="min-w-0 border-0 p-0"><StepItems slug="ilr-details" renderers={renderers} /></fieldset>
+      <p className="mb-4 text-[13px] text-foreground-700" role="status">
+        {completedReadOnly ? 'Your ILR has been signed and saved. You can review your information, but you can no longer make changes.'
+          : 'Complete all required answers, sign your ILR and select Next to save and continue.'}
+        {!completedReadOnly && (locked || ilrCorrectionToken) && ' Your previous signed version is preserved. Complete the missing answers and sign again.'}
+      </p>
+      {ilrCorrectionError && <p role="alert" className="mb-4 text-sm text-red-600">{ilrCorrectionError}</p>}
+      <fieldset disabled={completedReadOnly} className="min-w-0 border-0 p-0"><StepItems slug="ilr-details" renderers={renderers} /></fieldset>
     </div>
   );
 }

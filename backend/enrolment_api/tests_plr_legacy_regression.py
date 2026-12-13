@@ -65,7 +65,7 @@ class LegacyPlrRegressionTests(TestCase):
         for role in ('learner', 'admin'):
             request = RequestFactory().put('/enrolment_api/extended-ilr/apprenticeship/1/',
                 json.dumps({'draft': self.draft}), content_type='application/json')
-            request.user = SimpleNamespace(is_authenticated=role == 'admin')
+            request.user = SimpleNamespace(is_authenticated=role == 'admin', is_staff=role == 'admin')
             if role == 'learner':
                 request.login_account = SimpleNamespace(
                     is_active=True, role='learner', subject_id=self.learner.pk, id=1,
@@ -111,7 +111,7 @@ class LegacyPlrRegressionTests(TestCase):
         project_draft('apprenticeship', self.learner.pk, self.draft)
         for role in ('learner', 'admin'):
             request = RequestFactory().get('/bootstrap/')
-            request.user = SimpleNamespace(is_authenticated=role == 'admin')
+            request.user = SimpleNamespace(is_authenticated=role == 'admin', is_staff=role == 'admin')
             if role == 'learner':
                 request.login_account = SimpleNamespace(is_active=True, role=role, subject_id=self.learner.pk)
             with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '1'}), \
@@ -133,12 +133,18 @@ class LegacyPlrRegressionTests(TestCase):
         row = ExtendedIlr.objects.create(**self.scope, wizard_draft=self.draft)
         changed = {**self.draft, 'plr': {'uln': '', 'records': []}, 'policies': {'acknowledged': {'synthetic-policy': True}}}
         request = RequestFactory().put('/ilr/', json.dumps({'draft': changed}), content_type='application/json')
-        request.user = SimpleNamespace(is_authenticated=True)
+        request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
         for failure in ('read', 'write', 'client-unavailable'):
+            if failure == 'write':
+                # An unchanged PLR no longer performs a redundant write.
+                # Exercise a genuinely required addition before injecting failure.
+                changed['plr'] = {'uln': '', 'records': [{'id': 'new-required-record', 'subject': 'Synthetic addition'}]}
+                request = RequestFactory().put('/ilr/', json.dumps({'draft': changed}), content_type='application/json')
+                request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
             if failure == 'client-unavailable':
                 changed['plr'] = {'loadError': PLR_LOAD_ERROR}
                 request = RequestFactory().put('/ilr/', json.dumps({'draft': changed}), content_type='application/json')
-                request.user = SimpleNamespace(is_authenticated=True)
+                request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
             target = 'filter' if failure == 'read' else 'update_or_create'
             manager = WizardPlrRecord.objects if failure == 'read' else WizardPlr.objects
             with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '1'}), \
@@ -154,7 +160,7 @@ class LegacyPlrRegressionTests(TestCase):
 
     def test_plr_outage_does_not_allow_submitted_completion(self):
         request = RequestFactory().put('/ilr/', json.dumps({'draft': self.draft, 'submitted': True}), content_type='application/json')
-        request.user = SimpleNamespace(is_authenticated=True)
+        request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
         self.learner.onboarding_status = 'Submitted'
         self.learner.save(update_fields=['onboarding_status'])
         with patch.object(WizardPlrRecord.objects, 'filter', side_effect=DatabaseError('unavailable')):

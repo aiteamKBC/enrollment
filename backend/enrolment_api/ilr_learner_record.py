@@ -74,6 +74,6 @@ def ilr_learner_record(request, kind, learner_id):
             snapshot = signed_snapshot(int(learner_id))
         except DatabaseError:
             return JsonResponse({'error': 'The signed ILR record could not be loaded.'}, status=503)
-        if snapshot and snapshot.get('learnerRecord'):
+        if snapshot and not snapshot.get('correctionPending') and snapshot.get('learnerRecord'):
             return JsonResponse(snapshot['learnerRecord'])
     return JsonResponse(learner_record(learner))
