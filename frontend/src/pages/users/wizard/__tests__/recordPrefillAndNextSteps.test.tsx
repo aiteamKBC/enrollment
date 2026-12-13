@@ -88,6 +88,50 @@ beforeEach(() => {
   fetchKsbProfile.mockResolvedValue({ results: [] });
 });
 
+describe('saved module proposal and unrelated Next performance', () => {
+  const proposal = { contextKey: 'synthetic-context', version: 1, offeringIds: ['synthetic-offer'] };
+  async function openSavedProposal() {
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+      yourModulesProposal: proposal, personalDetails: { firstName: 'Existing', lastName: 'Learner' },
+    }, meta: { updatedAt: 'saved' } });
+    renderWizard(board(), { currentIndex: 0 });
+    await waitFor(() => expect(latest?.ready).toBe(true));
+  }
+  it('saves a non-academic answer without resending the retained module proposal', async () => {
+    await openSavedProposal();
+    act(() => latest!.setSection('cvJob', { ...latest!.draft.cvJob, experienceText: 'Changed answer' }));
+    await act(async () => { await latest!.saveIlr(); });
+    expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
+    expect(saveExtendedIlr.mock.calls[0][4].mergeDraft).toBe(true);
+    expect(saveExtendedIlr.mock.calls[0][3]).toMatchObject({ cvJob: { experienceText: 'Changed answer' } });
+    expect(saveExtendedIlr.mock.calls[0][3]).not.toHaveProperty('yourModulesProposal');
+    expect(latest!.draft.yourModulesProposal).toEqual(proposal);
+  });
+  it('validates Your Modules on its checkpoint even if no answers changed', async () => {
+    await openSavedProposal();
+    await act(async () => { await latest!.saveIlr({ yourModulesCheckpoint: true }); });
+    expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
+    expect(saveExtendedIlr.mock.calls[0][4].mergeDraft).toBeUndefined();
+    expect(saveExtendedIlr.mock.calls[0][3].yourModulesProposal).toEqual(proposal);
+  });
+  it('invalidates the old proposal when academic answers change', async () => {
+    await openSavedProposal();
+    act(() => latest!.setSection('skillsRadar', { ...latest!.draft.skillsRadar,
+      assessments: { K1: { id: 'K1', ksbId: 'K1', level: 'expert', note: '' } } }));
+    await act(async () => { await latest!.saveIlr(); });
+    expect(saveExtendedIlr.mock.calls[0][3].yourModulesProposal).toBeNull();
+    expect(latest!.draft.yourModulesProposal).toBeNull();
+  });
+  it('retains full validation when the proposed module selection changes', async () => {
+    await openSavedProposal();
+    const changed = { ...latest!.draft.yourModulesProposal!, contextKey: 'changed-context' };
+    act(() => latest!.setSection('yourModulesProposal', changed));
+    await act(async () => { await latest!.saveIlr(); });
+    expect(saveExtendedIlr.mock.calls[0][4].mergeDraft).toBeUndefined();
+    expect(saveExtendedIlr.mock.calls[0][3].yourModulesProposal).toEqual(changed);
+  });
+});
+
 describe('legacy PLR enrolment regression', () => {
   it('does not retain a PLR review marker when its save fails', async () => {
     fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { plr: { uln: '', records: [] } },
@@ -310,7 +354,10 @@ describe('legacy PLR enrolment regression', () => {
       expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
       const saved = saveExtendedIlr.mock.calls[0][3];
       expect(saved.plr).toEqual({ ...plr, records: [{ ...plr.records[0], grade: '6' }] });
-      expect(saved.personalDetails.firstName).toBe('Existing');
+      if (mode === 'learner') expect(saved).not.toHaveProperty('personalDetails');
+      else expect(saved.personalDetails.firstName).toBe('Existing');
+      expect(latest!.draft.personalDetails.firstName).toBe('Existing');
+      expect(saveExtendedIlr.mock.calls[0][4].mergeDraft).toBe(mode === 'learner' ? true : undefined);
     });
   }
 });

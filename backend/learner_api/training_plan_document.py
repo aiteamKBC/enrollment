@@ -21,7 +21,7 @@ learning plan must not rewrite what they agreed to.
 import json
 import logging
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, transaction, router
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -248,6 +248,8 @@ def derive_content(learner, *, activities=False):
     if overview:
         otjh['plannedTotal'] = overview['totals']['totalHours']
         otjh['activitiesOverview'] = overview
+    from personal_calendar.reservations import apply_document_schedule
+    apply_document_schedule(otjh,_learner_kind(learner),learner.pk)
 
     epa = {"epao": "", "gatewayReviewDate": "", "epaPeriodFrom": "", "epaPeriodTo": ""}
 
@@ -351,14 +353,17 @@ def _document_json(document):
 def _active_document(learner_kind, learner_id, lock=False):
     """The learner's active training plan. `lock=True` takes a row lock for the
     caller's transaction — only valid inside
-    `transaction.atomic(using="enrolment")`."""
+    an atomic transaction on the model's routed write connection."""
     qs = TrainingPlanDocument.objects.filter(
         learner_kind=learner_kind,
         learner_id=learner_id,
         status=TrainingPlanDocument.STATUS_ACTIVE,
     )
     if lock:
-        qs = qs.select_for_update()
+        # Still serialize document writers, while allowing reservation FK key
+        # checks. An exclusive key lock can deadlock expiry against a signer
+        # which already holds this document and then locks its reservation.
+        qs = qs.select_for_update(no_key=True)
     return qs.first()
 
 
@@ -383,6 +388,8 @@ def training_plan_document(request, pk):
 
         derived = derive_content(learner, activities=True)
         document = _active_document(_learner_kind(learner), learner.pk)
+    except template_service.TemplateError as exc:
+        return _error(str(exc),409)
     except DatabaseError as exc:
         logger.exception("training_plan_document: build failed")
         return _error(f"Database error: {exc}", 502)
@@ -429,9 +436,8 @@ def issue_training_plan(request, pk):
         require_applied_plan(learner, derived.get('activitiesOverview'))
         require_ready(derived.get('activitiesOverview'))
 
-        # `using="enrolment"` is required — a bare atomic() opens on `default`
-        # and leaves this supersede+create unprotected. See BE-1.
-        with transaction.atomic(using="enrolment"):
+        # Lock and write through the same routed connection (enrolment in production).
+        with transaction.atomic(using=router.db_for_write(TrainingPlanDocument) or 'default'):
             existing = _active_document(kind, learner.pk, lock=True)
             if existing is not None:
                 existing.status = TrainingPlanDocument.STATUS_SUPERSEDED
@@ -448,6 +454,8 @@ def issue_training_plan(request, pk):
                 contacts=derived["contacts"],
             )
             template_service.bind_issue('training-plan', document, learner, _document_json(document))
+            from personal_calendar.reservations import bind_document
+            bind_document(document)
     except template_service.TemplateError as exc:
         return _error(str(exc), 409)
     except DatabaseError as exc:
@@ -497,7 +505,7 @@ def sign_training_plan(request, pk, _revision_source=None):
 
         # Lock the row for the read-modify-write so concurrent signers can't
         # overwrite each other's signature. See BE-4.
-        with transaction.atomic(using="enrolment"):
+        with transaction.atomic(using=router.db_for_write(TrainingPlanDocument) or 'default'):
             document = _revision_source if _revision_source is not None else _active_document(_learner_kind(learner), learner.pk, lock=True)
             if document is None:
                 return _error("No training plan has been issued for this learner yet.", 404)
@@ -514,8 +522,12 @@ def sign_training_plan(request, pk, _revision_source=None):
 
             document.recalculate_signed()
             document.save()
+            from personal_calendar.reservations import record_signature
+            record_signature(request,document,party)
             template_service.archive_render('training-plan', document, _document_json(document), name)
         promoted = advance_learner(learner)
+    except template_service.TemplateError as exc:
+        return _error(str(exc),409)
     except DatabaseError as exc:
         logger.exception("sign_training_plan: failed")
         return _error(f"Database error: {exc}", 502)

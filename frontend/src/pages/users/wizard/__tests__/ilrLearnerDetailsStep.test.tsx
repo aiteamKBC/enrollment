@@ -8,7 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { AppIcon } from '@/components/feature/AppIcon';
 import type { IlrLearnerDetails as Details, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
-import { missingForStep } from '../validation';
+import { missingForStep, maxReachableStep } from '../validation';
+import { DEFAULT_LAYOUT } from '../layout/resolve';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
 import { StepErrorsContext } from '../stepErrors.helpers';
@@ -96,16 +97,17 @@ describe('ILR Learner Details step', () => {
     expect(screen.getByRole('combobox', { name: 'Date Status Applies' })).toHaveValue('02/09/2026');
     expect(screen.getByRole('combobox', { name: 'Start date with Employer' })).toHaveValue('15/01/2024');
   });
-  it('renders a finalised apprenticeship ILR without active editing or signature replacement', async () => {
+  it('opens fields for a signed learner while preserving the original signature until an edit', async () => {
     wizard.title = 'Ms';
     wizard.personalSignature = 'data:image/png;base64,AAAA';
     wizard.details = { ...ANSWERED };
     wizard.finalisedAt = '2026-11-04T12:00:00Z';
     render(<IlrLearnerDetails />);
-    expect(await screen.findByText(/signed and submitted/i)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: /^Title/ })).toBeDisabled();
-    expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /re-sign|clear/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/previous signed version is preserved/i)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Title/ })).toBeEnabled();
+    expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toBeEnabled();
+    expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Re-sign' })).toBeEnabled();
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
   it('offers the existing Title choices and saves through the existing personal-details contract', async () => {
@@ -169,12 +171,12 @@ describe('ILR Learner Details step', () => {
     })));
   });
 
-  it('keeps a missing date of birth locked after the ILR has been signed', async () => {
+  it('lets a signed learner fill a date of birth missing from the learner record', async () => {
     wizard.dob = '';
     wizard.finalisedAt = '2026-11-04T12:00:00Z';
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, dateOfBirth: '' });
     render(<IlrLearnerDetails />);
-    expect(await screen.findByRole('combobox', { name: /Date of birth/ })).toBeDisabled();
+    expect(await screen.findByRole('combobox', { name: /Date of birth/ })).toBeEnabled();
   });
 
   it('allows a commercial learner to enter a telephone number when the record lacks one', async () => {
@@ -496,6 +498,17 @@ describe('ILR Learner Details completeness', () => {
 
   it('is complete once every required answer is given', () => {
     expect(missingForStep(index, draftWith(complete))).toEqual([]);
+  });
+
+  it('uses the same field requirements for direct links and waits for saved finalisation', () => {
+    const layout = { ...DEFAULT_LAYOUT, steps: DEFAULT_LAYOUT.steps.filter(step => step.slug === 'ilr-details' || step.slug === 'ilr')
+      .map(step => step.slug === 'ilr' ? { ...step, items: [] } : step) };
+    const value = draftWith(complete);
+    expect(maxReachableStep(value, 2, layout, false)).toBe(0);
+    expect(maxReachableStep(value, 2, layout, true)).toBe(1);
+    value.ilrDetails.yearsAtAddress = null;
+    value.ilrDetails.sinceBirth = false;
+    expect(maxReachableStep(value, 2, layout, true)).toBe(0);
   });
 
   it('requires address lines 1 and 3 but accepts empty lines 2 and 4', () => {

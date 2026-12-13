@@ -7,7 +7,7 @@ import type { CalendarData, CalendarEvent } from '../types';
 import { calendarDays, parseDate, ukDate, ukTime } from '../dates';
 
 const api = vi.hoisted(() => ({ getCalendar: vi.fn(), savePreferences: vi.fn(), reconcileCalendar: vi.fn(), syncSessions: vi.fn(), acknowledgeCalendarUpdate: vi.fn(), previewRecurring: vi.fn() }));
-vi.mock('../api', () => api);
+vi.mock('../api', async importOriginal => ({...await importOriginal<typeof import('../api')>(),...api,MEETING_SCHEDULE_CHANGED:'enrolment:meeting-schedule-changed'}));
 const event: CalendarEvent = { id: 'actual-occurrence', title: 'Real module session', type: 'teaching', status: 'provisional',
   start: '2027-02-20T09:00:00Z', end: '2027-02-20T11:00:00Z', cohortName: 'Home cohort', groupName: 'G1', organiser: { email: 'tutor@example.invalid' } };
 
@@ -29,6 +29,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+});
+
+it('uses the saved learner calendar event directly and ignores another learner without refetching',async()=>{
+  api.getCalendar.mockResolvedValue(data());
+  render(<PersonalLearningCalendar kind="apprenticeship" learnerId="5"/>);
+  await screen.findByText('Real module session');
+  const saved={...data(),revision:2,events:[{...event,title:'New persisted session'}]};
+  fireEvent(window,new CustomEvent('enrolment:meeting-schedule-changed',{
+    detail:{kind:'apprenticeship',learnerId:'5',calendar:saved}}));
+  await screen.findByText('New persisted session');expect(api.getCalendar).toHaveBeenCalledTimes(1);
+  fireEvent(window,new CustomEvent('enrolment:meeting-schedule-changed',{
+    detail:{kind:'apprenticeship',learnerId:'6',calendar:data()}}));
+  expect(api.getCalendar).toHaveBeenCalledTimes(1);expect(screen.queryByText('Real module session')).toBeNull();
 });
 
 describe('UK date grid', () => {
@@ -196,15 +209,54 @@ it('uses one review weekday/time without individual selectors and preserves save
 });
 
 it('shows project weekday patterns with the original coaching-month identity', () => {
- const current=data();current.schedulingRules={version:2,category:'project',programmeId:'PCP_L6',weekdays:[1,2,3]};
- current.recurringOptions={coaching:[{key:'next:2',label:'Wednesday - First week of next month',disabled:false,reason:'',times:[]}],progress:[1,2,3].map(day=>({key:String(day),label:['Tuesday','Wednesday','Thursday'][day-1],disabled:false,reason:'',times:[]}))};
+ const current=data();current.schedulingRules={version:2,category:'project',programmeId:'PCP_L6',weekdays:[2,3,4]};
+ current.recurringOptions={coaching:[{key:'next:2',label:'Wednesday - First week of next month',disabled:false,reason:'',times:[]}],progress:[2,3,4].map(day=>({key:String(day),label:['Wednesday','Thursday','Friday'][day-2],disabled:false,reason:'',times:[]}))};
  current.preferences={'coaching:2027-02':{date:'2027-03-03',time:'11:00',end:'2027-03-03T11:50:00Z'}};
  render(<SupportPreferences data={current} readOnly={false} busy={false} error="" onSave={vi.fn()} />);
  expect(screen.getByLabelText('Preferred recurring weekday pattern')).toBeInTheDocument();
+ expect(screen.getByText(/Wednesday, Thursday, Friday in the final seven days/)).toBeInTheDocument();
+ expect(within(screen.getByLabelText('Preferred review weekday')).queryByRole('option',{name:/Tuesday/})).not.toBeInTheDocument();
+ expect(within(screen.getByLabelText('Preferred review weekday')).getByRole('option',{name:/Friday/})).toBeInTheDocument();
  expect(within(screen.getByLabelText('Preferred review weekday')).getAllByRole('option')).toHaveLength(4);
  fireEvent.click(screen.getByText('Preview all monthly preferences'));
  expect(screen.getByText('Coaching month: 2027-02')).toBeInTheDocument();
  expect(screen.getByText(/Wed, 3 Mar 2027/)).toBeInTheDocument();
+});
+
+it('retains a retired Tuesday preference for review and allows an explicit Friday replacement', () => {
+ const current=data();current.schedulingRules={version:4,category:'project',programmeId:'APM_L4',weekdays:[2,3,4]};
+ current.recurringPreferences={coaching:{key:'last:1',time:'11:00',exceptions:{}}};
+ current.recurringOptions={coaching:[{key:'last:4',label:'Friday - Last week of month',disabled:false,reason:'',times:[{time:'11:00',coverage:1,total:1}]}],progress:[]};
+ current.preferences={'coaching:2027-02':{date:'2027-02-23',time:'11:00',status:'needs_rescheduling'}};
+ render(<SupportPreferences data={current} readOnly={false} busy={false} error="" onSave={vi.fn()} onPreview={vi.fn()} />);
+ const selector=screen.getByLabelText('Preferred recurring weekday pattern');
+ expect(selector).toHaveValue('last:1');
+ expect(within(selector).getByRole('option',{name:'Previous preference - review required'})).toBeDisabled();
+ fireEvent.change(selector,{target:{value:'last:4'}});
+ expect(selector).toHaveValue('last:4');
+ expect(screen.getByRole('button',{name:'Calculate recurring schedule'})).toBeEnabled();
+ expect(current.preferences['coaching:2027-02'].date).toBe('2027-02-23');
+});
+
+it('shows the responsible Tutor and flags a protected ownership change without replacing the saved name', () => {
+ const current=data();current.schedulingRules={version:4,category:'project',programmeId:'PCP_L6',weekdays:[2,3,4]};
+ current.preferences={'coaching:2027-02':{date:'2027-02-26',time:'11:00',ownership:{version:1,status:'resolved',staffUuid:'stable-staff-uuid',role:'tutor',name:'Original Tutor'}}};
+ current.ownershipIssues=[{requirementId:'coaching:2027-02',code:'ownership_commitment_review',message:'Existing commitment requires ownership review.',protected:true}];
+ render(<SupportPreferences data={current} readOnly busy={false} error="" onSave={vi.fn()} />);
+ fireEvent.click(screen.getByText('Preview all monthly preferences'));
+ expect(screen.getByText(/Responsible Tutor: Original Tutor. Calendar availability is unverified/)).toBeInTheDocument();
+ expect(screen.getByText('Existing commitment requires ownership review.')).toBeInTheDocument();
+ expect(screen.getByText(/Required attendees: Learner and Tutor/)).toBeInTheDocument();
+});
+
+it('keeps unresolved ownership as an unverified draft and prevents reservation confirmation', async () => {
+ const current=data();current.recurringPreferences={coaching:{key:'25',time:'09:00',exceptions:{}}};
+ const preview={preferences:{'coaching:2027-02':{date:'2027-02-25',time:'09:00',ownership:{version:1,status:'unresolved' as const,staffUuid:null,message:'No eligible local Tutor assignment.'}}},complete:true,ownershipReady:false,issues:[],status:'provisional_unverified',recurring:current.recurringPreferences};
+ const save=vi.fn();render(<SupportPreferences data={current} readOnly={false} busy={false} error="" onSave={save} onPreview={vi.fn().mockResolvedValue(preview)} reservationMode />);
+ fireEvent.click(screen.getByRole('button',{name:'Calculate recurring schedule'}));
+ await screen.findByText(/Responsible staff unresolved: No eligible local Tutor assignment/);
+ expect(screen.getByRole('button',{name:'Save meeting preferences'})).toBeDisabled();
+ expect(save).not.toHaveBeenCalled();
 });
 
 it('shows the central fifty-minute duration while preserving an older confirmed meeting duration', () => {

@@ -75,7 +75,7 @@ describe('Create a current learner document from the latest template', () => {
     let editor = await screen.findByRole('dialog', { name: 'Learner document revision editor' });
     const surface = within(editor).getByRole('textbox', { name: 'Document page 1' });
     surface.insertAdjacentHTML('beforeend', '<p>New learner-specific agreement terms.</p>'); fireEvent.input(surface);
-    fireEvent.change(within(editor).getByLabelText('Reason for creating document (required)'), { target: { value: 'New learner document' } });
+    fireEvent.change(within(editor).getByLabelText('Reason for creating document (optional)'), { target: { value: 'New learner document' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Save revision draft' }));
     await waitFor(() => expect(within(editor).getByRole('button', { name: 'Preview saved revision' })).toBeEnabled());
     expect(api.saveRevision.mock.calls[0][3].blocks).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'New learner-specific agreement terms.' })]));

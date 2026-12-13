@@ -155,14 +155,13 @@ export function WizardShell({
    */
   const gated = mode === 'learner' && ready;
   const stepComplete = useMemo(
-    () => steps.map((step, i) => mode === 'learner' && !isCommercial && (ilrFinalisedAt || ilrLegacyReadOnly) && step.slug === 'ilr-details'
-      ? true : isStepComplete(i, draft, layout)),
+    () => steps.map((step, i) => isStepComplete(i, draft, layout) &&
+      !(mode === 'learner' && !isCommercial && step.slug === 'ilr-details' && !ilrFinalisedAt)),
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly]
   );
-  const stepPassable = useMemo(() => steps.map((step, i) =>
-    mode === 'learner' && !isCommercial && (ilrFinalisedAt || ilrLegacyReadOnly) && step.slug === 'ilr-details'
-      ? true : isStepPassable(i, draft, layout)),
-    [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly]);
+  const stepPassable = useMemo(() => steps.map((step, i) => isStepPassable(i, draft, layout) &&
+    !(mode === 'learner' && !isCommercial && step.slug === 'ilr-details' && !ilrFinalisedAt && i !== currentIndex)),
+    [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, currentIndex]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
@@ -190,7 +189,7 @@ export function WizardShell({
   // as the learner fills it in. Only shown once they've tried to move on.
   const [showErrors, setShowErrors] = useState(false);
   const [serverEntries, setServerEntries] = useState<ServerFieldEntry[]>([]);
-  const frontendMissing = useMemo(() => mode === 'learner' && !(steps[currentIndex]?.slug === 'ilr-details' && (ilrFinalisedAt || ilrLegacyReadOnly))
+  const frontendMissing = useMemo(() => mode === 'learner'
     ? missingForStep(currentIndex, draft, layout) : [],
   [mode, steps, currentIndex, ilrFinalisedAt, ilrLegacyReadOnly, draft, layout]);
   const currentMissing = [...frontendMissing, ...activeServerEntries(serverEntries, draft, currentIndex)];
@@ -302,7 +301,7 @@ export function WizardShell({
         catch (reason) { reportSaveError('Could not save Skills Radar', reason); }
       } else if (mode === 'learner' && steps[currentIndex]?.slug === 'your-modules' && target > currentIndex) {
         // Selection validation happens server-side; do not advance on a failed save.
-        try { await saveIlr({ completedStep }); onNavigateStep(target); }
+        try { await saveIlr({ completedStep, yourModulesCheckpoint: true }); onNavigateStep(target); }
         catch (reason) { reportSaveError('Could not save Your Modules', reason); }
       } else {
         if (mode === 'learner' && target > currentIndex) {
@@ -668,8 +667,8 @@ export function WizardShell({
               </div>
               {/* Same gate as the footer Next — this arrow is a second way
                   forward, so it cannot be allowed to skip the check. */}
-              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || advancing || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
-                <AppIcon className="ri-arrow-right-line" />
+              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || ilrSaving || advancing || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" aria-busy={advancing || ilrSaving} className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
+                <AppIcon className={advancing || ilrSaving ? 'ri-loader-4-line animate-spin' : 'ri-arrow-right-line'} />
               </button>
             </div>
 
@@ -727,8 +726,8 @@ export function WizardShell({
                   {submitting ? <><AppIcon className="ri-loader-4-line animate-spin" />Submitting…</> : <><AppIcon className="ri-check-double-line" />{finishLabel}</>}
                 </button>
               ) : (
-                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || advancing || moduleNextDisabled} className={btnPrimary}>
-                  Next<AppIcon className="ri-arrow-right-line" />
+                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || advancing || moduleNextDisabled} aria-busy={advancing || ilrSaving} className={btnPrimary}>
+                  Next<AppIcon className={advancing || ilrSaving ? 'ri-loader-4-line animate-spin' : 'ri-arrow-right-line'} />
                 </button>
               )}
             </div>

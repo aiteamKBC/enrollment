@@ -45,6 +45,8 @@ export interface SelectOption {
 }
 
 export interface SelectMenuProps {
+  /** Revalidate a dynamic option source when opening, including keyboard use. */
+  onOpen?: () => void;
   value: string;
   onChange: (value: string) => void;
   options: SelectOption[];
@@ -80,6 +82,7 @@ const MENU_MIN_WIDTH = 240;
 const TYPEAHEAD_RESET_MS = 900;
 
 export function SelectMenu({
+  onOpen,
   value,
   onChange,
   options,
@@ -151,11 +154,12 @@ export function SelectMenu({
 
   const openMenu = useCallback((seed = '') => {
     if (disabled) return;
+    onOpen?.();
     setQuery(seed);
     setOpen(true);
     const selectedIndex = rows.findIndex(option => option.value === value && !option.disabled);
     setHighlight(selectedIndex >= 0 ? selectedIndex : rows.findIndex(option => !option.disabled));
-  }, [disabled, rows, value]);
+  }, [disabled, rows, value, onOpen]);
 
   const commit = useCallback((option: SelectOption) => {
     if (option.disabled) return;

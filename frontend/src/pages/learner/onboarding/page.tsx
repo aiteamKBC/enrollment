@@ -8,7 +8,8 @@ import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { updateCommercialBoard } from '@/api/commercialUsers';
 import { fetchWizardBootstrap } from '@/api/extendedIlr';
-import { prefetchSavedInitialAssessments } from '@/api/savedInitialAssessments';
+import { fetchWizardLayout } from '@/api/wizardLayout';
+import { getAssessment } from '@/features/programme-suitability/api';
 import type { EnrolmentBoard } from '@/pages/users/types';
 import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
@@ -37,7 +38,7 @@ const learnerNav = roleNavMap.learner;
  * instead of complete (staff still verify evidence and countersign).
  */
 function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onDone: () => void }) {
-  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps, suitability } = useWizard();
+  const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps, suitability, ilrFinalisedAt } = useWizard();
   const navigate = useNavigate();
   const { success, error } = useToast();
   const [validationRequest, setValidationRequest] = useState<{ stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null>(null);
@@ -62,7 +63,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   // draft is worth measuring (`ready`, not just `hydrated` — the competencies
   // land in a second request), or a returning learner is bounced to step one on
   // answers that hadn't loaded yet.
-  const reachable = maxReachableStep(draft, steps.length, layout);
+  const reachable = maxReachableStep(draft, steps.length, layout, isCommercial || Boolean(ilrFinalisedAt));
   const reachableSlug = steps[reachable]?.slug;
   const currentSlug = steps[currentIndex]?.slug;
   // The preserved assessment result remains readable after a controlled change.
@@ -193,7 +194,14 @@ export default function LearnerOnboardingPage() {
       } })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    prefetchSavedInitialAssessments('apprenticeship', learnerId);
+    // These reads used to start only AFTER bootstrap and provider mounting.
+    // Prime their existing caches in parallel; the provider still owns all
+    // readiness/validation and handles failures through its normal read path.
+    void fetchWizardLayout({ kind: 'apprenticeship', learnerId }).then(result =>
+      getAssessment('apprenticeship', learnerId, result.version),
+    ).catch(() => {});
+    // Initial Assessments reads its saved snapshot when that step is opened.
+    // Its potentially slow BKSB read must not compete with opening ILR.
     return () => { cancelled = true; };
   }, [learnerId, isCommercial, reloadToken]);
 

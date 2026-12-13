@@ -1,0 +1,160 @@
+Reservation storage activation and final performance review
+10 December 2026 (Europe/London)
+
+Outcome
+-------
+Applied only personal_calendar.0005_meeting_reservations followed by
+personal_calendar.0006_reservation_query_indexes to Enrolment Corner:
+project frosty-hall-78301843, production branch br-wild-rain-aqcd99bk,
+database neondb. Neon branch/endpoint metadata and the direct database target
+were independently checked. The approved transaction committed at
+2026-12-10 00:11:26 UTC and took 4.649 seconds.
+
+curriculum.personal_calendar_meeting_reservations exists exclusively in
+curriculum and contains ZERO records. No retrospective reservation, countdown,
+slot block or mandatory popup was activated. The backend feature flag remains
+False; the disabled reservation reader performs zero database queries.
+The existing separate MCM, PR and reservation architecture is preserved.
+
+Final duplicate-query review
+---------------------------
+The original four duplicate executions included two deferred Assessment.review
+loads. Your Modules and Skills Radar independently loaded an Assessment with
+only() but later accessed review. Including review in each existing SELECT
+eliminates BOTH follow-up SELECTs, with no calculation or authorisation change.
+One previously duplicated query disappears entirely, so the duplicate-execution
+metric decreases from four to three while total queries decrease by two.
+
+The three remaining duplicate executions are group/cohort, allocation/pool,
+and table-readiness metadata reads. The first two support independent Your
+Modules and Skills Radar decision checks. Metadata could be shared through a
+new request context, but that is unnecessary additional coupling for this
+phase. They were retained; this does not claim that every repeated read is
+intrinsically unavoidable. No TTL cache of authoritative academic data was added.
+
+Comparable authenticated calendar GET measurements:
+                              accepted optimisation    final review
+Queries                       42                       40
+Cumulative rows returned      288                      286
+Duplicate executions          4                        3
+Compact recurring response    109,995 bytes            109,995 bytes
+Legacy detailed response      283,623 bytes            283,623 bytes
+
+The original pre-optimisation baseline was 45 queries / 455 cumulative rows.
+The final service.build alone uses 37 queries / 246 cumulative rows.
+Meeting retrieval remains two learner-scoped queries / 19 occurrence rows.
+The teaching query returns 49 rows across four exact scoped tuples, using the
+existing delivery_session_component_idx through a bitmap plan. The result
+contains 40 calendar events and 16 requirements. These are representative
+current-data measurements, not a claim of fixed counts for every learner.
+Other-learner calendar/reservation access is rejected before any data query.
+Evidence: private/reservation-final-performance/audit.json.
+
+Preflight and operational impact
+-------------------------------
+The complete dependency graph is consistent and conflict-free. The ONLY
+pending operations in this targeted plan were 0005's single CreateModel and
+0006's two AddIndex operations; learner_api dependencies were already applied.
+No existing-table relocation, backfill, search_path change or extension is
+included. The 0005 populated-table reverse protection remains unchanged.
+
+0006 creates:
+- pc_reservation_expiry: partial B-tree on expires_at for temporary reservations.
+- pc_reservation_resources: partial GIN jsonb_path_ops on
+  jsonb_path_query_array(resource_bindings, '$.*[*]') for temporary/confirmed
+  reservations.
+These match the bounded expiry and targeted resource-containment predicates.
+Earlier synthetic PostgreSQL regression plans exercised both indexes at scale;
+an empty production table is not evidence of useful runtime selectivity.
+Ordinary index builds were appropriate because the new table was empty and the
+feature disabled. They lock the new table; foreign-key creation also takes
+brief locks on referenced tables. Activation used a 5-second lock timeout and
+a 45-second PER-STATEMENT timeout in one transaction. Only approved new-table
+DDL and the two migration-recorder INSERTs were permitted by the SQL guard.
+There was no existing-meeting or learner data write.
+
+Recovery and full restored-data rehearsal
+----------------------------------------
+A consistent full PostgreSQL custom archive was captured from production:
+private/reservation-storage-activation-20261209/pre-activation-full.dump
+88,759,437 bytes; SHA-256:
+c79aa3c5f049bb413dabd31b5d5c9de880142f5a6505a7e269b645fd49453991
+
+An initial activation guard stopped BEFORE DDL because normal login session
+renewal changed login.Login_sessions.Last_seen_at and Expires_at. All 277
+session identities and all other fields/rows were unchanged. Existing login
+touch_session code explains both rolling timestamp changes. These are login
+session expiries, unrelated to the strict 48-hour meeting reservation deadline.
+
+The recovery bundle was refreshed with a read-only consistent session-data
+delta and restored locally with foreign keys enabled:
+private/reservation-storage-activation-20261209/auth-session-refresh.dump
+22,883 bytes; SHA-256:
+079ac0356233a8b6c65de06c1190eb79803e695393a53cb4a944c92b4f917682
+
+Full restore plus delta reproduces the refreshed current-data snapshot across
+all 147 existing tables. Both migrations were applied and retested there;
+the empty new table was reversed/recreated locally only to repeat the rehearsal.
+All original data and local original-table OIDs survived. Source FK definitions
+were restored without omitting any. Restore used --no-owner/--no-acl locally;
+original ownership/ACL metadata remains in the full archive and production
+metadata checks. Both archive hashes are checked before live activation.
+
+Production guards compare all original table OIDs, owners, ACLs, columns,
+constraints and index definitions. Row counts and data hashes match for every
+original table, with two explicit exceptions: the two approved django_migrations
+entries, and the two verified login heartbeat timestamps which external users
+may continue renewing. All other session columns and rows are still compared.
+No login data was written by this work. No meeting/preference/learner data is
+excluded from the integrity comparison.
+
+Database and functional verification
+------------------------------------
+- All 147 pre-existing tables retain their schemas/OIDs/owners/ACLs/definitions.
+- All 38 existing public tables retain their OIDs, including the original 28.
+- No duplicate reservation table exists in public or enrolment.
+- All 26 PostgreSQL constraints (including NOT NULL constraints) are validated.
+- All 11 reservation indexes are valid and ready, including both new indexes.
+- Five FKs resolve correctly: enrolment.Created_users,
+  enrolment.Training_Plan_Documents, public calendar, public calendar revision,
+  and the reservation supersedes self-reference. Cross-schema relationships work.
+- Existing MCM count: 13; PR count: 6. All UUIDs and full row contents unchanged.
+- The 11 MCM rows needing rescheduling retain that status. PR statuses unchanged.
+- Calendar and Training Plan reader output hashes match the restored preflight
+  at the same frozen time. Calendar remains ready with 40 events / 16 requirements.
+- search_path remains "\"$user\", public". Feature enforcement remains OFF.
+- Storage/index activation is independent of future ownership/availability work.
+
+Regression results
+------------------
+Current phase: 91 calendar/recurrence/duration/catalog/progress tests passed;
+69 Your Modules/proposal/Skills Radar reader tests passed; 58 document/revision/
+signing/Training Plan tests passed; 60 isolated PostgreSQL reservation,
+occurrence, assignment and query-efficiency tests passed (278 total).
+Skills Radar test fixtures now use real learner identities, route kwargs and
+existing authorisation semantics; no production authorisation or approval was
+relaxed. The unrelated legacy recovery projection is mocked in its unit fixture.
+Frontend implementation did not change during this final phase. The accepted
+preceding phase's 80 frontend tests, TypeScript check and production build passed;
+they were not repeated after these backend-only field-loading changes.
+Logs and JSON evidence: private/reservation-storage-activation-20261209/.
+
+Recovery procedure and remaining limitations
+-------------------------------------------
+Keep feature enforcement disabled. Before any future rollback, separately review
+current reservation data. Reverse 0006 removes only its indexes; reverse 0005
+must never discard a populated table. Full recovery should first restore the
+full archive to an isolated database, then replace ONLY its Login_sessions data
+with the verified delta (no incoming session FKs), and validate bundle hashes,
+all relationships and application output before any approved production switch.
+Do not restore the whole production database merely to remove an empty new table.
+No rollback/restore was executed against production.
+
+The existing Organisations.Logo_url model/schema mismatch still logs a caught
+employer-enrichment error in Training Plan derivation, identically before/after.
+This phase does not certify complete employer enrichment or fix that unrelated
+schema issue. Coach/Tutor ownership, actual availability, Microsoft Graph,
+Outlook/Teams integration and reservation enforcement remain deferred.
+The strict 48-hour rule, 50-minute meetings, manual Training Plan workflow,
+approval/signature requirements, RPL, academic assignments and histories are
+unchanged. LMS was not modified. No commit or push was made.

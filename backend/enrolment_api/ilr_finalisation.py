@@ -1,5 +1,6 @@
 """Explicit learner Sign + Next state for the apprenticeship ILR step."""
 from django.db import DatabaseError, connections
+from django.utils.dateparse import parse_datetime
 
 from .models import ExtendedIlr, WizardIlrLearnerDetails, WizardPersonalDetails
 from .ilr_health import validate_ilr_additions
@@ -19,7 +20,8 @@ def finalisation(learner_id):
 
 def signed_snapshot(learner_id):
     row = finalisation(learner_id)
-    if not row or not row.ilr_finalised_at:
+    if not row or not (row.ilr_finalised_at or
+                       isinstance(row.ilr_signed_snapshot, dict) and row.ilr_signed_snapshot.get('correctionPending')):
         return None
     if not isinstance(row.ilr_signed_snapshot, dict) or not all(
         key in row.ilr_signed_snapshot for key in ('personalDetails', 'ilrDetails', 'finalisedAt')
@@ -32,9 +34,9 @@ def legacy_review_required(learner, learner_id):
     """Quarantine ambiguous *submitted wizard* signatures, not reusable samples.
 
     A historic signature plus a submitted/completed journey is not proof of the
-    new Next event, so it must never set ilr_finalised_at or be re-signed for
-    the learner. It is nonetheless an existing compliance record: keep learner
-    writes away from its ILR sections until a separately approved audit path.
+    new Next event, so it must never be automatically finalised or re-signed
+    for the learner. An explicit correction archives the original and requires
+    the learner to supply a fresh signature themselves.
     """
     if str(getattr(learner, 'onboarding_status', '') or '').strip().casefold() not in {'submitted', 'completed'}:
         return False
@@ -58,6 +60,20 @@ def published_ilr_custom_keys():
     return ilr_custom_keys(current[1]) if current else set()
 
 
+def validate_correction_signature(draft, previous):
+    """A retained signature declaration is not fresh assent to a correction."""
+    pending = previous.get('correctionPending') or {}
+    declaration = (draft.get('personalDetails') or {}).get('signatureDeclaration') or {}
+    value = declaration.get('confirmedAt')
+    try:
+        signed = parse_datetime(value) if isinstance(value, str) else None
+        started = parse_datetime(pending.get('startedAt', ''))
+    except (TypeError, ValueError):
+        signed = started = None
+    if not signed or not started or signed.utcoffset() is None or started.utcoffset() is None or signed < started:
+        raise ValueError('Sign the corrected ILR again before continuing.')
+
+
 def validate_finalisation(draft, learner):
     """Recheck the material ILR requirements server-side before recording the event.
 
@@ -70,13 +86,13 @@ def validate_finalisation(draft, learner):
         raise ValueError('Complete the ILR before signing and continuing.')
     validate_ilr_additions(details, finalise=True)
     required = {
-        'Date of birth': personal.get('dob') or learner.date_of_birth,
-        'Title': personal.get('title') or learner.title,
-        'Current postcode': personal.get('currentPostcode') or learner.current_postcode,
-        'Country of residence': personal.get('country') or getattr(learner, 'country', ''),
+        'Date of birth': personal.get('dob', learner.date_of_birth),
+        'Title': personal.get('title', learner.title),
+        'Current postcode': personal.get('currentPostcode', learner.current_postcode),
+        'Country of residence': personal.get('country', getattr(learner, 'country', '')),
         'Address line 1': personal.get('addressLine1') if 'addressLine1' in personal else getattr(learner, 'address_line_1', ''),
         'Address line 3': personal.get('addressLine3') if 'addressLine3' in personal else getattr(learner, 'address_line_3', ''),
-        'Telephone number': personal.get('phone') or getattr(learner, 'phone_number', ''),
+        'Telephone number': personal.get('phone', getattr(learner, 'phone_number', '')),
         'Legal sex': details.get('legalSex'),
         'Ethnicity': details.get('ethnicity'),
         'Highest qualification': details.get('highestQualification'),
@@ -90,7 +106,10 @@ def validate_finalisation(draft, learner):
         missing.append('Long-term disability')
     if not isinstance(details.get('fullTimeEducation'), bool):
         missing.append('Full-time education or training')
-    if details.get('yearsAtAddress') is None and details.get('sinceBirth') is not True:
+    years = details.get('yearsAtAddress')
+    if details.get('sinceBirth') is not True and (
+        isinstance(years, bool) or not isinstance(years, (int, float)) or not 0 <= years <= 120
+    ):
         missing.append('How long have you been at this address (years)?')
     if details.get('employmentStatus') == 'In paid employment':
         if not details.get('employmentStartDate'):

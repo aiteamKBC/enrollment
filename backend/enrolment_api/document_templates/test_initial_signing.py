@@ -46,6 +46,23 @@ class InitialSigningTests(TestCase):
                 with patch('enrolment_api.auth._employs', return_value=True): return signer(request, pk=self.learner.pk)
             return self.request(signer, 'POST', data, pk=self.learner.pk)
 
+    def use_approved_training_plan(self):
+        # These revision/signature tests need an issuable plan. Reuse the real
+        # isolated report-finalisation fixture; never mock the approval gates.
+        from programme_suitability.test_official_plan_readers import OfficialPlanReaderTests
+        from programme_suitability.approved_plan import state
+        from learner_api.training_plan_activities import require_applied_plan, require_ready
+        case = OfficialPlanReaderTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        case.finalise_home_reduction()
+        self.learner = case.source
+        self.learner.refresh_from_db()
+        captured = case.capture()['activitiesOverview']
+        self.assertEqual(state(self.learner.pk)['status'], 'approved')
+        require_applied_plan(self.learner, captured)
+        require_ready(captured)
+
     def test_all_four_first_issues_accept_outstanding_signatures_without_changing_r1(self):
         for key in ('apprenticeship-agreement', 'ilr', 'training-plan', 'written-agreement'):
             with self.subTest(key=key):
@@ -65,6 +82,7 @@ class InitialSigningTests(TestCase):
                 self.assertTrue(revisions.content_locked(key, document))
 
     def test_finalized_successor_and_superseded_original_remain_locked(self):
+        self.use_approved_training_plan()
         key = 'training-plan'
         document, _ = self.unsigned(key)
         detail = self.draft(document, key)
@@ -112,6 +130,7 @@ class InitialSigningTests(TestCase):
         from learner_api.learner_progression import learner_signed_compliance_documents, compliance_document_state
         from enrolment_api.pending_signatures import pending_for
         from . import revision_views as views
+        self.use_approved_training_plan()
         originals = []
         for key in ('apprenticeship-agreement', 'ilr', 'training-plan', 'written-agreement'):
             document, original = self.unsigned(key)
@@ -145,3 +164,21 @@ class InitialSigningTests(TestCase):
         self.assertFalse(_may_book_first_session_early('apprenticeship', self.learner))
         pending = pending_for(self.learner.pk, include_reviews=False)['results']
         self.assertEqual(len(pending), 1); self.assertEqual(pending[0]['revisionId'], issued['revision']['id'])
+
+    def test_unready_training_plan_revision_still_cannot_be_issued(self):
+        key = 'training-plan'
+        document, original = self.unsigned(key)
+        frozen = copy.deepcopy(original.data)
+        draft = self.save_revision(self.draft(document, key), 'sign-again')
+        from . import revision_views as views
+        token = self.result(self.request(views.preview_revision, 'POST',
+            {'editVersion': draft['revision']['editVersion']}, pk=self.learner.pk,
+            identifier=draft['revision']['id']))['previewToken']
+        response = self.request(views.finalize_revision, 'POST', {'previewToken': token},
+            pk=self.learner.pk, identifier=draft['revision']['id'])
+        body = self.result(response, 400)
+        self.assertIn('Training Plan cannot be issued', body['error'])
+        self.assertIn('Learning Plan', body['error'])
+        original.refresh_from_db()
+        self.assertEqual(original.data, frozen)
+        self.assertFalse(Revision.objects.filter(issue=original.issue, state='finalized').exists())

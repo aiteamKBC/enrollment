@@ -163,10 +163,32 @@ class CatalogCohort(CatalogRecord):
         ]
 
 
-class CatalogGroup(CatalogRecord):
+class LocalStaffAssignment(models.Model):
+    """Local administration, outside source/academic revisions and schedules."""
+    staff_assignment_revision = models.PositiveBigIntegerField(default=0)
+    staff_assignment_history = models.JSONField(default=list)
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        # Source sync and ordinary catalogue editors must never write back a
+        # stale local assignment. The dedicated locked service updates only
+        # these local columns; no source/global academic revision is changed.
+        if not self._state.adding and kwargs.get('update_fields') is None:
+            local = {'local_skills_coach', 'local_tutor', 'staff_assignment_revision', 'staff_assignment_history'}
+            deferred = self.get_deferred_fields()
+            kwargs['update_fields'] = [f.name for f in self._meta.concrete_fields
+                if not f.primary_key and f.name not in local and f.attname not in deferred]
+        return super().save(*args, **kwargs)
+
+
+class CatalogGroup(LocalStaffAssignment, CatalogRecord):
     cohort = models.ForeignKey(CatalogCohort, related_name='groups', on_delete=models.PROTECT)
     name = models.CharField(max_length=200)
     coach_id = models.UUIDField(null=True, blank=True)
+    local_skills_coach = models.ForeignKey('learner_api.StaffUser', to_field='uuid', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='+')
     weekday = bounded_integer(1, 7, null=True, blank=True)
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
@@ -256,13 +278,15 @@ class CatalogModuleRevision(models.Model):
         constraints = [models.UniqueConstraint(fields=('module', 'number'), name='catalog_module_revision_number')]
 
 
-class CatalogDelivery(CatalogRecord):
+class CatalogDelivery(LocalStaffAssignment, CatalogRecord):
     group = models.ForeignKey(CatalogGroup, related_name='deliveries', on_delete=models.PROTECT)
     module = models.ForeignKey(CatalogModule, related_name='deliveries', on_delete=models.PROTECT)
     module_revision = models.ForeignKey(CatalogModuleRevision, related_name='deliveries', on_delete=models.PROTECT)
     start_date = models.DateField()
     end_date_override = models.DateField(null=True, blank=True)
     tutor_id = models.UUIDField(null=True, blank=True)
+    local_tutor = models.ForeignKey('learner_api.StaffUser', to_field='uuid', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='+')
 
     class Meta(CatalogRecord.Meta):
         ordering = ('start_date', 'id')

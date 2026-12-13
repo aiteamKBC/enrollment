@@ -1,0 +1,389 @@
+PHASE 18 — REMAINING BLOCKERS AND CONTROLLED ACCEPTANCE PREPARATION
+11 December 2026, Europe/London
+Disposition: K1 closed; K2 resolved by integrated main and verified locally;
+K3 closed in isolated fixtures. Live acceptance and production remain UNAPPROVED.
+
+Latest-main mandatory preflight
+==============================
+Branch: MCM-PR-and-TP-Calendar.
+HEAD: 9908d82e97d927709992a66dcaacf4f0b17818f3.
+Integrated origin/main: d11a767bcdc5ff18b4a6f98883a52b22714add37.
+First parent: f4bc05eb, containing the previously completed implementation.
+The user's merge occurred at 16:20 on 11 December. Working tree was clean at the
+start of Phase 18; previous phase work is committed in that first parent.
+No pull, fetch, reset, rebase, merge, commit, push or destructive Git action ran.
+
+Reviewed the 150 changed paths from HEAD^1 to HEAD and relevant commit history.
+Overlap includes Organisation/Contact models, standalone Organisation SQL,
+ILR employment/effective-date sources, login permissions, wizard/UI integration
+and one document ILR test. Main did NOT change personal_calendar implementation,
+its migrations, EnrolmentRouter, Training Plan issuance/signing implementation
+or document revision finalisation. No unmerged files or migration graph conflicts.
+The relevant calendar/Manager/Graph lifecycle hashes match the tested post-Phase-17
+baseline. No business-rule conflict requiring architectural changes was found.
+Evidence: private/phase18-preflight.json and private/phase18-baseline.json.
+
+Read/reused the complete Phase 16, Phase 17 and Temporary Hold Lifecycle reports.
+This is an incremental preparation report, not another implementation of them.
+
+K1 — CLOSED: outdated Create reason expectation
+==============================================
+History establishes optional Create reasons: commit b8734f2b, 11 November 2026,
+changed both the blank Create label and its button validation to optional.
+Current revisions.save/finalize independently retain mandatory reasons for Edit,
+and validate supplied reason type/length. learnerEditorReason tests explicitly
+cover empty Create reasons, populated reasons and mandatory Edit reasons.
+
+Changed only the old createDocument.test.tsx lookup from '(required)' to
+'(optional)'. Preserved content authoring, save/reopen, preview, signature-choice
+and finalisation assertions. No production UI or document behaviour changed.
+Dedicated result: 14 passed. Final targeted frontend run: 19 passed, including
+Manager popup tests. These counts overlap; do not add them as unique tests.
+Evidence: private/phase18-reason-tests.log; private/phase18-frontend-targeted.log.
+
+K2 — RESOLVED BY MAIN; no duplicate application/schema fix
+========================================================
+Previous cause was a stale unmanaged Organisation mapping selecting a retired
+Logo_url column. The saved production schema already contains Logo bytea,
+UKPRN, JSON Category and Our_organisation_since, with NO Logo_url. It was not
+evidence that a new Logo_url migration should be added.
+
+Latest main removes Organisation.logo_url, maps Logo as BinaryField, defers the
+binary payload in its manager and annotates has_logo. Main's reviewed standalone
+2026-12-09_drop_organisation_logo_url.sql explicitly retires Logo_url after checking
+it contains no values. Organisation is unmanaged; these tables are maintained
+through established SQL/apply commands, not a missing meeting migration.
+
+Verification used ONLY existing local schema evidence:
+private/phase15-storage-activation-20261211/pre-data-original.sql.
+Its Organisations CREATE TABLE statement was executed in a newly created,
+guarded loopback PostgreSQL database, with synthetic rows and the actual
+learner_api.routers.EnrolmentRouter. The temporary database was removed afterward.
+No production data was restored into it; no migration, including 0008, was applied.
+
+All four paths passed, with five scoped SQL queries and no Logo_url reference:
+  organisation_for_learner
+  _employer_address
+  employer_postcode
+  employer_details_for
+The organisation address/postcode and its actual linked Manager details came
+from the synthetic Organisation/OrganisationContact, not an error fallback.
+No error suppression, unrelated model change or guessed relationship was added.
+Tool: tools/verify_phase18_organisation_schema.py.
+Evidence: private/phase18-organisation-schema.json and .log.
+Saved CREATE TABLE SHA256:
+c22252ac65ae85e2c653780df20371ac96882b504f6c6f1738e7714f2c414c61
+
+Affected document/source paths, now using the compatible mapping:
+- /learner_api/apprenticeship-agreement/<id>/ and /issue/: employer_details_for
+  plus _employer_address through derive_particulars.
+- /learner_api/training-plan-document/<id>/ and /issue/: delivery address through
+  derive_content/_employer_address, including newly captured revision content.
+- /learner_api/written-agreement/<id>/ and /issue/: employer_postcode and address
+  through derive_particulars, including newly captured revision content.
+- /enrolment_api/extended-ilr/<kind>/<id>/employer-details/: employer_details_for.
+Historical document snapshots are unchanged; this was a live-source mapping issue.
+
+Required K2 correction in this repository: NONE beyond main's existing change.
+No fresh production connection is necessary to establish this code/local-evidence
+conclusion. Do not infer the current remote schema/deployed artifact was inspected.
+At a later approved target preflight, the minimal read-only verification is a
+catalogue query on pg_attribute/pg_class/pg_namespace for enrolment.Organisations,
+returning column names/types for Logo, Logo_url, UKPRN, Category and
+Our_organisation_since; also verify database/branch identity separately. No row
+content or binary logo is required. Such production access needs separate approval.
+
+K3 — CLOSED: repair isolated first-issue fixtures
+===============================================
+Replaced fixtures.Employer with Organisation and OrganisationContact in the
+isolated LearnerDocumentTests setup. This exposed additional missing fixture
+columns/context which previously could not execute at all. Repaired the test
+data rather than bypassing runtime gates:
+- Complete the in-memory curriculum.modules columns from the declared authoring
+  model, plus a real module/week/component KSB mapping table and linked row.
+- Assign the existing synthetic contact's organisation to its learner.
+- Persist confirmed legacy programme selection, correct canonical programme IDs,
+  cohort/group placement, full saved module identities, dates and hours, and a
+  linked LearnerProfile with unique email.
+- Supply read-only LMS boundary responses from the actual isolated module/week/
+  component/mapping records and a consistent synthetic cohort/review source.
+- Pin a real initial Skills Radar catalogue and valid lower-case saved ratings;
+  adapt publication metadata reads for SQLite without mocking the radar projection.
+- Use the existing current issuable Training Plan Activities Overview blueprint
+  as publication fixture data. Full content equality and immutability assertions
+  remain; the separate activities suite tests that existing normalisation itself.
+
+These source/version tests model existing confirmed legacy learners. They do not
+pretend to prove first-plan assessor approval by bypassing it. No require_ready,
+require_applied_plan, issuance, academic approval, RPL decision or signature gate
+was mocked/changed. The combined regression also runs the actual official-plan
+reader/finalisation tests, including pending-plan refusal and approved-plan parity.
+No meaningful assertion was deleted, no test skipped and no runtime defect was
+patched to make the fixture pass.
+
+Individual results — InitialIssueTests, all 12 PASS:
+01 test_all_eight_current_sources_are_scoped_populated_unsigned_and_frozen
+02 test_all_eight_first_issues_are_purple_retry_safe_originals_with_unchanged_create_resolution
+03 test_create_can_finalize_unchanged_without_reason_and_save_optional_reasons
+04 test_edit_still_requires_reason_and_create_still_validates_supplied_reason
+05 test_explicit_published_classic_requires_actual_publication_and_is_never_mutated
+06 test_latest_template_fresh_signing_and_notifications_are_for_the_new_revision_only
+07 test_missing_student_dates_stay_blank_and_do_not_use_cohort_dates
+08 test_original_pdf_bytes_are_immutable_and_scoped_without_overwriting_signed_files
+09 test_original_pdf_rejects_stale_snapshots_signatures_bad_bytes_and_learner_writes
+10 test_pristine_unanswered_draft_is_upgraded_but_saved_work_is_preserved
+11 test_published_programme_variant_is_selected_without_changing_content
+12 test_retry_and_new_issuance_leave_old_signed_source_and_pdf_checksum_unchanged
+
+Standalone: 12 passed in 8.369 seconds. The final combined run also includes all
+12 after narrowing the fixture changes; no shared audit setup was left modified.
+Combined relevant document regressions: 108 passed in 36.318 seconds, covering
+first issues, original PDF protection, bindings, revisions, signatures, activities,
+official approved plans and main's current ILR working-hour/effective-date logic.
+Evidence: private/phase18-first-issue.log; private/phase18-document-regressions.log.
+The 108 contains the 12; counts must not be added as distinct tests.
+
+Preserved Manager Temporary Hold Lifecycle
+=========================================
+No runtime meeting, Manager, Graph, reservation, routing, document issuance or
+signature implementation was modified in Phase 18. Their hashes and migration
+hashes remain unchanged. The existing post-Phase-17 10-scenario/97-test evidence
+is retained; the 97 was NOT unnecessarily repeated. Main did not alter that
+implementation. Targeted Manager frontend tests also pass after the integration.
+
+Manager approval/rescheduling still leaves temporarily_reserved; verification is
+not final confirmation. Only the existing two trusted signatures on the applicable
+current Training Plan, before the original 48-hour deadline and satisfying its
+existing requirements, trigger confirmed_internally. Provider signature is not a
+reservation condition. No reset/extension, transferred signatures, new Outlook
+conversion, attendee, email, invitation, Teams link or confirmation mechanism.
+
+Controlled real-calendar acceptance — proposed checklist, NOT EXECUTED
+====================================================================
+No real Outlook read/write is authorised by Phase 18. Start only after a separate
+written approval names the exact app/tenant, test database, UPNs, operations,
+test window, event budget, cleanup owner and stop conditions below.
+
+Accounts/identity requirements still to supply (not discovered or provisioned):
+- COACH_TEST_UPN: dedicated Exchange test mailbox for the two marketing programmes.
+- TUTOR_A_TEST_UPN and TUTOR_B_TEST_UPN: dedicated test mailboxes for APM/PCP exact
+  delivery ownership and the consecutive-module Tutor transition. No real staff
+  learner calendars may be substituted without explicit revised authorisation.
+- A permitted negative/denied test identity if needed to prove mailbox restrictions.
+- Isolated synthetic Admin portal account with existing issuance/reissue rights;
+  synthetic learner accounts for all four programmes; synthetic assigned Manager
+  OrganisationContact/login accounts. Manager needs PORTAL access only, no Outlook
+  permission or accessible calendar. Actual usernames/IDs/links must be recorded
+  in the acceptance manifest; none have been asserted to exist here.
+- Actual staff UUIDs/roles and group/delivery assignments in the ISOLATED database.
+- Named technical acceptance owner and cleanup/reconciliation owner: NOT PROVIDED.
+  A clarification was requested; missing names/UPNs remain prerequisites, not
+  assumed approvals. Do not use invented addresses as if they were provisioned.
+
+Environment/access checklist:
+[ ] Dedicated nonproduction Enrolment database and compatible application artifact,
+    actual EnrolmentRouter and separate default/enrolment connections pointing to
+    that same isolated database. No production, LMS or audit writes in its config.
+[ ] Approved database preparation there only; production migration 0008 is not
+    required to run isolated acceptance and must not be requested/executed first.
+[ ] Dedicated/scoped client_credentials application with administrative consent.
+    getSchedule alone needs Calendars.ReadBasic; full temporary-hold lifecycle and
+    property verification require Calendars.ReadWrite APPLICATION permission.
+    Restrict mailbox access via the tenant's approved Exchange application
+    access/RBAC policy to exactly the named staff test mailboxes. Confirm that an
+    unapproved mailbox is denied. No Manager calendar, Mail.Send or Teams grant.
+[ ] License/Exchange mailbox existence, working hours and calendar timezone for
+    each named UPN; exact stable staff UUID -> allowed UPN mapping.
+[ ] All production gates and production scheduler stay OFF. Nonproduction gates
+    and worker need their own explicit test authorisation. No unreviewed .env copy.
+
+Permitted operations for a future approval (scope must be explicitly accepted):
+- OAuth token POST; staff-only getSchedule POST; bounded staff calendarView GET.
+- GET staff events filtered by the existing operation extended property, plus
+  exact persisted event-ID GET for verification.
+- POST temporary test events only, showAs=busy, explicit attendees=[], online
+  meeting disabled, no reminders/invitations, using the existing transactionId.
+- DELETE only approved, verified, unconfirmed test hold IDs using If-Match ETag
+  after full marker/mailbox/interval/attendee validation. No broad delete/query
+  cleanup, PATCH-to-final-event, arbitrary calendar write or unconditional delete.
+- $batch transport only for those operations; no Manager calendar requests.
+
+Manifest/marker ledger, before the first write:
+Record isolated reservation UUID/version, occurrence UUID, operation UUID,
+responsible staff UUID/UPN, UTC interval, original expires_at, returned immutable
+event ID and ETag, expected status and final reconciliation result. Use the
+EXISTING EnrolmentTemporaryHold extended property and transactionId; no new marker
+or permanent booking scheme. Keep credentials/tokens and private calendar content
+out of logs and reports. The ledger is access-controlled operational evidence.
+
+Acceptance cases and expected operation budget (no retries unless stated):
+1. Readiness reads: actual getSchedule per required staff/date span, working hours,
+   UK/DST and future months; scope/busy/error checks. Count observed mailbox spans,
+   not just one assumed query. Reference fixture: four schedule requests + one cold
+   token request; actual dates/owners can change this count. No cache/polling.
+2. Original complete schedule: N temporary holds -> N discover + N create + N
+   verify suboperations. For N=16, 48 operations in three dependent batches.
+   Re-read explicit empty attendees, valid ETags, immutable IDs, marker, UTC times
+   and 50-minute duration. No Teams/onlineMeeting/attendees/invitations.
+3. Unchanged Manager confirmation: exactly zero Graph operations and unchanged
+   events, occurrences, deadline and evidence on duplicate confirmation. Complete
+   real portal login/CSRF/direct-URL authority checks using synthetic identities.
+4. Single PR replacement: fresh staff availability, event-aware own-hold reads;
+   then five lifecycle suboperations for one changed PR (discover/create/verify,
+   old verify/delete), normally five dependent batches. All other IDs unchanged.
+5. Recurring PR replacement: R changed reviews -> 5R lifecycle suboperations;
+   R=4 yields 20 in five batches. Own-hold exclusion adds D bounded calendarView
+   suboperations for distinct owner/UK-day groups, batched up to 20. Observations
+   must be fresh; neither verified holds nor Manager approval makes the lease final.
+6. External races: deliberately create a known separate busy TEST event in an
+   approved test mailbox before/after observation. Never subtract it as own hold.
+   Record the unavoidable external-writer race: Neon locks cannot atomically lock
+   Outlook against other clients. Define staff response before widening rollout.
+   Creation/removal of that distinct fixture event must be explicitly in approval.
+7. Failure/recovery: use an isolated transport fault harness for lost response,
+   restart and throttling rather than flooding Graph. Verify marker discovery
+   before retrying an uncertain POST, no duplicates, per-operation compensation,
+   412 re-verification, changed attendees refusal and retained recovery identities.
+8. Full real portal workflow: actual synthetic Admin approval/issuance/reissue,
+   learner + Manager signatures on latest document, single-signature refusal,
+   unchanged original deadline, no historical signature transfer. Verify the same
+   existing internal Outlook confirmation semantics, not a new event conversion.
+9. Original elapsed deadline: use an actual 48-hour scenario for real calendar
+   acceptance; fake-clock boundary tests remain isolated. Unsigned current holds
+   clean through existing worker, then mandatory learner rebooking. No shortened,
+   renewed or reset period through Manager action. Confirmed holds stay protected.
+10. Reconcile every created event against the ledger: retired/expired unconfirmed
+    holds deleted only by the exact safe lifecycle, unaffected and confirmed holds
+    retained. A test which internally confirms events must NOT use expiry cleanup
+    to delete them. Any later dedicated-test decommissioning needs explicit owner
+    approval, separate from automatic cleanup; no confirmed production deletion.
+
+Expected counts are stage budgets, not a claim that retries/lost outcomes cost
+zero. Record actual requests, suboperations, OAuth reuse and residual event IDs.
+Do one programme at a time where practical to avoid synthetic staff conflicts and
+unnecessary simultaneous test holds; retain programme-specific academic coverage.
+
+Fail-closed pagination limitation: calendarView requests are bounded by UK day and
+page size. @odata.nextLink is REJECTED, not followed. A paginated day can prevent
+own-hold exclusion and make a replacement unavailable. Explicitly test and record
+this limitation; do not claim complete pagination support or bypass it.
+
+Stop immediately for any unapproved mailbox/Manager calendar, actual learner data,
+unexpected attendee/invitation/Teams operation, unknown event identity, unconditional
+delete, unexpected schema change, lost history, extended deadline or duplicate.
+Pause new test changes; preserve ledger/claims and obtain reviewed recovery.
+
+Migration/deployment compatibility — unchanged, not executed
+===========================================================
+Graph review found no migration conflicts and one personal_calendar leaf, 0008.
+0008 depends only on 0007 and adds manager_review to the existing curriculum
+reservation table. NOT NULL, default=dict is an ORM default; no persistent DB
+default. Old reservation writers omit this column and are incompatible after DDL.
+Do not assume rolling deployment is safe. No new table/index/schema relocation.
+
+0007 byte-for-byte SHA256:
+2c30c33c535e0f28c362b2b5135edf1880cb5412da6fd234d3da9c5ba9da5254
+0008 unchanged SHA256:
+7c590d899a66c17b5c060ff04f73aed757d495cb81aa96053cbaa09449d51fda
+Phase 18 applied neither migration anywhere, including the Organisation SQL test.
+
+Before any later production request: finish isolated real-calendar acceptance,
+review its evidence, then obtain separate production migration/deployment approval.
+Reverify exact Neon project frosty-hall-78301843 / production / neondb, database
+aliases and fresh recovery point/retention; restore rehearsal on current data.
+Drain old writers/workers and in-flight requests; inspect target-only plan/SQL;
+use bounded lock/statement timeouts and maintenance. Apply approved schema before
+starting compatible processes, with all integration gates still OFF.
+
+Rollback must retain manager_review, hold IDs/ETags, claims/retries, schedule and
+document history after use. Prefer a compatible forward fix; never blindly reverse
+0008. A whole database restore does not undo Outlook effects and can destroy newer
+unrelated learner/document data. Restore into isolation first, compare/reconcile
+exact identities and get approval for any targeted recovery. Keep an approved
+cleanup owner/compatible runner during incidents; do not delete confirmed holds
+or extend expiry to make recovery easier.
+
+Restricted production pilot feasibility
+======================================
+The four existing settings are global, hard-coded booleans in
+enrollment_service/settings.py, all False. Holds require reservations; real writes
+have an extra write gate; Manager review requires reservations. There is no
+per-learner/programme/cohort allowlist. Existing historical reservations with empty
+metadata are not automatically adopted, but new eligible saves are NOT confined
+to a pilot cohort when global gates are enabled.
+
+Therefore the current gates do not safely define a restricted production pilot.
+A separate UI/URL or separate web process pointing at the SAME production database
+is insufficient: global backend/worker queries are not pilot-scoped.
+Smallest safe option now: dedicated deployment + isolated database + dedicated
+mailboxes for controlled acceptance. If actual production learner pilot isolation
+is required, separately approve a minimal server-side pilot eligibility design
+covering reservation writes, Manager gates, signatures and worker/recovery scope.
+No allowlist or new flag architecture was implemented in Phase 18.
+
+Scheduler decision and operational checklist — proposal only
+===========================================================
+Cadence    Daily invocations    Normal timer wait before due work starts
+1 minute   1,440                0–1 minute
+5 minutes    288                0–5 minutes
+These are nominal timer waits, not guaranteed complete cleanup times. Add backlog,
+process runtime, Graph retries/Retry-After and downtime. Internal validity still
+ends at EXACTLY the original 48 hours, independently of external deletion timing.
+
+Recommend reviewing five minutes first for controlled acceptance if its cleanup
+latency is accepted: one-fifth the database invocations of one minute. Either
+cadence can wake Neon and interfere with scale-to-zero, especially when interval
+is <= the configured suspend timeout. No current production cost/compute setting
+was queried; do not promise a price or scale-to-zero outcome. Empty work has zero
+Graph/OAuth calls. No calendar polling, new queue, paid service or infrastructure
+was introduced. tools/propose_meeting_cleanup_scheduler.py remains uninstalled.
+
+Before activating any worker/timer, name an owner and establish:
+- Last successful run/exit code/runtime and bounded work per invocation.
+- Oldest pending Manager replacement and its original deadline; separately show
+  current-hold readiness versus retired-cleanup failures.
+- Oldest expired uncleaned hold, retries/Retry-After, 403/412 and attention_required.
+- Five-minute lease expiry/recovery; crashes/DB disconnects must rediscover unknown
+  creations before another POST. No overlapping operator ownership of a claim.
+- Eight-attempt exhaustion and unsafe identity escalation. Existing diagnostics
+  provide state counts, not an implemented alerting dashboard or safe replay tool.
+
+Safe manual intervention procedure:
+1. Identify one reservation/operation from the protected ledger and latest state;
+   pause competing new changes and respect a live worker lease.
+2. Read current status, signatures, original expiry, request/version, event ID,
+   marker and ETag. Never reset expiry or clear operation history.
+3. For unknown creation, use approved identity discovery; for cleanup, verify the
+   exact mailbox/event, empty attendees and marker/interval. Stop on ambiguity,
+   confirmed commitment, unrelated edit or unexpected identity.
+4. Prepare a targeted recovery/retry proposal preserving transactionId and IDs;
+   get explicit approval. No bulk attempt reset/delete or direct blind SQL edit.
+5. Let the compatible lifecycle reconcile, then confirm ledger and alert resolution.
+   Confirmed test-event decommissioning is a separate owner-approved action.
+No manual replay command or scheduler was added/started by this preparation.
+
+Final evidence, remaining approvals and safety
+============================================
+Modified existing files: only test_learner_documents.py, test_initial_issue.py and
+frontend createDocument.test.tsx. Added the guarded local schema verification tool
+and this report. No production implementation/model/configuration change.
+108 backend/document tests and 19 frontend tests passed; model/migration graph
+review and Git whitespace check passed. Earlier 12/14-test runs overlap these
+counts. No TypeScript/build rerun was needed for test-only changes; no claim is
+made about unrelated main UI changes beyond the targeted tests.
+
+Remaining inputs: actual dedicated UPNs, app/tenant and restricted consent details,
+synthetic portal identities/isolated deployment, named technical + cleanup owner,
+agreed cadence/SLA and explicit permitted test operations/event budget/window.
+Remaining evidence: real tenant acceptance and complete portal acceptance using
+those dedicated accounts. No live mailbox/permission assertion was made here.
+
+Next action requires explicit approval for the scoped NONPRODUCTION real-calendar
+acceptance checklist after the missing identities/owners are supplied. That must
+name permitted reads/writes/deletes; Phase 18 itself authorises NONE. Production
+migration/deployment/flags/scheduler and any new pilot mechanism each require
+separate approval after acceptance. No production approval is requested prematurely.
+
+No production connection, migration 0008, live Graph operation, Manager calendar
+access, scheduler/worker activation, real learner/staff change, email/invitation,
+LMS modification, commit or push occurred. Production remains disabled.

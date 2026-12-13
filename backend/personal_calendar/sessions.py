@@ -1,5 +1,6 @@
 """Read only the authoritative, local Programme Structure scheduling mirror."""
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from enrollment_service.lms_catalogue_source import canonical_fingerprint
 from programme_delivery_sessions.models import DeliverySession, ProgrammeScheduleSync
@@ -11,13 +12,20 @@ from .session_source import SessionsUnavailable
 INACTIVE = {'inactive', 'archived', 'deleted', 'cancelled', 'canceled'}
 
 
-def _rows(programme_id):
+def _rows(programme_id, deliveries=None):
     if not ready():
         raise SessionsUnavailable('programme_structure_sessions_setup_required')
     state = ProgrammeScheduleSync.objects.filter(programme_id=programme_id).first()
     if not state or not state.last_success_at:
         raise SessionsUnavailable('programme_structure_sessions_not_synced')
-    return state, list(DeliverySession.objects.filter(programme_id=programme_id).values())
+    query = DeliverySession.objects.filter(programme_id=programme_id)
+    if deliveries is not None:
+        scope = Q(pk__in=[])
+        identities = {(d['id'], d['revisionId'], d['cohortId'], d['groupId']) for d in deliveries}
+        for delivery, revision, cohort, group in identities:
+            scope |= Q(delivery_id=delivery, curriculum_revision_id=revision, cohort_id=cohort, group_id=group)
+        query = query.filter(scope)
+    return state, list(query.values())
 
 
 def sync(programme):
@@ -44,12 +52,13 @@ not require another copy/synchronisation before appearing in the calendar.
 def project(academic):
     if not academic.get('programmeId'):
         return [], [], [], ''
+    deliveries = academic.get('deliveries', []) + (academic.get('originalDeliveries', []) if academic['status'] != 'approved' else [])
     try:
-        state, rows = _rows(academic['programmeId'])
+        state, rows = _rows(academic['programmeId'], deliveries)
     except SessionsUnavailable as error:
         return [], [], [{'code': error.code, 'message': 'Programme Structure teaching sessions are not available yet. No dates or times have been assumed.'}], ''
-    deliveries = academic.get('deliveries', []) + (academic.get('originalDeliveries', []) if academic['status'] != 'approved' else [])
-    revisions = {str(row.pk): row.source_curriculum for row in CatalogModuleRevision.objects.filter(pk__in={d['revisionId'] for d in deliveries})}
+    revisions = {str(pk): curriculum for pk,curriculum in CatalogModuleRevision.objects.filter(
+        pk__in={d['revisionId'] for d in deliveries}).values_list('id','source_curriculum')}
     problems, fingerprint_rows = [], []
 
     def issue(code, delivery, message):

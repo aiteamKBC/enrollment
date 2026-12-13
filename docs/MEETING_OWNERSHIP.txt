@@ -1,0 +1,181 @@
+Meeting Ownership - local Skills Coach and module Tutor
+10 December 2026
+
+Implemented locally. Reservation enforcement remains disabled for real learners.
+No live migrations, learner/staff writes, Graph calls, Outlook/Teams bookings,
+LMS writes, commits or pushes were performed.
+
+Read-only investigation before implementation
+--------------------------------------------
+Verified Enrolment Corner project frosty-hall-78301843, database neondb,
+production branch br-wild-rain-aqcd99bk. Inspected populated group schedules
+for all four programmes, including the APM programme's existing generated code.
+The sample contains ten populated groups and 48 deliveries. Local Coach/Tutor
+assignments are absent in these sampled records. Nineteen overlapping delivery
+pairs exist across the sampled groups, including PCP/APM groups. These are group
+catalogue overlaps, NOT proof that a learner selected both overlapping modules.
+
+The existing learner-calendar sample contains one Marketing learner with two
+selected deliveries. No existing learner-level APM/PCP calendar was available
+in that sample. Therefore the assumption of a unique active project delivery
+is enforced per candidate date, not assumed from catalogue order. No overlap,
+gap, missing assignment or staff identity was repaired or guessed.
+Evidence: private/meeting-ownership/source-audit.json.
+
+Resolution rules
+----------------
+ME_L4 and MM_L6:
+- Both meeting types use the local Skills Coach of the actual home group.
+- Resolve verified allocation/profile membership, or an exact cohort-scoped
+  existing placement label. Conflicting/missing membership remains unresolved.
+- A common/reference curriculum group is not evidence of learner membership.
+- Alternative teaching deliveries do not silently move permanent placement or
+  replace the learner's actual group's Coach.
+- No programme/global Coach, imported coach_id or learner coach-email fallback.
+
+APM_L4 and PCP_L6:
+- MCM uses the one actual selected/authoritative delivery whose inclusive
+  start/end interval contains the proposed actual meeting date.
+- The next module's Tutor is selected automatically on that module's start date.
+- An MCM occurring in the following month's first week retains its original
+  coaching-month requirement identity and single monthly occurrence.
+- PR uses its exact review delivery and academic module identity, even if
+  another delivery is active on the meeting date.
+- Only current selected or authoritative deliveries participate in MCM routing;
+  omitted home modules and unselected alternatives are not substitutes.
+- Group, programme and pinned revision relationships are verified. An approved
+  older pinned revision remains valid if it belongs to the exact delivery's
+  module; it is not silently upgraded to the current catalogue revision.
+
+Missing, ambiguous, archived or inactive curriculum/staff, wrong roles, revoked
+Tutor access, inactive sign-in identities and unverified membership are reported
+as unresolved. No first-match overlap priority or gap carry-forward rule exists.
+
+Eligible staff are read from enrolment.Staff_users by actual assigned UUID.
+The existing directory's Admin eligibility and Tutor access/access_extra rules
+are reused through a new targeted identities parameter. The normal staff-selector
+behaviour, assignment endpoints and LMS/local assignment separation are unchanged.
+
+Persistence and database relationships
+-------------------------------------
+The existing three-table architecture and occurrence UUIDs are preserved:
+curriculum.personal_calendar_monthly_coaching_meetings
+curriculum.personal_calendar_progress_reviews
+curriculum.personal_calendar_meeting_reservations
+
+No new column/table/index is necessary for this phase. Each saved occurrence's
+existing metadata JSON contains a validated ownership snapshot with:
+  version, status, staffUuid, role, name, email,
+  groupId, deliveryId when applicable, revisionId when applicable,
+  assignmentRevision; or an explicit unresolved code/message.
+Snapshots and previous complete schedules remain in existing calendar revisions.
+The source relationships remain the existing UUID FKs:
+  public CatalogGroup.local_skills_coach_id -> enrolment.Staff_users.uuid
+  public CatalogDelivery.local_tutor_id -> enrolment.Staff_users.uuid
+The occurrence JSON staffUuid is validated application evidence, NOT a newly
+added database FK. This permits historical staff identity to survive later
+directory changes without retroactively changing old meeting ownership.
+
+The future reservation resource adapter emits staff:<UUID>, using the same key
+for a person across roles, groups, programmes and both meeting tables. Existing
+partial-GIN reservation resource queries retain their targeted SQL/overlap scope.
+This is preparation for future availability integration, not an Outlook calendar
+connector. The external confirmed-interval/availability adapter remains deferred.
+
+Unconfirmed preferences can still be saved as explicitly unverified drafts;
+unresolved ownership never creates verified/bookable slots. Real calendar reads
+are not called for an unresolved owner. The default reservation adapter refuses
+an unresolved owner and rolls back the complete attempted reservation atomically.
+An ownershipReady=false preview disables reservation confirmation in the shared
+UI while allowing ordinary unverified preference drafting when reservations are
+disabled. No required meeting is skipped to make a schedule appear complete.
+
+Revalidation and commitments
+----------------------------
+Ownership context participates in the calendar edit fingerprint. Staff changes
+invalidate stale edits and are rechecked before a calendar-only save commits.
+Future provisional ownership is projected from current local assignments and
+saved through the existing reconciliation POST, retaining UUIDs and earlier
+revision evidence. The existing frontend may initiate that reconciliation POST;
+GET itself never writes or transfers ownership. Changes are reported in the
+calendar's ownershipIssues/changeSummary.
+
+Confirmed, external, historical/cancelled records retain existing protections.
+Live temporary/internal-confirmed reservation occurrence IDs and active issued
+Training Plans additionally protect their saved ownership. Protection still works
+if the reservation feature is subsequently disabled. Legacy issued plans without
+occurrence IDs conservatively protect the saved learner schedule. Missing old
+ownership is not backfilled by guessing today's assignee for a protected record.
+The old owner and organiser description remain frozen; affected commitments
+report review-required issues. Future commitments outside current academic
+requirements also require review rather than being reassigned.
+Issued documents, signatures, expiry times and reservation bindings are not
+rewritten. A regression checks that protected organiser descriptions do not
+cause an endless automatic reconciliation loop.
+
+Integration and unchanged rules
+-------------------------------
+Backend requirement dates, options, recurring preview/save, occurrence metadata,
+calendar events and reservation resource preparation share ownership.py.
+The shared SupportPreferences UI used by Your Modules, Personal Learning Calendar
+and the disabled rebooking popup displays the saved responsible Coach/Tutor and
+ownership issues. Project meeting attendees correctly identify the Tutor;
+Marketing attendees retain Skills Coach. Manager requirements are unchanged.
+Compact calendar reads omit repeated per-date ownership maps and candidate slots;
+saved ownership and warnings remain available to the UI.
+
+Wednesday/Thursday/Friday for APM/PCP, unchanged Marketing days, MCM final/first
+seven-day windows, PR review windows/recurrence, 50-minute duration, UK DST,
+teaching/meeting conflicts and the strict 48-hour lifecycle are preserved.
+No academic, RPL, Training Plan approval/signature or staff-assignment workflow
+was changed. Tests use synthetic resource adapters explicitly for existing
+reservation lifecycle fixtures; production always uses the local ownership
+adapter, with no client-supplied resolver.
+
+Verification and performance
+----------------------------
+- 94 backend calendar/rules/duration/catalogue/progress tests passed.
+- 73 isolated PostgreSQL tests passed, including 12 new ownership tests plus
+  existing reservations, concurrency, occurrences, query efficiency and staff
+  assignment preservation. A final 17-test ownership/query subset also passed
+  after the protected-organiser/idempotence fix.
+- 64 document/template/revision/signing/authoritative-plan tests passed.
+- 40 frontend tests passed, including responsible Tutor display, protected-owner
+  warnings and disabled confirmation for unresolved ownership.
+- TypeScript and production build passed. git diff --check passed.
+- makemigrations personal_calendar --check --dry-run reports no changes.
+- Existing migrations 0005 and 0006 remain byte-for-byte unchanged; no ownership
+  migration or live schema activation is required.
+
+Coverage includes all programmes, actual group-specific Coach membership, Tutor
+transitions, cross-month MCM identity, exact-delivery PR, alternative cohorts,
+older approved pinned revisions, gaps/overlaps/missing/inactive/revoked staff,
+dual Coach/Tutor identities, shared resource keys, stale assignments, issued-plan
+and active-reservation protections, stable UUIDs/history and atomic refusal.
+
+Ownership assignment loading is once per build, not per date/meeting. The
+two-delivery project fixture takes five queries total: readiness two, selected
+deliveries one, exact assigned staff one, targeted sign-in identities one.
+Its staff SQL has a UUID WHERE predicate and excludes an unrelated staff fixture.
+Marketing adds only the relevant cohort and learner membership queries and the
+assigned Coach lookup. Commitment checks are calendar/learner scoped. Existing
+meeting-table reads remain one each; no all-learner loading was introduced.
+
+A final current-production read-only build returned 16 requirements using 40
+queries / approximately 8.5 seconds on this connection. It reported 16 saved
+ownership issues and 140 unresolved candidate dates, with ZERO bookable slots.
+This is one representative build, not an authenticated-HTTP comparison or an
+arbitrary query-count target. All 13 MCM / 6 PR rows, UUIDs and full row hashes
+were unchanged before/after; reservations remain zero and feature flag False.
+Evidence: private/meeting-ownership/production-read-verification.json.
+
+Logs: private/meeting-ownership/{backend,postgres,final-postgres,documents,
+frontend,typescript,build,migration-drift}.log.
+
+Remaining activation requirements
+---------------------------------
+Resolve actual staff assignments and any applicable group/delivery exceptions
+through existing administration. Actual Tutor/Coach calendar availability,
+Microsoft Graph, Outlook/Teams booking/invitations and production slot blocking
+remain unimplemented and disabled. Completing ownership does not authorise or
+enable the reservation lifecycle. No real reservation countdown was started.

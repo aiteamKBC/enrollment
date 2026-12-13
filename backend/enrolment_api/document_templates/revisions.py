@@ -58,7 +58,7 @@ def source_record(key, learner_id, source_id=None, lock=False):
         except (ValueError, TypeError, ValidationError) as exc: raise TemplateError('Invalid source document identifier.') from exc
     else:
         query = query.exclude(status='cancelled') if key.startswith('review-') else query.filter(status='active')
-    return (query.select_for_update() if lock else query).order_by('-id' if key.startswith('review-') else '-created_at').first()
+    return (query.select_for_update(no_key=True) if lock and key=='training-plan' else query.select_for_update() if lock else query).order_by('-id' if key.startswith('review-') else '-created_at').first()
 
 
 def serialize_source(key, source, learner):
@@ -446,7 +446,15 @@ def finalize(revision, actor):
         if revision.data.get('documentTemplateSnapshot'):
             preserve_system_fields(revision.content, blank_documents.initial_content(revision))
     else: preserve_system_fields(revision.content, revision.base.content)
-    if revision.signature_method == 'sign-again': revision.signing_source_id = str(clone_for_signing(revision).pk)
+    if revision.issue.document_key == 'training-plan':
+        from personal_calendar.reservations import validate_revision
+        validate_revision(revision)
+    if revision.signature_method == 'sign-again':
+        source = clone_for_signing(revision)
+        revision.signing_source_id = str(source.pk)
+        if revision.issue.document_key == 'training-plan':
+            from personal_calendar.reservations import bind_document
+            bind_document(source,revision_id=revision.pk)
     revision.state = 'finalized'; revision.finalized_at = timezone.now(); revision.updated_by = actor
     revision.checksum = digest({'template': revision.data.get('documentTemplateSnapshot', revision.issue.template_snapshot)['id'], 'content': revision.content,
         'data': revision.data, 'signatureMethod': revision.signature_method, 'provenance': revision.provenance,

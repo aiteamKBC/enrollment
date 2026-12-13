@@ -1,0 +1,151 @@
+Programme Structure and automatic staff selectors
+9 December 2026
+
+Follow-up: the refresh timing below describes the original activation. Periodic
+polling and repeated updating messages have since been removed. Current behaviour
+and before/after network evidence are in STAFF_OPTIONS_OPTIMISATION.txt.
+
+ROOT CAUSES
+
+1. The assignment endpoint explicitly returned setup_required (HTTP 503) because
+   programme_suitability.0032_local_staff_assignments was not recorded as applied.
+   Its three fields on CatalogGroup and three fields on CatalogDelivery were
+   absent. The UI consequently disabled the assignment control.
+2. Independently reproduced programme-detail requests failed with HTTP 503 and
+   PostgreSQL UndefinedColumn: cataloggroup.staff_assignment_revision. Full-model
+   ORM queries selected the unapplied fields even though catalogue serialization
+   did not consume them. This was verified from actual Enrolment data, separately
+   from the explicit setup-required response.
+3. The original selector cached staff directory promises indefinitely. It had
+   no normal stale refresh, focus refresh, staff-mutation invalidation or polling.
+
+DATABASE ACTIVATION
+
+Explicitly approved migration applied:
+  programme_suitability.0032_local_staff_assignments
+Project: frosty-hall-78301843
+Branch: production / br-wild-rain-aqcd99bk
+Database: neondb
+Endpoint identity independently checked against Neon project/branch metadata.
+Direct, unpooled connection used. No .env or global search_path changes.
+
+Reviewed plan contained exactly this one forward migration; dependencies were
+programme_suitability.0031_programme_standard_custom_fields and learner_api's
+first migration, both already satisfied. Six AddField operations only. No table
+creation/relocation, no unrelated migrations and no meeting backfill.
+
+Recovery: consistent current-data pg_dump export, 19,363,507 bytes, covering the
+28 original public tables, migration recorder, learner/staff identities, login
+accounts and both curriculum meeting tables. Recovery archive retained privately:
+  private/staff-selector-fix/current-enrolment.dump
+  SHA256 9a4426737065b86bcf8d9d378ee4fb322285c5e8860d42a9ba1d593a1560a1a2
+Contains private application data: excluded from Git; no data rows or credentials
+are reproduced here. This is a scoped recovery export, not a full-project backup.
+
+Restored into isolated PostgreSQL 18, verified original column-value digests and
+counts, then applied the same migration successfully. Five pre-existing foreign
+keys to unrelated tables outside the scoped export were omitted from the local
+fixture only; their definitions remain in the archive and ALL live constraints
+remain unchanged. New staff foreign keys were created and validated in rehearsal.
+
+Atomic live activation checked recovery checksum, migration file checksum,
+unchanged source digests and exact plan before applying. Post-activation checks:
+- Both new foreign keys are validated and target enrolment."Staff_users".uuid.
+- public.programme_suitability_cataloggroup: 88 rows, 0 local assignments.
+- public.programme_suitability_catalogdelivery: 73 rows, 0 local assignments.
+- Revision 0 and empty assignment history for all rows; no automatic staff choice.
+- Original column-value digests across all 34 exported tables match, permitting
+  only the single expected new migration-recorder row.
+- All 28 original public table OIDs and schemas unchanged.
+- MCM 13 records and PR 6 records; full original row digests unchanged, including
+  UUIDs, statuses, dates, durations and historical records.
+- Existing learner, staff, sign-in, academic and source catalogue rows unchanged.
+- Global search_path unchanged. No LMS access or writes were needed for activation.
+Evidence: private/staff-selector-fix/preflight.json, recovery.json, activation.json,
+post-activation.json and reviewed.sql. No live test staff or assignment writes.
+
+IMPLEMENTATION
+
+Catalogue group/delivery queries defer unused local-assignment fields, including
+joined group fields, so assignment setup/service failure does not unnecessarily
+block the programme detail API. Genuine database errors still propagate through
+the existing error handler; no records are silently discarded.
+
+Selectors reuse createCachedResource with a 15-second TTL, one shared in-flight
+directory request per staff kind, shared subscriptions and one visible-page
+30-second timer. Fetch on mount; refresh stale options on mouse/keyboard opening;
+revalidate on focus/visibility and successful staff create/update/sign-in-account
+changes. Stop polling when the final subscribing control unmounts. Generation
+guards prevent stale pending responses from overwriting a mutation refresh.
+
+Current names and eligibility are resolved by stable staff UUID. Assigned people
+who lose their role remain returned with their current name and an ineligible
+status. Inactive/role-lost assignments are visibly retained, never silently
+cleared. Request failures retain previous options/assignment and show a retry
+control; normal successful operation has no Reload assignment link.
+
+Preserved: Admin-position coach eligibility, explicit Tutor access eligibility,
+active account checks, independent group and delivery assignments, optional
+PCP/APM coach, optimistic revision checks, assignment audit history, imported LMS
+staff separation, PROTECT foreign keys and sync overwrite protection.
+
+VALIDATION
+
+PostgreSQL: 30 passed (13 staff-assignment tests and 17 meeting occurrence tests).
+Backend regressions: 208 discovered, 191 passed, 17 PostgreSQL-only skipped in
+the SQLite runner and covered separately above.
+Frontend: 93 passed across 9 suites. TypeScript and production build passed.
+Coverage includes permissions, role/UUID validation, independent assignments,
+set/change/clear, concurrent saves, source/manual sync protection, cache sharing,
+stale-open/focus/mutation refresh, polling lifecycle, empty/error recovery and
+retention after staff eligibility changes. No real Graph calls were made.
+
+Actual React catalogue page + real Django assignment endpoints + isolated
+PostgreSQL browser verification passed for all four programmes. Synthetic staff
+creation/renaming/status/role changes while the page stayed open proved focus,
+mutation and 30-second background detection, searchable selectors and saved
+assignments after reload. Phase 1 also verified persistence across container and
+API process restart. Evidence:
+  private/staff-assignment-verification/browser-results.json
+  private/staff-assignment-verification/skills-coach-search.png
+  private/staff-assignment-verification/tutor-search.png
+
+Current-data browser verification uses the actual React page and actual Django
+views via a loopback diagnostic, with process-local synthetic authentication.
+HTTP mutations and SQL writes are refused, and every request transaction is
+rolled back. Existing pricing/pathway GET handlers can take row locks, so the
+SQL guard permits SELECT FOR UPDATE without permitting data modification.
+This harness does not verify production login/session middleware or deployment.
+All four programmes passed the browser assertions with zero page errors and zero
+failed HTTP responses, including PCP Pathways. A teardown-only request-disposal
+race occurred after the result file had been saved; the harness now waits for
+in-flight route callbacks before closing the browser (verified separately).
+The freshly retrieved programme-detail response is reused within the browser
+run to avoid a duplicate expensive detail read; staff requests are always live.
+One repeated detail read exceeded the harness's initial 30-second timeout; an
+independent API probe succeeded. The diagnostic timeout was increased without
+changing application timeouts or masking errors. Catalogue performance remains
+a separate existing limitation.
+Results and screenshots:
+  private/staff-selector-fix/live-browser-results.json
+  private/staff-selector-fix/screenshots/
+
+Independent current-data GET probes returned HTTP 200 for programme detail,
+pricing and reviews for all four programmes. APM and Marketing Manager Reviews
+currently report the existing not_synced state; their pages open and explain
+that state. No LMS sync or review configuration change was performed. Existing
+source counts, including inactive/archived entries, are APM 4 cohorts / 5 groups /
+4 deliveries; ME 6 / 22 / 13; PCP 7 / 30 / 38; MM 6 / 30 / 17. Evidence:
+  private/staff-selector-fix/live-api-results.json
+
+RECOVERY AND REMAINING SCOPE
+
+If a later issue occurs, prefer a forward fix. Reversing the six additive fields
+is safe only before assignment data/history exists and after reviewing the
+reverse plan. Once used, export assignment data/history first; do not blindly
+reverse or restore an old dump over newer application data. The scoped archive
+was restoration-tested; restoration would require separate approval.
+
+No RPL, Training Plan, academic assignments, programme scheduling, 50-minute
+meeting rules, meeting ownership, coach/tutor booking routing, Graph, Outlook or
+Teams changes. No tables relocated. No commit or push.
