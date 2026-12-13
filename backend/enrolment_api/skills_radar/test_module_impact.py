@@ -87,7 +87,7 @@ class ModuleImpactTests(TestCase):
             match = resolve(path)
         self.assertEqual(match.url_name, 'skills-radar-module-impact')
         request = RequestFactory().get(path)
-        request.user = SimpleNamespace(is_authenticated=True)
+        request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
         request.login_account = None
         with patch('enrolment_api.extended_ilr.KINDS') as kinds:
             kinds.get.return_value.objects.filter.return_value.exists.return_value = True

@@ -4,10 +4,11 @@ import { SignatureField } from './fields';
 import { hasConfirmedSignature, PAPERWORK_SIGNATURE_DECLARATION, signatureDeclaration } from '../signatureDeclaration';
 import { FieldError } from '../stepErrors';
 import { useMissing } from '../stepErrors.helpers';
+import { signedIlrComplete } from '../validation';
 
 /** One apprenticeship signing action; commercial paperwork wording is unchanged. */
 export default function EnrolmentSignature() {
-  const { draft, setSection, board, isCommercial, layout, ilrFinalisedAt, ilrLegacyReadOnly, readOnly } = useWizard();
+  const { draft, setSection, board, isCommercial, layout, ilrFinalisedAt, ilrLegacyReadOnly, readOnly, ilrSaving, prepareIlrSignature } = useWizard();
   const locked = Boolean((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnly);
   const pd = draft.personalDetails;
   const t = useText();
@@ -19,7 +20,8 @@ export default function EnrolmentSignature() {
   return <section aria-label="Enrolment paperwork signature" className="pt-2 border-t border-foreground-100 mt-2">
     {!isCommercial && <p className="text-[13px] text-foreground-800">{PAPERWORK_SIGNATURE_DECLARATION}</p>}
     <SignatureField label={t('pd.signature.label')} missingKey="Your signature"
-      readOnly={locked}
+      readOnly={locked && (ilrSaving || signedIlrComplete(draft, layout, ilrFinalisedAt))}
+      beforeSign={!isCommercial && locked ? prepareIlrSignature : undefined}
       missingBeforeSign={!isCommercial && pd.title === '' ? ['Title'] : []}
       signatoryName={[pd.firstName, pd.lastName].filter(Boolean).join(' ') || board?.user?.name || ''}
       value={pd.signature}

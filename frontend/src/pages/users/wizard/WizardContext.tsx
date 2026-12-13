@@ -4,6 +4,7 @@ import {
   fetchExtendedIlr,
   peekExtendedIlr,
   saveExtendedIlr,
+  beginIlrCorrection,
   type ExtendedIlrResponse,
   type LearnerKind,
 } from '@/api/extendedIlr';
@@ -16,7 +17,8 @@ import { importPlrPdf } from '@/api/plrPdfPreview';
 import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
-import { samePersistedWizardDraft } from './persistedDraft';
+import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
+import { signedIlrComplete } from './validation';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
 import { type EnrolmentBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
@@ -261,7 +263,12 @@ export function WizardProvider({
   const [ilrSaving, setIlrSaving] = useState(false);
   const [ilrSavedAt, setIlrSavedAt] = useState(() => seed?.meta.updatedAt ?? '');
   const [ilrFinalisedAt, setIlrFinalisedAt] = useState(() => seed?.meta.ilrFinalisedAt ?? '');
+  const [ilrCorrectionToken, setIlrCorrectionToken] = useState(() => seed?.meta.ilrCorrectionToken ?? '');
   const [ilrLegacyReadOnly, setIlrLegacyReadOnly] = useState(() => seed?.meta.ilrLegacyReadOnly ?? false);
+  const [ilrCorrectionError, setIlrCorrectionError] = useState('');
+  const correctionFlight = useRef<Promise<void> | null>(null);
+  const ilrState = useRef({ finalisedAt: ilrFinalisedAt, legacy: ilrLegacyReadOnly, token: ilrCorrectionToken });
+  ilrState.current = { finalisedAt: ilrFinalisedAt, legacy: ilrLegacyReadOnly, token: ilrCorrectionToken };
   const [ilrFiling, setIlrFiling] = useState(false);
   // A cache hit means the answers are already in `draft`, so there is nothing to
   // wait for; the effect below still runs and is a no-op on the same payload.
@@ -435,6 +442,7 @@ export function WizardProvider({
         });
         setIlrSavedAt(res.meta.updatedAt);
         setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
+        setIlrCorrectionToken(res.meta.ilrCorrectionToken ?? '');
         setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
       })
       .catch(() => {
@@ -499,10 +507,13 @@ export function WizardProvider({
   // different learner/programme must still settle before the wizard is ready.
   const impactKey = `${kind}:${userId}:${programmeName}`;
   const [impactResult, setImpactResult] = useState<{ key: string; data: ModuleImpact | null; error: string }>({ key: '', data: null, error: '' });
+  const impactRead = useRef<{ key: string; promise: Promise<ModuleImpact> } | null>(null);
   useEffect(() => {
     if (!impactEnabled) return;
     let cancelled = false;
-    getModuleImpact(kind, userId)
+    const requestKey = `${impactKey}:${impactRetry}`;
+    if (impactRead.current?.key !== requestKey) impactRead.current = { key: requestKey, promise: getModuleImpact(kind, userId) };
+    impactRead.current.promise
       .then((data) => { if (!cancelled) setImpactResult({ key: impactKey, data, error: '' }); })
       .catch((error: Error) => { if (!cancelled) setImpactResult({ key: impactKey, data: null, error: error.message }); });
     return () => { cancelled = true; };
@@ -611,12 +622,15 @@ export function WizardProvider({
   const [inclusionChecking, setInclusionChecking] = useState(false);
   const [inclusionError, setInclusionError] = useState<string | null>(null);
   const [inclusionToken, setInclusionToken] = useState(0);
+  const inclusionRead = useRef<{ key: string; promise: ReturnType<typeof fetchInclusionStatus> } | null>(null);
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
     setInclusionChecking(true);
     setInclusionError(null);
-    fetchInclusionStatus(kind, userId)
+    const requestKey = `${kind}:${userId}:${inclusionToken}`;
+    if (inclusionRead.current?.key !== requestKey) inclusionRead.current = { key: requestKey, promise: fetchInclusionStatus(kind, userId) };
+    inclusionRead.current.promise
       .then((status) => {
         if (cancelled) return;
         setDraft((prev) => {
@@ -645,6 +659,35 @@ export function WizardProvider({
     () => ({ checking: inclusionChecking, error: inclusionError, refresh: () => setInclusionToken((n) => n + 1) }),
     [inclusionChecking, inclusionError]
   );
+
+  const startIlrCorrection = useCallback((): Promise<void> => {
+    if (correctionFlight.current) return correctionFlight.current;
+    if (!hydrated || isCommercial || readOnlyLearnerSteps) return Promise.reject(new Error('ILR correction is not available.'));
+    const expected = ilrState.current.finalisedAt;
+    setIlrSaving(true);
+    setIlrCorrectionError('');
+    const operation = saveQueue.current.catch(() => {}).then(async () => {
+      const res = await beginIlrCorrection(kind, userId, expected);
+      // Edits made during this request stay in the local draft. The response
+      // contains the starting unsigned copy, not the learner's latest typing.
+      lastSavedDraft.current = null;
+      ilrState.current = { finalisedAt: res.meta.ilrFinalisedAt ?? '', legacy: res.meta.ilrLegacyReadOnly ?? false,
+        token: res.meta.ilrCorrectionToken ?? '' };
+      setIlrFinalisedAt(ilrState.current.finalisedAt);
+      setIlrLegacyReadOnly(ilrState.current.legacy);
+      setIlrCorrectionToken(ilrState.current.token);
+      setIlrSavedAt(res.meta.updatedAt);
+    }).catch(reason => {
+      setIlrCorrectionError('Your changes could not be prepared for saving. Please try editing again, or refresh and retry.');
+      throw reason;
+    }).finally(() => {
+      correctionFlight.current = null;
+      setIlrSaving(false);
+    });
+    correctionFlight.current = operation;
+    saveQueue.current = operation;
+    return operation;
+  }, [hydrated, isCommercial, readOnlyLearnerSteps, kind, userId]);
 
   const value = useMemo<WizardContextValue>(
     () => ({
@@ -694,13 +737,34 @@ export function WizardProvider({
       readOnly: readOnlyLearnerSteps,
       setSection: (key, val) => {
         if (key === 'plr' && draft.plr.loadError) return;
-        if ((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnlyLearnerSteps && (key === 'personalDetails' || key === 'ilrDetails')) return;
+        if ((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial && !readOnlyLearnerSteps && (key === 'personalDetails' || key === 'ilrDetails')) {
+          if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
+          // A learner edit is the correction action. Opening the page never
+          // writes, and concurrent keystrokes share one revision request.
+          setDraft(prev => ({ ...prev, [key]: val, personalDetails: {
+            ...(key === 'personalDetails' ? val as WizardDraft['personalDetails'] : prev.personalDetails),
+            signature: '', signatureDate: '', signatureDeclaration: null,
+          } }));
+          void startIlrCorrection().catch(() => {});
+          return;
+        }
         if (key === 'programmeModules') { moduleEditRef.current += 1; setModuleEditVersion(moduleEditRef.current); }
         setDraft((prev) => ({ ...prev, [key]: val,
           ...((key === 'skillsRadar' || key === 'programmeModules') && prev.yourModulesProposal
             ? { yourModulesProposal: null } : {}) }));
       },
-      setCustom: (fieldKey, val) => setDraft((prev) => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val } })),
+      setCustom: (fieldKey, val) => {
+        const ilrField = layout.steps.some(step => step.slug === 'ilr-details' &&
+          step.items.some(item => !item.builtin && item.key === fieldKey));
+        if (ilrField && !isCommercial && !readOnlyLearnerSteps && (ilrState.current.finalisedAt || ilrState.current.legacy)) {
+          if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
+          setDraft(prev => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val },
+            personalDetails: { ...prev.personalDetails, signature: '', signatureDate: '', signatureDeclaration: null } }));
+          void startIlrCorrection().catch(() => {});
+          return;
+        }
+        setDraft(prev => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val } }));
+      },
       layout,
       layoutReady: layoutSettled,
       steps,
@@ -724,6 +788,13 @@ export function WizardProvider({
       },
       registerPathwayNavigation,
       preparePathwayNavigation,
+      prepareIlrSignature: async () => {
+        if (!(ilrState.current.finalisedAt || ilrState.current.legacy) || isCommercial || readOnlyLearnerSteps) return;
+        if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
+        setDraft(prev => ({ ...prev, personalDetails: { ...prev.personalDetails,
+          signature: '', signatureDate: '', signatureDeclaration: null } }));
+        await startIlrCorrection();
+      },
       saveIlr: async (options = {}) => {
         if (!hydrated || loadFailed.current) throw new Error('Your saved answers could not be loaded. Refresh and try again before saving.');
         if (options.submitted && draft.plr.loadError) throw new Error(draft.plr.loadError);
@@ -735,6 +806,13 @@ export function WizardProvider({
         if (options.completedStep) setDraft(saving);
         const requestedUlnBaseline = ulnBaseline.current;
         const operation = saveQueue.current.catch(() => {}).then(async () => {
+          // A failed preparation must not silently strip the learner's edits
+          // and report a successful save of an unchanged signed snapshot.
+          if ((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial &&
+              saving.personalDetails.signature === '' && !readOnlyLearnerSteps) {
+            throw new Error('Your ILR changes could not be prepared. Please refresh and retry.');
+          }
+          const lockedIlr = Boolean((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial);
           const ulnUpdate = canEditUln && !saving.plr.loadError && saving.plr.uln !== requestedUlnBaseline && saving.plr.uln !== ulnBaseline.current
             ? { value: saving.plr.uln, expected: requestedUlnBaseline } : undefined;
           if (ulnUpdate && ulnUpdate.value !== '' && !/^[0-9]{10}$/.test(ulnUpdate.value)) {
@@ -742,9 +820,9 @@ export function WizardProvider({
           }
           // Nothing has changed since the last write — moving off a step the
           // learner didn't touch costs no request and shows no spinner.
-          const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.submitted);
+          const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.submitted);
           if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current &&
-              samePersistedWizardDraft(saving, lastSavedDraft.current, Boolean((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial))) return;
+              samePersistedWizardDraft(saving, lastSavedDraft.current, lockedIlr)) return;
           // Captured before the await: the learner can keep typing while the
           // request is in flight, and marking *that* newer draft saved would
           // silently drop the edits made during the round-trip.
@@ -765,7 +843,7 @@ export function WizardProvider({
             delete rest.yourModulesProgrammeReviewRequired;
             delete rest.wizardStepProgress;
             delete rest.yourModulesReady;
-            if ((ilrLegacyReadOnly || ilrFinalisedAt) && !isCommercial) {
+            if (lockedIlr) {
               delete rest.personalDetails;
               delete rest.ilrDetails;
             }
@@ -777,12 +855,36 @@ export function WizardProvider({
               delete skillsRadar.configurationError;
               rest.skillsRadar = skillsRadar;
             }
-            const res = await saveExtendedIlr(kind, userId, ilr, rest, {
+            // Other steps must not resend the unchanged Extended ILR document,
+            // signature image and attachments on every Next. Omission preserves
+            // the existing server answers and their signing flags.
+            const answers = lastSavedDraft.current && sameIlrAnswers(ilr, lastSavedDraft.current.ilr) ? undefined : ilr;
+            // Normal learner Next sends changed sections, not every untouched
+            // PLR/Radar/profile projection. Signature/checkpoint/admin saves
+            // retain their full existing validation path.
+            const baseline = lastSavedDraft.current ?? initial.saved;
+            const academicChanged = Object.keys(changedWizardSections({
+              skillsRadar: saving.skillsRadar,
+              programmeModules: saving.programmeModules,
+              yourModulesProposal: saving.yourModulesProposal,
+            }, baseline)).length > 0;
+            // A retained proposal must be checked on its own step, submission
+            // and academic edits. Its mere presence must not rebuild the full
+            // academic schedule when saving an unrelated ILR/CV answer.
+            const mergeDraft = !readOnlyLearnerSteps && !isCommercial && !options.finalizeIlr &&
+              !options.plrRecordChange && !ulnUpdate && !mustRecordVersion &&
+              !(saving.yourModulesProposal && academicChanged);
+            const sending = mergeDraft ? changedWizardSections(rest, lastSavedDraft.current ?? initial.saved) : rest;
+            // Always retain the programme-change concurrency guard.
+            if (mergeDraft && rest.programmeChangeRevision !== undefined) sending.programmeChangeRevision = rest.programmeChangeRevision;
+            const res = await saveExtendedIlr(kind, userId, answers, sending, {
+              ...(mergeDraft ? { mergeDraft: true } : {}),
               layoutVersion: publishedVersion,
               layoutToken: publishedLayoutToken,
               skillsRadarCheckpoint: Boolean(options.skillsRadarCheckpoint),
               submitted: Boolean(options.submitted),
               finalizeIlr: Boolean(options.finalizeIlr),
+              ...(ilrState.current.token ? { ilrCorrectionToken: ilrState.current.token } : {}),
               ...(ulnUpdate ? { ulnUpdate } : {}),
               ...(options.plrRecordChange ? { plrRecordChange: options.plrRecordChange } : {}),
             });
@@ -808,7 +910,10 @@ export function WizardProvider({
               setDraft((current) => ({ ...current, plr: { ...current.plr, loadError } }));
             }
             setIlrSavedAt(res.meta.updatedAt);
+            ilrState.current = { finalisedAt: res.meta.ilrFinalisedAt ?? '', legacy: res.meta.ilrLegacyReadOnly ?? false,
+              token: res.meta.ilrCorrectionToken ?? '' };
             setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
+            setIlrCorrectionToken(res.meta.ilrCorrectionToken ?? '');
             setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
           } finally {
             setIlrSaving(false);
@@ -825,6 +930,8 @@ export function WizardProvider({
       ilrSaving,
       ilrSavedAt,
       ilrFinalisedAt,
+      ilrCorrectionToken,
+      ilrCorrectionError,
       ilrLegacyReadOnly,
       hydrated,
       ready: hydrated && ksbsSettled && impactSettled && !radarCatalogue.loading && layoutSettled && inclusionSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
@@ -852,7 +959,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
+    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, startIlrCorrection, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

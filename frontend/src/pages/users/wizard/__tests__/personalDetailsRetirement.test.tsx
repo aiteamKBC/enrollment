@@ -169,7 +169,7 @@ it('saves cohort review and submitted wizard progress without resending signed I
   open();
   await waitFor(() => expect(latest.hydrated).toBe(true));
   await act(async () => { await latest.saveIlr({ skillsRadarCheckpoint: true }); });
-  expect(api.save).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(),
+  expect(api.save).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined,
     expect.not.objectContaining({ personalDetails: expect.anything(), ilrDetails: expect.anything() }),
     expect.objectContaining({ skillsRadarCheckpoint: true }));
   await act(async () => { await latest.saveIlr({ submitted: true }); });
@@ -181,7 +181,10 @@ it('confirms a historical mark explicitly, retaining its date and the separate h
   const certification = { signature: 'data:image/png;base64,ILR-HISTORICAL', signatureDate: '2019-01-02' };
   let saved: Partial<WizardDraft> = { personalDetails: personal, ilrDetails: certification as WizardDraft['ilrDetails'] };
   api.fetch.mockImplementation(async () => ({ answers: null, draft: saved, meta: { updatedAt: 'saved' } }));
-  api.save.mockImplementation(async (_kind, _id, _answers, draft) => { saved = draft; return { meta: { updatedAt: 'new-save' } }; });
+  api.save.mockImplementation(async (_kind, _id, _answers, draft, options) => {
+    saved = options?.mergeDraft ? { ...saved, ...draft } : draft;
+    return { meta: { updatedAt: 'new-save' } };
+  });
   const view = open(); await waitFor(() => expect(latest.hydrated).toBe(true));
   await screen.findByRole('img', { name: 'Your signature' });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm signature for this declaration' }));

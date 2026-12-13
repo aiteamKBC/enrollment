@@ -25,3 +25,23 @@ export function samePersistedWizardDraft(a: WizardDraft, b: WizardDraft, lockedI
   };
   return JSON.stringify(stable(snapshot(a))) === JSON.stringify(stable(snapshot(b)));
 }
+
+export function sameIlrAnswers(a: WizardDraft['ilr'], b: WizardDraft['ilr']): boolean {
+  return JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+}
+
+/** Whole changed sections, including explicit blanks; omitted sections stay stored. */
+export function changedWizardSections<T extends object>(incoming: T, previous: object): Partial<T> {
+  const saved = previous as Record<string, unknown>;
+  const comparable = (key: string, value: unknown) => {
+    if (key === 'skillsRadar' && value && typeof value === 'object') return Object.fromEntries(
+      Object.entries(value).filter(([name]) => !['programmeKsbIds', 'configurationError', 'catalogueToken'].includes(name)));
+    if (key === 'plr' && value && typeof value === 'object') {
+      const plr = value as WizardDraft['plr'];
+      return { ...plr, records: plr.records?.filter(record => record.recordType !== 'Imported') };
+    }
+    return value;
+  };
+  return Object.fromEntries(Object.entries(incoming).filter(([key, value]) =>
+    JSON.stringify(stable(comparable(key, value))) !== JSON.stringify(stable(comparable(key, saved[key]))))) as Partial<T>;
+}

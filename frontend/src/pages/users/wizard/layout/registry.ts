@@ -189,7 +189,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       }),
       field('ild.yearsAtAddress', 'How long have you been at this address (years)?', (d, r) => {
         const i = ild(d);
-        return r && i.yearsAtAddress == null && i.sinceBirth !== true ? ['How long have you been at this address (years)?'] : [];
+        return r && i.sinceBirth !== true && (typeof i.yearsAtAddress !== 'number' || !Number.isFinite(i.yearsAtAddress) || i.yearsAtAddress < 0 || i.yearsAtAddress > 120)
+          ? ['How long have you been at this address (years)?'] : [];
       }),
       { ...content('ild.telephone', 'Telephone number (from the learner record)'), defaultRequired: true,
         missing: (d, r) => text('Telephone number', d.personalDetails.phone, r, 'tel') },

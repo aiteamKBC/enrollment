@@ -19,6 +19,10 @@ vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: api.layout, peekWizard
 vi.mock('../api', () => ({ getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(),
   prefetchAssessmentSecurity: vi.fn(async () => ({ csrfToken: 'synthetic' })), saveAssessment: vi.fn(), saveReview: vi.fn() }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: api.saveModules }));
+vi.mock('../skills-radar/catalogue/api', () => ({
+  getModuleImpact: vi.fn(async () => ({ status: 'ready', modules: [] })),
+  getLearnerCatalogue: vi.fn(async () => ({ catalogue: null })),
+}));
 
 const board = { user: { id: '41', name: 'Synthetic learner' }, contact: { email: '', phone: '', dob: '' },
   programme: { name: 'Project Controls Professional Level 6', onboardingStatus: 'In progress' } } as EnrolmentBoard;
