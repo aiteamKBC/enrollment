@@ -13,14 +13,22 @@
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 42px; }
 .sectionBody label,.reason { display:block; font-size:13px; line-height:1.3; font-weight:700; }
 .sectionBody b,.reason b { color:#d72232; }
-.sectionBody input:not([type=checkbox]),.sectionBody textarea,.reason textarea { display:block; width:100%; min-height:40px; margin-top:6px; padding:8px 14px; border:1px solid #c9c1d8; border-radius:9px; background:white; color:#21132e; font-size:15px; font-weight:550; }
+.sectionBody input:not([type=checkbox]):not([type=radio]),.sectionBody select,.sectionBody textarea,.reason textarea { display:block; width:100%; min-height:40px; margin-top:6px; padding:8px 14px; border:1px solid #c9c1d8; border-radius:9px; background:white; color:#21132e; font-size:15px; font-weight:550; }
 .sectionBody input.readonly,.sectionBody textarea[readonly] { background:#f1eff5; color:#342848; }
 .sectionBody textarea { min-height:78px; resize:vertical; }
-.sectionBody input:focus-visible,.reason textarea:focus-visible,.footer button:focus-visible,.header button:focus-visible { outline:2px solid #7624af; outline-offset:2px; }
+.sectionBody input:focus-visible,.sectionBody select:focus-visible,.reason textarea:focus-visible,.footer button:focus-visible,.header button:focus-visible { outline:2px solid #7624af; outline-offset:2px; }
 .sectionBody .checkboxRow { display:flex; align-items:flex-start; gap:15px; padding-top:6px; }
 .checkboxRow>input,.verificationCheck span input { width:23px; height:23px; margin:0; accent-color:#6821a7; flex:none; }
 .checkboxRow span { display:grid; gap:7px; }
 .checkboxRow small { font-size:13px; font-weight:400; }
+.inclusionGroup { display:grid; gap:12px; }
+.exclusionControl { display:grid; grid-template-columns:minmax(0,1fr) 160px; align-items:start; gap:16px; }
+.sectionBody .yearLabel { min-width:0; }
+.inclusionChoices { display:grid; gap:6px; margin:0; padding:0; border:0; }
+.inclusionChoices legend { padding:0 0 3px; font-size:13px; font-weight:700; }
+.inclusionChoices .checkboxRow { padding:5px 0; font-weight:400; }
+.inclusionChoices .checkboxRow strong { font-size:13px; }
+.inclusionChoices .checkboxRow input:disabled { opacity:.6; }
 .verificationCheck span { display:flex; align-items:center; gap:10px; font-weight:500; }
 .verificationCheck span input:disabled { opacity:.65; }
 .details { margin-top:-2px; }
@@ -32,4 +40,4 @@
 .footer button { min-width:104px; padding:10px 18px; border:1px solid #e8dcf1; border-radius:12px; background:#faf7fd; color:#301a4b; font-size:14px; font-weight:700; }
 .footer button[type=submit] { min-width:153px; background:#6819b0; border-color:#6819b0; color:white; }
 .footer button:disabled { opacity:.55; cursor:not-allowed; }
-@media(max-width:650px) { .dialog { width:96vw; } .header { gap:10px; padding:17px; } .header h2 { font-size:19px; } .content { padding:13px; gap:18px; } .section h3 { font-size:16px; } .sectionBody { padding:14px; } .grid { grid-template-columns:1fr; gap:14px; } .footer { position:sticky; bottom:0; background:#fff; } }
+@media(max-width:650px) { .dialog { width:96vw; } .header { gap:10px; padding:17px; } .header h2 { font-size:19px; } .content { padding:13px; gap:18px; } .section h3 { font-size:16px; } .sectionBody { padding:14px; } .grid { grid-template-columns:1fr; gap:14px; } .exclusionControl { grid-template-columns:1fr; gap:8px; } .footer { position:sticky; bottom:0; background:#fff; } }

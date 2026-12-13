@@ -33,6 +33,7 @@ from programme_suitability.phase4b_models import (
     IlrProviderSpecLearnerMonitoring, IlrReportingAuditEvent, IlrReportingRevision,
 )
 
+from .catalogue import SUPPORTED_YEARS
 from .learner_repository import aim_data
 from .reporting_revisions import ReportingRevisionError, canonical_snapshot
 
@@ -1031,8 +1032,12 @@ def decide_batch(profile_id, *, episode_id=None, aim_id=None, decision, reason,
         if existing.profile_id == profile.id and existing.request_sha256 == request_hash:
             return existing
         fail('request_key_conflict', 'Request key belongs to another batch decision')
-    if decision not in {'include', 'exclude'} or not reason.strip():
-        fail('decision', 'Choose include or exclude and record a reason', 400)
+    if decision not in {'include', 'exclude', 'force'} or not reason.strip():
+        fail('decision', 'Choose Default, Force Include or Exclude and record a reason', 400)
+    if decision == 'force' and (episode_id is not None or aim_id is not None):
+        fail('force_scope', 'Force Include applies to the whole learner in this collection year', 400)
+    if decision == 'force' and profile.collection_year not in SUPPORTED_YEARS:
+        fail('year', 'Force Include requires a supported collection-year schema', 400)
     row = IlrBatchDecision.objects.create(
         profile=profile, episode_id=episode_id, aim_id=aim_id,
         collection_year=profile.collection_year, decision=decision,
@@ -1053,18 +1058,21 @@ def batch_preview(profile_id):
     by_scope = {}
     for row in decisions:
         by_scope[(row.episode_id, row.aim_id)] = row
+    learner_decision = by_scope.get((None, None))
     items = []
     for episode in snapshot['episodes']:
         episode_id = uuid.UUID(episode['episode_id'])
         for aim in episode['aims']:
             aim_id = uuid.UUID(aim['logical_aim_id'])
             chosen = (by_scope.get((episode_id, aim_id)) or
-                      by_scope.get((episode_id, None)) or by_scope.get((None, None)))
+                      by_scope.get((episode_id, None)) or learner_decision)
             registry = IlrLogicalAim.objects.select_related('base_aim').get(pk=aim_id)
             historic = bool(registry.base_aim and registry.base_aim.previously_reported)
             excluded = bool(chosen and chosen.decision == 'exclude')
             items.append({'episode_id': str(episode_id), 'aim_id': str(aim_id),
-                          'decision': chosen.decision if chosen else 'include',
+                          'decision': 'exclude' if excluded else 'include',
+                          'intent': ('default' if chosen.decision == 'include' else chosen.decision)
+                          if chosen else 'default',
                           'decision_id': str(chosen.id) if chosen else None,
                           'decision_scope': ('aim' if chosen.aim_id else 'episode' if chosen.episode_id
                                              else 'learner') if chosen else None,
@@ -1074,4 +1082,7 @@ def batch_preview(profile_id):
     return {'candidate_id': str(latest.id), 'candidate_sha256': latest.snapshot_sha256,
             'items': items, 'blocked': profile.history_state == 'reconciliation_pending'
             or any(row['blocked'] for row in items),
+            'collection_year': profile.collection_year,
+            'learner_intent': ('default' if learner_decision.decision == 'include'
+                               else learner_decision.decision) if learner_decision else 'default',
             'official_obligations_verified': False}

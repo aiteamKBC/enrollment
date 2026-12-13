@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ReportingContextEditor } from './ReportingContextEditor';
 import type { ReportingProfile } from './reportingAdminApi';
+import { fetchIlrReleases } from '@/features/ilr-reference/api';
 
 const api = vi.hoisted(() => ({
   openReportingCorrection: vi.fn(), saveReportingCorrection: vi.fn(), fetchReportingSources: vi.fn(),
@@ -11,6 +12,10 @@ const api = vi.hoisted(() => ({
   saveIdentityVerification: vi.fn(),
 }));
 vi.mock('./reportingAdminApi', () => api);
+vi.mock('@/features/ilr-reference/api', async importOriginal => ({
+  ...await importOriginal<typeof import('@/features/ilr-reference/api')>(),
+  fetchIlrReleases: vi.fn().mockResolvedValue({ releases: [{ year: '2026-27' }] }),
+}));
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -97,9 +102,12 @@ describe('contextual reporting correction', () => {
     expect(within(dialog).getByLabelText(/Qualification delivery location postcode/)).toHaveValue('SW1A 1AA');
     expect(within(dialog).queryByText(/Previous-year learner reference/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole('heading', { name: 'ID verification' })).toBeInTheDocument();
-    const exclusion = await within(dialog).findByRole('checkbox', { name: /Exclude from batch/ });
+    const exclusion = await within(dialog).findByRole('radio', { name: /Exclude from Batch/ });
     await waitFor(() => expect(exclusion).toBeEnabled());
+    expect(within(dialog).getByRole('combobox', { name: 'Collection Year' })).toHaveValue('');
     fireEvent.click(exclusion);
+    expect(within(dialog).getByRole('combobox', { name: 'Collection Year' })).toHaveValue('2026-27');
+    expect(within(dialog).getByRole('radio', { name: /Force Include in Batch/ })).not.toBeChecked();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     fireEvent.change(within(dialog).getByLabelText(/Reason and supporting evidence/),
       { target: { value: 'Synthetic exclusion reviewed by staff' } });
@@ -108,6 +116,74 @@ describe('contextual reporting correction', () => {
       '1', '2026-27', 'exclude', 'Synthetic exclusion reviewed by staff'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.openReportingCorrection).not.toHaveBeenCalled();
+  });
+
+  it('saves collection-year Force Include and restores Default as distinct audited decisions', async () => {
+    vi.clearAllMocks();
+    const identityProfile = structuredClone(profile) as ReportingProfile;
+    const effective = identityProfile.effective_snapshot as Record<string, unknown>;
+    effective.learner = { uln: '1000000000' };
+    (effective.episodes as { aims: Record<string, unknown>[] }[])[0].aims[0].delivery_postcode = 'SW1A 1AA';
+    api.fetchReportingBatchPreview.mockResolvedValue({
+      items: [{ episode_id: 'episode', aim_id: 'aim', decision: 'include' }],
+      blocked: false, collection_year: '2026-27', learner_intent: 'default',
+    });
+    api.fetchReportingUlnSource.mockResolvedValue({ draft: { plr: { uln: '1000000000' } },
+      meta: { canEditUln: true } });
+    api.saveReportingBatchDecision.mockResolvedValue({ id: 'decision', decision: 'force' });
+    const props = { target: 'learner', profile: identityProfile, learnerId: '1', year: '2026-27',
+      onReload: vi.fn().mockResolvedValue(undefined), onClose: vi.fn() };
+    const { unmount } = render(<ReportingContextEditor {...props} />);
+    let dialog = screen.getByRole('dialog', { name: 'Edit Learner Admin identity' });
+    const force = await within(dialog).findByRole('radio', { name: /Force Include in Batch/ });
+    await waitFor(() => expect(force).toBeEnabled());
+    fireEvent.click(force);
+    expect(within(dialog).getByRole('radio', { name: /Exclude from Batch/ })).not.toBeChecked();
+    expect(within(dialog).getByRole('combobox', { name: 'Collection Year' })).toHaveValue('2026-27');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    fireEvent.change(within(dialog).getByLabelText(/Reason and supporting evidence/),
+      { target: { value: 'Synthetic year-wide inclusion reviewed' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.saveReportingBatchDecision).toHaveBeenCalledWith(
+      '1', '2026-27', 'force', 'Synthetic year-wide inclusion reviewed'));
+    unmount();
+
+    api.fetchReportingBatchPreview.mockResolvedValue({
+      items: [{ episode_id: 'episode', aim_id: 'aim', decision: 'include' }],
+      blocked: false, collection_year: '2026-27', learner_intent: 'force',
+    });
+    render(<ReportingContextEditor {...props} />);
+    dialog = screen.getByRole('dialog', { name: 'Edit Learner Admin identity' });
+    expect(await within(dialog).findByRole('radio', { name: /Force Include in Batch/ })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Default/ }));
+    expect(within(dialog).getByRole('combobox', { name: 'Collection Year' })).toHaveValue('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    fireEvent.change(within(dialog).getByLabelText(/Reason and supporting evidence/),
+      { target: { value: 'Restore normal eligibility' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.saveReportingBatchDecision).toHaveBeenLastCalledWith(
+      '1', '2026-27', 'include', 'Restore normal eligibility'));
+  });
+
+  it('loads future collection years from the release API without applying them to the current profile', async () => {
+    vi.clearAllMocks();
+    vi.mocked(fetchIlrReleases).mockResolvedValueOnce({ releases: [
+      { year: '2026-27', schema_release: '', validation_release: '', lars_release: '' },
+      { year: '2027-28', schema_release: '', validation_release: '', lars_release: '' },
+    ] });
+    const identityProfile = structuredClone(profile) as ReportingProfile;
+    (identityProfile.effective_snapshot as Record<string, unknown>).learner = { uln: '1000000000' };
+    ((identityProfile.effective_snapshot as Record<string, unknown>).episodes as { aims: Record<string, unknown>[] }[])[0]
+      .aims[0].delivery_postcode = 'SW1A 1AA';
+    api.fetchReportingBatchPreview.mockResolvedValue({ items: [{ episode_id: 'episode', aim_id: 'aim', decision: 'include' }],
+      blocked: false, collection_year: '2026-27', learner_intent: 'default' });
+    api.fetchReportingUlnSource.mockResolvedValue({ draft: { plr: { uln: '1000000000' } }, meta: { canEditUln: true } });
+    render(<ReportingContextEditor target="learner" profile={identityProfile} learnerId="1" year="2026-27"
+      onReload={vi.fn().mockResolvedValue(undefined)} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Edit Learner Admin identity' });
+    const years = within(dialog).getByRole('combobox', { name: 'Collection Year' });
+    expect(await within(years).findByRole('option', { name: '27/28' })).toBeDisabled();
+    expect(within(years).getByRole('option', { name: '26/27' })).toBeEnabled();
   });
 
   it('routes a delivery postcode edit through a reviewed aim correction', async () => {
@@ -125,7 +201,7 @@ describe('contextual reporting correction', () => {
     render(<ReportingContextEditor target="learner" profile={identityProfile} learnerId="1" year="2026-27"
       onReload={vi.fn().mockResolvedValue(undefined)} onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'Edit Learner Admin identity' });
-    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: /Exclude from batch/ })).toBeEnabled());
+    await waitFor(() => expect(within(dialog).getByRole('radio', { name: /Exclude from Batch/ })).toBeEnabled());
     fireEvent.change(within(dialog).getByLabelText(/Qualification delivery location postcode/),
       { target: { value: 'SW1A 2AA' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));

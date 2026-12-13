@@ -188,9 +188,12 @@ export function ReportingAdminOverview({ profile, ukprn, batchPreview, identityE
   const postcodes = [...new Set(aims.map(({ aim }) => String(aim.delivery_postcode || '').trim().toUpperCase()).filter(Boolean))];
   const deliveryPostcode = postcodes.length === 1 ? postcodes[0] : postcodes.length > 1 ? 'Varies by aim' : null;
   const decisions = batchPreview?.items.map(item => item.decision) || [];
-  const batchExclusion = !batchPreview ? 'Unavailable' : !decisions.length ? 'No reportable aims'
-    : decisions.every(decision => decision === 'exclude') ? 'Yes'
-      : decisions.every(decision => decision === 'include') ? 'No' : 'Mixed aim decisions';
+  const batchInclusion = !batchPreview ? 'Unavailable' : !decisions.length ? 'No reportable aims'
+    : batchPreview.items.some(item => item.decision_scope === 'aim' || item.decision_scope === 'episode')
+      ? 'Mixed aim decisions'
+      : batchPreview.learner_intent === 'force' ? `Force Include (${profile.collection_year.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')})`
+        : batchPreview.learner_intent === 'exclude' ? `Exclude (${profile.collection_year.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')})`
+          : 'Default';
   const verification = profile.identity_verification;
   const [opened, setOpened] = useState<string[]>([]);
   const allOpen = aims.length > 0 && aims.every(({ aim }) => opened.includes(aim.logical_aim_id));
@@ -201,7 +204,7 @@ export function ReportingAdminOverview({ profile, ukprn, batchPreview, identityE
       <button type="button" className={styles.smallAction} onClick={() => onEdit('learner')}>Edit</button></div>
       <dl className={styles.identityFacts}>{fact('Qualification delivery location postcode', deliveryPostcode)}
         {fact('Learner reference number', profile.reference)}{fact('ULN', learner.uln)}
-        {fact('UKPRN', profile.provider_ukprn ?? ukprn)}{fact('Exclude from batch', batchExclusion)}</dl>
+        {fact('UKPRN', profile.provider_ukprn ?? ukprn)}{fact('Batch inclusion', batchInclusion)}</dl>
       <div className={styles.verification}><h3><ShieldCheck size={18} aria-hidden /> ID verification</h3>
         <p>Verification status: <strong>{verification?.verified ? 'Verified' : 'Not verified'}</strong>
           {verification?.verified && ` \u00b7 ${date(verification.verification_date)}`}</p>

@@ -71,8 +71,8 @@ describe('reporting Admin overview', () => {
     expect(identity.getAllByRole('term')).toHaveLength(5);
     expect(identity.getByText('Qualification delivery location postcode')).toBeInTheDocument();
     expect(identity.getByText('SW1A 1AA')).toBeInTheDocument();
-    expect(identity.getByText('Exclude from batch')).toBeInTheDocument();
-    expect(identity.getByText('No')).toBeInTheDocument();
+    expect(identity.getByText('Batch inclusion')).toBeInTheDocument();
+    expect(identity.getByText('Default')).toBeInTheDocument();
     expect(identity.queryByText('Cohort reference')).not.toBeInTheDocument();
     expect(identity.queryByText('Collection year')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Learner funding and monitoring' })).not.toBeInTheDocument();

@@ -122,6 +122,8 @@ export interface ReportingBatchPreview {
   items: { episode_id: string; aim_id: string; decision: 'include' | 'exclude';
     decision_scope?: 'aim' | 'episode' | 'learner' | null }[];
   blocked: boolean;
+  collection_year?: string;
+  learner_intent?: 'default' | 'force' | 'exclude';
 }
 
 export function fetchReportingBatchPreview(learnerId: string, year: string) {
@@ -129,7 +131,7 @@ export function fetchReportingBatchPreview(learnerId: string, year: string) {
 }
 
 export function saveReportingBatchDecision(learnerId: string, year: string,
-  decision: 'include' | 'exclude', reason: string) {
+  decision: 'include' | 'exclude' | 'force', reason: string) {
   return write<{ id: string; decision: string }>(`${url(learnerId, year)}batch-decisions/`, 'POST', {
     request_key: crypto.randomUUID(), episode_id: null, aim_id: null, decision, reason,
   });

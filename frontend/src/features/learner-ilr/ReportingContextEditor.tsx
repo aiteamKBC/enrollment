@@ -344,11 +344,11 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
         setError('The aims have different delivery postcodes. Edit each aim separately to preserve its reporting location.');
         return;
       }
-      if ((newPostcode || newUln) && changes.exclusionChanged) {
+      if ((newPostcode || newUln) && changes.inclusionChanged) {
         setError('Save the batch decision separately from source or reporting corrections so each audit action can be reviewed.');
         return;
       }
-      if (changes.verificationChanged && (newPostcode || newUln || changes.exclusionChanged)) {
+      if (changes.verificationChanged && (newPostcode || newUln || changes.inclusionChanged)) {
         setError('Save the ID verification decision separately so its audit history remains clear.');
         return;
       }
@@ -360,8 +360,8 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
           await onReload(); onClose();
           return;
         }
-        if (changes.exclusionChanged) {
-          await saveReportingBatchDecision(learnerId, year, changes.excluded ? 'exclude' : 'include', changes.reason);
+        if (changes.batchDecision) {
+          await saveReportingBatchDecision(learnerId, year, changes.batchDecision, changes.reason);
         }
         if (newUln) {
           await saveReportingUlnSource(learnerId, text(learner.uln), changes.uln);

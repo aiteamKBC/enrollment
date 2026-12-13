@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Pencil, ShieldCheck, UsersRound, X } from 'lucide-react';
+import { fetchIlrReleases } from '@/features/ilr-reference/api';
 import { fetchReportingBatchPreview, fetchReportingUlnSource } from './reportingAdminApi';
 import styles from './ReportingIdentityDialog.module.css';
 
 export type IdentityChanges = {
   postcode: string;
   uln: string;
-  excluded: boolean;
-  exclusionChanged: boolean;
+  batchDecision: 'include' | 'force' | 'exclude' | null;
+  inclusionChanged: boolean;
   verification: { verified: boolean; verification_date: string | null; details: string };
   verificationChanged: boolean;
   reason: string;
@@ -23,8 +24,9 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
   const dialog = useRef<HTMLDialogElement>(null);
   const [deliveryPostcode, setDeliveryPostcode] = useState(postcode);
   const [editedUln, setEditedUln] = useState(uln);
-  const [excluded, setExcluded] = useState(false);
-  const [initialExcluded, setInitialExcluded] = useState(false);
+  const [inclusion, setInclusion] = useState<'default' | 'force' | 'exclude'>('default');
+  const [initialInclusion, setInitialInclusion] = useState<'default' | 'force' | 'exclude'>('default');
+  const [supportedYears, setSupportedYears] = useState<string[]>([]);
   const [batchReady, setBatchReady] = useState(false);
   const [batchError, setBatchError] = useState('');
   const [sourceCanEdit, setSourceCanEdit] = useState(false);
@@ -48,10 +50,16 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
           preview.items.some(item => item.decision_scope === 'aim' || item.decision_scope === 'episode')) {
         setBatchError('Aim-specific inclusion decisions are in place. Review them in ILR Management.');
       } else {
-        const current = decisions.length > 0 && decisions[0] === 'exclude';
-        setExcluded(current); setInitialExcluded(current); setBatchReady(true);
+        const intent = preview.learner_intent ||
+          (decisions.length > 0 && decisions[0] === 'exclude' ? 'exclude' : 'default');
+        setInitialInclusion(intent);
+        setInclusion(intent);
+        setBatchReady(true);
       }
     }).catch(value => { if (live) setBatchError(value instanceof Error ? value.message : 'Batch inclusion is unavailable.'); });
+    void fetchIlrReleases().then(result => {
+      if (live) setSupportedYears(result.releases.map(release => release.year));
+    }).catch(() => { if (live) setBatchError('Supported collection years are unavailable.'); });
     void fetchReportingUlnSource(learnerId).then(source => {
       if (!live) return;
       if (source.draft?.plr?.loadError) setSourceError('The authoritative PLR is unavailable.');
@@ -65,15 +73,17 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
   const verificationChanged = idVerified !== verification.verified
     || (idVerified ? verificationDate : '') !== (verification.verification_date || '')
     || verificationDetails.trim() !== verification.details;
+  const inclusionChanged = inclusion !== initialInclusion;
   const hasChanges = deliveryPostcode.trim().toUpperCase() !== postcode.trim().toUpperCase()
-    || editedUln !== uln || excluded !== initialExcluded || verificationChanged;
+    || editedUln !== uln || inclusionChanged || verificationChanged;
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!hasChanges) { onClose(); return; }
     if (!needsReason) { setNeedsReason(true); return; }
     if (!reason.trim()) return;
     void onSave({ postcode: deliveryPostcode.trim().toUpperCase(), uln: editedUln,
-      excluded, exclusionChanged: excluded !== initialExcluded,
+      batchDecision: inclusionChanged ? (inclusion === 'default' ? 'include' : inclusion) : null,
+      inclusionChanged,
       verification: { verified: idVerified, verification_date: idVerified ? verificationDate : null,
         details: verificationDetails.trim() }, verificationChanged, reason: reason.trim() });
   }
@@ -103,9 +113,34 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
                 <input readOnly aria-readonly="true" className={styles.readonly} value={ukprn || ''} /></label>
             </div>
             {sourceError && <p role="status" className={styles.note}>{sourceError}</p>}
-            <label className={styles.checkboxRow}><input type="checkbox" checked={excluded}
-              disabled={!batchReady} onChange={event => setExcluded(event.target.checked)} />
-              <span><strong>Exclude from batch</strong><small>Exclude this learner from diagnostic batches until an audited include decision is recorded.</small></span></label>
+            <div className={styles.inclusionGroup}>
+              <fieldset className={styles.inclusionChoices} disabled={!batchReady}>
+                <legend>Batch inclusion</legend>
+                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="default"
+                  checked={inclusion === 'default'}
+                  onChange={() => setInclusion('default')} />
+                  <span><strong>Default</strong><small>Apply normal reporting eligibility.</small></span></label>
+                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="force"
+                  checked={inclusion === 'force'} disabled={!supportedYears.includes(year)}
+                  onChange={() => setInclusion('force')} />
+                  <span><strong>Force Include in Batch</strong><small>Record explicit inclusion for this collection year. Validation and reporting obligations still apply.</small></span></label>
+                <div className={styles.exclusionControl}>
+                  <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="exclude"
+                    checked={inclusion === 'exclude'} disabled={!supportedYears.includes(year)}
+                    onChange={() => setInclusion('exclude')} />
+                    <span><strong>Exclude from Batch</strong><small>Exclude from diagnostic batches for this collection year, subject to reporting obligations.</small></span></label>
+                  <label className={styles.yearLabel}>Collection Year
+                    <select value={inclusion === 'default' ? '' : year} disabled={!batchReady}
+                      onChange={event => setInclusion(event.target.value ? 'exclude' : 'default')}>
+                      <option value="">Default</option>
+                      {supportedYears.map(supported => <option key={supported} value={supported}
+                        disabled={supported !== year}>{supported.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+              {!supportedYears.includes(year) && <p className={styles.note}>This reporting profile has no supported collection-year schema for a batch decision.</p>}
+            </div>
             {batchError && <p role="status" className={styles.note}>{batchError}</p>}
           </div>
         </section>
@@ -132,7 +167,7 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
         {error && <p role="alert" className={styles.error}>{error}</p>}
       </div>
       <footer className={styles.footer}><button type="button" onClick={onClose}>Cancel</button>
-        <button type="submit" disabled={busy || (editedUln !== uln && !sourceCanEdit) || (excluded !== initialExcluded && !batchReady)}>
+        <button type="submit" disabled={busy || (editedUln !== uln && !sourceCanEdit) || (inclusionChanged && !batchReady)}>
           {busy ? 'Saving…' : 'Save changes'}</button></footer>
     </form>
   </dialog>;

@@ -248,7 +248,8 @@ class IlrBatchDecision(models.Model):
 
     class Meta:
         db_table = 'ilr_batch_decision'
-        constraints = [models.CheckConstraint(condition=Q(decision__in=('include', 'exclude')), name='ilr_batch_decision_choice_ck')]
+        constraints = [models.CheckConstraint(condition=Q(decision__in=('include', 'exclude', 'force')),
+                                              name='ilr_batch_decision_choice_ck')]
 
 
 class IlrReportingAuditEvent(models.Model):
