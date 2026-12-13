@@ -46,6 +46,16 @@ class InitialSigningTests(TestCase):
                 with patch('enrolment_api.auth._employs', return_value=True): return signer(request, pk=self.learner.pk)
             return self.request(signer, 'POST', data, pk=self.learner.pk)
 
+    def test_issued_document_keeps_the_provider_details_captured_at_issue(self):
+        provider = {'id': 13, 'name': 'Example Training', 'ukprn': '12345678', 'address': '1 Example Street'}
+        with patch('learner_api.learning_providers.provider_snapshot', return_value=provider):
+            document, original = self.unsigned('ilr')
+        provider_after_change = {**provider, 'name': 'New Provider', 'ukprn': '87654321'}
+        with patch('learner_api.learning_providers.provider_snapshot', return_value=provider_after_change):
+            payload = revisions.serialize_source('ilr', document, self.learner)
+        self.assertEqual(payload['template']['learningProvider'], provider)
+        self.assertEqual(original.data['template']['learningProvider'], provider)
+
     def test_all_four_first_issues_accept_outstanding_signatures_without_changing_r1(self):
         for key in ('apprenticeship-agreement', 'ilr', 'training-plan', 'written-agreement'):
             with self.subTest(key=key):

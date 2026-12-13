@@ -3,7 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Underline, List, List
 import { EditorTableMenu } from './EditorTableMenu';
 import { btnSecondary, inputClass } from '@/pages/users/components/ui';
 import { blockIsProtected, documentPages, escapeHtml, fromPages, pageHtml, readPage } from './pageDocument';
-import type { DocumentTemplate, FieldDefinition } from './types';
+import type { DocumentTemplate, FieldDefinition, LearningProviderSnapshot } from './types';
 import { documentPalette, isLavender, isReferencePurple, themeVariables } from './documentTheme';
 import { BrandedEditorPage } from './BrandedEditorPage';
 import { brandedEditorVariables, decorateBrandedContent, editorBrand, editorMargins } from './brandedEditorTheme';
@@ -24,6 +24,7 @@ export function FullPageEditor({ content, fields, data, presentationTheme, onCha
   const themed = isLavender(content);
   const reference = isReferencePurple(content), palette=documentPalette(content);
   const brand = editorBrand(content, presentationTheme), branded = Boolean(brand);
+  const provider: LearningProviderSnapshot | undefined = data?.template?.learningProvider;
   const displayContent = branded && !content.designTheme ? { ...content, designTheme: 'purple-reference-v2' as const } : content;
   const pageNumbers=content.pageLayout?.pageNumbers ?? (themed && !reference);
   const settingsMargins = content.pageLayout?.margins || (branded ? BRANDED_PURPLE.margins : themed ? palette.margins : { top: 20, right: 18, bottom: 20, left: 18 });
@@ -188,8 +189,13 @@ export function FullPageEditor({ content, fields, data, presentationTheme, onCha
         {overflow && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">This editing page exceeds one A4 sheet. {branded && 'Scroll within the editable content to reach the remaining text. '}The PDF flows onto additional pages without cutting content. Insert an explicit page break or check PDF Preview before publishing.</p>}
         <div className="overflow-x-auto rounded-xl border bg-slate-100 p-3 md:p-6">
           <div data-testid="document-editor-paper" className={`mx-auto bg-white shadow ${themed || branded ? 'document-lavender-v1' : 'text-black'} ${reference || branded ? 'document-reference-v2' : ''} ${branded ? 'document-branded-editor' : ''}`} style={{ ...(themed ? themeVariables(content) : {}), ...(branded ? brandedEditorVariables() : {}), width: '210mm', minHeight: '297mm', padding: `${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm` }}>
-            {branded && <BrandedEditorPage page={index + 1} total={pages.length} historical={brand === BRAND_ID} />}
+            {branded && <BrandedEditorPage page={index + 1} total={pages.length} historical={brand === BRAND_ID} provider={provider} />}
             {content.pageLayout?.header && <p className="document-page-chrome mb-3 text-xs text-slate-600">{content.pageLayout.header}</p>}
+            {index === 0 && provider && (
+              <p className="document-page-chrome mb-3 text-xs text-slate-600">
+                {provider.name}{provider.ukprn && ` · UKPRN ${provider.ukprn}`}{provider.address && ` · ${provider.address}`}
+              </p>
+            )}
             <div ref={surface} contentEditable suppressContentEditableWarning role="textbox" aria-label={`Document page ${index + 1}`} aria-multiline="true" className="document-content min-h-40 outline-none" style={{ minHeight: branded ? undefined : `${297 - margins.top - margins.bottom}mm`, fontFamily: 'Arial, sans-serif', fontSize: branded ? `${BRANDED_PURPLE.font.body}pt` : '9.5pt', lineHeight: branded ? BRANDED_PURPLE.lineHeight : 1.45 }}
               onInput={capture} onMouseUp={saveSelection} onKeyUp={saveSelection}
               onDoubleClick={(e) => { const atom = (e.target as HTMLElement).closest<HTMLElement>('[data-doc-atom]'); if (atom?.dataset.docId) onConfigure?.(atom.dataset.docId); }}

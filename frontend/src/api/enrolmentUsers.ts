@@ -113,6 +113,7 @@ export interface CreateEnrolmentUserInput extends AptemUserFields {
    */
   employerId?: number | null;
   organisationId?: number | null;
+  learningProviderId?: number;
   representativeContactId?: number | null;
   lineManagerContactId?: number | null;
   organization?: string;
@@ -163,6 +164,7 @@ export interface EnrolmentUserFields extends AptemUserFields {
   employer: string;
   employerId: number | null;
   organisationId: number | null;
+  learningProviderId?: number | null;
   representativeContactId?: number | null;
   lineManagerContactId?: number | null;
   organization: string;

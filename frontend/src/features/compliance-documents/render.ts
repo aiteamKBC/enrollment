@@ -29,7 +29,8 @@ export function configuredReviewRows(template: IssuedTemplate, data: Record<stri
 /** Same jsPDF/print pipeline. Unchanged/legacy snapshots retain their original
  * renderer; edited structured versions use safe, paginated content blocks. */
 export function renderManagedDocument(template: IssuedTemplate | undefined, data: Record<string, any>, options: { reviewRows?: ReviewPrintRow[] } = {}): jsPDF | null {
-  if (!template || template.legacyEquivalent && !isLavender(template.content) && !isBrandedPresentation(template.presentationTheme)) return null;
+  if (!template || template.legacyEquivalent && !template.learningProvider
+    && !isLavender(template.content) && !isBrandedPresentation(template.presentationTheme)) return null;
   const branded = isBrandedPresentation(template.presentationTheme), consistentHeader=template.presentationTheme===CURRENT_BRAND_ID;
   const layout = template.content.pageLayout;
   const themed = branded || isLavender(template.content);
@@ -37,7 +38,7 @@ export function renderManagedDocument(template: IssuedTemplate | undefined, data
   const X = layout?.margins.left ?? (reference ? palette.margins.left : 18), W = 210 - X - (layout?.margins.right ?? (reference ? palette.margins.right : 18));
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const decoratedPages = new Set<number>();
-  const ensureDecoration = () => { const number = doc.getCurrentPageInfo().pageNumber; if (reference && !decoratedPages.has(number)) { if (branded) brandedPage(doc,template.presentationTheme); else drawReferenceDecorations(doc); decoratedPages.add(number); } };
+  const ensureDecoration = () => { const number = doc.getCurrentPageInfo().pageNumber; if (reference && !decoratedPages.has(number)) { if (branded) brandedPage(doc,template.presentationTheme,template.learningProvider); else drawReferenceDecorations(doc); decoratedPages.add(number); } };
   if (reference) ensureDecoration();
   let TOP = branded ? Math.max(layout?.margins.top ?? 0, consistentHeader?PDF_HEADER.contentTop:29) : layout?.margins.top ?? (themed ? palette.margins.top : 20);
   let BOTTOM = 297 - (reference ? Math.max(layout?.margins.bottom ?? 0, palette.margins.bottom) : layout?.margins.bottom ?? 20);
@@ -188,7 +189,14 @@ export function renderManagedDocument(template: IssuedTemplate | undefined, data
     });
     flush();
   };
+  const provider = template.learningProvider;
+  const providerTableIndex = template.content.blocks[0]?.type === 'heading' ? 1 : 0;
   for (let index = 0; index < template.content.blocks.length; index++) {
+    if (provider && index === providerTableIndex) table(['Field', 'Value'], [
+      ['Learning Provider', provider.name],
+      ...(provider.ukprn ? [['UKPRN', provider.ukprn]] : []),
+      ...(provider.address ? [['Provider address', provider.address]] : []),
+    ], false);
     const block = template.content.blocks[index];
     const style = themed ? blockDefaults(block, template.content) : block.style || {};
     if (branded && !block.style?.fontSize) style.fontSize = block.type === 'heading' ? block.level === 1 && index === 0 ? palette.font.title : block.level === 3 ? palette.font.subheading : palette.font.section : palette.font.body;

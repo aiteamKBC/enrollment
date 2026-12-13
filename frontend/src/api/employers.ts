@@ -27,6 +27,7 @@ export interface OrganisationRow {
   status: string;
   name: string;
   type: string;
+  isDefault?: boolean;
   category: string;
   categories: string[];
   ukprn: string;
@@ -78,7 +79,10 @@ export interface EmployerOptions {
   levyStatus: string[];
 }
 
-export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & { logoUpload?: string | null };
+export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & {
+  logoUpload?: string | null;
+  confirmDefaultChange?: boolean;
+};
 export type EmployerInput = Partial<
   Omit<EmployerRow, 'id' | 'name' | 'employerGroupNames' | 'invitation'>
 >;
@@ -172,7 +176,7 @@ export async function createOrganisation(input: OrganisationInput): Promise<Orga
 export async function updateOrganisation(id: string, patch: OrganisationInput): Promise<OrganisationRow> {
   const url = organisationPath(id);
   const row = await request<OrganisationRow>(url, { method: 'PATCH', body: JSON.stringify(patch) });
-  clearCachedResourcesContaining(url);
+  clearCachedResourcesContaining(patch.isDefault ? ORGS : url);
   if ('type' in patch || row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
 }

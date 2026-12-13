@@ -297,6 +297,8 @@ class EnrolmentUser(models.Model):
     # Direct company reference. Install the nullable column before deploying this
     # model change; older learner rows remain unlinked until explicitly resolved.
     organisation_id = models.BigIntegerField(db_column="Organisation_id", null=True, blank=True)
+    # Inserts may leave this empty for the database to assign its current default.
+    learning_provider_id = models.IntegerField(db_column="Learning_provider_id", null=True)
     representative_contact_id = models.BigIntegerField(db_column="Representative_contact_id", null=True, blank=True)
     line_manager_contact_id = models.BigIntegerField(db_column="Line_manager_contact_id", null=True, blank=True)
     employer = models.TextField(db_column="Employer", null=True, blank=True)
@@ -1627,6 +1629,7 @@ class Organisation(models.Model):
     name = models.TextField(db_column="Name", null=True, blank=True)
     organisation_type = models.TextField(db_column="Type", default="Employer")
     our_organisation_since = models.DateTimeField(db_column="Our_organisation_since", null=True)
+    is_default = models.BooleanField(db_column="Is_default", default=False)
     status = models.TextField(db_column="Status", null=True, blank=True)
     category = SafeJSONField(db_column="Category", default=list, blank=True)
     ukprn = models.CharField(db_column="UKPRN", max_length=8, null=True, blank=True)

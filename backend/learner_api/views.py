@@ -820,6 +820,8 @@ def _create_enrolment_user(request, fields, *, require_account=False,
     """
     fields = dict(fields)
     _check_employer_id(fields)
+    from .learning_providers import validate_provider_assignment
+    validate_provider_assignment(fields)
 
     # Reserve the address before any learner or booking is written. This also
     # checks staff and employer profiles, including ones without login accounts.
@@ -1064,6 +1066,9 @@ def enrolment_user_detail(request, pk):
                     return _error('Use the controlled learner allocation action for placement or withdrawal.', 409)
         try:
             with transaction.atomic(using="enrolment"):
+                if "learning_provider_id" in fields:
+                    from .learning_providers import validate_provider_assignment
+                    validate_provider_assignment(fields)
                 if {"organisation_id", "representative_contact_id", "line_manager_contact_id"} & fields.keys():
                     user = EnrolmentUser.all_learners.select_for_update().get(pk=pk)
                     _check_employer_id(fields, user)

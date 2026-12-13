@@ -114,9 +114,12 @@ def _programme_costs(learner):
     }
 
 
-def derive_content(learner):
+def derive_content(learner, *, provider=None):
     """Everything the Written Agreement states, from the learner's records."""
     from enrolment_api.document_templates.learner_sources import document_dates
+    from .learning_providers import provider_snapshot
+    if provider is None:
+        provider = provider_snapshot(learner)
     start, end, dates_from = document_dates(learner)
     modules = _plan_modules(learner)
     breakdown = _module_breakdown([_s(m.get("moduleId")) for m in modules])
@@ -157,7 +160,7 @@ def derive_content(learner):
         "employer": _s(learner.employer),
         "employerPostcode": employer_postcode(learner, employer_answers),
         "employerAddress": _employer_address(learner) or _s(employer_answers.get('address')),
-        "mainProvider": MAIN_PROVIDER,
+        "mainProvider": provider.get("name") or MAIN_PROVIDER,
         "subcontracted": False,
     }
 
@@ -344,7 +347,9 @@ def issue_written_agreement(request, pk):
             return _error("Final learner documents become available after successful Wizard Finish.", 409)
 
         kind = _learner_kind(learner)
-        derived = derive_content(learner)
+        from .learning_providers import provider_snapshot
+        provider = provider_snapshot(learner, include_logo=True)
+        derived = derive_content(learner, provider=provider)
 
         # `using="enrolment"` is required — a bare atomic() opens on `default`
         # and leaves this supersede+create unprotected. See BE-1.
@@ -363,7 +368,7 @@ def issue_written_agreement(request, pk):
                 costs=derived["costs"],
                 contacts=derived["contacts"],
             )
-            template_service.bind_issue('written-agreement', document, learner, _document_json(document))
+            template_service.bind_issue('written-agreement', document, learner, _document_json(document), provider=provider)
     except DatabaseError as exc:
         logger.exception("issue_written_agreement: failed")
         return _error(f"Database error: {exc}", 502)

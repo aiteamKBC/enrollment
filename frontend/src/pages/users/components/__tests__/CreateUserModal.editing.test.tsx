@@ -6,6 +6,7 @@ import { CreateUserModal } from '../CreateUserModal';
 
 const mocks = vi.hoisted(() => ({
   fields: vi.fn(), update: vi.fn(), create: vi.fn(), coaches: vi.fn(),
+  organisations: vi.fn(),
   success: vi.fn(), error: vi.fn(), warning: vi.fn(),
 }));
 
@@ -27,7 +28,7 @@ vi.mock('@/api/employers', () => ({
     { id: '7', name: 'Old Manager', organisationId: '1' },
     { id: '8', name: 'New Manager', organisationId: '1' },
   ] }),
-  listOrganisations: async () => ({ results: [{ id: '1', name: 'Example Org' }], count: 1 }),
+  listOrganisations: mocks.organisations,
 }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => mocks }));
 vi.mock('../Modal', () => ({
@@ -39,6 +40,7 @@ beforeEach(() => {
   vi.stubGlobal('AppIcon', () => null);
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected network request'))));
   mocks.coaches.mockResolvedValue([{ name: 'Assigned Coach', email: 'assigned@example.test' }]);
+  mocks.organisations.mockResolvedValue({ results: [{ id: '1', name: 'Example Org' }], count: 1 });
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
     status: 'FullUser', programmeStatus: 'Onboarding', caseOwner: 'Old Owner',
@@ -56,6 +58,41 @@ beforeEach(() => {
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('prefills the saved Learning Provider and saves a provider override separately from the employer', async () => {
+  mocks.organisations.mockResolvedValue({ results: [
+    { id: '1', name: 'Example Org', type: 'Employer', status: 'Confirmed' },
+    { id: '12', name: 'Kent Business College', type: 'Our Organisation', status: 'Confirmed', isDefault: true },
+    { id: '13', name: 'Example Provider', type: 'Training Provider', status: 'Confirmed', ukprn: '12345678' },
+    { id: '14', name: 'Pending Provider', type: 'Training Provider', status: 'Opportunity' },
+  ] });
+  mocks.fields.mockResolvedValue({
+    username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
+    caseOwner: 'Old Owner', organisationId: 1, learningProviderId: 13,
+  });
+  render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
+    onClose={vi.fn()} onCreated={vi.fn()} />);
+
+  await screen.findByRole('option', { name: 'Example Provider · UKPRN 12345678' });
+  const provider = screen.getByRole('combobox', { name: 'Learning Provider' });
+  expect(provider).toHaveValue('13');
+  expect(screen.queryByRole('option', { name: 'Pending Provider' })).not.toBeInTheDocument();
+  fireEvent.change(provider, { target: { value: '12' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
+    organisationId: 1, learningProviderId: 12,
+  })));
+});
+
+it('shows the current default Learning Provider when creating a learner', async () => {
+  mocks.organisations.mockResolvedValue({ results: [
+    { id: '12', name: 'Kent Business College', type: 'Our Organisation', status: 'Confirmed', isDefault: true },
+  ] });
+  render(<CreateUserModal onClose={vi.fn()} onCreated={vi.fn()} />);
+  await screen.findByRole('option', { name: 'Kent Business College' });
+  expect(screen.getByRole('combobox', { name: 'Learning Provider' })).toHaveValue('12');
+  expect(screen.getByRole('combobox', { name: 'Learning Provider' })).toBeDisabled();
+});
 
 it.each([
   ['apprenticeship', 'Former Coach', 'former@example.test'],

@@ -186,9 +186,20 @@ def field_values(key, learner, payload):
     return result
 
 
-def bind_issue(key, document, learner, payload):
+def require_provider_details(key, provider):
+    if key == 'ilr' and provider and not provider.get('ukprn'):
+        raise TemplateError('Add a UKPRN to the assigned Learning Provider before issuing the ILR.')
+
+
+def bind_issue(key, document, learner, payload, *, provider=None):
     if not ready(): return None
     selected = issuance_reference(key, learner)
+    from learner_api.learning_providers import provider_snapshot
+    if provider is None:
+        provider = provider_snapshot(learner, include_logo=True)
+    if provider:
+        require_provider_details(key, provider)
+        selected['learningProvider'] = provider
     if key == 'training-plan' and payload.get('activitiesOverview'):
         from learner_api.training_plan_activities import new_content
         selected['content'] = new_content(selected['content'])

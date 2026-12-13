@@ -71,7 +71,7 @@ interface FieldDef {
    * until its parent is chosen. `caseOwner` and `employer` are independent,
    * loaded once.
    */
-  lookup?: 'programme' | 'cohort' | 'group' | 'caseOwner' | 'skillsCoach' | 'employer' | 'organisation';
+  lookup?: 'programme' | 'cohort' | 'group' | 'caseOwner' | 'skillsCoach' | 'employer' | 'organisation' | 'learningProvider';
 }
 
 interface SectionDef {
@@ -179,6 +179,7 @@ const SECTIONS: SectionDef[] = [
     icon: 'ri-building-line',
     fields: [
       { name: 'organisationId', label: 'Organisation', type: 'select', lookup: 'organisation' },
+      { name: 'learningProviderId', label: 'Learning Provider', type: 'select', lookup: 'learningProvider' },
       { name: 'representativeContactId', label: 'Employer representative', type: 'select', lookup: 'employer' },
       { name: 'lineManagerContactId', label: 'Line manager', type: 'select', lookup: 'employer', hint: 'Optional. Only contacts from the selected organisation appear.' },
       // Required: the first session below is booked with this person, and a
@@ -250,6 +251,10 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [savingContact, setSavingContact] = useState(false);
   const organisationId = formData.organisationId ?? '';
   const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
+  const [savedLearningProvider, setSavedLearningProvider] = useState('');
+  const learningProviders = organisations.filter((org) => org.status === 'Confirmed'
+    && ['Our Organisation', 'Training Provider'].includes(org.type));
+  const defaultLearningProvider = learningProviders.find((org) => org.isDefault);
   const [creatingOrganisation, setCreatingOrganisation] = useState(false);
   const organisationNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -302,6 +307,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           next[key] = typeof value === 'boolean' ? String(value) : String(value);
         }
         setFormData(next);
+        setSavedLearningProvider(next.learningProviderId ?? '');
         setSavedCoach({ name: next.coachName ?? '', email: next.coachEmail ?? '' });
         setKind(fields.learnerType === 'apprenticeship' ? 'apprenticeship' : 'commercial');
       })
@@ -393,7 +399,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   }, [programme, cohort]);
 
   /** Options + disabled state for a database-backed programme/staff field. */
-  const lookupState = (level: Exclude<NonNullable<FieldDef['lookup']>, 'employer' | 'organisation' | 'skillsCoach'>) => {
+  const lookupState = (level: Exclude<NonNullable<FieldDef['lookup']>, 'employer' | 'organisation' | 'learningProvider' | 'skillsCoach'>) => {
     if (level === 'programme') return { values: programmes, disabled: false, waitingFor: '', empty: 'None available' };
     if (level === 'cohort') return { values: cohorts, disabled: !programme, waitingFor: 'programme', empty: 'None available' };
     if (level === 'group') return { values: groups, disabled: !cohort || groupsLoading, waitingFor: cohort ? '' : 'cohort', empty: groupsLoading ? 'Loading groups...' : groupLookupError ? 'Unable to load groups' : 'None available' };
@@ -463,6 +469,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       representativeContactId: formData.representativeContactId ? Number(formData.representativeContactId) : null,
       lineManagerContactId: formData.lineManagerContactId ? Number(formData.lineManagerContactId) : null,
       organisationId: formData.organisationId ? Number(formData.organisationId) : null,
+      ...(formData.learningProviderId && formData.learningProviderId !== savedLearningProvider
+        ? { learningProviderId: Number(formData.learningProviderId) } : {}),
       organization: formData.organization,
       title: formData.title,
       preferredName: formData.preferredName,
@@ -596,7 +604,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       >
         <label htmlFor={`cu-${field.name}`} className="text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug">
           {field.label}
-          {field.required ? <span className="text-red-500 ml-0.5">*</span> : <span className="text-foreground-300 ml-1">(O)</span>}
+          {field.required ? <span className="text-red-500 ml-0.5">*</span>
+            : field.lookup !== 'learningProvider' && <span className="text-foreground-300 ml-1">(O)</span>}
         </label>
         <div className="min-w-0">
           {field.lookup === 'organisation' ? (
@@ -622,6 +631,22 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 Create organisation
               </button>
             </div>
+          ) : field.lookup === 'learningProvider' ? (
+            <select id={`cu-${field.name}`} className={inputClass}
+              value={value || (!editing ? defaultLearningProvider?.id ?? '' : '')}
+              disabled={Boolean(employerError) || !learningProviders.length
+                || (learningProviders.length === 1 && (!value || value === learningProviders[0].id))}
+              onChange={(event) => setField(field.name, event.target.value)}>
+              <option value="" disabled>{employerError ? 'Could not load organisations' : 'Select…'}</option>
+              {value && !learningProviders.some((provider) => provider.id === value) && (
+                <option value={value}>{organisations.find((org) => org.id === value)?.name || 'Current provider'} (assigned)</option>
+              )}
+              {learningProviders.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name}{provider.ukprn ? ` · UKPRN ${provider.ukprn}` : ''}
+                </option>
+              ))}
+            </select>
           ) : field.lookup === 'employer' ? (
             <div className="space-y-2">
               <select
