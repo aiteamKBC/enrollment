@@ -67,6 +67,9 @@ const DIRECTORY_QUERY_DEFAULTS = {
   search: '', summary: 'all', page: 1, name: '', email: '', groups: '', statuses: '',
   type: 'all', programme: '', cohort: '', programmeStatus: '', caseOwner: 'any', attendanceMode: '',
 };
+const EMPTY_FACETS: LearnerDirectoryFacets = {
+  programmes: [], caseOwners: [], types: [], cohorts: [], groups: [],
+};
 const encodeFilterList = (values?: string[]) => (values || []).join('~');
 const decodeFilterList = (value: string) => value ? value.split('~').filter(Boolean) : [];
 
@@ -141,24 +144,24 @@ function UserMetricCard({ icon, label, value, detail, onClick, active = false }:
   return onClick ? <button type="button" onClick={onClick} aria-pressed={active} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
 }
 
-function ActiveProgrammeCard({ active, total, onClick, selected = false }: { active: number; total: number; onClick?: () => void; selected?: boolean }) {
-  const percentage = total > 0 ? Math.round((active / total) * 100) : 0;
+function ActiveProgrammeCard({ active, total, onClick, selected = false }: { active: number | null; total: number | null; onClick?: () => void; selected?: boolean }) {
+  const percentage = active === null || total === null ? null : total > 0 ? Math.round((active / total) * 100) : 0;
 
   const content = (
     <>
       <span className="up-active-icon" aria-hidden="true"><AppIcon name="ri-bar-chart-line" /></span>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-foreground-800">Active on programme</p>
-        <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{active}</p>
-        <p className="mt-1 text-[12px] text-foreground-500">{percentage}% of learners</p>
+        <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{active ?? '—'}</p>
+        <p className="mt-1 text-[12px] text-foreground-500">{percentage === null ? 'Share unavailable' : `${percentage}% of learners`}</p>
       </div>
       <div className="flex shrink-0 items-center">
         <div
           className="flex h-16 w-16 items-center justify-center rounded-full"
-          style={{ background: `conic-gradient(#35b98a ${percentage}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
+          style={{ background: `conic-gradient(#35b98a ${percentage ?? 0}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[16px] font-semibold text-foreground-700">
-            {percentage}%
+            {percentage === null ? '—' : `${percentage}%`}
           </div>
         </div>
       </div>
@@ -175,7 +178,8 @@ function rowAttendanceMode(modes: Record<string, SavedAttendanceMode>, row: Pick
 }
 
 export default function UsersListPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, auth } = useAuth();
+  const accountId = auth?.account?.id ?? null;
   const location = useLocation();
   const navigate = useNavigate();
   const { state: query, setValues: setQueryValues, reset: resetQuery } = useListQueryState(DIRECTORY_QUERY_DEFAULTS);
@@ -206,13 +210,16 @@ export default function UsersListPage() {
 
   const [rows, setRows] = useState<DirectoryRow[]>([]);
   const [filteredCount, setFilteredCount] = useState(0);
+  const [learnerFilteredCount, setLearnerFilteredCount] = useState(0);
   const [learnerCount, setLearnerCount] = useState(0);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [activeCount, setActiveCount] = useState(0);
-  const [facets, setFacets] = useState<LearnerDirectoryFacets>({ programmes: [], caseOwners: [], types: [], cohorts: [], groups: [] });
+  const [facets, setFacets] = useState<LearnerDirectoryFacets>(EMPTY_FACETS);
   const [scopedFacets, setScopedFacets] = useState<LearnerDirectoryFacets | null>(null);
+  const [scopedFacetsKey, setScopedFacetsKey] = useState('');
   const [supportingTypes, setSupportingTypes] = useState<string[]>([]);
   const [supportingCaseOwners, setSupportingCaseOwners] = useState<string[]>([]);
+  const [supportState, setSupportState] = useState<'pending' | 'ready' | 'unavailable'>('pending');
   const requestVersion = useRef(0);
   const pageController = useRef<AbortController | null>(null);
   const [bulkRows, setBulkRows] = useState<UserListRow[]>([]);
@@ -246,7 +253,7 @@ export default function UsersListPage() {
   // plan: it rewrites the plan, so it is a Delivery-stage action.
   const [shiftFor, setShiftFor] = useState<UserListRow | null>(null);
 
-  const directoryKey = JSON.stringify({ page, quickSearch, summaryFilter, applied });
+  const directoryKey = JSON.stringify({ accountId, page, quickSearch, summaryFilter, applied });
   const pageLoading = loading || loadedKey !== directoryKey;
   const fetchRows = (showSkeleton: boolean) => {
     const version = ++requestVersion.current;
@@ -255,7 +262,16 @@ export default function UsersListPage() {
     pageController.current = controller;
     if (showSkeleton) setLoading(true);
     if (showSkeleton) setAttendanceModes(null);
+    if (!showSkeleton && loadedKey === directoryKey) {
+      setRows(previous => previous.filter(isLearnerRow));
+      setFilteredCount(learnerFilteredCount);
+    }
     setError(null);
+    setSupportState('pending');
+    setTotalCount(null);
+    setFacets(EMPTY_FACETS);
+    setSupportingTypes([]);
+    setSupportingCaseOwners([]);
     const start = (page - 1) * PAGE_SIZE;
     const filters = {
       search: quickSearch, summary: summaryFilter,
@@ -267,57 +283,93 @@ export default function UsersListPage() {
     const learnersRequest = fetchEnrolmentUsersPage({
       ...filters, limit: PAGE_SIZE, offset: start,
     }, controller.signal);
-    // Attendance needs the page's learner IDs, but it does not need the support
-    // summary. Start it as soon as the learner page arrives so those reads overlap.
-    const modesRequest = learnersRequest.then(learners => {
+    const current = () => version === requestVersion.current && !controller.signal.aborted;
+    let supportDenied = false;
+    const supportFailed = (reason: unknown) => {
+      if (!current()) return;
+      const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : null;
+      if (status === 401 || status === 403) {
+        supportDenied = true;
+        setRows([]);
+        setFilteredCount(0);
+        setLearnerFilteredCount(0);
+        setLearnerCount(0);
+        setActiveCount(0);
+        setFacets(EMPTY_FACETS);
+        setScopedFacets(null);
+        setSupportingTypes([]);
+        setSupportingCaseOwners([]);
+        setError(reason instanceof Error ? reason.message : 'Access to the directory was denied.');
+        setLoadedKey(directoryKey);
+        setLoading(false);
+        return;
+      }
+      setSupportState('unavailable');
+    };
+    // A support summary is auxiliary. Capture its failure so it cannot reject
+    // the learner read, and keep it parallel with the learner request. Refuse
+    // a denied session immediately, even if the learner response is pending.
+    const supportRequest = fetchDirectorySupport({ ...filters, limit: 0, offset: 0 }, controller.signal).then(
+      support => ({ support, failure: null }),
+      failure => {
+        const status = failure && typeof failure === 'object' && 'status' in failure ? failure.status : null;
+        if (status === 401 || status === 403) supportFailed(failure);
+        return { support: null, failure };
+      },
+    );
+    void learnersRequest.then(async learners => {
+      if (!current() || supportDenied) return;
+      // Attendance is still required before an attendance-filtered learner page
+      // can be shown. On an unfiltered page, only its column waits for modes.
       const ids = learners.results.filter(isLearnerRow).map(row => row.id);
-      return ids.length
+      const modesRequest = ids.length
         ? fetchAttendanceModes(controller.signal, ids).catch(() => ({ available: false, modes: {} }))
-        : { available: true, modes: {} };
-    });
-    Promise.all([
-      learnersRequest,
-      fetchDirectorySupport({ ...filters, limit: 0, offset: 0 }, controller.signal),
-    ]).then(async ([learners, support]) => {
-      if (version !== requestVersion.current) return;
-      const remaining = PAGE_SIZE - learners.results.length;
-      const supportRows = remaining > 0 && support.count > 0
-        ? (await fetchDirectorySupport({
-            ...filters, limit: remaining, offset: Math.max(0, start - learners.count),
-          }, controller.signal)).results
-        : [];
-      if (version !== requestVersion.current) return;
-      const visible = uniqueDirectoryRows([...learners.results, ...supportRows]);
-      const publishDirectory = (shown: DirectoryRow[], count: number) => {
-        setRows(shown);
-        setFilteredCount(count);
-        setLearnerCount(learners.totalCount);
+        : Promise.resolve({ available: true, modes: {} });
+      const modes = applied.attendanceMode ? await modesRequest : null;
+      if (!current() || supportDenied) return;
+      const modesFailed = Boolean(applied.attendanceMode && !modes?.available);
+      if (modes) setAttendanceModes(modesFailed ? 'failed' : modes.modes);
+      else void modesRequest.then(result => {
+        if (current()) setAttendanceModes(result.available ? result.modes : 'failed');
+      });
+      const learnerRows = modesFailed ? [] : learners.results;
+      const learnerFilteredCount = modesFailed ? 0 : learners.count;
+      setRows(learnerRows);
+      setFilteredCount(learnerFilteredCount);
+      setLearnerFilteredCount(learnerFilteredCount);
+      setLearnerCount(learners.totalCount);
+      setActiveCount(learners.activeCount);
+      setFacets(learners.facets);
+      setLoadedKey(directoryKey);
+      setLoading(false);
+
+      const { support, failure } = await supportRequest;
+      if (!current()) return;
+      if (failure) { if (!supportDenied) supportFailed(failure); return; }
+      if (!support) return;
+      try {
+        const remaining = PAGE_SIZE - learners.results.length;
+        const supportRows = remaining > 0 && support.count > 0
+          ? (await fetchDirectorySupport({
+              ...filters, limit: remaining, offset: Math.max(0, start - learners.count),
+            }, controller.signal)).results
+          : [];
+        if (!current()) return;
+        setRows(uniqueDirectoryRows([...learnerRows, ...supportRows]));
+        setFilteredCount(learnerFilteredCount + support.count);
         setTotalCount(learners.totalCount + support.totalCount);
-        setActiveCount(learners.activeCount);
-        setFacets(learners.facets);
         setSupportingTypes(support.types);
         setSupportingCaseOwners(support.caseOwners);
-        setLoadedKey(directoryKey);
-      };
-      // Without an attendance filter, the directory is usable while just its
-      // attendance cells still show their existing pending indicator. A filter
-      // by attendance must keep the page gated until those modes are known.
-      if (!applied.attendanceMode) {
-        publishDirectory(visible, learners.count + support.count);
-        setLoading(false);
+        setSupportState('ready');
+      } catch (reason) {
+        supportFailed(reason);
       }
-      const modes = await modesRequest;
-      if (version !== requestVersion.current) return;
-      const modesFailed = !modes.available;
-      setAttendanceModes(modesFailed ? 'failed' : modes.modes);
-      if (applied.attendanceMode) publishDirectory(modesFailed ? [] : visible, modesFailed ? 0 : learners.count + support.count);
-    }).catch((e: Error) => {
-      if (version === requestVersion.current && !controller.signal.aborted) {
-        setError(e.message);
-        setLoadedKey(directoryKey);
-      }
-    }).finally(() => {
-      if (version === requestVersion.current) setLoading(false);
+    }).catch((reason: Error) => {
+      if (!current()) return;
+      setRows([]);
+      setError(reason.message);
+      setLoadedKey(directoryKey);
+      setLoading(false);
     });
   };
   const load = () => fetchRows(true);
@@ -338,22 +390,30 @@ export default function UsersListPage() {
 
   useEffect(() => {
     setScopedFacets(null);
+    const key = JSON.stringify({ accountId, programme: draft.programme, cohort: draft.cohort });
+    setScopedFacetsKey('');
     if (!draft.programme) return;
     const controller = new AbortController();
     fetchLearnerDirectoryOptions(draft.programme, draft.cohort, controller.signal)
-      .then(setScopedFacets).catch(() => undefined);
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setScopedFacets(result);
+          setScopedFacetsKey(key);
+        }
+      }).catch(() => undefined);
     return () => controller.abort();
-  }, [draft.programme, draft.cohort]);
+  }, [accountId, draft.programme, draft.cohort]);
 
   // Catalogue lookup is supplementary; the paged directory also supplies
   // saved programme names for learners on other pages.
   useEffect(() => {
     let cancelled = false;
+    setProgrammes(peekProgrammes?.() || []);
     fetchProgrammes()
       .then((rows) => { if (!cancelled) setProgrammes(rows); })
       .catch(() => { if (!cancelled) setProgrammes([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [accountId]);
 
   // Cohorts belong to a programme and groups to a cohort. Clear old options
   // when a parent changes so a previous selection cannot appear in the new scope.
@@ -365,7 +425,7 @@ export default function UsersListPage() {
       .then((rows) => { if (!cancelled) setCohorts(rows); })
       .catch(() => { if (!cancelled) setCohorts([]); });
     return () => { cancelled = true; };
-  }, [draft.programme]);
+  }, [accountId, draft.programme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -375,7 +435,7 @@ export default function UsersListPage() {
       .then((rows) => { if (!cancelled) setCascadeGroups(rows); })
       .catch(() => { if (!cancelled) setCascadeGroups([]); });
     return () => { cancelled = true; };
-  }, [draft.programme, draft.cohort]);
+  }, [accountId, draft.programme, draft.cohort]);
 
   // The menu lives in a portal, so an outside-click test has to exempt it too.
   useEffect(() => {
@@ -407,32 +467,44 @@ export default function UsersListPage() {
 
   // Include saved learner programme names beyond the visible page alongside
   // the curriculum catalogue, including names from older imports.
+  const currentFacets = loadedKey === directoryKey && !error ? facets : EMPTY_FACETS;
+  const currentScopedFacets = !error && scopedFacetsKey === JSON.stringify({
+    accountId, programme: draft.programme, cohort: draft.cohort,
+  }) ? scopedFacets : null;
+  const currentSupportTypes = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingTypes : EMPTY_FACETS.types;
+  const currentSupportOwners = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
+  const currentProgrammes = loadedKey === directoryKey && !error ? programmes : EMPTY_FACETS.programmes;
+  const currentCohorts = loadedKey === directoryKey && !error ? cohorts : EMPTY_FACETS.cohorts;
+  const currentGroups = loadedKey === directoryKey && !error ? cascadeGroups : EMPTY_FACETS.groups;
   const programmeOptions = useMemo(
-    () => Array.from(new Set([...programmes, ...facets.programmes])).sort(),
-    [programmes, facets.programmes],
+    () => Array.from(new Set([...currentProgrammes, ...currentFacets.programmes, ...(draft.programme ? [draft.programme] : [])])).sort(),
+    [currentProgrammes, currentFacets.programmes, draft.programme],
   );
   // The server supplies owners from all learners, including later pages.
   const caseOwnerOptions = useMemo(
-    () => Array.from(new Set([...facets.caseOwners, ...supportingCaseOwners])).sort(),
-    [facets.caseOwners, supportingCaseOwners],
+    () => Array.from(new Set([...currentFacets.caseOwners, ...currentSupportOwners,
+      ...(draft.caseOwner && draft.caseOwner !== 'any' ? [draft.caseOwner] : [])])).sort(),
+    [currentFacets.caseOwners, currentSupportOwners, draft.caseOwner],
   );
   const cohortOptions = useMemo(
     () => Array.from(new Set([
-      ...cohorts,
-      ...(scopedFacets?.cohorts ?? []),
+      ...currentCohorts,
+      ...(currentScopedFacets?.cohorts ?? []),
+      ...(draft.cohort ? [draft.cohort] : []),
     ])).sort(),
-    [cohorts, scopedFacets],
+    [currentCohorts, currentScopedFacets, draft.cohort],
   );
   // Offer catalogue groups and saved learner groups in the chosen scope;
   // employer company names do not belong in this learner filter.
   const groupOptions = useMemo(() => {
     if (!draft.programme) return [];
-    return Array.from(new Set([...cascadeGroups, ...(scopedFacets?.groups ?? [])])).sort();
-  }, [cascadeGroups, scopedFacets, draft.programme]);
+    return Array.from(new Set([...currentGroups, ...(currentScopedFacets?.groups ?? []), ...(draft.groups ?? [])])).sort();
+  }, [currentGroups, currentScopedFacets, draft.programme, draft.groups]);
   // Staff types remain available even when their rows are beyond this page.
   const typeOptions = useMemo(
-    () => Array.from(new Set([...TYPE_OPTIONS, ...facets.types, ...supportingTypes])).sort(),
-    [facets.types, supportingTypes],
+    () => Array.from(new Set([...TYPE_OPTIONS, ...currentFacets.types, ...currentSupportTypes,
+      ...(draft.type && draft.type !== 'all' ? [draft.type] : [])])).sort(),
+    [currentFacets.types, currentSupportTypes, draft.type],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
@@ -591,9 +663,9 @@ export default function UsersListPage() {
 
         </div>
         <div aria-label="User totals" className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <UserMetricCard icon="ri-group-line" label="Total users" value={totalCount} detail="Across all roles" active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
-          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" value={learners} detail={`${totalCount ? Math.round((learners / totalCount) * 100) : 0}% of total`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
-          <ActiveProgrammeCard active={active} total={totalCount} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
+          <UserMetricCard icon="ri-group-line" label="Total users" value={pageLoading || error || totalCount === null ? '—' : totalCount} detail={totalCount === null ? supportState === 'pending' ? 'Loading staff and employer totals' : 'Staff and employer totals unavailable' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
+          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" value={pageLoading || error ? '—' : learners} detail={totalCount === null || pageLoading || error ? 'Share unavailable' : `${totalCount ? Math.round((learners / totalCount) * 100) : 0}% of total`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
+          <ActiveProgrammeCard active={pageLoading || error ? null : active} total={pageLoading || error ? null : totalCount} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
         </div>
 
         {/* Filter card */}
@@ -654,13 +726,24 @@ export default function UsersListPage() {
           </div>
         </div>
 
+        {!pageLoading && !error && supportState !== 'ready' && (
+          <div role={supportState === 'unavailable' ? 'alert' : 'status'} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+            {supportState === 'pending'
+              ? 'Loading staff and employer results. Learner results are available below.'
+              : 'Staff and employer results are unavailable. Learners remain available; user totals and results are incomplete.'}
+            {supportState === 'unavailable' && (
+              <button type="button" className="ml-3 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
+            )}
+          </div>
+        )}
+
         {/* Results table */}
         <div className="admin-cool-table overflow-hidden rounded-2xl border border-foreground-100 bg-background-50 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-5">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><AppIcon className="ri-group-line" /></span>
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : filteredCount})</h2>
+                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : supportState === 'ready' ? filteredCount : '—'})</h2>
               </div>
             </div>
             <div role="search" aria-label="User directory" className="relative order-last w-full sm:order-none sm:ml-auto sm:w-80">
@@ -892,13 +975,20 @@ export default function UsersListPage() {
                   </tr>
                   );
                 })}
-                {!pageLoading && !error && pageRows.length === 0 && <tr><td colSpan={11} className="py-10 text-center text-[13px] text-foreground-400">{totalCount === 0 ? 'No users yet. Use “Create” to add the first learner.' : applied.attendanceMode && attendanceModes === 'failed' ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : applied.attendanceMode && attendanceModes === null ? 'Loading attendance modes…' : 'No users match your filters.'}</td></tr>}
+                {!pageLoading && !error && pageRows.length === 0 && <tr><td colSpan={11} className="py-10 text-center text-[13px] text-foreground-400">{applied.attendanceMode && attendanceModes === 'failed' ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : supportState !== 'ready' ? 'No matching learners on this page. Staff and employer results are still loading or unavailable.' : totalCount === 0 ? 'No users yet. Use “Create” to add the first learner.' : 'No users match your filters.'}</td></tr>}
               </tbody>
             </table>
           </div>
           <div className="flex flex-col items-center justify-between gap-3 border-t border-foreground-100 px-5 py-2.5 sm:flex-row">
-            <p className="text-[11px] text-foreground-500">Showing {showingStart} to {showingEnd} of {filteredCount} users</p>
-            <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />
+            <p className="text-[11px] text-foreground-500">{supportState === 'ready' && !pageLoading && !error
+              ? `Showing ${showingStart} to ${showingEnd} of ${filteredCount} users`
+              : !pageLoading && !error
+                ? `Showing ${pageRows.length} matching learner${pageRows.length === 1 ? '' : 's'} on this page; staff and employer results ${supportState === 'pending' ? 'loading' : 'unavailable'}`
+                : 'Loading user results…'}</p>
+            {!pageLoading && !error && page <= totalPages && <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />}
+            {!pageLoading && !error && supportState === 'unavailable' && page > totalPages && (
+              <button type="button" className={btnSecondary} onClick={() => setQueryValues({ page: 1 }, { replace: false })}>Back to learner pages</button>
+            )}
             <label className="hidden items-center gap-2 text-[11px] text-foreground-500 sm:flex">
               Rows per page
               <select className="rounded-lg border border-foreground-200 bg-background-50 px-2 py-1 text-[11px] text-foreground-700" value={PAGE_SIZE} aria-label="Rows per page" onChange={() => undefined}>

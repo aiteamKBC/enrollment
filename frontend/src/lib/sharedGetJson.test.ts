@@ -32,3 +32,10 @@ it('does not share a prior account request after session state is cleared', asyn
   await expect(prior).resolves.toEqual({ account: 1 });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it.each([401, 403, 502])('retains HTTP status %s on a failed shared read', async status => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail: 'Unavailable' }), { status })));
+  await expect(fetchSharedJsonGet('/synthetic/reference/')).rejects.toMatchObject({
+    message: 'Unavailable', status,
+  });
+});
