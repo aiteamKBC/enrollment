@@ -17,7 +17,7 @@ from enrolment_api.document_templates.registry import digest
 from . import phase8_api, template_management
 from .domain import ContractConflict, completion_valid, issuance_missing
 from .pdf import render_issued, render_reference_preview, render_signed, validate_signature
-from .template import approved_terms
+from .template import approved_terms, require_provider_terms
 
 
 def fictional_content(*, legacy=False):
@@ -123,6 +123,25 @@ class Phase8Tests(SimpleTestCase):
             self.assertTrue(all('FICTIONAL TEST DOCUMENT' in page.get_text() for page in document))
             self.assertEqual([page.get_text() for page in document][1:-1], original_pages)
         self.assertTrue(original.startswith(b'%PDF-'))
+
+    def test_assigned_provider_is_used_in_the_pdf_and_kbc_terms_are_rejected_for_it(self):
+        import fitz
+        content = fictional_content(legacy=True)
+        provider = {'id': 13, 'name': 'Example Training', 'ukprn': '12345678', 'address': '1 Example Street'}
+        require_provider_terms(SimpleNamespace(content=content), provider)
+        snapshot = {'templateContent': content, 'termsVersion': content['termsVersion'],
+                    'learningProvider': provider, 'contractAnswers': {}}
+        raw = render_issued(snapshot, issue_id='fictional-provider-test',
+                            issued_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        with fitz.open(stream=raw, filetype='pdf') as document:
+            text = '\n'.join(page.get_text() for page in document)
+            self.assertIn('Example Training', text)
+            self.assertIn('12345678', text)
+            self.assertIn('1 Example Street', text)
+            self.assertNotIn('Kent Business College', text)
+        content['termsParts'][0]['body'] += '\nKent Business College Ltd is the Training Provider.'
+        with self.assertRaisesRegex(ContractConflict, 'assigned Learning Provider'):
+            require_provider_terms(SimpleNamespace(content=content), provider)
 
     def test_original_legal_reference_is_preview_only(self):
         root = Path(__file__).resolve().parents[3]

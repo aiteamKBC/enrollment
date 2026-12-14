@@ -27,6 +27,7 @@ export interface OrganisationRow {
   status: string;
   name: string;
   type: string;
+  isDefault?: boolean;
   category: string;
   categories: string[];
   ukprn: string;
@@ -78,7 +79,10 @@ export interface EmployerOptions {
   levyStatus: string[];
 }
 
-export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & { logoUpload?: string | null };
+export type OrganisationInput = Partial<Omit<OrganisationRow, 'id' | 'logoImageUrl'>> & {
+  logoUpload?: string | null;
+  confirmDefaultChange?: boolean;
+};
 export type EmployerInput = Partial<
   Omit<EmployerRow, 'id' | 'name' | 'employerGroupNames' | 'invitation'>
 >;
@@ -123,8 +127,53 @@ export interface OrganisationPage {
   backgroundExportEnabled?: boolean;
 }
 
+export interface LearningProviderOption {
+  id: string;
+  name: string;
+  ukprn: string;
+  isDefault: boolean;
+}
+
+export interface LearningProviderPage {
+  count: number;
+  page: number;
+  pageSize: number;
+  results: LearningProviderOption[];
+}
+
+const defaultLearningProvider = createCachedResource<{ provider: LearningProviderOption | null }>(
+  'default-learning-provider', url => request<{ provider: LearningProviderOption | null }>(url), 15_000);
+const learningProviderPages = createCachedResource<LearningProviderPage>(
+  'learning-provider-options', url => request<LearningProviderPage>(url), 15_000, 50);
+const defaultLearningProviderUrl = `${ORGS}/?providerView=default`;
+
+export function fetchDefaultLearningProvider(): Promise<LearningProviderOption | null> {
+  return defaultLearningProvider.read(defaultLearningProviderUrl).then(data => data.provider);
+}
+export function peekDefaultLearningProvider(): LearningProviderOption | null | undefined {
+  return defaultLearningProvider.peek(defaultLearningProviderUrl)?.provider;
+}
+function learningProviderUrl(search: string, page: number): string {
+  const qs = new URLSearchParams({ providerView: 'eligible', page: String(page) });
+  if (search) qs.set('search', search);
+  return `${ORGS}/?${qs}`;
+}
+export function listLearningProviders(search = '', page = 1): Promise<LearningProviderPage> {
+  return learningProviderPages.read(learningProviderUrl(search, page));
+}
+export function peekLearningProviders(search = '', page = 1): LearningProviderPage | undefined {
+  return learningProviderPages.peek(learningProviderUrl(search, page));
+}
+
+function invalidateLearningProviderOptions(): void {
+  invalidateCachedResource('default-learning-provider');
+  invalidateCachedResource('learning-provider-options');
+}
+
 const organisationPages = createCachedResource<OrganisationPage>(
   'organisation-directory', url => request<OrganisationPage>(url), 15_000, 50);
+const organisationById = createCachedResource<OrganisationRow>(
+  'organisation-by-id', url => request<OrganisationRow>(url), 15_000, 100);
 const employerPages = createCachedResource<{ count: number; results: EmployerRow[] }>(
   'employer-directory', url => request<{ count: number; results: EmployerRow[] }>(url), 15_000, 50);
 const employerOptions = createCachedResource<EmployerOptions>(
@@ -182,7 +231,7 @@ export function peekOrganisations(opts: OrganisationFilters & { page?: number; p
 
 /** Resolve a selected organisation without loading the entire directory. */
 export function fetchOrganisation(id: string): Promise<OrganisationRow> {
-  return request<OrganisationRow>(organisationPath(id));
+  return organisationById.read(organisationPath(id));
 }
 
 export async function exportOrganisations(filters: OrganisationFilters): Promise<Blob> {
@@ -267,6 +316,7 @@ export async function exportOrganisationsInBackground(
 export async function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
   const row = await request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
   invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
   if (row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
 }
@@ -274,8 +324,9 @@ export async function createOrganisation(input: OrganisationInput): Promise<Orga
 export async function updateOrganisation(id: string, patch: OrganisationInput): Promise<OrganisationRow> {
   const url = organisationPath(id);
   const row = await request<OrganisationRow>(url, { method: 'PATCH', body: JSON.stringify(patch) });
-  clearCachedResourcesContaining(url);
+  clearCachedResourcesContaining(patch.isDefault ? ORGS : url);
   invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
   invalidateCachedResource('organisation-profile-learners');
   if ('type' in patch || row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
@@ -332,6 +383,7 @@ export async function deleteOrganisation(id: string): Promise<void> {
   });
   clearCachedResourcesContaining(url);
   invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
   invalidateCachedResource('organisation-profile-learners');
   refreshOrganisationBranding();
 }

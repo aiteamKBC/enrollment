@@ -77,6 +77,7 @@ def issue_contract(contract_id, *, expected_revision, invitation_id, actor_accou
             missing.append('provider_signature_rule_mismatch')
         if missing:
             raise ContractConflict('Contract is not ready: ' + ', '.join(missing))
+        services.ensure_current_provider(contract)
         snapshot = build_issue_snapshot(contract, version)
         issue_id = uuid.uuid4()
         issued_at = timezone.now()
@@ -157,7 +158,8 @@ def persist_employer_signed_pdf(contract_id):
         if existing:
             return employer_signed_artifact(contract)[1]
         raw = render_signed(original, issue_id=issue.pk, unsigned_hash=unsigned_hash,
-                            signatures=[signature], fully_executed=False)
+                            signatures=[signature], fully_executed=False,
+                            provider=issue.template_snapshot.get('learningProvider'))
         signed_hash = hashlib.sha256(raw).hexdigest()
         RenderHistory.objects.using(DB).create(issue=issue, payload={
             'kind': 'employer_signed_pdf', 'pdf': base64.b64encode(raw).decode('ascii'),
@@ -231,7 +233,8 @@ def finalize_signed_pdf(contract_id):
             raise ContractConflict('Required signatures are missing.')
         if any(row.pdf_sha256 != digest for row in signatures):
             raise ContractConflict('A signature belongs to a different issued PDF.')
-        final = render_signed(original, issue_id=issue.pk, unsigned_hash=digest, signatures=signatures)
+        final = render_signed(original, issue_id=issue.pk, unsigned_hash=digest, signatures=signatures,
+                              provider=issue.template_snapshot.get('learningProvider'))
         final_hash = hashlib.sha256(final).hexdigest()
         RenderHistory.objects.using(DB).create(issue=issue, payload={
             'kind': 'completed_signed_pdf', 'pdf': base64.b64encode(final).decode('ascii'),

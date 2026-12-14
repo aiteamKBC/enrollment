@@ -7,6 +7,7 @@ from django.db import connections, transaction
 from django.utils import timezone
 
 from learner_api.models import EnrolmentUser, Organisation
+from learner_api.learning_providers import provider_snapshot
 from learner_api.mappers import ValidationError as ContactValidationError
 from learner_api.organisation_contacts import (MANAGER, REPRESENTATIVE, match_or_create_contact,
                                                 representative_contacts)
@@ -15,7 +16,7 @@ from login.models import LoginAccount
 from .catalogue import BY_PATH
 from .form_layout import custom_fields, validate_layout, DISPLAY_KINDS
 from .domain import ContractConflict, completion_valid, is_sensitive, issuance_missing, merge_answers, transition, validated_answers
-from .template import approved_terms, issued_binding_matches
+from .template import approved_terms, is_kbc_provider, issued_binding_matches, require_provider_terms
 from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
                      ContractScope, ContractSignature, EmployerMembership, ManagerAssignment)
 
@@ -88,6 +89,7 @@ def create_draft(*, learner_id, organisation_id, programme_source, programme_ref
                                   'awaiting_employer_signature','awaiting_provider_signature']).first()
         if existing:
             return existing.contract, existing
+        source = {**source, 'learningProvider': provider_snapshot(learner, include_logo=True)}
         contract = Contract.objects.using(DB).create(organisation_id=organisation_id, template_version_id=template_version_id,
             provider_signature_required=provider_signature_required, draft_answers=answers, draft_source=source)
         scope = ContractScope.objects.using(DB).create(contract=contract, learner_id=learner_id,
@@ -128,6 +130,8 @@ def refresh_unissued_draft(contract_id, prepared):
         source = deepcopy(contract.draft_source or {})
         old_fields = source.setdefault('fields', {})
         new_fields = prepared['source'].get('fields') or {}
+        provider = prepared['source'].get('learningProvider') or {}
+        provider_changed = (source.get('learningProvider') or {}) != provider
         changed_groups = set()
         for path in set(old_fields) | set(new_fields):
             group, key = path.split('.', 1)
@@ -149,8 +153,14 @@ def refresh_unissued_draft(contract_id, prepared):
                 old_fields[path] = deepcopy(incoming)
             else:
                 old_fields.pop(path, None)
-        if not changed_groups:
+        if not changed_groups and not provider_changed:
             return contract
+        if provider_changed:
+            source['learningProvider'] = deepcopy(provider)
+            declarations = answers.setdefault('declarations', {})
+            for key in list(declarations):
+                if key in {'terms_version', 'terms_accepted'} or key.startswith('terms_part_'):
+                    declarations.pop(key)
         for group in changed_groups:
             section = _section_for_group(group)
             if section:
@@ -167,8 +177,27 @@ def refresh_unissued_draft(contract_id, prepared):
         contract.revision += 1
         contract.save(using=DB, update_fields=['status', 'draft_answers', 'draft_source', 'revision', 'updated_at'])
         ContractEvent.objects.using(DB).create(contract=contract, event_type='draft_refreshed',
-                                                details={'source_groups': sorted(changed_groups)})
+                                                details={'source_groups': sorted(changed_groups),
+                                                         'learning_provider_changed': provider_changed})
         return contract
+
+
+def ensure_current_provider(contract):
+    """Keep an outstanding contract on the party the employer was shown."""
+    scope = ContractScope.objects.using(DB).get(contract=contract, status='active')
+    learner = EnrolmentUser.all_learners.using(DB).select_for_update().get(pk=scope.learner_id)
+    provider = (contract.draft_source or {}).get('learningProvider') or {}
+    if provider.get('id') == learner.learning_provider_id:
+        return
+    if not provider:
+        assigned = provider_snapshot(learner, include_logo=True)
+        if is_kbc_provider(assigned):
+            # Existing KBC drafts keep the same legal party and gain the
+            # organisation details for any document they issue after rollout.
+            contract.draft_source = {**(contract.draft_source or {}), 'learningProvider': assigned}
+            contract.save(using=DB, update_fields=['draft_source'])
+            return
+    raise ContractConflict('The assigned Learning Provider changed. Refresh the draft before continuing.')
 
 
 def close_contract(contract_id, *, target, replacement_id=None, actor_account_id):
@@ -344,6 +373,8 @@ def record_terms_acceptance(contract_id, *, invitation_id, expected_revision):
         version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
                                                          document_key='contract-of-services')
         approved = approved_terms(version)
+        ensure_current_provider(contract)
+        require_provider_terms(version, (contract.draft_source or {}).get('learningProvider'))
         layout = validate_layout(version.content.get('formLayout'))
         required_parts = [number for number in range(1, 6) if any(
             item['path'] == f'declarations.terms_part_{number}_accepted' and item['visible']
@@ -386,6 +417,8 @@ def mark_ready_to_issue(contract_id, *, expected_revision, invitation_id):
         missing += issuance_missing(contract.draft_answers, False, verified_email=verified,
                                     form_layout=validate_layout(version.content.get('formLayout')))
         approved = approved_terms(version)
+        ensure_current_provider(contract)
+        require_provider_terms(version, (contract.draft_source or {}).get('learningProvider'))
         if version.content.get('signatureRequirements', {}).get('provider') is not contract.provider_signature_required:
             missing.append('provider_signature_rule_mismatch')
         if contract.draft_answers.get('declarations', {}).get('terms_version') != approved['terms_version']:
@@ -1063,6 +1096,9 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
             transaction.on_commit(lambda: retry_manager_activation(contract.pk), using=DB)
         from .phase8 import persist_employer_signed_pdf
         persist_employer_signed_pdf(contract.pk)
+        Organisation.objects.using(DB).filter(
+            pk=contract.organisation_id, status='Opportunity', merged_into_organisation_id__isnull=True,
+        ).update(status='Confirmed', updated_at=timezone.now())
         return signed
 
 

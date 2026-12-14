@@ -52,6 +52,7 @@ export interface SelectMenuProps {
   onLoadMore?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
+  loadMoreLabel?: string;
   value: string;
   onChange: (value: string) => void;
   options: SelectOption[];
@@ -92,6 +93,7 @@ export function SelectMenu({
   onLoadMore,
   hasMore = false,
   loadingMore = false,
+  loadMoreLabel = 'Load more organisations',
   value,
   onChange,
   options,
@@ -447,7 +449,7 @@ export function SelectMenu({
           {hasMore && onLoadMore && (
             <button type="button" disabled={loadingMore} onClick={onLoadMore}
               className="border-t border-background-200 px-3 py-2 text-left text-sm font-semibold text-primary-700 disabled:opacity-50">
-              {loadingMore ? 'Loading…' : 'Load more organisations'}
+              {loadingMore ? 'Loading…' : loadMoreLabel}
             </button>
           )}
         </div>,

@@ -25,6 +25,19 @@ PROVIDER = (
     ('Company number', '10367575'),
     ('Registered office', '4 Macgrory Drive, Maidstone, Kent, England, ME14 5GF'),
 )
+
+
+def provider_fields(provider):
+    from .template import is_kbc_provider
+    rows = list(PROVIDER) if is_kbc_provider(provider) else [('Legal entity', provider['name'])]
+    if provider:
+        if provider.get('ukprn'):
+            rows.append(('UKPRN', provider['ukprn']))
+        if provider.get('address') and provider['address'] != PROVIDER[2][1]:
+            rows.append(('Provider address', provider['address']))
+    return rows
+
+
 def validate_signature(data_url):
     """Reject forged MIME labels, oversized images and empty marks before persistence."""
     from PIL import Image, ImageChops
@@ -221,7 +234,7 @@ def _field(story, label, value, styles):
     story.append(row)
 
 
-def _frame(canvas, doc, *, reference, preview, fictional=False, preview_label=None):
+def _frame(canvas, doc, *, reference, preview, fictional=False, preview_label=None, provider=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
@@ -231,13 +244,25 @@ def _frame(canvas, doc, *, reference, preview, fictional=False, preview_label=No
     canvas.saveState()
     canvas.setFillColor(colors.HexColor(BRAND))
     canvas.rect(0, height-3*mm, width, 3*mm, fill=1, stroke=0)
-    try:
-        canvas.drawImage(ImageReader(str(LOGO)), 18*mm, height-25*mm, width=38*mm,
-                         height=16*mm, preserveAspectRatio=True, mask='auto')
-    except (OSError, ValueError):
+    provider_name = provider_fields(provider)[0][1]
+    logo = (provider or {}).get('logo')
+    image = BytesIO(base64.b64decode(logo.split(',', 1)[1])) if logo else None
+    if not image and provider_name == PROVIDER[0][1]:
+        image = str(LOGO)
+    if image:
+        try:
+            canvas.drawImage(ImageReader(image), 18*mm, height-25*mm, width=38*mm,
+                             height=16*mm, preserveAspectRatio=True, mask='auto')
+        except (OSError, ValueError):
+            image = None
+    if not image:
         canvas.setFillColor(colors.HexColor(BRAND_DARK))
-        canvas.setFont('Helvetica-Bold', 8)
-        canvas.drawString(18*mm, height-17*mm, 'KENT BUSINESS COLLEGE')
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.platypus import Paragraph
+        name = Paragraph(escape(provider_name), ParagraphStyle('Provider header', fontName='Helvetica-Bold',
+                         fontSize=8, leading=9, textColor=colors.HexColor(BRAND_DARK)))
+        _, name_height = name.wrap(104*mm, 20*mm)
+        name.drawOn(canvas, 18*mm, height-13*mm-name_height)
     canvas.setFillColor(colors.HexColor(INK))
     canvas.setFont('Helvetica-Bold', 8)
     canvas.drawRightString(width-18*mm, height-16*mm, 'CONTRACT OF SERVICES')
@@ -246,7 +271,7 @@ def _frame(canvas, doc, *, reference, preview, fictional=False, preview_label=No
     canvas.line(18*mm, 14*mm, width-18*mm, 14*mm)
     canvas.setFillColor(colors.HexColor(MUTED))
     canvas.setFont('Helvetica', 6.8)
-    canvas.drawString(18*mm, 9*mm, f'Kent Business College Ltd  |  {reference}')
+    canvas.drawString(18*mm, 9*mm, f'{provider_name}  |  {reference}')
     canvas.drawRightString(width-18*mm, 9*mm, f'Page {doc.page}')
     if fictional:
         canvas.setFillColor(colors.HexColor('#9C2745'))
@@ -345,6 +370,9 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
     from .form_layout import validate_layout
 
     content = snapshot['templateContent']
+    provider = snapshot.get('learningProvider')
+    parties = provider_fields(provider)
+    provider_name = parties[0][1]
     layout = validate_layout(content['formLayout'])
     labels = {item['path']: item['label'] for section in layout for item in section['fields']}
     details = {item['path']: item for section in layout for item in section['fields']}
@@ -361,7 +389,7 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
     styles = _styles(font)
     document = SimpleDocTemplate(stream, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm,
                                  topMargin=43*mm if preview else 37*mm, bottomMargin=20*mm,
-                                 title='Contract of Services', author='Kent Business College Ltd', invariant=True)
+                                 title='Contract of Services', author=provider_name, invariant=True)
     story = [Paragraph('Contract of Services', styles['title'])]
     if preview:
         story.append(Paragraph('Unapproved draft preview. This document cannot be issued or signed.', styles['body']))
@@ -375,7 +403,7 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
 
     heading(1, layout[0])
     story.append(Paragraph('Training Provider', styles['heading']))
-    for label, value in PROVIDER:
+    for label, value in parties:
         _field(story, label, value, styles)
     story.append(Paragraph('Employer / Organisation', styles['heading']))
     _field(story, labels['organisation.name'], org.get('name'), styles)
@@ -498,7 +526,7 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
                              manager.get('name') or ' '.join(str(manager.get(key) or '').strip()
                              for key in ('first_name', 'surname')).strip(),
         'contract.reference': ref, 'contract.date': _date(issued_at) if issued_at else 'Not issued',
-        'provider.name': PROVIDER[0][1],
+        'provider.name': provider_name,
     }
     for section in content.get('builderSections') or []:
         if not section.get('body') and not any(clause.get('body') for clause in section.get('clauses', [])):
@@ -553,15 +581,15 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
     story.append(PageBreak())
     _section(story, 7, 'Review & Sign', styles)
     story.append(Paragraph('The Employer Representative must review this exact issued PDF before signing. '
-                           'The KBC countersignature is a separate subsequent action.', styles['body']))
+                           'The provider countersignature is a separate subsequent action.', styles['body']))
     execution = Table([[
         [Paragraph('Employer Representative', styles['heading']),
          Paragraph(escape(str(rep.get('name') or 'Designated representative')), styles['body']),
          Paragraph(escape(str(rep.get('position') or 'Signing capacity to be confirmed')), styles['small']),
          Spacer(1, 18*mm), Paragraph('Signature and date are recorded after review of the issued PDF.', styles['small'])],
-        [Paragraph('Kent Business College', styles['heading']),
-         Paragraph('Separate KBC countersignature', styles['body']),
-         Spacer(1, 25*mm), Paragraph('Awaiting authorised KBC signature.', styles['small'])],
+        [Paragraph(escape(provider_name), styles['heading']),
+         Paragraph('Separate provider countersignature', styles['body']),
+         Spacer(1, 25*mm), Paragraph('Awaiting authorised provider signature.', styles['small'])],
     ]], colWidths=[85*mm, 85*mm], hAlign='LEFT')
     execution.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -582,9 +610,10 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
         story.append(Paragraph('Legal review outstanding: ' + escape('; '.join(content['missingClauses'])), styles['small']))
     preview_label = ('LEGAL REVIEW OUTSTANDING - UNAPPROVED - NOT FOR SIGNING'
                      if preview and content.get('missingClauses') else 'DRAFT PREVIEW - NOT ISSUED OR SIGNABLE')
-    document.build(story,
-        onFirstPage=lambda c,d: _frame(c,d,reference=ref,preview=preview,fictional=fictional,preview_label=preview_label),
-        onLaterPages=lambda c,d: _frame(c,d,reference=ref,preview=preview,fictional=fictional,preview_label=preview_label))
+    def frame(canvas, doc):
+        _frame(canvas, doc, reference=ref, preview=preview, fictional=fictional,
+               preview_label=preview_label, provider=provider)
+    document.build(story, onFirstPage=frame, onLaterPages=frame)
     return stream.getvalue()
 
 
@@ -596,6 +625,9 @@ def _render(snapshot, *, issue_id, issued_at, preview):
     content = snapshot['templateContent']
     if content.get('schemaVersion') == 2:
         return _render_redesign(snapshot, issue_id=issue_id, issued_at=issued_at, preview=preview)
+    provider = snapshot.get('learningProvider')
+    parties = provider_fields(provider)
+    provider_name = parties[0][1]
     font = _font()
     styles = _styles(font)
     answers = snapshot.get('contractAnswers') or {}
@@ -614,7 +646,7 @@ def _render(snapshot, *, issue_id, issued_at, preview):
     document = SimpleDocTemplate(stream, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm,
                                  topMargin=(46 if preview else 42 if fictional else 38)*mm,
                                  bottomMargin=20*mm, title='Contract of Services',
-                                 author='Kent Business College Ltd', invariant=True)
+                                 author=provider_name, invariant=True)
     story = [Paragraph('Contract of Services', styles['title']),
              Paragraph('Preliminary apprenticeship employer agreement', styles['small'])]
     if preview:
@@ -627,7 +659,7 @@ def _render(snapshot, *, issue_id, issued_at, preview):
     _field(story, 'Document status', 'Unapproved preview' if preview else 'Issued unsigned document', styles)
     _field(story, 'Issued date', _date(issued_at) if issued_at else 'Not issued', styles)
     _field(story, 'Terms version', snapshot.get('termsVersion'), styles)
-    for label, value in PROVIDER:
+    for label, value in parties:
         _field(story, f'Provider {label.lower()}', value, styles)
 
     from .form_layout import validate_layout
@@ -717,7 +749,7 @@ def _render(snapshot, *, issue_id, issued_at, preview):
             'programme.planned_end_date': schedule.get('endDate') or schedule.get('end'),
             'line_manager.name': manager.get('name') or rep.get('name') if manager.get('same_as_representative') else manager.get('name'),
             'contract.reference': ref, 'contract.date': _date(issued_at) if issued_at else 'Not issued',
-            'provider.name': PROVIDER[0][1],
+            'provider.name': provider_name,
         }
         for section in builder_sections:
             if not section.get('body') and not any(clause.get('body') for clause in section.get('clauses', [])):
@@ -755,7 +787,7 @@ def _render(snapshot, *, issue_id, issued_at, preview):
                            'The final signed artifact contains the signature images and evidence.', styles['body']))
     _field(story, 'Employer signatory', rep.get('name'), styles)
     _field(story, 'Capacity', rep.get('position') or 'Employer Representative', styles)
-    _field(story, 'Provider signatory', 'Kent Business College Ltd authorised representative', styles)
+    _field(story, 'Provider signatory', f'{provider_name} authorised representative', styles)
     _section(story, section_number + 3, 'Issued Document — Verification Reference', styles)
     _field(story, 'Issue identifier', str(issue_id) if issue_id else 'No issue: preview only', styles)
     _field(story, 'Template version', snapshot.get('termsVersion'), styles)
@@ -770,8 +802,10 @@ def _render(snapshot, *, issue_id, issued_at, preview):
     preview_label = ('INCOMPLETE ORIGINAL TEXT - UNAPPROVED - NOT FOR SIGNING'
                      if content.get('missingClauses') and content.get('legalStatus') != 'approved'
                      else 'DRAFT PREVIEW - NOT ISSUED OR SIGNABLE')
-    document.build(story, onFirstPage=lambda c, d: _frame(c, d, reference=ref, preview=preview, fictional=fictional, preview_label=preview_label),
-                   onLaterPages=lambda c, d: _frame(c, d, reference=ref, preview=preview, fictional=fictional, preview_label=preview_label))
+    def frame(canvas, doc):
+        _frame(canvas, doc, reference=ref, preview=preview, fictional=fictional,
+               preview_label=preview_label, provider=provider)
+    document.build(story, onFirstPage=frame, onLaterPages=frame)
     return stream.getvalue()
 
 
@@ -864,13 +898,14 @@ def render_draft_preview(contract, version):
     approved = approved_terms(version)
     snapshot = {'contractId': str(contract.pk), 'contractRevision': contract.revision,
                 'termsVersion': approved['terms_version'], 'templateContent': version.content,
+                'learningProvider': (contract.draft_source or {}).get('learningProvider'),
                 'contractAnswers': contract.draft_answers,
                 'programmeSnapshot': contract.draft_answers.get('programme', {})}
     return _render(snapshot, issue_id=None, issued_at=None, preview=True)
 
 
 def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_executed=True,
-                  fictional_preview=False):
+                  fictional_preview=False, provider=None):
     """Wrap exact issued pages with a signed cover and certificate; retain source bytes."""
     import fitz
     from reportlab.lib import colors
@@ -887,15 +922,16 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     fictional = fictional_preview or bool(signatures and str(signatures[0].consent_version).startswith(
         ('PHASE8-FICTIONAL-TEST-', 'FICTIONAL-UNIT-TEST')))
     reference = f'COS-{str(issue_id).replace("-", "")[:12].upper()}'
+    provider_name = provider_fields(provider)[0][1]
     cover_stream = BytesIO()
     document_title = ('Fully signed Contract of Services' if fully_executed
                       else 'Employer-signed Contract of Services - provider signature pending')
     cover_page = pdf_canvas.Canvas(cover_stream, pagesize=A4, pageCompression=1,
-                                   invariant=1, author='Kent Business College Ltd',
+                                   invariant=1, author=provider_name,
                                    title=document_title)
     class Cover:
         page = 1
-    _frame(cover_page, Cover(), reference=reference, preview=False, fictional=fictional)
+    _frame(cover_page, Cover(), reference=reference, preview=False, fictional=fictional, provider=provider)
     cover_page.setFillColor(colors.HexColor(BRAND_DARK))
     cover_page.setFont('Helvetica-Bold', 22)
     cover_page.drawString(18*mm, 230*mm,
@@ -932,11 +968,11 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     cover_page.save()
     output = BytesIO()
     page = pdf_canvas.Canvas(output, pagesize=A4, pageCompression=1,
-                             invariant=1, author='Kent Business College Ltd',
+                             invariant=1, author=provider_name,
                              title='Contract of Services signature evidence')
     class Doc:
         page = len(original) + 2
-    _frame(page, Doc(), reference=reference, preview=False, fictional=fictional)
+    _frame(page, Doc(), reference=reference, preview=False, fictional=fictional, provider=provider)
     page.setFillColor(colors.HexColor(BRAND_DARK))
     page.setFont('Helvetica-Bold', 15)
     page.drawString(18*mm, 246*mm,
@@ -981,7 +1017,7 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
         page.drawString(18*mm, (73-index*7)*mm, line)
     for index, signature in enumerate(signatures):
         party = ('Employer Representative' if signature.signer_party == 'employer_representative'
-                 else 'KBC countersignatory')
+                 else 'Provider countersignatory')
         page.setFont('Helvetica-Bold', 8)
         page.drawString(18*mm, (43-index*14)*mm, f'{party} - signed {_date(signature.signed_at)}')
         page.setFont('Helvetica', 8)
@@ -997,7 +1033,7 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     final.insert_pdf(original)
     final.insert_pdf(supplement)
     final.set_metadata({'title': document_title,
-                        'author': 'Kent Business College Ltd'})
+                        'author': provider_name})
     result = final.tobytes(garbage=4, deflate=True)
     final.close()
     cover.close()

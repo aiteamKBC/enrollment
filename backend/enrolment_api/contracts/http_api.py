@@ -27,8 +27,8 @@ from .domain import ContractConflict, issuance_missing
 from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
                      ContractScope, ContractSignature, ContractRequirement,
                      EmployerMembership, ManagerAssignment)
-from .template import approved_terms
-from .pdf import PROVIDER
+from .template import approved_terms, require_provider_terms
+from .pdf import provider_fields
 
 DB = 'enrolment'
 logger = logging.getLogger(__name__)
@@ -203,16 +203,23 @@ def _correction(row, contract):
 
 
 def _legal(contract):
+    provider = (contract.draft_source or {}).get('learningProvider')
+    provider_details = [{'label': label, 'value': value} for label, value in provider_fields(provider)]
     if not contract.template_version_id:
-        return {'status': 'incomplete', 'version': None, 'sections': []}
+        return {'status': 'incomplete', 'version': None, 'sections': [], 'provider': provider_details}
     version = TemplateVersion.objects.using(DB).filter(pk=contract.template_version_id,
         document_key=templates.KEY).first()
     try:
         approved = approved_terms(version)
     except ContractConflict:
-        return {'status': 'incomplete', 'version': None, 'sections': []}
+        return {'status': 'incomplete', 'version': None, 'sections': [], 'provider': provider_details}
+    try:
+        require_provider_terms(version, provider)
+    except ContractConflict as exc:
+        return {'status': 'incomplete', 'version': None, 'sections': [], 'provider': provider_details,
+                'missingClauses': [str(exc)]}
     return {'status': 'approved', 'version': approved['terms_version'],
-            'provider': [{'label': label, 'value': value} for label, value in PROVIDER],
+            'provider': provider_details,
             'sections': [{'number': part['number'], 'heading': part['heading'], 'body': part['body']}
                          for part in version.content['termsParts']],
             'declarations': version.content.get('contractDeclarations', []),

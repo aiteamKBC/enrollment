@@ -5,7 +5,8 @@ import type { UserListRow } from '../../types';
 import { CreateUserModal } from '../CreateUserModal';
 
 const mocks = vi.hoisted(() => ({
-  fields: vi.fn(), update: vi.fn(), create: vi.fn(), coaches: vi.fn(), organisations: vi.fn(),
+  fields: vi.fn(), update: vi.fn(), create: vi.fn(), coaches: vi.fn(),
+  organisations: vi.fn(), fetchOrganisation: vi.fn(), defaultProvider: vi.fn(), providers: vi.fn(),
   success: vi.fn(), error: vi.fn(), warning: vi.fn(),
 }));
 
@@ -31,6 +32,11 @@ vi.mock('@/api/employers', () => ({
   ] }),
   listOrganisations: mocks.organisations,
   peekOrganisations: () => undefined,
+  fetchOrganisation: mocks.fetchOrganisation,
+  fetchDefaultLearningProvider: mocks.defaultProvider,
+  peekDefaultLearningProvider: () => undefined,
+  listLearningProviders: mocks.providers,
+  peekLearningProviders: () => undefined,
 }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => mocks }));
 vi.mock('../Modal', () => ({
@@ -43,6 +49,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected network request'))));
   mocks.coaches.mockResolvedValue([{ name: 'Assigned Coach', email: 'assigned@example.test' }]);
   mocks.organisations.mockResolvedValue({ results: [{ id: '1', name: 'Example Org' }], count: 1 });
+  mocks.fetchOrganisation.mockImplementation(async (id: string) => ({ id, name: id === '13' ? 'Historical Provider' : 'Example Org', ukprn: '12345678' }));
+  mocks.defaultProvider.mockResolvedValue({ id: '12', name: 'Kent Business College', ukprn: '', isDefault: true });
+  mocks.providers.mockResolvedValue({ results: [{ id: '12', name: 'Kent Business College', ukprn: '', isDefault: true }], count: 1, page: 1, pageSize: 10 });
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
     status: 'FullUser', programmeStatus: 'Onboarding', caseOwner: 'Old Owner',
@@ -77,6 +86,69 @@ it('loads bounded organisation pages and searches remotely before selection', as
   await waitFor(() => expect(mocks.organisations).toHaveBeenCalledWith({ search: 'Beta', page: 1 }));
   fireEvent.click(await screen.findByRole('option', { name: 'Beta Org' }));
   expect(screen.getByRole('combobox', { name: 'Organisation' })).toHaveTextContent('Beta Org');
+});
+
+it('prefills the saved Learning Provider and saves a provider override separately from the employer', async () => {
+  mocks.fields.mockResolvedValue({
+    username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
+    caseOwner: 'Old Owner', organisationId: 1, learningProviderId: 13,
+  });
+  render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
+    onClose={vi.fn()} onCreated={vi.fn()} />);
+
+  await waitFor(() => expect(mocks.fetchOrganisation).toHaveBeenCalledWith('13'));
+  const provider = screen.getByRole('combobox', { name: 'Learning Provider' });
+  expect(provider).toHaveTextContent('Historical Provider');
+  expect(mocks.providers).not.toHaveBeenCalled();
+  fireEvent.click(provider);
+  await waitFor(() => expect(mocks.providers).toHaveBeenCalledWith('', 1));
+  fireEvent.click(await screen.findByRole('option', { name: 'Kent Business College' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledWith('42', expect.objectContaining({
+    organisationId: 1, learningProviderId: 12,
+  })));
+});
+
+it('shows the current default Learning Provider when creating a learner', async () => {
+  render(<CreateUserModal onClose={vi.fn()} onCreated={vi.fn()} />);
+  await screen.findByRole('option', { name: 'Kent Business College' });
+  expect(screen.getByRole('combobox', { name: 'Learning Provider' })).toHaveValue('12');
+  expect(screen.getByRole('combobox', { name: 'Learning Provider' })).toBeDisabled();
+  expect(mocks.defaultProvider).toHaveBeenCalledOnce();
+  expect(mocks.providers).not.toHaveBeenCalled();
+});
+
+it('preserves a historical provider assignment when saving other learner fields', async () => {
+  mocks.fields.mockResolvedValue({ username: 'Sample Learner', email: 'learner@example.test',
+    learnerType: 'apprenticeship', caseOwner: 'Old Owner', organisationId: 1, learningProviderId: 13 });
+  render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
+    onClose={vi.fn()} onCreated={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Learning Provider' })).toHaveTextContent('Historical Provider'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
+  expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('learningProviderId');
+  expect(mocks.providers).not.toHaveBeenCalled();
+});
+
+it('searches and pages eligible provider options only after opening the edit dropdown', async () => {
+  mocks.fields.mockResolvedValue({ username: 'Sample Learner', email: 'learner@example.test',
+    learnerType: 'apprenticeship', caseOwner: 'Old Owner', learningProviderId: 13 });
+  mocks.providers.mockImplementation(async (search: string, page: number) => ({
+    count: search ? 1 : 2, page, pageSize: 1,
+    results: search ? [{ id: '15', name: 'Search Provider', ukprn: '', isDefault: false }]
+      : [{ id: String(page + 11), name: `Provider ${page}`, ukprn: '', isDefault: false }],
+  }));
+  render(<CreateUserModal editing={{ id: '42', name: 'Sample Learner' } as UserListRow}
+    onClose={vi.fn()} onCreated={vi.fn()} />);
+  const picker = await screen.findByRole('combobox', { name: 'Learning Provider' });
+  expect(mocks.providers).not.toHaveBeenCalled();
+  fireEvent.click(picker);
+  await waitFor(() => expect(mocks.providers).toHaveBeenCalledWith('', 1));
+  fireEvent.click(screen.getByRole('button', { name: 'Load more providers' }));
+  await waitFor(() => expect(mocks.providers).toHaveBeenCalledWith('', 2));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search learning providers' }), { target: { value: 'Search' } });
+  await waitFor(() => expect(mocks.providers).toHaveBeenCalledWith('Search', 1));
+  expect(picker).toHaveTextContent('Historical Provider');
 });
 
 it.each([

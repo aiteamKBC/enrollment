@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
 import { ModalContentSkeleton } from '@/components/feature/Skeletons';
 import { SelectMenu } from '@/components/feature/SelectField';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
 import { fetchCaseOwners, fetchCoachOptions, peekCaseOwners, peekCoachOptions, type CoachOption } from '@/api/staffUsers';
 import {
@@ -15,7 +16,12 @@ import {
   STATUS_OPTIONS,
   TYPE_OPTIONS,
 } from '@/api/enrolmentUsers';
-import { createOrganisationContact, fetchOrganisation, listOrganisationContacts, listOrganisations, peekOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
+import {
+  createOrganisationContact, fetchDefaultLearningProvider, fetchOrganisation,
+  listLearningProviders, listOrganisationContacts, listOrganisations,
+  peekDefaultLearningProvider, peekLearningProviders, peekOrganisations,
+  type LearningProviderOption, type OrganisationContactRow, type OrganisationRow,
+} from '@/api/employers';
 import { COUNTRY_OPTIONS as ALL_COUNTRIES, DEFAULT_COUNTRY } from '@/lib/countries';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
@@ -72,7 +78,7 @@ interface FieldDef {
    * until its parent is chosen. `caseOwner` and `employer` are independent,
    * loaded once.
    */
-  lookup?: 'programme' | 'cohort' | 'group' | 'caseOwner' | 'skillsCoach' | 'employer' | 'organisation';
+  lookup?: 'programme' | 'cohort' | 'group' | 'caseOwner' | 'skillsCoach' | 'employer' | 'organisation' | 'learningProvider';
 }
 
 interface SectionDef {
@@ -172,6 +178,7 @@ const SECTIONS: SectionDef[] = [
     icon: 'ri-building-line',
     fields: [
       { name: 'organisationId', label: 'Organisation', type: 'select', lookup: 'organisation' },
+      { name: 'learningProviderId', label: 'Learning Provider', type: 'select', lookup: 'learningProvider' },
       { name: 'representativeContactId', label: 'Employer representative', type: 'select', lookup: 'employer' },
       { name: 'lineManagerContactId', label: 'Line manager', type: 'select', lookup: 'employer', hint: 'Optional. Only contacts from the selected organisation appear.' },
       // Required: the first session below is booked with this person, and a
@@ -249,6 +256,39 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [organisationPage, setOrganisationPage] = useState(1);
   const [organisationCount, setOrganisationCount] = useState(0);
   const [organisationLoading, setOrganisationLoading] = useState(false);
+  const [savedLearningProvider, setSavedLearningProvider] = useState('');
+  const [defaultLearningProvider, setDefaultLearningProvider] = useState<LearningProviderOption | null>(
+    () => peekDefaultLearningProvider() ?? null,
+  );
+  const [defaultProviderLoading, setDefaultProviderLoading] = useState(!editing && !peekDefaultLearningProvider());
+  const [defaultProviderError, setDefaultProviderError] = useState<string | null>(null);
+  const [savedProvider, setSavedProvider] = useState<OrganisationRow | null>(null);
+  const [savedProviderError, setSavedProviderError] = useState<string | null>(null);
+  const [providerOptionsRequested, setProviderOptionsRequested] = useState(false);
+  const [providerRows, setProviderRows] = useState<LearningProviderOption[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<LearningProviderOption | null>(null);
+  const [providerSearch, setProviderSearch] = useState('');
+  const [appliedProviderSearch, setAppliedProviderSearch] = useState('');
+  const [providerRowsSearch, setProviderRowsSearch] = useState('');
+  const [providerPage, setProviderPage] = useState(1);
+  const [providerCount, setProviderCount] = useState(0);
+  const [providerLoading, setProviderLoading] = useState(false);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const scopeGeneration = useRef(0);
+  const [scopeEpoch, setScopeEpoch] = useState(0);
+  useEffect(() => onCachedResourceScopeChange(() => {
+    scopeGeneration.current += 1;
+    setScopeEpoch(epoch => epoch + 1);
+    setDefaultLearningProvider(null);
+    setDefaultProviderLoading(!editing);
+    setDefaultProviderError(null);
+    setSavedProvider(null);
+    setSavedProviderError(null);
+    setProviderRows([]);
+    setSelectedProvider(null);
+    setProviderOptionsRequested(false);
+    setProviderError(null);
+  }), [editing]);
   const [creatingOrganisation, setCreatingOrganisation] = useState(false);
   const organisationNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -301,13 +341,14 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           next[key] = typeof value === 'boolean' ? String(value) : String(value);
         }
         setFormData(next);
+        setSavedLearningProvider(next.learningProviderId ?? '');
         setSavedCoach({ name: next.coachName ?? '', email: next.coachEmail ?? '' });
         setKind(fields.learnerType === 'apprenticeship' ? 'apprenticeship' : 'commercial');
       })
       .catch((e: Error) => { if (!cancelled) setHydrateError(e.message); })
       .finally(() => { if (!cancelled) setHydrating(false); });
     return () => { cancelled = true; };
-  }, [editing]);
+  }, [editing, scopeEpoch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -359,6 +400,69 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .catch((reason: Error) => { if (current) setEmployerError(reason.message); });
     return () => { current = false; };
   }, [organisationId, organisations, selectedOrganisation]);
+
+  useEffect(() => {
+    if (editing) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    setDefaultProviderLoading(true);
+    fetchDefaultLearningProvider()
+      .then(provider => { if (current && generation === scopeGeneration.current) setDefaultLearningProvider(provider); })
+      .catch((reason: Error) => { if (current && generation === scopeGeneration.current) setDefaultProviderError(reason.message); })
+      .finally(() => { if (current && generation === scopeGeneration.current) setDefaultProviderLoading(false); });
+    return () => { current = false; };
+  }, [editing, scopeEpoch]);
+
+  useEffect(() => {
+    if (!editing || !savedLearningProvider) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    fetchOrganisation(savedLearningProvider)
+      .then(provider => { if (current && generation === scopeGeneration.current) setSavedProvider(provider); })
+      .catch((reason: Error) => { if (current && generation === scopeGeneration.current) setSavedProviderError(reason.message); });
+    return () => { current = false; };
+  }, [editing, savedLearningProvider, scopeEpoch]);
+
+  useEffect(() => {
+    if (!providerOptionsRequested) return;
+    const timer = window.setTimeout(() => {
+      setAppliedProviderSearch(providerSearch.trim());
+      setProviderPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [providerOptionsRequested, providerSearch]);
+
+  useEffect(() => {
+    if (!providerOptionsRequested) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    const warm = peekLearningProviders(appliedProviderSearch, providerPage);
+    if (warm) {
+      setProviderRows(previous => providerPage === 1 ? warm.results : [
+        ...previous, ...warm.results.filter(row => !previous.some(old => old.id === row.id)),
+      ]);
+      setProviderCount(warm.count);
+      setProviderRowsSearch(appliedProviderSearch);
+    }
+    setProviderLoading(!warm);
+    setProviderError(null);
+    listLearningProviders(appliedProviderSearch, providerPage)
+      .then(result => {
+        if (!current || generation !== scopeGeneration.current) return;
+        setProviderRows(previous => providerPage === 1 ? result.results : [
+          ...previous, ...result.results.filter(row => !previous.some(old => old.id === row.id)),
+        ]);
+        setProviderCount(result.count);
+        setProviderRowsSearch(appliedProviderSearch);
+      })
+      .catch((reason: Error) => {
+        if (current && generation === scopeGeneration.current) setProviderError(reason.message);
+      })
+      .finally(() => {
+        if (current && generation === scopeGeneration.current) setProviderLoading(false);
+      });
+    return () => { current = false; };
+  }, [providerOptionsRequested, appliedProviderSearch, providerPage]);
 
   useEffect(() => {
     let current = true;
@@ -423,7 +527,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   }, [programme, cohort]);
 
   /** Options + disabled state for a database-backed programme/staff field. */
-  const lookupState = (level: Exclude<NonNullable<FieldDef['lookup']>, 'employer' | 'organisation' | 'skillsCoach'>) => {
+  const lookupState = (level: Exclude<NonNullable<FieldDef['lookup']>, 'employer' | 'organisation' | 'learningProvider' | 'skillsCoach'>) => {
     if (level === 'programme') return { values: programmes, disabled: false, waitingFor: '', empty: 'None available' };
     if (level === 'cohort') return { values: cohorts, disabled: !programme, waitingFor: 'programme', empty: 'None available' };
     if (level === 'group') return { values: groups, disabled: !cohort || groupsLoading, waitingFor: cohort ? '' : 'cohort', empty: groupsLoading ? 'Loading groups...' : groupLookupError ? 'Unable to load groups' : 'None available' };
@@ -493,6 +597,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       representativeContactId: formData.representativeContactId ? Number(formData.representativeContactId) : null,
       lineManagerContactId: formData.lineManagerContactId ? Number(formData.lineManagerContactId) : null,
       organisationId: formData.organisationId ? Number(formData.organisationId) : null,
+      ...(formData.learningProviderId && formData.learningProviderId !== savedLearningProvider
+        ? { learningProviderId: Number(formData.learningProviderId) } : {}),
       organization: formData.organization,
       title: formData.title,
       preferredName: formData.preferredName,
@@ -612,6 +718,19 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
     }
   };
 
+  const visibleProviderRows = providerRowsSearch === appliedProviderSearch
+    && providerSearch.trim() === appliedProviderSearch ? providerRows : [];
+  const providerChoices = [
+    ...(savedLearningProvider ? [{
+      id: savedLearningProvider,
+      name: savedProvider?.name || 'Current provider',
+      ukprn: savedProvider?.ukprn || '',
+      isDefault: Boolean(savedProvider?.isDefault),
+    }] : []),
+    ...(selectedProvider ? [selectedProvider] : []),
+    ...visibleProviderRows,
+  ].filter((provider, index, all) => all.findIndex(other => other.id === provider.id) === index);
+
   /** One Aptem-style row: label on the left, control on the right. */
   const renderField = (field: FieldDef, index: number) => {
     if (!shows(field, kind, phase)) return null;
@@ -625,7 +744,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       >
         <label htmlFor={`cu-${field.name}`} className="text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug">
           {field.label}
-          {field.required ? <span className="text-red-500 ml-0.5">*</span> : <span className="text-foreground-300 ml-1">(O)</span>}
+          {field.required ? <span className="text-red-500 ml-0.5">*</span>
+            : field.lookup !== 'learningProvider' && <span className="text-foreground-300 ml-1">(O)</span>}
         </label>
         <div className="min-w-0">
           {field.lookup === 'organisation' ? (
@@ -660,6 +780,50 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 Create organisation
               </button>
             </div>
+          ) : field.lookup === 'learningProvider' ? (
+            editing ? (
+              <div className="space-y-1">
+                <SelectMenu
+                  id={`cu-${field.name}`}
+                  ariaLabel={field.label}
+                  value={value}
+                  onOpen={() => setProviderOptionsRequested(true)}
+                  onSearchChange={setProviderSearch}
+                  onLoadMore={() => { if (!providerLoading) setProviderPage(page => page + 1); }}
+                  hasMore={providerOptionsRequested && !providerLoading
+                    && providerRowsSearch === appliedProviderSearch && providerRows.length < providerCount}
+                  loadingMore={providerLoading}
+                  loadMoreLabel="Load more providers"
+                  onChange={(id) => {
+                    setSelectedProvider(providerChoices.find(provider => provider.id === id) ?? null);
+                    setField(field.name, id);
+                  }}
+                  options={providerChoices.map(provider => ({
+                    value: provider.id,
+                    label: `${provider.name}${provider.ukprn ? ` · UKPRN ${provider.ukprn}` : ''}${
+                      provider.id === savedLearningProvider && !visibleProviderRows.some(row => row.id === provider.id)
+                        ? ' (assigned)' : ''}`,
+                  }))}
+                  placeholder={providerError ? 'Could not load providers' : 'Select…'}
+                  searchable
+                  searchPlaceholder="Search learning providers"
+                  emptyMessage={providerLoading ? 'Loading providers…' : 'No eligible providers match your search'}
+                  triggerClassName={styles.organisationPicker}
+                />
+                {savedProviderError && <p role="alert" className="text-xs text-red-700">Could not load the assigned provider name. The assignment will be preserved.</p>}
+                {providerError && <p role="alert" className="text-xs text-red-700">{providerError}</p>}
+              </div>
+            ) : (
+              <select id={`cu-${field.name}`} className={inputClass}
+                value={defaultLearningProvider?.id ?? ''} disabled>
+                <option value="">{defaultProviderError ? 'Could not load the default Learning Provider'
+                  : defaultProviderLoading ? 'Loading Learning Provider…' : 'No default Learning Provider'}</option>
+                {defaultLearningProvider && <option value={defaultLearningProvider.id}>
+                  {defaultLearningProvider.name}{defaultLearningProvider.ukprn
+                    ? ` · UKPRN ${defaultLearningProvider.ukprn}` : ''}
+                </option>}
+              </select>
+            )
           ) : field.lookup === 'employer' ? (
             <div className="space-y-2">
               <select
@@ -812,6 +976,11 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
     return <CreateOrganisationModal onClose={() => setCreatingOrganisation(false)} onSaved={(organisation) => {
       setSelectedOrganisation(organisation);
       setOrganisations((current) => [...current, organisation]);
+      setProviderOptionsRequested(false);
+      setProviderRows([]);
+      setProviderSearch('');
+      setAppliedProviderSearch('');
+      setProviderPage(1);
       setFormData((current) => ({
         ...current, organisationId: organisation.id, organization: organisation.name,
         employer: organisation.name, lineManagerContactId: '', representativeContactId: '',

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AuthContext } from '@/hooks/useAuth.helpers';
 import { useToast } from "@/hooks/useToast.helpers";
 import { AppIcon } from '@/components/feature/AppIcon';
 import {
@@ -151,6 +152,7 @@ export function CreateOrganisationModal({
   onSaved: (organisation: OrganisationRow) => void;
 }) {
   const { success, error } = useToast();
+  const canChangeDefault = useContext(AuthContext)?.auth.account?.role === 'admin';
   const formId = useId();
   const categoryDropdown = useRef<HTMLDetailsElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
@@ -169,7 +171,10 @@ export function CreateOrganisationModal({
   const [logoChange, setLogoChange] = useState<File | null>();
   const [logoPreview, setLogoPreview] = useState('');
   const [logoError, setLogoError] = useState('');
+  const [makeDefault, setMakeDefault] = useState(false);
   const supportsUkprnAndLogo = ['Training Provider', 'Our Organisation'].includes(form.type);
+  const willChangeDefault = Boolean(organisation && canChangeDefault && supportsUkprnAndLogo
+    && form.status === 'Confirmed' && !organisation.isDefault && makeDefault);
   const logoSource = logoChange === undefined ? organisation?.logoImageUrl : logoPreview;
 
   // The option lists come from the same choices the API validates.
@@ -245,6 +250,14 @@ export function CreateOrganisationModal({
       payload.categories = categories;
     }
     const logoChanged = supportsUkprnAndLogo && logoChange !== undefined;
+    if (willChangeDefault) {
+      const confirmed = window.confirm(
+        `Make ${form.name.trim()} the default for new users? Existing users will keep their assigned Learning Provider.`,
+      );
+      if (!confirmed) return;
+      payload.isDefault = true;
+      payload.confirmDefaultChange = true;
+    }
     if (organisation && !Object.keys(payload).length && !logoChanged) {
       onClose();
       return;
@@ -374,6 +387,21 @@ export function CreateOrganisationModal({
             </header>
             <div className="divide-y divide-foreground-100">
               {section.fields.map(renderField)}
+              {section.title === 'Organisation' && organisation && supportsUkprnAndLogo && (
+                <div className="px-4 py-2.5">
+                  <label className="flex items-center gap-2 text-sm text-foreground-700">
+                    <input type="checkbox" checked={Boolean(organisation.isDefault || willChangeDefault)}
+                      disabled={submitting || !canChangeDefault || organisation.isDefault || form.status !== 'Confirmed'}
+                      onChange={(event) => setMakeDefault(event.target.checked)} />
+                    Default Learning Provider
+                  </label>
+                  {willChangeDefault && (
+                    <p className="mt-1 text-xs text-amber-700">
+                      Saving will ask you to confirm this change for new users.
+                    </p>
+                  )}
+                </div>
+              )}
               {section.title === 'Organisation' && supportsUkprnAndLogo && (
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5">
                   <span className="text-[12px] font-medium leading-snug text-foreground-600 sm:py-2">

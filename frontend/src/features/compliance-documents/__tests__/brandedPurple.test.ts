@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { keys, payloadFor } from './fixtures';
 import assets from '../brandingAssets.json';
-import { BRAND_ID } from '../brandedPurpleTheme';
+import { BRAND_ID, CURRENT_BRAND_ID } from '../brandedPurpleTheme';
 import { previewPdf } from '../previewPdf';
 import { configuredReviewRows, renderManagedDocument } from '../render';
 import { buildReviewPdf } from '@/pages/learner/onboarding/reviews/reviewDocument';
@@ -30,6 +30,20 @@ describe('versioned KBC and DfE PDF branding', () => {
     const doc=renderManagedDocument(value.template,value.data)!;
     expect(doc.output()).not.toContain('Page 1 of ');
     expect(Object.keys((doc.internal as any).collections.addImage_images || {})).toHaveLength(0);
+  });
+  it('uses the frozen assigned provider for identity, UKPRN and provider wording', () => {
+    const value = payloadFor('ilr');
+    value.template.presentationTheme = CURRENT_BRAND_ID;
+    value.template.learningProvider = { id: 13, name: 'Example Training', ukprn: '12345678', address: '1 Example Street' };
+    const before = JSON.stringify(value);
+    const doc = renderManagedDocument(value.template, value.data)!;
+    const pdf = doc.output();
+    expect(pdf).toContain('Example Training');
+    expect(pdf).toContain('12345678');
+    expect(pdf).toContain('1 Example Street');
+    expect(pdf).not.toContain('Kent Business College');
+    expect(Object.keys((doc.internal as any).collections.addImage_images)).toHaveLength(1);
+    expect(JSON.stringify(value)).toBe(before);
   });
   it('uses server preview bytes and rejects explicitly unavailable historical artifacts', async () => {
     const value=payloadFor('ilr');value.pdfBase64=btoa('%PDF-1.3\nexact server bytes\n%%EOF');
