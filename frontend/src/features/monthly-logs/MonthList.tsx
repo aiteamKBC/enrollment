@@ -44,7 +44,7 @@ function LearnerMonthList({ summary, base, perspective, onMonthSelect }: { summa
         <h1>{summary.learner?.name}</h1>
         <div className={styles.learnerMeta}><span>{summary.learner?.programme}</span><span>Coach: {summary.learner?.coach_name || 'Unassigned'}</span></div>
       </div>
-      <span className={styles.calendarArt} aria-hidden="true"><img src="/assets/monthly-submission-calendar.png" alt="" /></span>
+      <span className={styles.calendarArt} aria-hidden="true"><picture><source srcSet="/assets/monthly-submission-calendar-sm.webp" type="image/webp" /><img src="/assets/monthly-submission-calendar.png" alt="" width="1254" height="1254" loading="lazy" decoding="async" /></picture></span>
       <div className={styles.completion}>
         <span className={styles.completionIcon} aria-hidden="true"><AppIcon className="ri-user-line" /></span>
         <div className={styles.completionDetails}>

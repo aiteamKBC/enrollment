@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
+import { ModalContentSkeleton } from '@/components/feature/Skeletons';
 import { SelectMenu } from '@/components/feature/SelectField';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
-import { fetchProgrammes, fetchCohorts, fetchGroups } from '@/api/curriculum';
-import { fetchCaseOwners, fetchCoachOptions, type CoachOption } from '@/api/staffUsers';
+import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
+import { fetchCaseOwners, fetchCoachOptions, peekCaseOwners, peekCoachOptions, type CoachOption } from '@/api/staffUsers';
 import {
   ATTENDANCE_TYPE_OPTIONS,
   createEnrolmentUser,
@@ -14,7 +15,7 @@ import {
   STATUS_OPTIONS,
   TYPE_OPTIONS,
 } from '@/api/enrolmentUsers';
-import { createOrganisationContact, listOrganisationContacts, listOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
+import { createOrganisationContact, fetchOrganisation, listOrganisationContacts, listOrganisations, peekOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
 import { COUNTRY_OPTIONS as ALL_COUNTRIES, DEFAULT_COUNTRY } from '@/lib/countries';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
@@ -223,16 +224,16 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   // Live curriculum cascade: programmes load once, then cohorts follow the chosen
   // programme and groups follow the chosen cohort.
-  const [programmes, setProgrammes] = useState<string[]>([]);
+  const [programmes, setProgrammes] = useState<string[]>(() => peekProgrammes?.() || []);
   const [cohorts, setCohorts] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupLookupError, setGroupLookupError] = useState<string | null>(null);
   // Enrolment case owners and skills coaches are independent staff assignments.
   // Load their options once alongside programmes.
-  const [caseOwners, setCaseOwners] = useState<string[]>([]);
-  const [coaches, setCoaches] = useState<CoachOption[]>([]);
-  const [coachesLoading, setCoachesLoading] = useState(true);
+  const [caseOwners, setCaseOwners] = useState<string[]>(() => peekCaseOwners?.() || []);
+  const [coaches, setCoaches] = useState<CoachOption[]>(() => peekCoachOptions?.() || []);
+  const [coachesLoading, setCoachesLoading] = useState(() => !peekCoachOptions?.());
   const [coachError, setCoachError] = useState<string | null>(null);
   // Manager records are filtered by the selected organisation.
   const [contacts, setContacts] = useState<OrganisationContactRow[]>([]);
@@ -241,7 +242,13 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [newContact, setNewContact] = useState<{ field: string; name: string; email: string; phone: string } | null>(null);
   const [savingContact, setSavingContact] = useState(false);
   const organisationId = formData.organisationId ?? '';
-  const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
+  const [organisations, setOrganisations] = useState<OrganisationRow[]>(() => peekOrganisations?.({ page: 1 })?.results || []);
+  const [selectedOrganisation, setSelectedOrganisation] = useState<OrganisationRow | null>(null);
+  const [organisationSearch, setOrganisationSearch] = useState('');
+  const [appliedOrganisationSearch, setAppliedOrganisationSearch] = useState('');
+  const [organisationPage, setOrganisationPage] = useState(1);
+  const [organisationCount, setOrganisationCount] = useState(0);
+  const [organisationLoading, setOrganisationLoading] = useState(false);
   const [creatingOrganisation, setCreatingOrganisation] = useState(false);
   const organisationNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -265,7 +272,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       if (name === 'programme') { next.cohort = ''; next.group = ''; }
       if (name === 'cohort') { next.group = ''; }
       if (name === 'organisationId') {
-        const picked = organisations.find((org) => org.id === value);
+        const picked = [selectedOrganisation, ...organisations].find((org) => org?.id === value);
         next.organization = picked?.name ?? '';
         next.representativeContactId = '';
         next.lineManagerContactId = '';
@@ -316,11 +323,42 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .then((rows) => { if (!cancelled) setCoaches(rows); })
       .catch((e: Error) => { if (!cancelled) setCoachError(e.message); })
       .finally(() => { if (!cancelled) setCoachesLoading(false); });
-    listOrganisations()
-      .then((res) => { if (!cancelled) setOrganisations(res.results); })
-      .catch((e: Error) => { if (!cancelled) setEmployerError(e.message); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAppliedOrganisationSearch(organisationSearch.trim());
+      setOrganisationPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [organisationSearch]);
+
+  useEffect(() => {
+    let current = true;
+    setOrganisationLoading(true);
+    setEmployerError(null);
+    listOrganisations({ search: appliedOrganisationSearch || undefined, page: organisationPage })
+      .then((res) => {
+        if (!current) return;
+        setOrganisations(previous => organisationPage === 1 ? res.results : [
+          ...previous, ...res.results.filter(row => !previous.some(old => old.id === row.id)),
+        ]);
+        setOrganisationCount(res.count);
+      })
+      .catch((reason: Error) => { if (current) setEmployerError(reason.message); })
+      .finally(() => { if (current) setOrganisationLoading(false); });
+    return () => { current = false; };
+  }, [appliedOrganisationSearch, organisationPage]);
+
+  useEffect(() => {
+    if (!organisationId || selectedOrganisation?.id === organisationId || organisations.some(org => org.id === organisationId)) return;
+    let current = true;
+    fetchOrganisation(organisationId)
+      .then(org => { if (current) setSelectedOrganisation(org); })
+      .catch((reason: Error) => { if (current) setEmployerError(reason.message); });
+    return () => { current = false; };
+  }, [organisationId, organisations, selectedOrganisation]);
 
   useEffect(() => {
     let current = true;
@@ -361,7 +399,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   // be submitted alongside a newly chosen programme.
   useEffect(() => {
     let cancelled = false;
-    setCohorts([]);
+    setCohorts(programme ? peekCohorts?.(programme) || [] : []);
     setGroups([]);
     if (!programme) return;
     fetchCohorts(programme)
@@ -372,7 +410,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   useEffect(() => {
     let cancelled = false;
-    setGroups([]);
+    setGroups(programme && cohort ? peekGroups?.(programme, cohort) || [] : []);
     setGroupLookupError(null);
     setGroupsLoading(false);
     if (!programme || !cohort) return;
@@ -596,8 +634,17 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 id={`cu-${field.name}`}
                 ariaLabel={field.label}
                 value={formData.organisationId ?? ''}
-                onChange={(selected) => { if (!savingContact) setField('organisationId', selected); }}
-                options={organisations.map((org) => ({
+                onChange={(selected) => {
+                  if (savingContact) return;
+                  setSelectedOrganisation(organisations.find(org => org.id === selected) ?? null);
+                  setField('organisationId', selected);
+                }}
+                onSearchChange={setOrganisationSearch}
+                hasMore={appliedOrganisationSearch === organisationSearch.trim() && organisations.length < organisationCount}
+                loadingMore={organisationLoading}
+                onLoadMore={() => { if (!organisationLoading) setOrganisationPage(page => page + 1); }}
+                options={(selectedOrganisation && !organisations.some(org => org.id === selectedOrganisation.id)
+                  ? [selectedOrganisation, ...organisations] : organisations).map((org) => ({
                   value: org.id,
                   label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
                     ? `${org.name} — ${org.postCode}` : org.name,
@@ -763,6 +810,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   if (creatingOrganisation) {
     return <CreateOrganisationModal onClose={() => setCreatingOrganisation(false)} onSaved={(organisation) => {
+      setSelectedOrganisation(organisation);
       setOrganisations((current) => [...current, organisation]);
       setFormData((current) => ({
         ...current, organisationId: organisation.id, organization: organisation.name,
@@ -808,12 +856,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           </p>
         </div>
       )}
-      {hydrating && !hydrateError && (
-        <p className="mb-4 text-[12px] text-foreground-500">
-          <AppIcon className="ri-loader-4-line animate-spin mr-1" />Loading {editing?.name || 'this learner'}&apos;s details…
-        </p>
-      )}
-      <form onSubmit={handleSubmit} className="space-y-5">
+      {hydrating && !hydrateError && <ModalContentSkeleton fields={8} />}
+      {!hydrating && !hydrateError && <form onSubmit={handleSubmit} className="space-y-5">
         {SECTIONS.map((section) => {
           const fields = section.fields.filter((f) => shows(f, kind, phase));
           if (fields.length === 0) return null;
@@ -940,7 +984,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
         {/* allow Enter-to-submit without a visible duplicate button */}
         <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
-      </form>
+      </form>}
     </Modal>
   );
 }

@@ -1,5 +1,8 @@
 """Small, read-only learner projection for the Users directory."""
-from django.db.models import BooleanField, Case, Q, Value, When
+from django.db import connections
+from django.db.models import BooleanField, Case, Q, TextField, Value, When
+from django.db.models.functions import Coalesce, Lower, Trim
+from django.db.models.expressions import RawSQL
 
 from .models import EnrolmentUser
 from .aptem_status import with_aptem_status
@@ -41,3 +44,110 @@ def learner_directory_queryset(learner_type=""):
         # Rows predating the merge have a NULL type and are apprenticeship.
         queryset = queryset.exclude(learner_type="commercial")
     return with_aptem_status(queryset).order_by("id")
+
+
+def _folded(queryset, field, value):
+    """Match the directory's trim/lower equality without materialising rows."""
+    alias = f"_directory_match_{field}"
+    return queryset.alias(**{alias: Lower(Trim(field))}).filter(**{alias: value.strip().lower()})
+
+
+def _with_display_status(queryset):
+    # Aptem Withdrawn takes precedence over the local status in to_list_row.
+    return queryset.alias(
+        _directory_aptem_status=Lower(Trim("_aptem_programme_status")),
+    ).alias(
+        _directory_display_status=Case(
+            When(_directory_aptem_status="withdrawn", then=Value("Withdrawn")),
+            default=Trim(Coalesce("programme_status", Value("", output_field=TextField()))),
+            output_field=TextField(),
+        ),
+    )
+
+
+def learner_directory_filtered(queryset, params):
+    """Apply the same filters as the Users page, before LIMIT/OFFSET."""
+    search = params.get("search", "").strip()
+    if search:
+        queryset = queryset.filter(
+            Q(username__icontains=search) | Q(email__icontains=search)
+            | Q(group__icontains=search) | Q(programme__icontains=search)
+        )
+    for param, field in (("name", "username"), ("email", "email")):
+        value = params.get(param, "")
+        if value:
+            queryset = queryset.filter(**{f"{field}__icontains": value})
+    for param, field in (("programme", "programme"), ("cohort", "cohort"),
+                         ("caseOwner", "case_owner")):
+        value = params.get(param, "")
+        if value and value != "any":
+            queryset = _folded(queryset, field, value)
+    groups = [value for value in params.get("groups", "").split("~") if value]
+    if groups:
+        queryset = queryset.alias(_directory_group=Lower(Trim("group"))).filter(
+            _directory_group__in=[value.strip().lower() for value in groups]
+        )
+    statuses = [value for value in params.get("statuses", "").split("~") if value]
+    if statuses:
+        queryset = queryset.alias(_directory_subscription=Trim("status")).filter(
+            _directory_subscription__in=statuses
+        )
+    kind = params.get("type", "")
+    if kind and kind != "all":
+        # The row mapper displays an empty Type as User.
+        queryset = queryset.alias(_directory_type=Trim(Coalesce("type", Value("", output_field=TextField()))))
+        allowed_types = [kind, ""] if kind == "User" else [kind]
+        queryset = queryset.filter(_directory_type__in=allowed_types)
+    display_status = params.get("programmeStatus", "")
+    summary = params.get("summary", "all")
+    if display_status or summary == "active":
+        queryset = _with_display_status(queryset)
+        if display_status:
+            queryset = queryset.filter(_directory_display_status=display_status)
+        if summary == "active":
+            queryset = queryset.filter(_directory_display_status="Active")
+    if summary in ("admins", "employers"):
+        return queryset.none()
+    mode = params.get("attendanceMode", "")
+    if mode in ("live", "lazy"):
+        with connections["enrolment"].cursor() as cursor:
+            cursor.execute("SELECT to_regclass(%s)", ['"Learner".attendance_preferences'])
+            available = cursor.fetchone()[0] is not None
+        if not available:
+            return queryset.none()
+        queryset = queryset.alias(_directory_recorded=RawSQL(
+            'EXISTS (SELECT 1 FROM "Learner".attendance_preferences p '
+            'WHERE p.learner_id = "enrolment"."Created_users".id AND p.mode = %s)',
+            ["lazy"], output_field=BooleanField(),
+        )).filter(_directory_recorded=(mode == "lazy"))
+    return queryset
+
+
+def learner_directory_facets(queryset, programme="", cohort=""):
+    """Distinct options from all learners, including those beyond page one."""
+    def distinct(field, source):
+        # Clear the directory's id ordering before DISTINCT, or PostgreSQL
+        # includes id in the select and sends one option per learner.
+        values = source.order_by().values_list(field, flat=True).distinct()
+        return sorted({str(value).strip() for value in values if value and str(value).strip()})
+
+    facets = {
+        "programmes": distinct("programme", queryset),
+        "caseOwners": distinct("case_owner", queryset),
+        "types": sorted(set(["User", *distinct("type", queryset)])),
+    }
+    if programme:
+        scoped = _folded(queryset, "programme", programme)
+        facets["cohorts"] = distinct("cohort", scoped)
+        if cohort:
+            scoped = _folded(scoped, "cohort", cohort)
+        facets["groups"] = distinct("group", scoped)
+    else:
+        facets["cohorts"] = []
+        facets["groups"] = []
+    return facets
+
+
+def learner_directory_totals(queryset):
+    return {"totalCount": queryset.count(),
+            "activeCount": _with_display_status(queryset).filter(_directory_display_status="Active").count()}

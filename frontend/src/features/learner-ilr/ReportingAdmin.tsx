@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import { readLearnerJson } from '@/api/learnerRead';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { createLearnerEpisode, fetchLearnerEpisodes } from './api';
 import { createReportingProfile, fetchReportingProfile, fetchReportingProviders, fetchQaState,
   fetchDiagnosticStatus, fetchReportingBatchPreview, generateDiagnosticXml, openReportingCorrection,
@@ -172,7 +173,7 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
       : issue.aim_id || 'learner');
   }
 
-  if (loading) return <section className={section} aria-live="polite">Loading learner reporting Admin records…</section>;
+  if (loading) return <section className={section} role="status" aria-label="Loading learner reporting records"><RowsSkeleton rows={5} avatar={false} /></section>;
   if (unavailable) return <section className={section}>Reporting persistence is awaiting deployment approval.</section>;
   return <div className="space-y-4">
     {!profile?.candidate && <section className={section}><div className="flex flex-wrap items-center justify-between gap-3"><div>

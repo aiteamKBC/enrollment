@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { apiChangePassword, describePasswordProblem } from '@/api/auth';
 import { AccountSettingsApiError, fetchAccountSettings, fetchProfilePhoto, type LearnerAccountSettings } from '@/api/accountSettings';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { FormSkeleton, SkeletonRegion } from '@/components/feature/Skeletons';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { roleNavMap } from '@/mocks/navigation';
 import { SignatureSettings } from './SignatureSettings';
@@ -34,7 +35,7 @@ function BackToSettings() {
 }
 
 function LoadingPanel() {
-  return <div className={styles.loadingPanel}><LoaderCircle className={styles.spinner} size={22} aria-hidden="true" /><p>Loading your account settings…</p></div>;
+  return <SkeletonRegion label="Loading account settings" className={styles.loadingPanel}><div className="w-full"><FormSkeleton fields={6} /></div></SkeletonRegion>;
 }
 
 function ErrorPanel({ error, onRetry }: { error: { message: string; status: number }; onRetry: () => void }) {

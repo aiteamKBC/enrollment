@@ -26,21 +26,30 @@ def _latest(profile):
     return revision
 
 
-def _evaluate(profile, revision):
-    source, source_digest = _source_projection(profile.learner_id)
-    snapshot = json.loads(revision.canonical_snapshot)
-    try:
-        config = _approved_config(profile.provider, profile.collection_year, timezone.now().date())
-        config_current = config.id == revision.provider_config_id
-    except ValueError:
-        config_current = False
-    release_fields = _release_pins(profile.collection_year)
+_UNSET = object()
+
+
+def _evaluate(profile, revision, *, source_pair=None, config_current=None,
+              release_fields=None, open_draft=None, batch_intent=None, snapshot=None,
+              rpl_hours_proposals=None):
+    source, source_digest = source_pair if source_pair is not None else _source_projection(profile.learner_id)
+    snapshot = snapshot if snapshot is not None else json.loads(revision.canonical_snapshot)
+    if config_current is None:
+        try:
+            config = _approved_config(profile.provider, profile.collection_year, timezone.now().date())
+            config_current = config.id == revision.provider_config_id
+        except ValueError:
+            config_current = False
+    if release_fields is None:
+        release_fields = _release_pins(profile.collection_year)
     releases_current = all(getattr(revision, name) == value for name, value in release_fields.items())
+    if open_draft is None:
+        open_draft = IlrCorrectionDraft.objects.filter(profile=profile, status='open').exists()
     result = validate_reporting_snapshot(snapshot,
         ukprn=profile.provider.ukprn, reference=profile.initial_reference.value,
         source_current=source_digest == revision.source_digest,
         config_current=config_current, releases_current=releases_current,
-        open_draft=IlrCorrectionDraft.objects.filter(profile=profile, status='open').exists())
+        open_draft=open_draft)
     # Reuse the approved RPL reconciliation projection for HRS4. It owns the
     # reduction/rounding rule; QA only compares the sealed reporting value.
     from .learner_repository import LearnerIlrError
@@ -53,12 +62,17 @@ def _evaluate(profile, revision):
                          if row.get('type') == 'HRS' and str(row.get('code')) == '4']
             if not rpl_hours:
                 continue
-            try:
-                proposals = rpl_preview(profile.learner_id, episode['episode_id'], aim['logical_aim_id'])
-                approved = next((row for row in proposals['candidates']
-                                 if row['code'] == '4' and row['source'] == 'approved_rpl_report'), None)
-            except (LearnerIlrError, ValueError):
-                approved = None
+            key = (str(episode['episode_id']), str(aim['logical_aim_id']))
+            if rpl_hours_proposals is not None and key in rpl_hours_proposals:
+                amount = rpl_hours_proposals[key]
+                approved = {'proposed': amount} if amount is not None else None
+            else:
+                try:
+                    proposals = rpl_preview(profile.learner_id, episode['episode_id'], aim['logical_aim_id'])
+                    approved = next((row for row in proposals['candidates']
+                                     if row['code'] == '4' and row['source'] == 'approved_rpl_report'), None)
+                except (LearnerIlrError, ValueError):
+                    approved = None
             if approved is None or any(str(row.get('amount')) != str(approved['proposed'])
                                        for row in rpl_hours):
                 result['issues'].append({'severity': 'review_required', 'code': 'rpl_hours_evidence',
@@ -77,7 +91,7 @@ def _evaluate(profile, revision):
     result['candidate_id'] = str(revision.id)
     result['candidate_number'] = revision.number
     result['candidate_sha256'] = revision.snapshot_sha256
-    preview = batch_preview(profile.id)
+    preview = batch_intent if batch_intent is not None else batch_preview(profile.id)
     if preview['blocked']:
         result['issues'].append({'severity': 'review_required', 'code': 'batch_obligation',
             'message': 'Historical or previously reported aim obligations need controlled reconciliation.',
@@ -106,14 +120,17 @@ def _validation_digest(result):
         ensure_ascii=False).encode()).hexdigest()
 
 
-def diagnostic_eligibility(profile, revision):
+def diagnostic_eligibility(profile, revision, *, evaluated_result=None,
+                           validated=_UNSET, qa=_UNSET):
     """Mandatory local validation plus optional provider-specific human QA."""
-    result = _evaluate(profile, revision)
+    result = evaluated_result if evaluated_result is not None else _evaluate(profile, revision)
     digest = _validation_digest(result)
-    validated = IlrReportingAuditEvent.objects.filter(
-        profile=profile, event_type='validation_run', metadata__candidate_id=str(revision.id)
-    ).order_by('-occurred_at', '-id').first()
-    qa = IlrReportingAuditEvent.objects.filter(revision=revision, event_seq=2).first()
+    if validated is _UNSET:
+        validated = IlrReportingAuditEvent.objects.filter(
+            profile=profile, event_type='validation_run', metadata__candidate_id=str(revision.id)
+        ).order_by('-occurred_at', '-id').first()
+    if qa is _UNSET:
+        qa = IlrReportingAuditEvent.objects.filter(revision=revision, event_seq=2).first()
     required = revision.provider_config.reporting_scope.get('human_qa_required', False) is True
     blockers = []
     if not result['ready_for_qa']:
@@ -147,30 +164,48 @@ def run_validation(profile_id, *, actor):
     return result
 
 
-def qa_state(profile_id):
-    profile = IlrLearnerReportingProfile.objects.select_related('provider', 'initial_reference').get(pk=profile_id)
-    revision = IlrReportingRevision.objects.filter(profile=profile).order_by('-number').first()
+def qa_state(profile_id, *, reads=None, summary_only=False):
+    """Live QA state; optional batch reads avoid repeating list-level lookups."""
+    profile = reads['profile'] if reads is not None else IlrLearnerReportingProfile.objects.select_related(
+        'provider', 'initial_reference').get(pk=profile_id)
+    revision = reads['revision'] if reads is not None else IlrReportingRevision.objects.filter(
+        profile=profile).select_related('provider_config').order_by('-number').first()
     if revision is None:
         return {'status': 'draft', 'candidate': None, 'validation': None, 'qa': None}
-    validated = IlrReportingAuditEvent.objects.filter(
+    validated = reads['validated'] if reads is not None else IlrReportingAuditEvent.objects.filter(
         profile=profile, event_type='validation_run', metadata__candidate_id=str(revision.id)
     ).order_by('-occurred_at', '-id').first()
-    qa = IlrReportingAuditEvent.objects.filter(revision=revision, event_seq=2).first()
+    qa = reads['qa'] if reads is not None else IlrReportingAuditEvent.objects.filter(
+        revision=revision, event_seq=2).first()
     result = validated.metadata.get('result') if validated else None
-    source_current = _source_projection(profile.learner_id)[1] == revision.source_digest
-    try:
-        config_current = _approved_config(profile.provider, profile.collection_year,
-            timezone.now().date()).id == revision.provider_config_id
-    except ValueError:
-        config_current = False
-    release_current = all(getattr(revision, name) == value
-        for name, value in _release_pins(profile.collection_year).items())
-    open_draft = IlrCorrectionDraft.objects.filter(profile=profile, status='open').exists()
-    current_result = _evaluate(profile, revision)
-    export_gate = diagnostic_eligibility(profile, revision)
+    source_pair = reads['source_pair'] if reads is not None and 'source_pair' in reads else _source_projection(profile.learner_id)
+    source_current = source_pair[1] == revision.source_digest
+    if reads is not None and 'config_current' in reads:
+        config_current = reads['config_current']
+    else:
+        try:
+            config_current = _approved_config(profile.provider, profile.collection_year,
+                timezone.now().date()).id == revision.provider_config_id
+        except ValueError:
+            config_current = False
+    release_fields = reads['release_fields'] if reads is not None and 'release_fields' in reads else _release_pins(profile.collection_year)
+    release_current = all(getattr(revision, name) == value for name, value in release_fields.items())
+    open_draft = reads['open_draft'] if reads is not None and 'open_draft' in reads else IlrCorrectionDraft.objects.filter(
+        profile=profile, status='open').exists()
+    if reads is not None and 'current_result' in reads:
+        current_result = reads['current_result']
+    else:
+        current_result = _evaluate(profile, revision, source_pair=source_pair,
+            config_current=config_current, release_fields=release_fields, open_draft=open_draft,
+            batch_intent=reads.get('batch_intent') if reads is not None else None,
+            snapshot=reads.get('snapshot') if reads is not None else None,
+            rpl_hours_proposals=reads.get('rpl_hours_proposals') if reads is not None else None)
+        if reads is not None:
+            reads['current_result'] = current_result
+    current_digest = _validation_digest(current_result) if result or qa else None
     stale = (not (source_current and config_current and release_current) or open_draft
-             or bool(result and _validation_digest(result) != _validation_digest(current_result))
-             or bool(qa and qa.metadata.get('validation_digest') != _validation_digest(current_result)))
+             or bool(result and _validation_digest(result) != current_digest)
+             or bool(qa and qa.metadata.get('validation_digest') != current_digest))
     if qa:
         status = 'qa_stale' if stale else qa.event_type
     elif stale:
@@ -183,8 +218,14 @@ def qa_state(profile_id):
         status = 'review_required'
     else:
         status = 'ready_for_qa'
-    return {'status': status, 'candidate': {'id': str(revision.id), 'number': revision.number,
-            'sha256': revision.snapshot_sha256}, 'validation': result,
+    candidate = {'id': str(revision.id), 'number': revision.number,
+                 'sha256': revision.snapshot_sha256}
+    if summary_only:
+        return {'status': status, 'candidate': candidate,
+                'validation': {'counts': result['counts']} if result else None}
+    export_gate = diagnostic_eligibility(profile, revision, evaluated_result=current_result,
+        validated=validated, qa=qa)
+    return {'status': status, 'candidate': candidate, 'validation': result,
             'human_qa_required': export_gate['human_qa_required'],
             'diagnostic_export_eligible': export_gate['eligible'],
             'diagnostic_export_blockers': export_gate['blockers'],

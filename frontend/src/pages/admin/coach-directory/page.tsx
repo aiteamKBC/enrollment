@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CardGridSkeleton } from '@/components/feature/Skeletons';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Check, Copy, Filter, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import styles from './directory.module.css';
@@ -72,7 +73,7 @@ export default function CoachDirectoryPage({ workspaceRole = "admin" }: { worksp
       <div className="flex justify-end gap-3"><button type="button" className={button} disabled={busy} onClick={() => { if (window.confirm('Discard changes to this coach?')) setEditing(null); }}>Cancel</button><button className={primary} disabled={busy}>{busy ? 'Saving...' : 'Save coach'}</button></div>
     </form>}
     <section className={styles.panel}>
-      {loading ? <p role="status" className={styles.empty}>Loading coaches...</p> : <div className={styles.grid}>{coaches.filter(coach => coach.name.toLowerCase().includes(search.toLowerCase()) && matchesCoachFilter(coach, coachFilter)).map(coach => <article key={coach.id} className={styles.card}>
+      {loading ? <CardGridSkeleton count={4} /> : <div className={styles.grid}>{coaches.filter(coach => coach.name.toLowerCase().includes(search.toLowerCase()) && matchesCoachFilter(coach, coachFilter)).map(coach => <article key={coach.id} className={styles.card}>
         <div className={styles.cardHeading}><span className={styles.avatar} aria-hidden="true">{coach.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('')}</span><div><h3>{coach.name}</h3><p>{bookingTypes.filter(type => coach.links[type.key]).length} booking options</p></div><span className={styles.publicBadge}><Check size={12} aria-hidden="true" />Public page</span></div>
         <div className={styles.pageAddress}><Link2 size={15} aria-hidden="true" /><span>{coachPagePath(coach.slug)}</span><button type="button" className={styles.addressCopy} aria-label={`Copy booking page link for ${coach.name}`} title="Copy booking page link" onClick={() => void copy(coach.slug)}><Copy size={16} aria-hidden="true" /></button></div>
         <ul className={styles.sessions} aria-label={`Booking options for ${coach.name}`}>{bookingTypes.map(type => <li key={type.key} data-available={Boolean(coach.links[type.key])}><BookingOptionIcon type={type.key} /><span className={styles.availability}>{coach.links[type.key] ? <Check size={13} aria-hidden="true" /> : <span aria-hidden="true">–</span>}</span>{type.label}<span className={styles.srOnly}>{coach.links[type.key] ? ': Available' : ': Not available'}</span></li>)}</ul>

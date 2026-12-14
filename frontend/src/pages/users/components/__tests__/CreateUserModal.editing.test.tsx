@@ -5,7 +5,7 @@ import type { UserListRow } from '../../types';
 import { CreateUserModal } from '../CreateUserModal';
 
 const mocks = vi.hoisted(() => ({
-  fields: vi.fn(), update: vi.fn(), create: vi.fn(), coaches: vi.fn(),
+  fields: vi.fn(), update: vi.fn(), create: vi.fn(), coaches: vi.fn(), organisations: vi.fn(),
   success: vi.fn(), error: vi.fn(), warning: vi.fn(),
 }));
 
@@ -17,17 +17,20 @@ vi.mock('@/api/enrolmentUsers', async () => ({
 }));
 vi.mock('@/api/curriculum', () => ({
   fetchProgrammes: async () => [], fetchCohorts: async () => [], fetchGroups: async () => [],
+  peekProgrammes: () => undefined, peekCohorts: () => undefined, peekGroups: () => undefined,
 }));
 vi.mock('@/api/staffUsers', () => ({
   fetchCaseOwners: async () => ['Old Owner', 'New Owner'],
   fetchCoachOptions: mocks.coaches,
+  peekCaseOwners: () => undefined, peekCoachOptions: () => undefined,
 }));
 vi.mock('@/api/employers', () => ({
   listOrganisationContacts: async () => ({ results: [
     { id: '7', name: 'Old Manager', organisationId: '1' },
     { id: '8', name: 'New Manager', organisationId: '1' },
   ] }),
-  listOrganisations: async () => ({ results: [{ id: '1', name: 'Example Org' }], count: 1 }),
+  listOrganisations: mocks.organisations,
+  peekOrganisations: () => undefined,
 }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => mocks }));
 vi.mock('../Modal', () => ({
@@ -39,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('AppIcon', () => null);
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected network request'))));
   mocks.coaches.mockResolvedValue([{ name: 'Assigned Coach', email: 'assigned@example.test' }]);
+  mocks.organisations.mockResolvedValue({ results: [{ id: '1', name: 'Example Org' }], count: 1 });
   mocks.fields.mockResolvedValue({
     username: 'Sample Learner', email: 'learner@example.test', learnerType: 'apprenticeship',
     status: 'FullUser', programmeStatus: 'Onboarding', caseOwner: 'Old Owner',
@@ -56,6 +60,24 @@ beforeEach(() => {
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('loads bounded organisation pages and searches remotely before selection', async () => {
+  mocks.organisations.mockImplementation(async ({ search, page }: { search?: string; page?: number }) => {
+    if (search) return { results: [{ id: '3', name: 'Beta Org' }], count: 1 };
+    return page === 2
+      ? { results: [{ id: '2', name: 'Second Org' }], count: 2 }
+      : { results: [{ id: '1', name: 'Example Org' }], count: 2 };
+  });
+  render(<CreateUserModal onClose={vi.fn()} onCreated={vi.fn()} />);
+  await waitFor(() => expect(mocks.organisations).toHaveBeenCalledWith({ search: undefined, page: 1 }));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Load more organisations' }));
+  await waitFor(() => expect(mocks.organisations).toHaveBeenCalledWith({ search: undefined, page: 2 }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Beta' } });
+  await waitFor(() => expect(mocks.organisations).toHaveBeenCalledWith({ search: 'Beta', page: 1 }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Beta Org' }));
+  expect(screen.getByRole('combobox', { name: 'Organisation' })).toHaveTextContent('Beta Org');
+});
 
 it.each([
   ['apprenticeship', 'Former Coach', 'former@example.test'],

@@ -43,6 +43,7 @@ it.each(['Next', 'Inclusion'])('waits for validated module changes before %s nav
   let finish!: () => void;
   state.wizard.saveIlr.mockReturnValue(new Promise<void>(done => { finish = done; }));
   const navigate = page();
+  if (action === 'Next') await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(action === 'Next' ? screen.getByRole('button', { name: action }) : screen.getByRole('tab', { name: action }));
   expect(navigate).not.toHaveBeenCalled();
   await act(async () => finish());
@@ -52,6 +53,7 @@ it.each(['Next', 'Inclusion'])('waits for validated module changes before %s nav
 it('retains the step and reports an actual failed forward save', async () => {
   state.wizard.saveIlr.mockRejectedValue(new Error('Choose a valid saved delivery'));
   const navigate = page();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(state.error).toHaveBeenCalledWith('Could not save Your Modules', 'Choose a valid saved delivery'));
   expect(navigate).not.toHaveBeenCalled();
@@ -117,6 +119,7 @@ function pathwayPage(complete = false) {
 
 it('Next saves the current pathway before the saved-choice completeness gate', async () => {
   const navigate = pathwayPage();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledExactlyOnceWith('skills-radar'));
   expect(state.error).not.toHaveBeenCalled();
@@ -127,6 +130,7 @@ it('Next saves the current pathway before the saved-choice completeness gate', a
 it('failed pathway validation blocks Next without changing saved evidence', async () => {
   const navigate = pathwayPage();
   state.wizard.preparePathwayNavigation.mockRejectedValue(new Error('Choose six credits'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(state.error).toHaveBeenCalledWith('Could not save pathway choices', 'Choose six credits'));
   expect(navigate).not.toHaveBeenCalled(); expect(state.wizard.saveIlr).not.toHaveBeenCalled();
@@ -142,6 +146,7 @@ it('keeps Back available without requiring an incomplete pathway to save', () =>
 it('continues normally for a complete unchanged saved pathway', async () => {
   const navigate = pathwayPage(true);
   state.wizard.preparePathwayNavigation.mockResolvedValue(false);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(2));
   expect(state.wizard.saveIlr).toHaveBeenCalledWith({ skillsRadarCheckpoint: true });
@@ -151,6 +156,7 @@ it('coalesces repeated Next clicks while saving a pathway', async () => {
   pathwayPage();
   let finish!: (value: boolean) => void;
   state.wizard.preparePathwayNavigation.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(state.wizard.preparePathwayNavigation).toHaveBeenCalledOnce();

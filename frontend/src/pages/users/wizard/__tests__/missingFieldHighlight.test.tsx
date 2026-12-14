@@ -41,7 +41,8 @@ function renderPersonalDetails(mode: 'learner' | 'staff', onNavigateStep = vi.fn
   return onNavigateStep;
 }
 
-const box = (label: string) => screen.getByText(label, { selector: 'div' }).parentElement!.querySelector('input, select')!;
+const box = async (label: string) => (await screen.findByText(label, { selector: 'div' }, { timeout: 5000 }))
+  .parentElement!.querySelector('input, select')!;
 
 beforeAll(() => {
   (globalThis as Record<string, unknown>).AppIcon = ({ className }: { className?: string }) => <i className={className} />;
@@ -59,7 +60,7 @@ describe('missing answers after Next', () => {
     renderPersonalDetails('learner');
     await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
 
-    expect(box('Address')).not.toHaveAttribute('aria-invalid');
+    expect(await box('Address')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByText('Please enter address.')).not.toBeInTheDocument();
   });
 
@@ -69,7 +70,7 @@ describe('missing answers after Next', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(box('Address')).toHaveAttribute('aria-invalid', 'true');
+    expect(await box('Address')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('Please enter address.')).toBeInTheDocument();
     expect(screen.getByText('Please select sex.')).toBeInTheDocument();
     expect(screen.getByText('Please sign here.')).toBeInTheDocument();
@@ -94,9 +95,9 @@ describe('missing answers after Next', () => {
     await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    await userEvent.type(box('Address'), '1 High Street');
+    await userEvent.type(await box('Address'), '1 High Street');
 
-    expect(box('Address')).not.toHaveAttribute('aria-invalid');
+    expect(await box('Address')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByText('Please enter address.')).not.toBeInTheDocument();
     // The rest stay marked.
     expect(screen.getByText('Please select sex.')).toBeInTheDocument();
@@ -105,10 +106,10 @@ describe('missing answers after Next', () => {
   it('says what is wrong with a filled but badly formatted box', async () => {
     renderPersonalDetails('learner');
     await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
-    await userEvent.type(box('Email'), 'w');
+    await userEvent.type(await box('Email'), 'w');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(box('Email')).toHaveAttribute('aria-invalid', 'true');
+    expect(await box('Email')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('Enter a valid email address, e.g. name@example.com')).toBeInTheDocument();
   });
 

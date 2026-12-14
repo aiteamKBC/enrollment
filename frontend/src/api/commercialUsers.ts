@@ -11,6 +11,7 @@ import type { AptemUserFields } from './enrolmentUsers';
 import { invalidateWizardCacheById } from './extendedIlr';
 import { invalidateLearnerDetailCache } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
+import { invalidateCachedResource } from './cachedRequest';
 
 const BASE = '/learner_api/commercial-users';
 const UNIFIED_ENROLMENT_BASE = '/learner_api/enrolment-users';
@@ -108,8 +109,10 @@ export async function fetchCommercialUsers(): Promise<CommercialUserRow[]> {
 }
 
 /** Step 1: create the commercial user's details. */
-export function createCommercialUser(input: CreateCommercialUserInput): Promise<CommercialUserRow> {
-  return request<CommercialUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createCommercialUser(input: CreateCommercialUserInput): Promise<CommercialUserRow> {
+  const row = await request<CommercialUserRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+  invalidateCachedResource('organisation-profile-learners');
+  return row;
 }
 
 /** Fetch a single commercial user. */
@@ -118,8 +121,10 @@ export function fetchCommercialUser(id: string): Promise<CommercialUserRow> {
 }
 
 /** Step 2: attach programme details to the previously created commercial user. */
-export function updateCommercialProgramme(id: string, patch: CommercialProgrammeInput): Promise<CommercialUserRow> {
-  return request<CommercialUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+export async function updateCommercialProgramme(id: string, patch: CommercialProgrammeInput): Promise<CommercialUserRow> {
+  const row = await request<CommercialUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  invalidateCachedResource('organisation-profile-learners');
+  return row;
 }
 
 /**
@@ -140,13 +145,16 @@ export async function updateCommercialBoard(id: string, patch: Record<string, un
   // Same row the cached wizard bootstrap carries — see updateEnrolmentUser.
   invalidateWizardCacheById(id);
   invalidateLearnerDetailCache();
+  invalidateCachedResource('organisation-profile-learners');
   return board;
 }
 
 /** Patch any writable commercial-user fields (e.g. status). */
-export function updateCommercialUser(
+export async function updateCommercialUser(
   id: string,
   patch: Partial<CreateCommercialUserInput> & CommercialProgrammeInput,
 ): Promise<CommercialUserRow> {
-  return request<CommercialUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  const row = await request<CommercialUserRow>(`${BASE}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  invalidateCachedResource('organisation-profile-learners');
+  return row;
 }

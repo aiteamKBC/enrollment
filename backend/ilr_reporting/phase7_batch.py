@@ -9,30 +9,39 @@ from datetime import date
 
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Count, OuterRef, Subquery
 from django.utils import timezone
 
 from learner_api.models import EnrolmentUser
-from programme_suitability.learner_ilr_models import IlrLearnerEpisode
+from programme_suitability.learner_ilr_models import IlrLearnerEpisode, IlrLearningDelivery
+from programme_suitability.models import Assessment
 from programme_suitability.phase4b_identity_models import IlrLearnerReference, IlrProviderIdentity
-from programme_suitability.phase4b_models import IlrBatchDecision, IlrLearnerReportingProfile, IlrReportingRevision
+from programme_suitability.phase4b_models import (
+    IlrBatchDecision, IlrCorrectionDraft, IlrLearnerReportingProfile,
+    IlrLogicalAim, IlrReportingAuditEvent, IlrReportingRevision,
+)
 from programme_suitability.phase7_models import IlrBatch, IlrBatchMembership, IlrXmlArtifact
 from programme_suitability.phase8b_access_models import (
     IlrLearnerProviderAssignment, IlrProgrammeProviderAssignment)
 
-from .phase4b_service import _aliases, _digest, _lock, _source_projection, fail
+from .phase4b_service import (
+    _aliases, _approved_config, _batch_preview_from_rows, _digest, _lock,
+    _release_pins, _source_projection, _source_projection_inputs, fail,
+)
 from .phase5_qa import _validation_digest, diagnostic_eligibility, qa_state
 from .phase6_xml import XmlMappingError, batch_identity_issues, serialize_batch
 from .phase7_artifacts import allocate_filename
 from .provider_access import learner_programmes_match_provider
+from .reconciliation import _approved_rpl_hours
 
 
-def _profile_state(profile):
-    state = qa_state(profile.id)
+def _profile_state(profile, *, reads=None, summary_only=False):
+    state = qa_state(profile.id, reads=reads, summary_only=summary_only)
     candidate = state.get('candidate')
     if not candidate:
-        return 'incomplete_records', state, ['Seal a whole-learner candidate.']
+        return 'incomplete_records', state, [] if summary_only else ['Seal a whole-learner candidate.']
     if state['status'] == 'qa_stale':
-        return 'stale_revision', state, state.get('diagnostic_export_blockers') or []
+        return 'stale_revision', state, [] if summary_only else state.get('diagnostic_export_blockers') or []
     if state['status'] == 'qa_verified':
         status = 'qa_verified'
     elif state.get('validation') and state['validation']['counts']['error']:
@@ -43,15 +52,140 @@ def _profile_state(profile):
         status = 'locally_validated'
     else:
         status = 'incomplete_records'
-    issues = [row['message'] for row in (state.get('validation') or {}).get('issues', [])
-              if row['severity'] in {'error', 'review_required'}][:3]
-    if IlrBatchMembership.objects.filter(profile=profile, revision_id=candidate['id']).exists():
+    issues = [] if summary_only else [row['message'] for row in (state.get('validation') or {}).get('issues', [])
+                                      if row['severity'] in {'error', 'review_required'}][:3]
+    included = reads['included'] if reads is not None else IlrBatchMembership.objects.filter(
+        profile=profile, revision_id=candidate['id']).exists()
+    if included:
         status = 'included_in_diagnostic_batch'
-    latest_decision = IlrBatchDecision.objects.filter(profile=profile, episode__isnull=True,
-        aim__isnull=True).order_by('-recorded_at', '-id').first()
+    latest_decision = reads['latest_decision'] if reads is not None else IlrBatchDecision.objects.filter(
+        profile=profile, episode__isnull=True, aim__isnull=True).order_by('-recorded_at', '-id').first()
     if latest_decision and latest_decision.decision == 'exclude':
         status = 'exclusion_requested'
     return status, state, issues
+
+
+def _management_profile_reads(provider, year, profiles):
+    """Collect live QA inputs with one read per related table, not per learner."""
+    if not profiles:
+        return {}
+    profile_ids = [profile.id for profile in profiles.values()]
+    revisions = {}
+    latest_id = IlrReportingRevision.objects.filter(profile_id=OuterRef('profile_id')).order_by(
+        '-number').values('id')[:1]
+    for revision in IlrReportingRevision.objects.filter(
+            profile_id__in=profile_ids, id=Subquery(latest_id)).select_related('provider_config'):
+        revisions.setdefault(revision.profile_id, revision)
+    candidate_ids = {str(row.id): row.profile_id for row in revisions.values()}
+    validations = {}
+    for event in IlrReportingAuditEvent.objects.filter(
+            profile_id__in=list(revisions), event_type='validation_run',
+            metadata__candidate_id__in=list(candidate_ids)).order_by(
+            'profile_id', '-occurred_at', '-id'):
+        if candidate_ids.get(str(event.metadata.get('candidate_id'))) == event.profile_id:
+            validations.setdefault(event.profile_id, event)
+    qa_events = {event.revision_id: event for event in IlrReportingAuditEvent.objects.filter(
+        revision_id__in=[row.id for row in revisions.values()], event_seq=2)}
+    open_drafts = set(IlrCorrectionDraft.objects.filter(
+        profile_id__in=list(revisions), status='open').values_list('profile_id', flat=True))
+    included = set(IlrBatchMembership.objects.filter(
+        revision_id__in=[row.id for row in revisions.values()]
+    ).values_list('profile_id', 'revision_id'))
+    decisions = {}
+    for decision in IlrBatchDecision.objects.filter(profile_id__in=list(revisions)).order_by(
+            'profile_id', 'recorded_at', 'id'):
+        decisions.setdefault(decision.profile_id, []).append(decision)
+    snapshots = {row.profile_id: json.loads(row.canonical_snapshot) for row in revisions.values()}
+    aim_ids = {uuid.UUID(aim['logical_aim_id']) for snapshot in snapshots.values()
+               for episode in snapshot['episodes'] for aim in episode['aims']}
+    aims = {aim.id: aim for aim in IlrLogicalAim.objects.filter(pk__in=aim_ids).select_related('base_aim')}
+    source_inputs = _source_projection_inputs(
+        [profile.learner_id for profile in profiles.values() if profile.id in revisions])
+    rpl_hours = _management_rpl_hours(profiles, snapshots, source_inputs)
+    current_config_id = None
+    if revisions:
+        try:
+            current_config_id = _approved_config(provider, year, timezone.now().date()).id
+        except ValueError:
+            pass
+    release_fields = _release_pins(year) if revisions else {}
+    reads = {}
+    for profile in profiles.values():
+        revision = revisions.get(profile.id)
+        profile_decisions = decisions.get(profile.id, [])
+        latest_learner_decision = next((row for row in reversed(profile_decisions)
+                                        if row.episode_id is None and row.aim_id is None), None)
+        reads[profile.id] = {'profile': profile, 'revision': revision,
+            'validated': validations.get(profile.id),
+            'qa': qa_events.get(revision.id) if revision else None,
+            'open_draft': profile.id in open_drafts,
+            'included': bool(revision and (profile.id, revision.id) in included),
+            'latest_decision': latest_learner_decision}
+        if revision:
+            snapshot = snapshots[profile.id]
+            reads[profile.id].update({
+                'snapshot': snapshot,
+                'source_pair': _source_projection(profile.learner_id,
+                    prepared=source_inputs[profile.learner_id]),
+                'config_current': revision.provider_config_id == current_config_id,
+                'release_fields': release_fields,
+                'batch_intent': _batch_preview_from_rows(profile, revision,
+                    profile_decisions, aims, snapshot=snapshot),
+                'rpl_hours_proposals': rpl_hours.get(profile.learner_id, {}),
+            })
+    return reads
+
+
+def _management_rpl_hours(profiles, snapshots, source_inputs):
+    """Batch HRS4 source evidence; use the reconciliation rule for its amount."""
+    targets = []
+    for profile in profiles.values():
+        snapshot = snapshots.get(profile.id)
+        if not snapshot:
+            continue
+        for episode in snapshot['episodes']:
+            for aim in episode.get('aims', []):
+                if str(aim.get('aim_type')) == '1' and any(
+                        row.get('type') == 'HRS' and str(row.get('code')) == '4'
+                        for row in aim.get('hours_records', [])):
+                    targets.append((profile.learner_id, str(episode['episode_id']),
+                                    str(aim['logical_aim_id'])))
+    if not targets:
+        return {}
+    episode_ids = {uuid.UUID(row[1]) for row in targets}
+    aim_ids = {uuid.UUID(row[2]) for row in targets}
+    episodes = {str(row['id']): row for row in IlrLearnerEpisode.objects.filter(
+        pk__in=episode_ids).values('id', 'learner_id', 'source_assessment_id')}
+    assessments = {row['id']: row for row in Assessment.objects.filter(
+        pk__in=[row['source_assessment_id'] for row in episodes.values()]
+    ).values('id', 'learner_id', 'review')}
+    aims = {str(row['id']): row for row in IlrLearningDelivery.objects.filter(
+        pk__in=aim_ids).values('id', 'episode_id', 'aim_type', 'funding_model', 'programme_type')}
+    proposals = {}
+    for learner_id, episode_id, aim_id in targets:
+        result = proposals.setdefault(learner_id, {})
+        key = (episode_id, aim_id)
+        result[key] = None
+        episode, aim = episodes.get(episode_id), aims.get(aim_id)
+        if (not episode or episode['learner_id'] != learner_id or not aim or
+                str(aim['episode_id']) != episode_id or aim['aim_type'] != '1' or
+                (aim['funding_model'], aim['programme_type']) != ('36', '25')):
+            continue
+        source = source_inputs[learner_id]
+        assessment = assessments.get(episode['source_assessment_id'])
+        if not assessment or assessment['learner_id'] != learner_id:
+            continue
+        approval = (assessment.get('review') or {}).get('trainingPlanApproval') or {}
+        if approval.get('status') != 'approved' or not approval.get('reportId'):
+            continue
+        report = next((row for row in source['reports'] if
+                       str(row['id']) == str(approval['reportId']) and
+                       row['status'] == 'finalised'), None)
+        if report:
+            reductions = [row['reduced_hours'] for row in source['reductions']
+                          if row['report_id'] == report['id']]
+            result[key] = _approved_rpl_hours(approval, report, reductions)
+    return proposals
 
 
 def management_list(*, provider_id, year, search='', programme='', cohort='',
@@ -73,14 +207,33 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
     rows = list(learners.order_by('id').values('id', 'username', 'reference_number', 'programme', 'cohort'))
     ids = [row['id'] for row in rows]
     profiles = {row.learner_id: row for row in IlrLearnerReportingProfile.objects.filter(
-        provider=provider, collection_year=year, learner_id__in=ids).select_related('initial_reference')}
+        provider=provider, collection_year=year, learner_id__in=ids).select_related('provider', 'initial_reference')}
     episodes = {}
     for episode in IlrLearnerEpisode.objects.filter(
             learner_id__in=list(profiles), collection_year=year).select_related(
             'catalogue_programme', 'confirmed_cohort').order_by('-learning_start_date', '-created_at'):
         episodes.setdefault(episode.learner_id, episode)
     registry = set(IlrLearnerReference.objects.filter(learner_id__in=ids).values_list('learner_id', flat=True))
-    enriched = []
+    reads = _management_profile_reads(provider, year, profiles)
+    counts = {}
+    provider_summary = {'total': len(rows), 'locally_eligible': 0,
+                        'validation_errors': 0, 'incomplete': 0, 'status_counts': counts}
+    filtered = []
+    filtered_summary = {'total': 0, 'locally_eligible': 0,
+                        'validation_errors': 0, 'incomplete': 0, 'status_counts': {}}
+    programmes, cohorts = set(), set()
+    term = search.casefold() if search else ''
+    programme_term = programme.casefold() if programme else ''
+    cohort_term = cohort.casefold() if cohort else ''
+
+    def add_summary(summary, status, validation):
+        summary['total'] += 1
+        summary['status_counts'][status] = summary['status_counts'].get(status, 0) + 1
+        summary['locally_eligible'] += status in {
+            'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'}
+        summary['validation_errors'] += (validation or {}).get('error', 0)
+        summary['incomplete'] += status in {'reporting_not_started', 'incomplete_records'}
+
     for row in rows:
         profile = profiles.get(row['id'])
         episode = episodes.get(row['id'])
@@ -88,62 +241,73 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
             row['programme'] = episode.catalogue_programme.name or row['programme']
             row['cohort'] = episode.confirmed_cohort.name or row['cohort']
         if profile:
-            status, state, issues = _profile_state(profile)
+            status, state, _ = _profile_state(profile, reads=reads[profile.id], summary_only=True)
             validation = (state.get('validation') or {}).get('counts')
-            candidate = state.get('candidate')
         else:
             status = 'reporting_not_started' if row['id'] in registry else 'historical_reconciliation_required'
-            validation, candidate, issues = None, None, ['Create a reporting profile.'] if row['id'] in registry else ['Historical Aptem identity requires reconciliation.']
-        enriched.append({**row, 'profile_id': str(profile.id) if profile else None,
-                         'status': status, 'validation': validation,
-                         'candidate': candidate, 'issues': issues})
-    def summary(items):
-        counts = {}
-        for item in items:
-            counts[item['status']] = counts.get(item['status'], 0) + 1
-        return {'total': len(items), 'locally_eligible': sum(item['status'] in {
-                    'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'} for item in items),
-                'validation_errors': sum((item['validation'] or {}).get('error', 0) for item in items),
-                'incomplete': sum(item['status'] in {'reporting_not_started', 'incomplete_records'}
-                                  for item in items), 'status_counts': counts}
-    provider_summary = summary(enriched)
-    programmes = sorted({str(row['programme']).strip() for row in enriched if row['programme']})
-    cohorts = sorted({str(row['cohort']).strip() for row in enriched if row['cohort']})
-    if search:
-        term = search.casefold()
-        enriched = [row for row in enriched if term in str(row['username'] or '').casefold()
-                    or term in str(row['reference_number'] or '').casefold()]
-    if programme:
-        enriched = [row for row in enriched if programme.casefold() in str(row['programme'] or '').casefold()]
-    if cohort:
-        enriched = [row for row in enriched if cohort.casefold() in str(row['cohort'] or '').casefold()]
-    if reporting_status:
-        enriched = [row for row in enriched if row['status'] == reporting_status]
-    filtered_summary = summary(enriched)
-    paginator = Paginator(enriched, min(max(int(page_size), 1), 100))
+            validation = None
+        counts[status] = counts.get(status, 0) + 1
+        provider_summary['locally_eligible'] += status in {
+            'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'}
+        provider_summary['validation_errors'] += (validation or {}).get('error', 0)
+        provider_summary['incomplete'] += status in {'reporting_not_started', 'incomplete_records'}
+        if row['programme']:
+            programmes.add(str(row['programme']).strip())
+        if row['cohort']:
+            cohorts.add(str(row['cohort']).strip())
+        if (term and term not in str(row['username'] or '').casefold()
+                and term not in str(row['reference_number'] or '').casefold()):
+            continue
+        if programme_term and programme_term not in str(row['programme'] or '').casefold():
+            continue
+        if cohort_term and cohort_term not in str(row['cohort'] or '').casefold():
+            continue
+        if reporting_status and status != reporting_status:
+            continue
+        add_summary(filtered_summary, status, validation)
+        filtered.append((row, profile, status, validation))
+    paginator = Paginator(filtered, min(max(int(page_size), 1), 100))
     selected = paginator.get_page(page)
+    page_rows = []
+    for row, profile, status, validation in selected.object_list:
+        if profile:
+            _, state, issues = _profile_state(profile, reads=reads[profile.id])
+            candidate = state.get('candidate')
+        else:
+            candidate = None
+            issues = (['Create a reporting profile.'] if row['id'] in registry
+                      else ['Historical Aptem identity requires reconciliation.'])
+        page_rows.append({**row, 'profile_id': str(profile.id) if profile else None,
+                          'status': status, 'validation': validation,
+                          'candidate': candidate, 'issues': issues})
     history = list(IlrBatch.objects.filter(provider=provider, collection_year=year)
                    .order_by('-created_at')[:20])
-    return {'learners': list(selected.object_list), 'page': selected.number,
+    history_ids = [batch.id for batch in history]
+    artifacts = {row.batch_id: row for row in IlrXmlArtifact.objects.filter(batch_id__in=history_ids)}
+    member_counts = {row['batch_id']: row['total'] for row in IlrBatchMembership.objects.filter(
+        batch_id__in=history_ids).values('batch_id').annotate(total=Count('id'))}
+    return {'learners': page_rows, 'page': selected.number,
             'pages': paginator.num_pages, 'total': paginator.count,
             'counts': provider_summary['status_counts'],
             'summary': {'provider': provider_summary, 'filtered': filtered_summary},
-            'options': {'programmes': programmes, 'cohorts': cohorts},
+            'options': {'programmes': sorted(programmes), 'cohorts': sorted(cohorts)},
             'providers': {'id': str(provider.id), 'ukprn': provider.ukprn, 'name': provider.legal_name},
-            'history': [batch_row(row) for row in history],
+            'history': [batch_row(row, preloaded={'artifact': artifacts.get(row.id),
+                        'learner_count': member_counts.get(row.id, 0)}) for row in history],
             'full_return': {'eligible': False, 'blockers': [
                 'Historical Aptem reporting and accepted year-to-date history are not reconciled.',
                 'Other funding scopes and complete provider obligations are not verified.',
             ]}}
 
 
-def batch_row(batch):
-    artifact = IlrXmlArtifact.objects.filter(batch=batch).first()
+def batch_row(batch, *, preloaded=None):
+    artifact = preloaded['artifact'] if preloaded is not None else IlrXmlArtifact.objects.filter(batch=batch).first()
     return {'id': str(batch.id), 'collection_year': batch.collection_year,
             'return_period': batch.return_period, 'export_type': batch.export_type,
             'created_at': batch.created_at.isoformat(), 'created_by': batch.created_by,
             'reason': batch.reason, 'scope_sha256': batch.scope_sha256,
-            'learner_count': IlrBatchMembership.objects.filter(batch=batch).count(),
+            'learner_count': (preloaded['learner_count'] if preloaded is not None else
+                              IlrBatchMembership.objects.filter(batch=batch).count()),
             'artifact_sha256': artifact.artifact_sha256 if artifact else None,
             'filename': artifact.filename if artifact else None,
             'diagnostic_only': True, 'government_submission_ready': False}

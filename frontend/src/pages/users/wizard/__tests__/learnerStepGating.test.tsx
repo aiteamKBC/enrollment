@@ -166,7 +166,7 @@ describe('learner step gating', () => {
     renderShell('learner', vi.fn(), <Probe />);
     await waitFor(() => expect(controls.ready).toBe(true));
     expect(beginIlrCorrection).not.toHaveBeenCalled();
-    const years = screen.getByRole('spinbutton', { name: 'Years at this address' });
+    const years = await screen.findByRole('spinbutton', { name: 'Years at this address' }, { timeout: 5000 });
     fireEvent.change(years, { target: { value: '3' } });
     fireEvent.change(years, { target: { value: '12' } });
     await waitFor(() => expect(beginIlrCorrection).toHaveBeenCalledTimes(1));
@@ -196,7 +196,7 @@ describe('learner step gating', () => {
     beginIlrCorrection.mockRejectedValueOnce(new Error('Synthetic unavailable backend'));
     renderShell('learner', vi.fn(), <Probe />);
     await waitFor(() => expect(controls.ready).toBe(true));
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Years at this address' }), { target: { value: '5' } });
+    fireEvent.change(await screen.findByRole('spinbutton', { name: 'Years at this address' }, { timeout: 5000 }), { target: { value: '5' } });
     await waitFor(() => expect(controls.ilrCorrectionError).toMatch(/could not be prepared/));
     expect(controls.draft.ilrDetails.yearsAtAddress).toBe(5);
     await act(async () => { await expect(controls.saveIlr()).rejects.toThrow(/could not be prepared/); });
@@ -223,7 +223,7 @@ describe('learner step gating', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(navigate).not.toHaveBeenCalled();
     expect(saveExtendedIlr).not.toHaveBeenCalled();
-    const years = screen.getByRole('spinbutton', { name: 'Years at this address' });
+    const years = await screen.findByRole('spinbutton', { name: 'Years at this address' }, { timeout: 5000 });
     expect(years).toBeEnabled();
     fireEvent.change(years, { target: { value: '3' } });
     await waitFor(() => expect(controls.ilrCorrectionToken).toBe('correction-token'));
@@ -243,7 +243,7 @@ describe('learner step gating', () => {
     expect(saveExtendedIlr).toHaveBeenCalledWith('apprenticeship', '20', expect.anything(),
       expect.objectContaining({ ilrDetails: expect.objectContaining({ yearsAtAddress: 3 }) }),
       expect.objectContaining({ finalizeIlr: true, ilrCorrectionToken: 'correction-token' }));
-    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).getByText('Complete')).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).getByText('Complete')).toBeInTheDocument(), { timeout: 5000 });
     expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Re-sign' })).not.toBeInTheDocument();
     const before = controls.draft.personalDetails;
@@ -514,6 +514,7 @@ describe('learner step gating', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Skills Radar' })).toHaveAttribute('aria-disabled', 'true'));
     expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('In progress')).toBeInTheDocument();
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(7));
@@ -600,6 +601,7 @@ describe('learner step gating', () => {
     // Still in flight: no percentage, no step counted, nothing called unstarted.
     expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('—')).toBeInTheDocument();
     expect(screen.getByText(/Loading your answers/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     expect(screen.queryByText(/steps complete/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Not started')).not.toBeInTheDocument();
 
@@ -638,6 +640,7 @@ describe('learner step gating', () => {
     // the seeding effect only runs once hydration has released it.
     await waitFor(() => expect(fetchKsbProfile).toHaveBeenCalled());
     expect(screen.getByText(/Loading your answers/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     expect(screen.queryByText(/steps complete/i)).not.toBeInTheDocument();
 
     releaseKsbs();

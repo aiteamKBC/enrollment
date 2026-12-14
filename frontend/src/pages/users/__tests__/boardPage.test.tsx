@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { EnrolmentBoard, FsBlock } from '../types';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { fetchCoachOptions } from '@/api/staffUsers';
@@ -185,6 +185,29 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
+  it('keeps the next learner hidden until their own board settles, even if the prior read finishes late', async () => {
+    let resolveOld!: (value: EnrolmentBoard) => void;
+    let resolveNew!: (value: EnrolmentBoard) => void;
+    const oldRead = new Promise<EnrolmentBoard>(resolve => { resolveOld = resolve; });
+    const newRead = new Promise<EnrolmentBoard>(resolve => { resolveNew = resolve; });
+    api.fetchEnrolmentBoard.mockImplementation((id: string) => id === '20' ? oldRead : newRead);
+    function SwitchLearner() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate('/users/21')}>Switch learner</button>;
+    }
+    render(<MemoryRouter initialEntries={['/users/20']}><SwitchLearner /><Routes>
+      <Route path="/users/:userId" element={<BoardPage />} />
+    </Routes></MemoryRouter>);
+    expect(screen.getByRole('status', { name: 'Loading profile' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch learner' }));
+    await act(async () => resolveOld(makeBoard()));
+    expect(screen.queryByRole('heading', { name: 'Sam Example' })).toBeNull();
+    expect(screen.getByRole('status', { name: 'Loading profile' })).toBeTruthy();
+    await act(async () => resolveNew(makeBoard({ user: { ...makeBoard().user, id: '21', name: 'New Learner' } })));
+    expect(await screen.findByRole('heading', { name: 'New Learner' })).toBeTruthy();
+    expect(api.fetchEnrolmentBoard).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['provisional', 'Feb 2027', 'Not assigned yet', 'Provisional cohort'],
     ['assigned', 'Feb 2027', 'G1', 'Cohort'],
@@ -241,7 +264,7 @@ describe('the enrolment board', () => {
     rplApi.fetch.mockReturnValueOnce(new Promise((resolve) => { resolveReport = resolve; }));
     renderBoard('/users/20?tab=suitability-rpl');
     await screen.findByRole('heading', { name: 'Sam Example' });
-    expect(screen.getByText(/Loading report evidence/)).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Loading report evidence' })).toBeVisible();
     expect(screen.queryByText('The report evidence is unavailable.')).not.toBeInTheDocument();
     resolveReport({ report: null, aiEnabled: false, history: [], sourceVersions: {}, context: { key: 'synthetic', programmeId: 'ME-L4', programmeName: 'Marketing Executive Level 4', enrolmentReference: 'SYN-20', practicalStartDate: '2026-09-01' }, evidence: { learner: { id: '20', name: 'Sam Example', reference: 'SYN-20', employer: '', jobTitle: '', responsibilities: [] }, programme: { id: 'ME-L4', name: 'Marketing Executive Level 4', level: '4', startDate: '' }, programmeUnderstanding: [], programmeSuitability: { status: 'available', responses: [] }, skillsRadar: { status: 'available', scaleMaximum: 9, catalogueVersion: '', items: [] }, evidence: { cv: { status: 'not_provided', experience: '', documents: [] }, qualifications: { status: 'not_provided', items: [], documents: [] }, plr: { status: 'not_available', message: 'Not available' } }, trainingPlan: { available: false, source: 'authoritative_training_plan', plannedHours: null, modules: [], message: '' }, limitations: [], capturedAt: '' } });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Suitability assessment' })).toBeVisible());

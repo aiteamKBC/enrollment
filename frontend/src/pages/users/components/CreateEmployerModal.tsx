@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
+import { TableBodySkeleton } from '@/components/feature/Skeletons';
 import {
   createEmployer,
+  fetchOrganisation,
   listOrganisations,
   updateEmployer,
   type EmployerRow,
@@ -147,9 +149,7 @@ function EmployerGroupPicker({
             </tr>
           </thead>
           <tbody>
-            {loading && !selectedOnly && (
-              <tr><td colSpan={3} className="py-6 text-center text-foreground-400"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading organisations…</td></tr>
-            )}
+            {loading && !selectedOnly && <TableBodySkeleton rows={3} columns={3} leading={false} />}
             {!loading && err && (
               <tr><td colSpan={3} className="py-6 text-center">
                 <p className="text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>
@@ -240,10 +240,18 @@ export function CreateEmployerModal({
     let live = true;
     const ids = new Set(row.employerGroupIds);
     if (ids.size === 0) { setGroupsReady(true); return; }
-    listOrganisations()
-      .then((res) => {
+    const resolveGroups = async () => {
+      const identifiers = [...ids];
+      const organisations: OrganisationRow[] = [];
+      for (let index = 0; index < identifiers.length; index += 4) {
+        organisations.push(...await Promise.all(identifiers.slice(index, index + 4).map(id => fetchOrganisation(id))));
+      }
+      return organisations;
+    };
+    resolveGroups()
+      .then((organisations) => {
         if (!live) return;
-        setGroups(res.results.filter((o) => ids.has(o.id)));
+        setGroups(organisations);
         setGroupsReady(true);
       })
       .catch(() => {

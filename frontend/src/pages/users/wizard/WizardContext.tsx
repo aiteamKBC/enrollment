@@ -14,7 +14,6 @@ import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
 import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
-import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
 import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
@@ -938,6 +937,7 @@ export function WizardProvider({
       fileIlrDocument: async () => {
         setIlrFiling(true);
         try {
+          const { ilrDocumentBlob, ilrDocumentFilename } = await import('./steps/ilrDocument');
           const sig = draft.ilr.learnerSignature;
           // Printed in the wording the learner was asked — edits from the builder included.
           const pdf = await ilrDocumentBlob(draft.ilr, board, layout.texts);

@@ -1,5 +1,5 @@
 import { Bookmark, BookOpenText, Building2, CalendarDays, ChartNoAxesColumnIncreasing, ChevronRight, ClipboardCheck, ClipboardList, ClipboardPenLine, ContactRound, FileSignature, Files, Funnel, GraduationCap, Home, Pencil, UserRound, UsersRound } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { OrganisationBranding } from '@/api/organisationBranding';
 
 /** Users-only presentation. These components have no application state or actions. */
@@ -7,19 +7,36 @@ export function UsersPortalFilterIcon() {
   return <Funnel size={18} strokeWidth={1.7} aria-hidden="true" />;
 }
 
-export function OrganisationLogo({ branding, fallback }: {
+export function OrganisationLogo({ branding, fallback, fallbackWebp }: {
   branding: OrganisationBranding | null;
   fallback: string;
+  fallbackWebp?: string;
 }) {
   const [failedUrl, setFailedUrl] = useState('');
   const custom = branding && branding.logoUrl !== failedUrl ? branding : null;
-  return <img src={custom?.logoUrl ?? fallback} alt={custom?.name ?? 'Kent Business College'}
+  const logo = <img src={custom?.logoUrl ?? fallback} alt={custom?.name ?? 'Kent Business College'}
     data-provider-logo={custom ? 'true' : undefined}
     onError={custom ? () => setFailedUrl(custom.logoUrl) : undefined} />;
+  return fallbackWebp && !custom ? <picture><source type="image/webp" srcSet={fallbackWebp} />{logo}</picture> : logo;
 }
 
-export function UsersPortalBrand({ branding }: { branding: OrganisationBranding | null }) {
-  return <><span className="up-college-lockup"><OrganisationLogo branding={branding} fallback="/images/Kent%20logo.png" /></span><span className="up-brand-divider" aria-hidden="true" /></>;
+function useSidebarArtworkVisible(drawerOpen: boolean) {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 768px)').matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(min-width: 768px)');
+    const update = () => setDesktop(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return desktop || drawerOpen;
+}
+
+export function UsersPortalBrand({ branding, drawerOpen = false }: { branding: OrganisationBranding | null; drawerOpen?: boolean }) {
+  const visible = useSidebarArtworkVisible(drawerOpen);
+  return <><span className="up-college-lockup">{visible && <OrganisationLogo branding={branding} fallback="/images/Kent%20logo.png" fallbackWebp="/images/Kent%20logo-sm.webp" />}</span><span className="up-brand-divider" aria-hidden="true" /></>;
 }
 
 export function UsersPortalNavIcon({ path }: { path: string }) {
@@ -46,9 +63,13 @@ export function UsersPortalSidebarBrand() {
   return <div className="up-sidebar-brand"><strong>Enrolment Corner</strong><small>Enrolment Operations</small><span className="up-sidebar-brand-accent" aria-hidden="true" /></div>;
 }
 
-export function UsersPortalArtwork() {
+export function UsersPortalArtwork({ drawerOpen = false }: { drawerOpen?: boolean }) {
+  const visible = useSidebarArtworkVisible(drawerOpen);
   return <div className="up-sidebar-art" aria-hidden="true">
-    <img src="/images/dashboard-sidebar-building.png" alt="" />
+    {visible && <picture>
+      <source type="image/webp" srcSet="/images/dashboard-sidebar-building-sm.webp 640w, /images/dashboard-sidebar-building.webp 940w" sizes="300px" />
+      <img src="/images/dashboard-sidebar-building.png" alt="" width="940" height="1672" loading="lazy" decoding="async" />
+    </picture>}
     <div className="up-sidebar-slogan"><span>A Brighter</span><span>Future Together</span></div>
   </div>;
 }

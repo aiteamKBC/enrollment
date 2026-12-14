@@ -9,7 +9,6 @@ import { postLoginRouteFor } from '@/lib/routeAccess';
 import styles from './page.module.css';
 import AndroidInstaller from './AndroidInstaller';
 
-const BOOK_IMAGE_URL = '/login-open-book.png';
 const SIDEBAR_LOGO_URL = 'https://jokdxsdbxorzciulkdyl.supabase.co/storage/v1/object/public/images/16480272afc94729b2911a62d1bbf85d.webp';
 
 // UI visibility only. The download endpoint checks the current server account
@@ -153,11 +152,12 @@ export default function LoginPage() {
             <span className={styles.patternBottomRight} />
           </div>
 
-          <img
+          <picture><source type="image/webp" srcSet="/login-open-book-sm.webp 640w, /login-open-book.webp 1536w" sizes="(max-width: 640px) 100vw, 900px" /><img
             className={styles.bookImage}
-            src={BOOK_IMAGE_URL}
+            src="/login-open-book.png"
             alt="Kent Business College learning journey illustration"
-          />
+            width="1536" height="1024" fetchPriority="high"
+          /></picture>
 
           <div className={styles.logoOverlay}>
             <img

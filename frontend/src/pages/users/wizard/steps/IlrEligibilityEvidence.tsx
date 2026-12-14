@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { useWizard } from "../WizardContext.helpers";
 import { useToast } from "@/hooks/useToast.helpers";
 import {
@@ -97,7 +98,7 @@ export default function IlrEligibilityEvidence() {
   return (
     <div className="space-y-2">
       {loading ? (
-        <EmptyState text="Loading evidence…" />
+        <RowsSkeleton rows={2} avatar={false} />
       ) : files.length === 0 ? (
         <EmptyState text="No evidence uploaded" />
       ) : (

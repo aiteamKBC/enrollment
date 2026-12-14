@@ -95,7 +95,7 @@ export function DataPanel({
     // console page, so what is arriving is always a list of things — and the
     // page keeps its height instead of collapsing and jumping back.
     return (
-      <div className={`rounded-2xl border border-[var(--kbc-border)] bg-[var(--kbc-surface)] p-5 ${className}`}>
+      <div role="status" aria-label="Loading content" aria-busy="true" className={`rounded-2xl border border-[var(--kbc-border)] bg-[var(--kbc-surface)] p-5 ${className}`}>
         {skeleton ?? <RowsSkeleton rows={5} />}
       </div>
     );

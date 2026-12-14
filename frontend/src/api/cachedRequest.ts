@@ -26,6 +26,25 @@ export const DEFAULT_TTL_MS = 30_000;
 
 const caches = new Map<string, Map<string, Entry<unknown>>>();
 const inFlight = new Map<string, Map<string, Promise<unknown>>>();
+let identityScope = '';
+const scopeResetListeners = new Set<() => void>();
+
+const scopedKey = (key: string) => JSON.stringify([identityScope, key]);
+
+/** Set by the authenticated session resolver before protected reads can mount. */
+export function setCachedResourceScope(scope: string): boolean {
+  if (scope === identityScope) return false;
+  clearAllCachedResources();
+  identityScope = scope;
+  scopeResetListeners.forEach(listener => listener());
+  return true;
+}
+
+/** Lets existing resource-specific caches clear without importing them into auth. */
+export function onCachedResourceScopeChange(listener: () => void): () => void {
+  scopeResetListeners.add(listener);
+  return () => scopeResetListeners.delete(listener);
+}
 
 function bucket<V>(store: Map<string, Map<string, V>>, name: string): Map<string, V> {
   let found = store.get(name);
@@ -53,14 +72,15 @@ export function createCachedResource<T>(
   const read = (key: string, options: { force?: boolean; revalidate?: boolean } = {}): Promise<T> => {
     const cache = bucket<Entry<unknown>>(caches, name);
     const pending = bucket<Promise<unknown>>(inFlight, name);
+    const cacheKey = scopedKey(key);
 
     if (!options.force) {
-      const hit = cache.get(key) as Entry<T> | undefined;
+      const hit = cache.get(cacheKey) as Entry<T> | undefined;
       // Background refresh bypasses the snapshot but still shares a read.
       if (!options.revalidate && hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.data);
       // An identical request is already on the wire — join it rather than
       // opening a second one. This is what collapses the StrictMode pair.
-      const existing = pending.get(key) as Promise<T> | undefined;
+      const existing = pending.get(cacheKey) as Promise<T> | undefined;
       if (existing) return existing;
     }
 
@@ -68,19 +88,19 @@ export function createCachedResource<T>(
       .then((data) => {
         // A save, account change or newer forced read may have superseded this
         // request while it was in flight. Never put that older response back.
-        if (pending.get(key) === promise) {
+        if (pending.get(cacheKey) === promise) {
           if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!);
-          cache.set(key, { data, expiresAt: Date.now() + ttlMs });
+          cache.set(cacheKey, { data, expiresAt: Date.now() + ttlMs });
         }
         return data;
       })
       // A failure is never cached: the next mount retries rather than being
       // stuck with an error for the rest of the TTL.
       .finally(() => {
-        if (pending.get(key) === promise) pending.delete(key);
+        if (pending.get(cacheKey) === promise) pending.delete(cacheKey);
       });
 
-    pending.set(key, promise);
+    pending.set(cacheKey, promise);
     return promise;
   };
 
@@ -98,7 +118,7 @@ export function createCachedResource<T>(
    * refreshes it in the background. Invalidation always removes the snapshot.
    */
   const peek = (key: string, staleForMs = 0): T | undefined => {
-    const hit = bucket<Entry<unknown>>(caches, name).get(key) as Entry<T> | undefined;
+    const hit = bucket<Entry<unknown>>(caches, name).get(scopedKey(key)) as Entry<T> | undefined;
     return hit && hit.expiresAt + staleForMs > Date.now() ? hit.data : undefined;
   };
 
@@ -107,7 +127,7 @@ export function createCachedResource<T>(
     const cache = bucket<Entry<unknown>>(caches, name);
     const pending = bucket<Promise<unknown>>(inFlight, name);
     if (key === undefined) { cache.clear(); pending.clear(); }
-    else { cache.delete(key); pending.delete(key); }
+    else { cache.delete(scopedKey(key)); pending.delete(scopedKey(key)); }
   };
 
   /**
@@ -116,8 +136,9 @@ export function createCachedResource<T>(
    * object would serve something the server never sent.
    */
   const prime = (key: string, data: T): void => {
-    bucket<Promise<unknown>>(inFlight, name).delete(key);
-    bucket<Entry<unknown>>(caches, name).set(key, { data, expiresAt: Date.now() + ttlMs });
+    const cacheKey = scopedKey(key);
+    bucket<Promise<unknown>>(inFlight, name).delete(cacheKey);
+    bucket<Entry<unknown>>(caches, name).set(cacheKey, { data, expiresAt: Date.now() + ttlMs });
   };
 
   return { read, peek, invalidate, prime };
@@ -148,7 +169,7 @@ export function invalidateCachedResource(name: string, key?: string): void {
     caches.get(name)?.clear();
     inFlight.get(name)?.clear();
   } else {
-    caches.get(name)?.delete(key);
-    inFlight.get(name)?.delete(key);
+    caches.get(name)?.delete(scopedKey(key));
+    inFlight.get(name)?.delete(scopedKey(key));
   }
 }

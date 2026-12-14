@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CatalogPathways, type PathwayDraft } from '@/pages/users/programme-structure/CatalogPathways';
+import { MemoryRouter } from 'react-router-dom';
 import { catalogueView, catalogueSearch, sections } from '@/pages/users/programme-structure/catalogNavigation';
 import { request } from '../api';
 import { ModulesAdmin } from '../modules/ModulesAdmin';
@@ -36,7 +37,7 @@ it('moves navigation under a cohort with groups as default and no programme path
   expect(catalogueView('?programme=pcp&cohort=feb&group=g1&cohortTab=pathways').cohortTab).toBeUndefined();
 });
 it('shows six-credit rules and saves explicit scoped identities without replacing editable labels', async () => {
-  render(<CatalogPathways programmeId="pcp" cohortId="feb" cohortName="Feb 2027" />);
+  render(<MemoryRouter><CatalogPathways programmeId="pcp" cohortId="feb" cohortName="Feb 2027" /></MemoryRouter>);
   const region = await screen.findByRole('region', { name: 'Operational Pathway' });
   expect(screen.getByText(/Cohort: Feb 2027/)).toBeVisible();
   expect(within(region).getByText('6 credits · 3 mandatory + 2 optional selections')).toBeVisible();
@@ -53,7 +54,7 @@ it('shows six-credit rules and saves explicit scoped identities without replacin
 });
 it('displays unmapped empty cohorts without other cohort fallback', async () => {
   vi.mocked(request).mockResolvedValue({ ...draft(), moduleOptions: [] });
-  render(<CatalogPathways programmeId="pcp" cohortId="feb" cohortName="Feb 2027" />);
+  render(<MemoryRouter><CatalogPathways programmeId="pcp" cohortId="feb" cohortName="Feb 2027" /></MemoryRouter>);
   const region = await screen.findByRole('region', { name: 'Operational Pathway' });
   await userEvent.click(within(region).getByRole('button', { name: 'Map Project Management Professional (PMP) from this cohort' }));
   expect(screen.getByText(/No suitable scheduled module in this cohort/)).toBeVisible();

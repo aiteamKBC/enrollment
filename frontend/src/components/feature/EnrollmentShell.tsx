@@ -182,7 +182,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
       {open && <div className={`${styles.backdrop} ${brandedLearner ? learnerStyles.portalBackdrop : ''}`} aria-hidden="true" onClick={() => closeNavigation()} />}
       <div className={`md:flex ${adminChrome ? 'enrolment-admin-body' : ''} ${brandedLearner ? learnerStyles.portalLayout : ''}`}>
         <nav id="enrolment-navigation" aria-label="Enrolment navigation" data-open={open} className={`${styles.navigation} shrink-0 border-r border-foreground-200 bg-background-50 p-4 ${adminChrome ? 'up-navigation' : ''} ${brandedLearner ? learnerStyles.navigation : ''}`}>
-          {adminChrome && <><Link to="/enrollment" aria-label="Enrolment Corner" className="up-sidebar-logo" onClick={() => closeNavigation(false)}><UsersPortalBrand branding={providerBranding} /></Link><UsersPortalSidebarBrand /></>}
+          {adminChrome && <><Link to="/enrollment" aria-label="Enrolment Corner" className="up-sidebar-logo" onClick={() => closeNavigation(false)}><UsersPortalBrand branding={providerBranding} drawerOpen={open} /></Link><UsersPortalSidebarBrand /></>}
           <div className={adminChrome ? `${styles.drawerHeader} up-drawer-header` : `${styles.drawerHeader} ${brandedLearner ? learnerStyles.portalDrawerHeader : ''}`}>
             <span className="font-heading text-lg font-semibold text-primary-700">Enrolment Corner</span>
             <button type="button" ref={drawerCloseRef} className={styles.drawerCloseButton} aria-label="Close navigation" onClick={() => closeNavigation()}><X size={20} aria-hidden="true" /></button>
@@ -206,7 +206,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
               </li>
             ))}
           </ul>
-          {adminChrome && <UsersPortalArtwork />}
+          {adminChrome && <UsersPortalArtwork drawerOpen={open} />}
         </nav>
         <div className={`min-w-0 flex-1 ${adminChrome ? 'enrolment-admin-content' : ''} ${usersPortal ? 'up-content' : ''} ${brandedLearner ? learnerStyles.content : ''}`} inert={open}>
           {usersPortal && <UsersPortalBreadcrumb />}

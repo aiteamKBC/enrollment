@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { WIZARD_STEPS } from '../../types';
 import { STEP_BODIES } from '../WizardShell';
+import { preloadWizardStepBody } from '../stepComponents';
 import Introduction from '../steps/Introduction';
 import BeforeYouBegin from '../steps/BeforeYouBegin';
 import PersonalDetails from '../steps/PersonalDetails';
@@ -43,25 +44,22 @@ describe('wizard step order', () => {
 
   // Regression: the bodies were a positional list, so reordering the steps left
   // CV/Job Description showing the Skills Radar.
-  it('shows each step its own page, whatever the order', () => {
+  it('loads each step’s own page, whatever the order', async () => {
     const bodyFor = (slug: string) => STEP_BODIES[WIZARD_STEPS.findIndex((s) => s.slug === slug)];
 
     expect(STEP_BODIES).toHaveLength(WIZARD_STEPS.length);
-    expect(bodyFor('introduction')).toBe(Introduction);
-    expect(bodyFor('before-you-begin')).toBe(BeforeYouBegin);
-    expect(bodyFor('personal-details')).toBe(PersonalDetails);
-    expect(bodyFor('ilr-details')).toBe(IlrLearnerDetails);
-    expect(bodyFor('ilr')).toBe(Ilr);
-    expect(bodyFor('programme-suitability')).toBe(ProgrammeSuitabilityStep);
-    expect(bodyFor('cv-job')).toBe(CvJob);
-    expect(bodyFor('plr')).toBe(Plr);
-    expect(bodyFor('skills-radar')).toBe(SkillsRadar);
-    expect(bodyFor('your-modules')).toBe(YourModules);
-    expect(bodyFor('inclusion')).toBe(Inclusion);
-    expect(bodyFor('policies')).toBe(Policies);
-    expect(bodyFor('contract-of-services')).toBe(ContractOfServices);
-    expect(bodyFor('initial-assessments')).toBe(InitialAssessments);
-    expect(bodyFor('next-steps')).toBe(NextSteps);
+    for (const [slug, component] of [
+      ['introduction', Introduction], ['before-you-begin', BeforeYouBegin],
+      ['personal-details', PersonalDetails], ['ilr-details', IlrLearnerDetails],
+      ['ilr', Ilr], ['programme-suitability', ProgrammeSuitabilityStep],
+      ['cv-job', CvJob], ['plr', Plr], ['skills-radar', SkillsRadar],
+      ['your-modules', YourModules], ['inclusion', Inclusion],
+      ['policies', Policies], ['contract-of-services', ContractOfServices],
+      ['initial-assessments', InitialAssessments], ['next-steps', NextSteps],
+    ] as const) {
+      expect(await preloadWizardStepBody(slug)).toBe(component);
+      expect(bodyFor(slug)).toBeDefined();
+    }
   });
 });
 

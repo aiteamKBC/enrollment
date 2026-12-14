@@ -64,6 +64,9 @@ def _consume_oauth_nonce(nonce):
     if not nonce:
         return None
     key = _OAUTH_NONCE_PREFIX + nonce
+    consume = getattr(cache, "get_and_delete", None)
+    if consume is not None:
+        return consume(key)
     record = cache.get(key)
     if record is None:
         return None

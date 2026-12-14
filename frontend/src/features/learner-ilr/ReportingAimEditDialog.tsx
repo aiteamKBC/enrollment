@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { fetchIlrOptions, IlrReferenceFieldControl, searchLarsAims, searchLarsStandards,
   type IlrReferenceContext, type IlrReferenceField } from '@/features/ilr-reference';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 import type { Row } from './ReportingCorrectionEditor';
 
 const input = 'w-full rounded-xl border border-foreground-200 bg-background-50 px-3 py-2 text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
@@ -92,7 +93,7 @@ function AimReferenceSelector({ value, title, context, onChange }: {
       }}
       placeholder={context.start_date ? 'Search LARS code or title' : 'Enter a learning start date first'}
       disabled={!context.start_date || !context.funding_model} /></label>
-    {loading && <p className="mt-1 text-[11px] text-foreground-600">Searching official LARS aims…</p>}
+    {loading && <div role="status" aria-label="Searching official LARS aims" className="mt-1 rounded-xl border border-foreground-200 bg-background-50 p-3"><RowsSkeleton rows={3} avatar={false} /></div>}
     {error && <p role="alert" className="mt-1 text-[11px] text-red-700">{error}</p>}
     {query.length >= 2 && !loading && <div ref={listRef} id={listId} role="listbox"
       className="mt-1 max-h-40 overflow-y-auto rounded-xl border border-foreground-200 bg-background-50 shadow-lg">

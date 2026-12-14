@@ -37,7 +37,7 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-function settleWithCallerAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function settleWithCallerAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(abortError());
   return new Promise<T>((resolve, reject) => {

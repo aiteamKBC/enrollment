@@ -70,7 +70,7 @@ export function CoachMonthlyLogLearners({ selectedLearnerId, renderSelected }: {
   return <div className={styles.coachWorkspace}>
     <header className={styles.coachHero}>
       <div><h1>Monthly Logs</h1><p>Review activities and monthly signatures</p></div>
-      <img src="/assets/monthly-submission-calendar.png" alt="" aria-hidden="true" />
+      <picture><source srcSet="/assets/monthly-submission-calendar-sm.webp" type="image/webp" /><img src="/assets/monthly-submission-calendar.png" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async" /></picture>
     </header>
 
     <div className={styles.coachWorkspaceGrid}>

@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { useToast } from "@/hooks/useToast.helpers";
 import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { FormPageSkeleton } from '@/components/feature/Skeletons';
 import { roleNavMap } from '@/mocks/navigation';
 import { fetchEnrolmentBoard, updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { fetchCommercialBoard, updateCommercialBoard } from '@/api/commercialUsers';
@@ -106,7 +107,9 @@ function WizardPageContent() {
   // carried in the URL — without it a commercial id would read the wrong record.
   const isCommercial = search.get('source') === 'commercial';
   const suffix = isCommercial ? '?source=commercial' : '';
-  const [board, setBoard] = useState<EnrolmentBoard | null>(null);
+  const key = `${isCommercial ? 'commercial' : 'apprenticeship'}:${userId}`;
+  const [loaded, setLoaded] = useState<{ key: string; board: EnrolmentBoard } | null>(null);
+  const board = loaded?.key === key ? loaded.board : null;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -115,26 +118,26 @@ function WizardPageContent() {
   const reload = () => setReloadToken((n) => n + 1);
 
   const onFunctionalSkillsStatusSaved = useCallback<NonNullable<WizardContextValue['onFunctionalSkillsStatusSaved']>>((subject, status) => {
-    setBoard((current) => current?.user.id === userId ? {
-      ...current,
+    setLoaded((current) => current?.key === key ? { ...current, board: {
+      ...current.board,
       functionalSkills: {
-        ...current.functionalSkills,
-        [subject]: { ...current.functionalSkills[subject], status, exempt: status === 'EXEMPT' },
+        ...current.board.functionalSkills,
+        [subject]: { ...current.board.functionalSkills[subject], status, exempt: status === 'EXEMPT' },
       },
-    } : current);
-  }, [userId]);
+    }} : current);
+  }, [key]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
     (isCommercial ? fetchCommercialBoard(userId) : fetchEnrolmentBoard(userId))
-      .then((b) => { if (!cancelled) setBoard(b); })
+      .then((b) => { if (!cancelled) setLoaded({ key, board: b }); })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     prefetchSavedInitialAssessments(isCommercial ? 'commercial' : 'apprenticeship', userId);
     return () => { cancelled = true; };
-  }, [userId, isCommercial, reloadToken]);
+  }, [userId, isCommercial, key, reloadToken]);
 
   if (!stepSlug) return <Navigate to={`/users/${userId}/wizard/introduction${suffix}`} replace />;
   // Commercial delivery has no funded ILR trail. If an old bookmark or a
@@ -142,21 +145,19 @@ function WizardPageContent() {
   // Neither ILR step applies to commercial delivery.
   const resolvedStepSlug = isCommercial && (stepSlug === 'ilr' || stepSlug === 'ilr-details') ? 'plr' : stepSlug;
 
-  if (loading || loadError || !board) {
+  if (!board) {
     return (
-      <div className="min-h-full bg-background-200 flex items-center justify-center p-6">
-        <div className="text-center">
-          {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line animate-spin mr-2" />Loading enrolment…</p>}
+      <div className="min-h-full bg-background-200 p-4 sm:p-6">
+          {loading && <FormPageSkeleton />}
           {!loading && loadError && (
-            <>
+            <div className="py-20 text-center">
               <p className="text-red-600 text-[13px] mb-3"><AppIcon className="ri-error-warning-line mr-1.5" />{loadError}</p>
               <div className="flex items-center justify-center gap-3">
                 <button className={btnSecondary} onClick={reload}><AppIcon className="ri-refresh-line" />Retry</button>
                 <button className={btnSecondary} onClick={() => navigate(`/users/${userId}${suffix}`)}><AppIcon className="ri-close-line" />Back to profile</button>
               </div>
-            </>
+            </div>
           )}
-        </div>
       </div>
     );
   }
@@ -164,9 +165,12 @@ function WizardPageContent() {
   return (
     /* readOnlyLearnerSteps: the Skills Radar is the learner's own self-assessment,
        so staff review it here rather than edit it. */
-    <WizardProvider userId={userId} isCommercial={isCommercial} board={board} readOnlyLearnerSteps onFunctionalSkillsStatusSaved={onFunctionalSkillsStatusSaved}>
-      <WizardInner stepSlug={resolvedStepSlug} />
-    </WizardProvider>
+    <>
+      {loadError && <div role="alert" className="mx-auto max-w-6xl p-4 text-sm text-red-700">Could not refresh enrolment: {loadError} <button className={btnSecondary} onClick={reload}>Retry</button></div>}
+      <WizardProvider userId={userId} isCommercial={isCommercial} board={board} readOnlyLearnerSteps onFunctionalSkillsStatusSaved={onFunctionalSkillsStatusSaved}>
+        <WizardInner stepSlug={resolvedStepSlug} />
+      </WizardProvider>
+    </>
   );
 }
 

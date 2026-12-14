@@ -259,7 +259,7 @@ describe('the wizard with a published layout', () => {
     expect(tabs.slice(0, 2)).toEqual(['About you', 'Welcome']);
     expect(tabs).not.toContain('Before You Begin');
     // The renamed step's own heading follows its new name.
-    expect(screen.getByRole('heading', { name: 'About you' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'About you' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('renders custom fields where placed and blocks Next until a mandatory one is answered', async () => {
@@ -267,7 +267,7 @@ describe('the wizard with a published layout', () => {
     fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { personalDetails: COMPLETE_PD }, meta: { updatedAt: '' } });
     const onNavigateStep = renderWizard(layout, 2);
 
-    await screen.findByText('Shift pattern');
+    await screen.findByText('Shift pattern', {}, { timeout: 5000 });
     const shift = box('Shift pattern');
     // The removed question is gone, and so is the follow-up until its answer is chosen.
     expect(screen.queryByText('Address')).not.toBeInTheDocument();

@@ -24,6 +24,7 @@ session and Django CSRF protection.
 """
 from hashlib import md5
 
+from django.conf import settings
 from django.db import DatabaseError, IntegrityError, connections, transaction
 from django.db.models import F
 from django.db.models.functions import MD5
@@ -186,6 +187,7 @@ def organisations(request):
             "page": page_no,
             "pageSize": page_size,
             "results": rows,
+            "backgroundExportEnabled": settings.BACKGROUND_ORGANISATION_EXPORTS_ENABLED,
         })
 
     if request.method == "POST":

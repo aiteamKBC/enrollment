@@ -6,6 +6,7 @@ import { ReservationHoldsStatus } from './ReservationHoldsStatus';
 import type { CalendarData } from './types';
 import './personalCalendar.css';
 import {useMeetingAvailability} from './useMeetingAvailability';
+import { CalendarSkeleton } from '@/components/feature/Skeletons';
 
 export function CalendarContent({ data, readOnly = false, busy = false, error = '', onSave, onPreview, onAcknowledge, availability }: {
   data: CalendarData; readOnly?: boolean; busy?: boolean; error?: string;
@@ -41,8 +42,11 @@ export function CalendarContent({ data, readOnly = false, busy = false, error = 
 export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', paused = false, readOnly = false, staff = false }: {
   kind: string; learnerId: string; refreshKey?: string; paused?: boolean; readOnly?: boolean; staff?: boolean;
 }) {
-  const [data, setData] = useState<CalendarData>();
+  const key = `${kind}:${learnerId}`;
+  const [loaded, setLoaded] = useState<{ key: string; data: CalendarData }>();
+  const data = loaded?.key === key ? loaded.data : undefined;
   const [error, setError] = useState('');
+  const [errorIdentity, setErrorIdentity] = useState('');
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const reservationRequest = useRef(crypto.randomUUID());
@@ -51,37 +55,40 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
     const current = ++sequence.current;
     try {
       const result = await getCalendar(kind, learnerId, signal);
-      if (current === sequence.current) { setData(result); setError(''); }
+      if (current === sequence.current) { setLoaded({ key, data: result }); setError(''); setErrorIdentity(''); }
     } catch (reason) {
-      if (current === sequence.current && !signal?.aborted) setError(reason instanceof Error ? reason.message : 'Could not load the learning calendar.');
+      if (current === sequence.current && !signal?.aborted) { setError(reason instanceof Error ? reason.message : 'Could not load the learning calendar.'); setErrorIdentity(key); }
     }
-  }, [kind, learnerId]);
+  }, [kind, learnerId, key]);
   useEffect(() => {
     if (paused) return;
     const controller = new AbortController();
+    const sequenceRef = sequence;
     void refresh(controller.signal);
     const focus = (event:Event) => {
       const saved=savedMeetingCalendar(event,kind,learnerId);
-      if(saved){++sequence.current;setData(saved);setError('');}
+      if(saved){++sequence.current;setLoaded({key,data:saved});setError('');setErrorIdentity('');}
       else if(event.type===MEETING_SCHEDULE_CHANGED&&(event as CustomEvent).detail)return;
       else if (document.visibilityState === 'visible') void refresh(controller.signal);
     };
     window.addEventListener('focus', focus);
     window.addEventListener(MEETING_SCHEDULE_CHANGED,focus);
-    return () => { controller.abort(); ++sequence.current; window.removeEventListener('focus', focus); window.removeEventListener(MEETING_SCHEDULE_CHANGED,focus); };
-  }, [refresh, refreshKey, paused]);
+    return () => { controller.abort(); ++sequenceRef.current; window.removeEventListener('focus', focus); window.removeEventListener(MEETING_SCHEDULE_CHANGED,focus); };
+  }, [refresh, refreshKey, paused, key, kind, learnerId]);
   // Applying the academic decision belongs entirely to the existing workflow.
   // This idempotent request persists changes to our support preferences only.
   useEffect(() => {
     if (!data?.reconciliationRequired || data.reservation?.id || readOnly || paused) return;
     let active = true;
-    void reconcileCalendar(kind, learnerId, data).then(result => { if (active) setData(result); }).catch(reason => {
+    void reconcileCalendar(kind, learnerId, data).then(result => { if (active) setLoaded({ key, data: result }); }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : 'Reload to review the updated schedule.');
     });
     return () => { active = false; };
-  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused]);
-  if (!data) return <div className="plc-notice" role="status">{error || 'Loading your Personal Learning Calendar…'}
-    {error && <button type="button" onClick={() => void refresh()}>Retry calendar</button>}</div>;
+  // Reconcile once per server revision/context; a same-revision object refresh must not repeat the write.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused, key]);
+  if (!data) return error && errorIdentity === key ? <div className="plc-notice" role="status">{error}
+    <button type="button" onClick={() => void refresh()}>Retry calendar</button></div> : <CalendarSkeleton />;
   return <>
     {staff && data.status === 'ready' && data.academic.programmeId && <div className="plc-staff-actions">
       <button type="button" disabled={busy} onClick={async () => {
@@ -97,16 +104,16 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
         return previewRecurring(kind, learnerId, recurring, revision, contextKey,fresh?.token);
       }} onAcknowledge={async () => {
       ++sequence.current; setBusy(true); setError('');
-      try { setData(await acknowledgeCalendarUpdate(kind, learnerId, data)); }
+      try { setLoaded({ key, data: await acknowledgeCalendarUpdate(kind, learnerId, data) }); }
       catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not mark the update as reviewed.'); }
       finally { setBusy(false); }
     }} onSave={async (draft, revision, contextKey) => {
       ++sequence.current; setBusy(true); setError('');
       try {
         if(data.reservation?.enabled&&draft.recurring?.coaching&&draft.recurring.progress){
-          setData((await reserveMeetings(kind,learnerId,draft.recurring,data,reservationRequest.current)).calendar);
+          setLoaded({ key, data: (await reserveMeetings(kind,learnerId,draft.recurring,data,reservationRequest.current)).calendar });
           reservationRequest.current=crypto.randomUUID();
-        }else {const fresh=await availability.refresh();setData(await savePreferences(kind, learnerId, draft, revision, contextKey,fresh?.token));}
+        }else {const fresh=await availability.refresh();setLoaded({ key, data: await savePreferences(kind, learnerId, draft, revision, contextKey,fresh?.token) });}
       }
       catch (reason) {
         await refresh();

@@ -1,6 +1,6 @@
 import { AuthContext, useAuth, type AuthState, type RbacContextValue } from './useAuth.helpers';
 export type { AuthState, RbacContextValue } from './useAuth.helpers';
-import { createContext, useContext, useState, useCallback, useMemo, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { TenantUser } from '@/mocks/users';
 import type { RoleDef, PermissionLevel, AccessScope } from '@/mocks/rbac';
@@ -8,14 +8,15 @@ import { ALL_ROLES, ALL_PERMISSIONS, PERMISSION_LEVELS, ROUTE_PERMISSIONS, NAV_P
 import { kbcUsers } from '@/mocks/users';
 import { kbcTenant, demoProviderTenant, type Tenant } from '@/mocks/tenant';
 import { clearChatSession } from '@/api/chat';
-import { apiLogin, apiLogout, apiMe, type AuthUser, type Role } from '@/api/auth';
+import { apiLogin, apiLogout, apiMe, clearAuthInFlightGets, type AuthUser, type Role } from '@/api/auth';
 import { rememberSignedInLearner } from '@/hooks/useMyLearner';
 import { syncPersonalLearningAccount } from '@/lib/personalLearning';
 import { clearCoachViewAs, syncCoachViewAsAccount } from '@/lib/coachViewAs';
 import { clearTutorViewAs, syncTutorViewAsAccount } from '@/lib/tutorViewAs';
 import { installSessionExpiryHandler, resetSessionExpiryNotice } from '@/lib/sessionExpiry';
 import { useToastOptional } from "@/hooks/useToast.helpers";
-import { clearAllCachedResources } from '@/api/cachedRequest';;
+import { clearAllCachedResources, setCachedResourceScope } from '@/api/cachedRequest';
+import { clearSharedGetJsonState } from '@/lib/sharedGetJson';
 
 // ============================================================
 // Helpers
@@ -43,8 +44,15 @@ const ROLE_TO_RBAC_IDS: Record<Role, string[]> = {
 
 /** Build the local AuthState from a server account record. */
 function stateFromAccount(account: AuthUser): AuthState {
-  const identity = JSON.stringify([account.id, account.role, account.access, account.subjectType, account.subjectId, account.learnerType]);
-  if (identity !== cachedIdentity) clearAllCachedResources();
+  const identity = JSON.stringify([account.id, account.role, account.access, account.subjectType,
+    account.subjectId, account.learnerType, account.learnerRecordId, account.learnerRecordKind,
+    [...(account.accesses || [])].sort(), [...(account.permissions || [])].sort(),
+    [...(account.organisationIds || [])].sort((a, b) => a - b)]);
+  if (identity !== cachedIdentity) {
+    setCachedResourceScope(identity);
+    clearSharedGetJsonState();
+    clearAuthInFlightGets();
+  }
   cachedIdentity = identity;
   // A learner's own pages (/workspace/learner and the paramless /learner/*
   // routes) resolve through the "remembered learner". Pin it to the account
@@ -93,9 +101,18 @@ const SIGNED_OUT: AuthState = {
 };
 
 function signedOutState(): AuthState {
+  clearAccountCaches();
   syncPersonalLearningAccount(null);
   rememberSignedInLearner(undefined, undefined);
   return SIGNED_OUT;
+}
+
+function clearAccountCaches(): void {
+  setCachedResourceScope('');
+  clearAllCachedResources();
+  clearSharedGetJsonState();
+  clearAuthInFlightGets();
+  cachedIdentity = null;
 }
 
 function getLevelRank(level: PermissionLevel): number {
@@ -146,6 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Optional on purpose: ToastProvider sits above this one in App.tsx, but
   // signing someone out must not depend on a toast being available.
   const toast = useToastOptional();
+  const authEpoch = useRef(0);
 
   const [auth, setAuth] = useState<AuthState>(SIGNED_OUT);
   // Starts false: the session lives in an HttpOnly cookie, which JS cannot
@@ -164,20 +182,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Resolve the session cookie into an identity on mount.
   useEffect(() => {
     let cancelled = false;
+    const epoch = authEpoch.current;
     void (async () => {
       try {
         const account = await apiMe();
-        if (!cancelled) {
-          if (!account) { clearAllCachedResources(); cachedIdentity = null; }
+        if (!cancelled && epoch === authEpoch.current) {
           setAuth(account ? stateFromAccount(account) : signedOutState());
           setInitializationError(null);
         }
       } catch {
         // Keep protected content closed, but let the user retry the existing
         // cookie instead of sending them to sign in during a server outage.
-        if (!cancelled) setInitializationError('We could not check your session. Check your connection and try again.');
+        if (!cancelled && epoch === authEpoch.current) setInitializationError('We could not check your session. Check your connection and try again.');
       } finally {
-        if (!cancelled) setIsInitialized(true);
+        if (!cancelled && epoch === authEpoch.current) setIsInitialized(true);
       }
     })();
     return () => { cancelled = true; };
@@ -222,6 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const uninstall = installSessionExpiryHandler(() => {
+      const epoch = authEpoch.current;
       void (async () => {
         let account: AuthUser | null = null;
         try {
@@ -230,10 +249,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // `/me` itself could not be reached. A network or server failure is
           // not evidence of anything about the session, and signing somebody
           // out is the one response to it that cannot be taken back.
-          if (!cancelled) rearmSoon();
+          if (!cancelled && epoch === authEpoch.current) rearmSoon();
           return;
         }
-        if (cancelled) return;
+        if (cancelled || epoch !== authEpoch.current) return;
 
         if (account) {
           // Still signed in, so that 401 belonged to that one request. Keep the
@@ -249,8 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem(AUTH_STORAGE_KEY);
         clearCoachViewAs();
         clearTutorViewAs();
-        clearAllCachedResources();
-        cachedIdentity = null;
+        authEpoch.current++;
         setAuth(signedOutState());
         toast?.warning(
           'Your session has ended',
@@ -273,14 +291,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key !== AUTH_STORAGE_KEY) return;
+      const epoch = ++authEpoch.current;
       if (e.newValue === null) {
-        clearAllCachedResources();
-        cachedIdentity = null;
         setAuth(signedOutState());
         return;
       }
+      clearAuthInFlightGets();
       void apiMe()
-        .then(account => setAuth(account ? stateFromAccount(account) : signedOutState()))
+        .then(account => { if (epoch === authEpoch.current) setAuth(account ? stateFromAccount(account) : signedOutState()); })
         .catch(() => undefined);
     };
     window.addEventListener('storage', handleStorage);
@@ -290,6 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (email: string, password: string, remember = false) => {
     // Throws AuthError on failure; the caller renders err.message.
     const account = await apiLogin(email, password, remember);
+    authEpoch.current++;
     // Re-arm the expiry notice: this browser has a live session again.
     resetSessionExpiryNotice();
     setAuth(stateFromAccount(account));
@@ -303,6 +322,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const previewAs = useCallback((email: string) => {
     const foundUser = kbcUsers.find(u => u.email === email);
     if (!foundUser) return;
+    authEpoch.current++;
+    clearAccountCaches();
     syncPersonalLearningAccount(null);
     rememberSignedInLearner(undefined, undefined);
 
@@ -321,8 +342,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    clearAllCachedResources();
-    cachedIdentity = null;
+    authEpoch.current++;
+    setAuth(signedOutState());
     void clearChatSession();
     // Revoke server-side first so the session dies even if this tab is closed
     // before navigation completes; the local state is cleared regardless.
@@ -330,7 +351,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     clearCoachViewAs();
     clearTutorViewAs();
-    setAuth(signedOutState());
     navigate('/login');
   }, [navigate]);
 

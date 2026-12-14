@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppIcon } from '@/components/feature/AppIcon';
-import { fetchEnrolmentUsers } from '@/api/enrolmentUsers';
+import { fetchEnrolmentUsersPage } from '@/api/enrolmentUsers';
 import { fetchAttendanceModes } from '@/api/attendanceLectures';
 import type { UserListRow } from '../types';
 import UsersListPage from '../page';
@@ -11,11 +11,19 @@ import UsersListPage from '../page';
 vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: false }) }));
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/api/enrolmentUsers', async importOriginal => ({
-  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsers: vi.fn(),
+  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsersPage: vi.fn(),
 }));
 vi.mock('@/api/attendanceLectures', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/attendanceLectures')>(), fetchAttendanceModes: vi.fn(),
 }));
+vi.mock('@/api/directorySupport', () => ({ fetchDirectorySupport: vi.fn(async (query: { limit: number; attendanceMode?: string }) => ({
+  count: query.attendanceMode ? 0 : 1, totalCount: 1, staffCount: query.attendanceMode ? 0 : 1, employerCount: 0,
+  types: ['Tutor'], caseOwners: [],
+  results: query.limit > 0 && !query.attendanceMode ? [{
+    id: '7', uuid: null, name: 'Staff member', type: 'Tutor', source: 'staff', email: 'staff@example.test', group: '',
+    subscriptionStatus: 'FullUser', subscriptionVerified: true, learningPlan: false, hasSignedIn: true,
+  }] : [],
+})) }));
 vi.mock('@/api/staffUsers', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/staffUsers')>(),
   fetchStaffUsers: vi.fn(async () => [{
@@ -40,7 +48,14 @@ const learner = (id: string, name: string): UserListRow => ({
 beforeEach(() => {
   vi.stubGlobal('AppIcon', AppIcon);
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected request'); }));
-  vi.mocked(fetchEnrolmentUsers).mockResolvedValue([learner('11', 'Recorded learner'), learner('12', 'Live learner')]);
+  vi.mocked(fetchEnrolmentUsersPage).mockImplementation(async (query) => {
+    const results = [learner('11', 'Recorded learner'), learner('12', 'Live learner')]
+      .filter((row) => !query.attendanceMode || (query.attendanceMode === 'lazy') === (row.id === '11'));
+    return {
+      count: results.length, results, totalCount: 2, activeCount: 0,
+      facets: { programmes: [], caseOwners: [], types: ['User'], cohorts: [], groups: [] },
+    };
+  });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
@@ -74,7 +89,7 @@ it.each([
   await within(await cellFor('Recorded learner')).findByText('Recorded');
   applyAttendanceFilter(mode);
   expect(await screen.findByText(shown)).toBeInTheDocument();
-  expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.queryByText(hidden)).not.toBeInTheDocument());
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
 });
 
@@ -93,4 +108,30 @@ it('shows a dash rather than guessing a mode when the modes cannot load', async 
   const cell = await cellFor('Live learner');
   await vi.waitFor(() => expect(cell).toHaveTextContent('—'));
   expect(within(cell).queryByText('Live Sessions')).not.toBeInTheDocument();
+});
+
+it('makes unfiltered rows usable while their attendance cells are still loading', async () => {
+  let finishModes!: (value: Awaited<ReturnType<typeof fetchAttendanceModes>>) => void;
+  vi.mocked(fetchAttendanceModes).mockReturnValue(new Promise(resolve => { finishModes = resolve; }));
+  view();
+  const cell = await cellFor('Live learner');
+  expect(cell).toHaveTextContent('…');
+  expect(screen.getByText('Users (3)')).toBeInTheDocument();
+
+  finishModes({ available: true, modes: {} });
+  expect(await within(cell).findByText('Live Sessions')).toBeInTheDocument();
+});
+
+it('keeps attendance-filtered rows unavailable until their modes resolve', async () => {
+  vi.mocked(fetchAttendanceModes).mockResolvedValueOnce({ available: true, modes: {} });
+  view();
+  await within(await cellFor('Live learner')).findByText('Live Sessions');
+  let finishModes!: (value: Awaited<ReturnType<typeof fetchAttendanceModes>>) => void;
+  vi.mocked(fetchAttendanceModes).mockReturnValue(new Promise(resolve => { finishModes = resolve; }));
+
+  applyAttendanceFilter('live');
+  await vi.waitFor(() => expect(fetchAttendanceModes).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Live learner')).not.toBeInTheDocument();
+  finishModes({ available: true, modes: {} });
+  expect(await screen.findByText('Live learner')).toBeInTheDocument();
 });

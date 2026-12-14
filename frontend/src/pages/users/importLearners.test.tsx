@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppIcon } from '@/components/feature/AppIcon';
-import { fetchEnrolmentUsers } from '@/api/enrolmentUsers';
+import { fetchEnrolmentUsersPage } from '@/api/enrolmentUsers';
 import { importEnrolmentUsers, type LearnerImportResult } from '@/api/enrolmentUserImport';
 import type { UserListRow } from './types';
 import UsersListPage from './page';
@@ -11,11 +11,14 @@ import UsersListPage from './page';
 vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: true }) }));
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/api/enrolmentUsers', async importOriginal => ({
-  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsers: vi.fn(),
+  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsersPage: vi.fn(),
 }));
 vi.mock('@/api/enrolmentUserImport', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/enrolmentUserImport')>(), importEnrolmentUsers: vi.fn(),
 }));
+vi.mock('@/api/directorySupport', () => ({ fetchDirectorySupport: vi.fn(async () => ({
+  count: 0, totalCount: 0, staffCount: 0, employerCount: 0, types: [], caseOwners: [], results: [],
+})) }));
 vi.mock('@/api/staffUsers', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/staffUsers')>(), fetchStaffUsers: vi.fn(async () => []),
 }));
@@ -43,7 +46,11 @@ it('refreshes the directory after importing the validated workbook', async () =>
     count: 1, imported: 0, results: [], errors: [],
     preview: [{ row: 2, name: learner.name, email: learner.email, programme: '', cohort: '', group: '' }],
   };
-  vi.mocked(fetchEnrolmentUsers).mockResolvedValueOnce([]).mockResolvedValue([learner]);
+  const page = (results: UserListRow[]) => ({
+    count: results.length, results, totalCount: results.length, activeCount: results.length,
+    facets: { programmes: [], caseOwners: [], types: [], cohorts: [], groups: [] },
+  });
+  vi.mocked(fetchEnrolmentUsersPage).mockResolvedValueOnce(page([])).mockResolvedValue(page([learner]));
   vi.mocked(importEnrolmentUsers).mockResolvedValueOnce(result).mockResolvedValueOnce({ ...result, imported: 1, results: [learner] });
   render(<MemoryRouter><UsersListPage /></MemoryRouter>);
   await screen.findByText(/No users yet/);
@@ -53,11 +60,11 @@ it('refreshes the directory after importing the validated workbook', async () =>
   fireEvent.change(screen.getByLabelText('Completed template'), { target: { files: [workbook] } });
   fireEvent.click(screen.getByRole('button', { name: 'Validate file' }));
   const save = await screen.findByRole('button', { name: 'Import 1 learners' });
-  expect(fetchEnrolmentUsers).toHaveBeenCalledTimes(1);
+  expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
   fireEvent.click(save);
   await screen.findByText('1 learner imported successfully.');
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-  await waitFor(() => expect(fetchEnrolmentUsers).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('Imported Learner')).toBeInTheDocument();
   expect(screen.getByText('Showing 1 to 1 of 1 users')).toBeInTheDocument();
 });

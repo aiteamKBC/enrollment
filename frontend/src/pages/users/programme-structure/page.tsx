@@ -7,6 +7,7 @@ import type { ProgrammeStructureModule, ProgrammeStructureKsb } from '@/features
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Archive, RotateCcw, X } from 'lucide-react';
 import { fetchWizardLayout } from '@/api/wizardLayout';
+import { invalidateCurriculumLookups } from '@/api/curriculum';
 import { AdminPage, DataPanel } from '@/pages/admin/_shared/AdminPage';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { inputClass, btnSecondary } from '@/pages/users/components/ui';
@@ -66,6 +67,7 @@ export default function ProgrammeStructurePage({ catalogueSchemaPending = false 
       const linked=managed?records.find(c=>c.id===managed.id):matches[0];
       if(managed && !linked)throw new Error('The managed target has no matching Curriculum record. Its identity was preserved; no replacement was created.');
       const cohort=linked || await api.createCohort(curriculumId,d.name.trim(),records[0]?.programme || p.title);
+      if (!linked) invalidateCurriculumLookups();
       const configuration=source?copyCohortConfiguration(source):{modules:[],mappings:[],routes:p.id==='PCP_L6'?structuredClone(p.selectionPolicy?.pathways || []).map((r:any)=>({...r,name:r.name || r.title,modules:[]})):[]};
       mutate(s=>{const programme=s.programmes.find((x:any)=>x.id===p.id);programme.curriculumProgrammeId=curriculumId;programme.cohorts=[...(programme.cohorts || []).filter((c:any)=>c.id!==cohort.id),{...managed,...configuration,id:cohort.id,programmeId:p.id,name:cohort.name,status:cohort.status || 'planned'}];});
       selectCohort(cohort.id,p.id);setSelectedRoute(null);setSelectedModule(null);setCohortDialog(null);

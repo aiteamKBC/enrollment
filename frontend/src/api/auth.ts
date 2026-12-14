@@ -136,6 +136,11 @@ const SESSION_TIMEOUT_MS = 45_000;
 // remains the authority and a later call must still ask the server.
 const inFlightGets = new Map<string, Promise<unknown>>();
 
+/** A changed cookie must never join a /me/ request started for the prior session. */
+export function clearAuthInFlightGets(): void {
+  inFlightGets.clear();
+}
+
 function request<T>(path: string, init?: globalThis.RequestInit): Promise<T> {
   const method = (init?.method || 'GET').toUpperCase();
   if (method !== 'GET') return send<T>(path, init);
@@ -237,10 +242,12 @@ export async function apiLogin(
     throw new PasswordSetupRequired(data.setPasswordPath);
   }
   if (!data.user) throw new AuthError('Something went wrong signing in. Please try again.', 500);
+  clearAuthInFlightGets();
   return data.user;
 }
 
 export async function apiLogout(): Promise<void> {
+  clearAuthInFlightGets();
   await request('/logout/', { method: 'POST' });
 }
 
