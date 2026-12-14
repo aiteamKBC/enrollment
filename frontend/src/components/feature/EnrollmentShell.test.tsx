@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceShell } from './WorkspaceShell';
 import { mayAccessRoute } from '@/lib/routeAccess';
 
@@ -30,9 +30,11 @@ function renderShell(path = '/users') {
 
 describe('Admin navigation', () => {
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     auth.account.role = 'staff';
     auth.isAdmin = true;
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('shows Programme Structure to an authorized Admin account', () => {
     renderShell();

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, FlaskConical, Plus, Search } from 'lucide-react';
 import { AdminPage, DataPanel } from '@/pages/admin/_shared/AdminPage';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import { CatalogEditor, editorTitle, recordLabels, weekdays, type EditorState } from './CatalogEditor';
 import { CurriculumContent } from './CatalogCurriculumContent';
@@ -410,7 +411,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
         </div>
       ) : (
         <DataPanel loading={listing.loading} error={listing.error} onRetry={refresh}
-          skeleton={<p role="status" className="text-sm text-foreground-600">Loading programmes…</p>}>{null}</DataPanel>
+          skeleton={<RowsSkeleton rows={5} avatar={false} />}>{null}</DataPanel>
       )}
     </section> :
     <div className="mx-auto max-w-screen-2xl space-y-4">

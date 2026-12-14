@@ -12,6 +12,7 @@
 .enrolment-details-page .ep-hero { display: flex; align-items: center; gap: 22px; position: relative; min-height: 145px; padding: 18px 28% 20px 38px; border-radius: 20px; background: linear-gradient(105deg, #472055, #804193 58%, #ad79bd 76%, #f1d9df); box-shadow: 0 5px 9px #60327c26; color: #fff; }
 .enrolment-details-page .ep-hero-wave { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
 .enrolment-details-page .ep-hero-artwork { position: absolute; right: 2.5%; bottom: 0; width: 26%; height: 145px; object-fit: contain; pointer-events: none; }
+.enrolment-details-page picture { display: contents; }
 .enrolment-details-page .ep-identity { display: flex; align-items: center; gap: 24px; position: relative; flex: 1.2; min-width: 0; }
 .enrolment-details-page .ep-avatar { display: grid; place-items: center; width: 92px; height: 92px; flex-shrink: 0; border: 1px solid #f6eaff; border-radius: 20px; background: linear-gradient(125deg, #faf2ff, #e9d7fa); color: #5a148a; font-size: 32px; font-weight: 750; }
 .enrolment-details-page .ep-identity h2 { font: 750 30px/1.2 Georgia, 'Times New Roman', serif; color: #fff; margin: 0; overflow-wrap: anywhere; }

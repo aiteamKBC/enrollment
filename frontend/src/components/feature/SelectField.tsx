@@ -47,6 +47,12 @@ export interface SelectOption {
 export interface SelectMenuProps {
   /** Revalidate a dynamic option source when opening, including keyboard use. */
   onOpen?: () => void;
+  /** Server-filtered options; the caller debounces and owns the search request. */
+  onSearchChange?: (query: string) => void;
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  loadMoreLabel?: string;
   value: string;
   onChange: (value: string) => void;
   options: SelectOption[];
@@ -83,6 +89,11 @@ const TYPEAHEAD_RESET_MS = 900;
 
 export function SelectMenu({
   onOpen,
+  onSearchChange,
+  onLoadMore,
+  hasMore = false,
+  loadingMore = false,
+  loadMoreLabel = 'Load more organisations',
   value,
   onChange,
   options,
@@ -148,18 +159,20 @@ export function SelectMenu({
   const closeMenu = useCallback((refocus: boolean) => {
     setOpen(false);
     setQuery('');
+    onSearchChange?.('');
     setHighlight(-1);
     if (refocus) triggerRef.current?.focus();
-  }, []);
+  }, [onSearchChange]);
 
   const openMenu = useCallback((seed = '') => {
     if (disabled) return;
     onOpen?.();
     setQuery(seed);
+    if (seed) onSearchChange?.(seed);
     setOpen(true);
     const selectedIndex = rows.findIndex(option => option.value === value && !option.disabled);
     setHighlight(selectedIndex >= 0 ? selectedIndex : rows.findIndex(option => !option.disabled));
-  }, [disabled, rows, value, onOpen]);
+  }, [disabled, rows, value, onOpen, onSearchChange]);
 
   const commit = useCallback((option: SelectOption) => {
     if (option.disabled) return;
@@ -356,7 +369,7 @@ export function SelectMenu({
               <input
                 ref={searchRef}
                 value={query}
-                onChange={event => setQuery(event.target.value)}
+                onChange={event => { setQuery(event.target.value); onSearchChange?.(event.target.value); }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
                 aria-controls={listboxId}
@@ -365,7 +378,7 @@ export function SelectMenu({
               {query && (
                 <button
                   type="button"
-                  onClick={() => { setQuery(''); searchRef.current?.focus(); }}
+                  onClick={() => { setQuery(''); onSearchChange?.(''); searchRef.current?.focus(); }}
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-foreground-400 transition-smooth hover:bg-background-100 hover:text-foreground-700"
                   aria-label="Clear the filter"
                 >
@@ -433,6 +446,12 @@ export function SelectMenu({
               <p className="px-2.5 py-6 text-center text-[12px] font-semibold text-foreground-400">{emptyMessage}</p>
             )}
           </div>
+          {hasMore && onLoadMore && (
+            <button type="button" disabled={loadingMore} onClick={onLoadMore}
+              className="border-t border-background-200 px-3 py-2 text-left text-sm font-semibold text-primary-700 disabled:opacity-50">
+              {loadingMore ? 'Loading…' : loadMoreLabel}
+            </button>
+          )}
         </div>,
         triggerRef.current?.closest('dialog[open]') || document.body,
       )}

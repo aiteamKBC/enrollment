@@ -9,9 +9,10 @@ import { LearnerDocumentRevisions } from '@/features/compliance-documents/Learne
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
 import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
 import { REVIEW_DOCUMENT_KEYS } from '@/features/compliance-documents/revisionApi';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { ProfileSkeleton, RowsSkeleton } from '@/components/feature/Skeletons';
 import { useToast } from "@/hooks/useToast.helpers";
 import { roleNavMap } from '@/mocks/navigation';
 import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS } from '@/api/enrolmentUsers';
@@ -913,7 +914,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
       {adminPreview.dialog}
       <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
       {err && <p className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
-      {!loaded && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading documents…</p>}
+      {!loaded && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
       {/* Until the agreement is issued neither party can sign it, and it does
           not appear in the employer's portal — so offer it here. */}
@@ -1374,7 +1375,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
       </div>)}
       {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}{issueRetry && <button type="button" className={`${btnSecondary} ml-2`} disabled={Boolean(busy)} onClick={() => { void issue(issueRetry); }}>Retry issuing document</button>}</p>}
       {cancelMessage && <p role="status" className="text-[12px] text-emerald-700 mb-2">{cancelMessage}</p>}
-      {reviews === null && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading reviews…</p>}
+      {reviews === null && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {reviews !== null && reviews.length === 0 && <EmptyState text="No enrolment reviews for this learner" />}
       {reviews !== null && reviews.length > 0 && (
         <div className="space-y-2">
@@ -1489,17 +1490,19 @@ export default function BoardPage() {
   const [loaded, setLoaded] = useState<{ key: string; board: EnrolmentBoard } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSequence = useRef(0);
 
-  const load = () => {
+  const load = useCallback(() => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
     setError(null);
     (isCommercial ? fetchCommercialBoard(userId) : fetchEnrolmentBoard(userId))
-      .then((board) => setLoaded({ key, board }))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  };
+      .then((board) => { if (sequence === requestSequence.current) setLoaded({ key, board }); })
+      .catch((e: Error) => { if (sequence === requestSequence.current) setError(e.message); })
+      .finally(() => { if (sequence === requestSequence.current) setLoading(false); });
+  }, [isCommercial, userId, key]);
 
-  useEffect(load, [userId, isCommercial, key]);
+  useEffect(() => { const sequenceRef = requestSequence; load(); return () => { sequenceRef.current += 1; }; }, [load]);
 
   // Only this learner's board: another learner's never shows while theirs loads.
   const board = loaded?.key === key ? loaded.board : null;
@@ -1508,7 +1511,7 @@ export default function BoardPage() {
     return (
       <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Enrolment Details" pageSubtitle="" userName="Enrolment Officer" userRole="Enrolment Officer">
         <div className="p-6 max-w-6xl mx-auto">
-          {loading && <div className="py-20 text-center text-[13px] text-foreground-400"><i className="ri-loader-4-line animate-spin mr-2" />Loading profile…</div>}
+          {loading && <ProfileSkeleton />}
           {!loading && error && (
             <div className="py-20 text-center text-[13px]">
               <p className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>

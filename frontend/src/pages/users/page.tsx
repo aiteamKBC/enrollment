@@ -1,4 +1,4 @@
-import { DELIVERY_STATUS, PLAN_EDITABLE_STATUSES, isLearnerRow, uniqueDirectoryRows, differs, matches, type DirectoryRow } from './page.helpers';
+import { DELIVERY_STATUS, PLAN_EDITABLE_STATUSES, isLearnerRow, uniqueDirectoryRows, type DirectoryRow } from './page.helpers';
 import { WorkspaceMetricContent } from '@/components/ui/WorkspaceMetricContent';
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,10 +9,11 @@ import { AdminPageHeader } from '@/pages/admin/_shared/AdminPage';
 import { useAuth } from "@/hooks/useAuth.helpers";
 import { useListQueryState } from '@/hooks/useListQueryState';
 import { roleNavMap } from '@/mocks/navigation';
-import { fetchEnrolmentUsers, STATUS_OPTIONS, TYPE_OPTIONS, PROGRAMME_STATUS_OPTIONS } from '@/api/enrolmentUsers';
-import { fetchStaffUsers, type StaffUserRow } from '@/api/staffUsers';
-import { fetchProgrammes, fetchCohorts, fetchGroups } from '@/api/curriculum';
-import { listEmployers, type EmployerRow } from '@/api/employers';
+import { fetchEnrolmentUsers, fetchEnrolmentUsersPage, fetchLearnerDirectoryOptions, STATUS_OPTIONS, TYPE_OPTIONS, PROGRAMME_STATUS_OPTIONS, type LearnerDirectoryFacets } from '@/api/enrolmentUsers';
+import { type StaffUserRow } from '@/api/staffUsers';
+import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
+import { type EmployerRow } from '@/api/employers';
+import { fetchDirectorySupport } from '@/api/directorySupport';
 import { fetchAttendanceModes, type SavedAttendanceMode } from '@/api/attendanceLectures';
 import type { UserListRow, UsersFilter } from './types';
 import { StatusBadge, Pagination, inputClass, btnPrimary, btnSecondary } from './components/ui';
@@ -65,6 +66,9 @@ const EMPTY_FILTER: UsersFilter = {
 const DIRECTORY_QUERY_DEFAULTS = {
   search: '', summary: 'all', page: 1, name: '', email: '', groups: '', statuses: '',
   type: 'all', programme: '', cohort: '', programmeStatus: '', caseOwner: 'any', attendanceMode: '',
+};
+const EMPTY_FACETS: LearnerDirectoryFacets = {
+  programmes: [], caseOwners: [], types: [], cohorts: [], groups: [],
 };
 const encodeFilterList = (values?: string[]) => (values || []).join('~');
 const decodeFilterList = (value: string) => value ? value.split('~').filter(Boolean) : [];
@@ -140,24 +144,24 @@ function UserMetricCard({ icon, label, value, detail, onClick, active = false }:
   return onClick ? <button type="button" onClick={onClick} aria-pressed={active} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
 }
 
-function ActiveProgrammeCard({ active, total, onClick, selected = false }: { active: number; total: number; onClick?: () => void; selected?: boolean }) {
-  const percentage = total > 0 ? Math.round((active / total) * 100) : 0;
+function ActiveProgrammeCard({ active, total, onClick, selected = false }: { active: number | null; total: number | null; onClick?: () => void; selected?: boolean }) {
+  const percentage = active === null || total === null ? null : total > 0 ? Math.round((active / total) * 100) : 0;
 
   const content = (
     <>
       <span className="up-active-icon" aria-hidden="true"><AppIcon name="ri-bar-chart-line" /></span>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-foreground-800">Active on programme</p>
-        <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{active}</p>
-        <p className="mt-1 text-[12px] text-foreground-500">{percentage}% of learners</p>
+        <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{active ?? '—'}</p>
+        <p className="mt-1 text-[12px] text-foreground-500">{percentage === null ? 'Share unavailable' : `${percentage}% of learners`}</p>
       </div>
       <div className="flex shrink-0 items-center">
         <div
           className="flex h-16 w-16 items-center justify-center rounded-full"
-          style={{ background: `conic-gradient(#35b98a ${percentage}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
+          style={{ background: `conic-gradient(#35b98a ${percentage ?? 0}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[16px] font-semibold text-foreground-700">
-            {percentage}%
+            {percentage === null ? '—' : `${percentage}%`}
           </div>
         </div>
       </div>
@@ -168,18 +172,14 @@ function ActiveProgrammeCard({ active, total, onClick, selected = false }: { act
   return onClick ? <button type="button" onClick={onClick} aria-pressed={selected} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
 }
 
-/** Distinct non-empty values of one row column, sorted. */
-function distinct(from: DirectoryRow[], pick: (r: DirectoryRow) => string | undefined): string[] {
-  return Array.from(new Set(from.map(pick).filter(Boolean) as string[])).sort();
-}
-
 /** A learner with no saved attendance mode is on Live Sessions. */
 function rowAttendanceMode(modes: Record<string, SavedAttendanceMode>, row: Pick<DirectoryRow, 'id'>): 'live' | 'lazy' {
   return modes[row.id]?.mode === 'lazy' ? 'lazy' : 'live';
 }
 
 export default function UsersListPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, auth } = useAuth();
+  const accountId = auth?.account?.id ?? null;
   const location = useLocation();
   const navigate = useNavigate();
   const { state: query, setValues: setQueryValues, reset: resetQuery } = useListQueryState(DIRECTORY_QUERY_DEFAULTS);
@@ -209,6 +209,22 @@ export default function UsersListPage() {
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
 
   const [rows, setRows] = useState<DirectoryRow[]>([]);
+  const [filteredCount, setFilteredCount] = useState(0);
+  const [learnerFilteredCount, setLearnerFilteredCount] = useState(0);
+  const [learnerCount, setLearnerCount] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [activeCount, setActiveCount] = useState(0);
+  const [facets, setFacets] = useState<LearnerDirectoryFacets>(EMPTY_FACETS);
+  const [scopedFacets, setScopedFacets] = useState<LearnerDirectoryFacets | null>(null);
+  const [scopedFacetsKey, setScopedFacetsKey] = useState('');
+  const [supportingTypes, setSupportingTypes] = useState<string[]>([]);
+  const [supportingCaseOwners, setSupportingCaseOwners] = useState<string[]>([]);
+  const [supportState, setSupportState] = useState<'pending' | 'ready' | 'unavailable'>('pending');
+  const requestVersion = useRef(0);
+  const pageController = useRef<AbortController | null>(null);
+  const [bulkRows, setBulkRows] = useState<UserListRow[]>([]);
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkError, setBulkError] = useState('');
   // Saved attendance modes keyed by learner id; a learner with no entry is on
   // Live Sessions. null while loading; 'failed' shows a dash, not a guess.
   const [attendanceModes, setAttendanceModes] = useState<Record<string, SavedAttendanceMode> | 'failed' | null>(null);
@@ -216,10 +232,11 @@ export default function UsersListPage() {
   // The curriculum lookups behind the programme -> cohort -> group filters. They
   // come from curriculum.cohort_authoring_details, the same source the create
   // form picks from, so a filter can only offer combinations that really exist.
-  const [programmes, setProgrammes] = useState<string[]>([]);
+  const [programmes, setProgrammes] = useState<string[]>(() => peekProgrammes?.() || []);
   const [cohorts, setCohorts] = useState<string[]>([]);
   const [cascadeGroups, setCascadeGroups] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   // The staff row currently being edited, if any.
   const [editStaff, setEditStaff] = useState<StaffUserRow | null>(null);
@@ -236,84 +253,189 @@ export default function UsersListPage() {
   // plan: it rewrites the plan, so it is a Delivery-stage action.
   const [shiftFor, setShiftFor] = useState<UserListRow | null>(null);
 
-  // One directory for the whole enrolment section: every learner — both
-  // apprenticeship and commercial — comes from the single Enrolment_Users table
-  // in one call, each row carrying its own `learnerType`/`source`. Staff/admin
-  // accounts come from Staff_users and managers from organisation_contacts.
-  //
-  // Only the learner call is allowed to fail the page: it's the bulk of the
-  // directory. The other two are swallowed so a missing table or a 502 on either
-  // one leaves the learners listed instead of blanking the whole screen.
-  // Without the skeleton the rows stay mounted, so a row's open panel (a
-  // just-issued set-password link) survives the reload.
+  const directoryKey = JSON.stringify({ accountId, page, quickSearch, summaryFilter, applied });
+  const pageLoading = loading || loadedKey !== directoryKey;
   const fetchRows = (showSkeleton: boolean) => {
+    const version = ++requestVersion.current;
+    pageController.current?.abort();
+    const controller = new AbortController();
+    pageController.current = controller;
     if (showSkeleton) setLoading(true);
+    if (showSkeleton) setAttendanceModes(null);
+    if (!showSkeleton && loadedKey === directoryKey) {
+      setRows(previous => previous.filter(isLearnerRow));
+      setFilteredCount(learnerFilteredCount);
+    }
     setError(null);
-    Promise.all([
-      fetchEnrolmentUsers(),
-      fetchStaffUsers().catch(() => [] as StaffUserRow[]),
-      listEmployers().then((r) => r.results).catch(() => [] as EmployerRow[]),
-    ])
-      .then(([learners, staff, employers]) => {
-        // Each source keeps its own row, including staff who are also learners.
-        setRows(uniqueDirectoryRows([
-          ...learners,
-          // Staff rows already arrive in UserListRow shape from to_staff_row.
-          ...staff.map((r) => ({ ...r, source: 'staff' as const })),
-          ...employers.map(employerToRow),
-        ]));
-      })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+    setSupportState('pending');
+    setTotalCount(null);
+    setFacets(EMPTY_FACETS);
+    setSupportingTypes([]);
+    setSupportingCaseOwners([]);
+    const start = (page - 1) * PAGE_SIZE;
+    const filters = {
+      search: quickSearch, summary: summaryFilter,
+      name: applied.userName, email: applied.email, groups: applied.groups,
+      statuses: applied.statuses, type: applied.type, programme: applied.programme,
+      cohort: applied.cohort, programmeStatus: applied.programmeStatus,
+      caseOwner: applied.caseOwner, attendanceMode: applied.attendanceMode,
+    };
+    const learnersRequest = fetchEnrolmentUsersPage({
+      ...filters, limit: PAGE_SIZE, offset: start,
+    }, controller.signal);
+    const current = () => version === requestVersion.current && !controller.signal.aborted;
+    let supportDenied = false;
+    const supportFailed = (reason: unknown) => {
+      if (!current()) return;
+      const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : null;
+      if (status === 401 || status === 403) {
+        supportDenied = true;
+        setRows([]);
+        setFilteredCount(0);
+        setLearnerFilteredCount(0);
+        setLearnerCount(0);
+        setActiveCount(0);
+        setFacets(EMPTY_FACETS);
+        setScopedFacets(null);
+        setSupportingTypes([]);
+        setSupportingCaseOwners([]);
+        setError(reason instanceof Error ? reason.message : 'Access to the directory was denied.');
+        setLoadedKey(directoryKey);
+        setLoading(false);
+        return;
+      }
+      setSupportState('unavailable');
+    };
+    // A support summary is auxiliary. Capture its failure so it cannot reject
+    // the learner read, and keep it parallel with the learner request. Refuse
+    // a denied session immediately, even if the learner response is pending.
+    const supportRequest = fetchDirectorySupport({ ...filters, limit: 0, offset: 0 }, controller.signal).then(
+      support => ({ support, failure: null }),
+      failure => {
+        const status = failure && typeof failure === 'object' && 'status' in failure ? failure.status : null;
+        if (status === 401 || status === 403) supportFailed(failure);
+        return { support: null, failure };
+      },
+    );
+    void learnersRequest.then(async learners => {
+      if (!current() || supportDenied) return;
+      // Attendance is still required before an attendance-filtered learner page
+      // can be shown. On an unfiltered page, only its column waits for modes.
+      const ids = learners.results.filter(isLearnerRow).map(row => row.id);
+      const modesRequest = ids.length
+        ? fetchAttendanceModes(controller.signal, ids).catch(() => ({ available: false, modes: {} }))
+        : Promise.resolve({ available: true, modes: {} });
+      const modes = applied.attendanceMode ? await modesRequest : null;
+      if (!current() || supportDenied) return;
+      const modesFailed = Boolean(applied.attendanceMode && !modes?.available);
+      if (modes) setAttendanceModes(modesFailed ? 'failed' : modes.modes);
+      else void modesRequest.then(result => {
+        if (current()) setAttendanceModes(result.available ? result.modes : 'failed');
+      });
+      const learnerRows = modesFailed ? [] : learners.results;
+      const learnerFilteredCount = modesFailed ? 0 : learners.count;
+      setRows(learnerRows);
+      setFilteredCount(learnerFilteredCount);
+      setLearnerFilteredCount(learnerFilteredCount);
+      setLearnerCount(learners.totalCount);
+      setActiveCount(learners.activeCount);
+      setFacets(learners.facets);
+      setLoadedKey(directoryKey);
+      setLoading(false);
+
+      const { support, failure } = await supportRequest;
+      if (!current()) return;
+      if (failure) { if (!supportDenied) supportFailed(failure); return; }
+      if (!support) return;
+      try {
+        const remaining = PAGE_SIZE - learners.results.length;
+        const supportRows = remaining > 0 && support.count > 0
+          ? (await fetchDirectorySupport({
+              ...filters, limit: remaining, offset: Math.max(0, start - learners.count),
+            }, controller.signal)).results
+          : [];
+        if (!current()) return;
+        setRows(uniqueDirectoryRows([...learnerRows, ...supportRows]));
+        setFilteredCount(learnerFilteredCount + support.count);
+        setTotalCount(learners.totalCount + support.totalCount);
+        setSupportingTypes(support.types);
+        setSupportingCaseOwners(support.caseOwners);
+        setSupportState('ready');
+      } catch (reason) {
+        supportFailed(reason);
+      }
+    }).catch((reason: Error) => {
+      if (!current()) return;
+      setRows([]);
+      setError(reason.message);
+      setLoadedKey(directoryKey);
+      setLoading(false);
+    });
   };
   const load = () => fetchRows(true);
   const refreshInPlace = () => fetchRows(false);
 
-  useEffect(load, []);
-
-  // Fetched beside the directory, not inside it: a failure only blanks this
-  // column. Reloaded after the bulk window so its changes show at once.
-  const loadAttendanceModes = () => {
-    fetchAttendanceModes()
-      .then((result) => setAttendanceModes(result.available ? result.modes : 'failed'))
-      .catch(() => setAttendanceModes('failed'));
-  };
-  useEffect(loadAttendanceModes, []);
+  useEffect(() => {
+    setLoading(true);
+    // Only typed searches need a debounce. The first page and non-search filters
+    // can begin their reads in this effect instead of waiting for another task.
+    const timer = quickSearch ? setTimeout(() => fetchRows(true), 180) : null;
+    if (!timer) fetchRows(true);
+    return () => { if (timer) clearTimeout(timer); requestVersion.current += 1; pageController.current?.abort(); };
+    // The key contains every applied URL filter; draft edits do not reload rows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directoryKey]);
 
   useEffect(() => setDraft(applied), [applied]);
 
-  // A failed lookup isn't worth an error banner over the whole directory: the
-  // dropdown falls back to the programmes/cohorts the loaded rows already carry.
+  useEffect(() => {
+    setScopedFacets(null);
+    const key = JSON.stringify({ accountId, programme: draft.programme, cohort: draft.cohort });
+    setScopedFacetsKey('');
+    if (!draft.programme) return;
+    const controller = new AbortController();
+    fetchLearnerDirectoryOptions(draft.programme, draft.cohort, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setScopedFacets(result);
+          setScopedFacetsKey(key);
+        }
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [accountId, draft.programme, draft.cohort]);
+
+  // Catalogue lookup is supplementary; the paged directory also supplies
+  // saved programme names for learners on other pages.
   useEffect(() => {
     let cancelled = false;
+    setProgrammes(peekProgrammes?.() || []);
     fetchProgrammes()
       .then((rows) => { if (!cancelled) setProgrammes(rows); })
       .catch(() => { if (!cancelled) setProgrammes([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [accountId]);
 
-  // Cohorts belong to a programme and groups to a cohort, so each level is
-  // refetched when its parent changes — and cleared first, so the list can never
-  // show a moment of the previous programme's cohorts.
+  // Cohorts belong to a programme and groups to a cohort. Clear old options
+  // when a parent changes so a previous selection cannot appear in the new scope.
   useEffect(() => {
     let cancelled = false;
-    setCohorts([]);
+    setCohorts(draft.programme ? peekCohorts?.(draft.programme) || [] : []);
     if (!draft.programme) return;
     fetchCohorts(draft.programme)
       .then((rows) => { if (!cancelled) setCohorts(rows); })
       .catch(() => { if (!cancelled) setCohorts([]); });
     return () => { cancelled = true; };
-  }, [draft.programme]);
+  }, [accountId, draft.programme]);
 
   useEffect(() => {
     let cancelled = false;
-    setCascadeGroups([]);
+    setCascadeGroups(draft.programme && draft.cohort ? peekGroups?.(draft.programme, draft.cohort) || [] : []);
     if (!draft.programme || !draft.cohort) return;
     fetchGroups(draft.programme, draft.cohort)
       .then((rows) => { if (!cancelled) setCascadeGroups(rows); })
       .catch(() => { if (!cancelled) setCascadeGroups([]); });
     return () => { cancelled = true; };
-  }, [draft.programme, draft.cohort]);
+  }, [accountId, draft.programme, draft.cohort]);
 
   // The menu lives in a portal, so an outside-click test has to exempt it too.
   useEffect(() => {
@@ -343,71 +465,57 @@ export default function UsersListPage() {
     };
   }, [createOpen]);
 
-  // The curriculum list is the source of truth, but rows created before a
-  // programme was renamed (or imported from elsewhere) can carry a name that
-  // isn't in it — union so those learners stay reachable from the filter.
+  // Include saved learner programme names beyond the visible page alongside
+  // the curriculum catalogue, including names from older imports.
+  const currentFacets = loadedKey === directoryKey && !error ? facets : EMPTY_FACETS;
+  const currentScopedFacets = !error && scopedFacetsKey === JSON.stringify({
+    accountId, programme: draft.programme, cohort: draft.cohort,
+  }) ? scopedFacets : null;
+  const currentSupportTypes = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingTypes : EMPTY_FACETS.types;
+  const currentSupportOwners = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
+  const currentProgrammes = loadedKey === directoryKey && !error ? programmes : EMPTY_FACETS.programmes;
+  const currentCohorts = loadedKey === directoryKey && !error ? cohorts : EMPTY_FACETS.cohorts;
+  const currentGroups = loadedKey === directoryKey && !error ? cascadeGroups : EMPTY_FACETS.groups;
   const programmeOptions = useMemo(
-    () => Array.from(new Set([...programmes, ...distinct(rows, (r) => r.programme)])).sort(),
-    [programmes, rows],
+    () => Array.from(new Set([...currentProgrammes, ...currentFacets.programmes, ...(draft.programme ? [draft.programme] : [])])).sort(),
+    [currentProgrammes, currentFacets.programmes, draft.programme],
   );
-  // The case owners who actually own somebody, read off the loaded rows. This
-  // used to be a fixed list of four names in mocks/enrolment-console: two of
-  // them owned no learners at all, and every owner since was missing, so the
-  // filter could not reach most of the directory.
-  const caseOwnerOptions = useMemo(() => distinct(rows, (r) => r.caseOwner), [rows]);
+  // The server supplies owners from all learners, including later pages.
+  const caseOwnerOptions = useMemo(
+    () => Array.from(new Set([...currentFacets.caseOwners, ...currentSupportOwners,
+      ...(draft.caseOwner && draft.caseOwner !== 'any' ? [draft.caseOwner] : [])])).sort(),
+    [currentFacets.caseOwners, currentSupportOwners, draft.caseOwner],
+  );
   const cohortOptions = useMemo(
     () => Array.from(new Set([
-      ...cohorts,
-      ...distinct(draft.programme ? rows.filter((r) => !differs(r.programme, draft.programme!)) : [], (r) => r.cohort),
+      ...currentCohorts,
+      ...(currentScopedFacets?.cohorts ?? []),
+      ...(draft.cohort ? [draft.cohort] : []),
     ])).sort(),
-    [cohorts, rows, draft.programme],
+    [currentCohorts, currentScopedFacets, draft.cohort],
   );
-  // Groups hang off a programme the same way cohorts do, so there is nothing to
-  // offer until one is chosen — and offering everything meant employers' company
-  // names (their stand-in for Group, see employerToRow) sat in the list beside
-  // real cohort groups. Below that the list narrows again: the curriculum's own
-  // groups once a cohort is picked, otherwise the groups of the rows still in
-  // scope for the programme.
+  // Offer catalogue groups and saved learner groups in the chosen scope;
+  // employer company names do not belong in this learner filter.
   const groupOptions = useMemo(() => {
     if (!draft.programme) return [];
-    const inScope = rows.filter(
-      (r) => !differs(r.programme, draft.programme!)
-        && (!draft.cohort || !differs(r.cohort, draft.cohort)),
-    );
-    return Array.from(new Set([...cascadeGroups, ...distinct(inScope, (r) => r.group)])).sort();
-  }, [cascadeGroups, rows, draft.programme, draft.cohort]);
-  // Staff rows report their position (Curriculum team, Operations team, ...) as
-  // their type, so the filter list is derived from the loaded rows rather than
-  // the fixed TYPE_OPTIONS — otherwise staff would be unfilterable.
+    return Array.from(new Set([...currentGroups, ...(currentScopedFacets?.groups ?? []), ...(draft.groups ?? [])])).sort();
+  }, [currentGroups, currentScopedFacets, draft.programme, draft.groups]);
+  // Staff types remain available even when their rows are beyond this page.
   const typeOptions = useMemo(
-    () => Array.from(new Set([...TYPE_OPTIONS, ...rows.map((row) => row.type).filter(Boolean)])).sort(),
-    [rows],
+    () => Array.from(new Set([...TYPE_OPTIONS, ...currentFacets.types, ...currentSupportTypes,
+      ...(draft.type && draft.type !== 'all' ? [draft.type] : [])])).sort(),
+    [currentFacets.types, currentSupportTypes, draft.type],
   );
 
-  const searchTerm = quickSearch.trim().toLowerCase();
-  const filtered = useMemo(() => rows.filter((r) => {
-    if (searchTerm && ![r.name, r.email, r.group, r.programme]
-      .some((value) => (value ?? '').toLowerCase().includes(searchTerm))) return false;
-    if (!matches(r, applied)) return false;
-    // Kept out of matches(): the modes come from their own request. Until they
-    // load, or if they fail, no learner can be shown as matching either mode.
-    if (applied.attendanceMode && (!isLearnerRow(r) || attendanceModes === null || attendanceModes === 'failed'
-      || rowAttendanceMode(attendanceModes, r) !== applied.attendanceMode)) return false;
-    if (summaryFilter === 'learners') return isLearnerRow(r);
-    if (summaryFilter === 'admins') return r.source === 'staff';
-    if (summaryFilter === 'employers') return r.source === 'employer';
-    if (summaryFilter === 'active') return r.programmeStatus === 'Active';
-    return true;
-  }), [rows, applied, summaryFilter, searchTerm, attendanceModes]);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const showingStart = filtered.length ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const showingEnd = filtered.length ? Math.min(page * PAGE_SIZE, filtered.length) : 0;
+  const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
+  const pageRows = rows;
+  const showingStart = filteredCount ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const showingEnd = filteredCount ? Math.min(page * PAGE_SIZE, filteredCount) : 0;
 
   // Count by source: a learner whose Type has been set to Referrer or Caseowner
   // is still a learner.
-  const learners = rows.filter(isLearnerRow).length;
-  const active = rows.filter((r) => r.programmeStatus === 'Active').length;
+  const learners = learnerCount;
+  const active = activeCount;
 
   // Choosing a programme or cohort invalidates the levels below it, so a stale
   // cohort/group can't survive into a search for a different programme.
@@ -460,6 +568,7 @@ export default function UsersListPage() {
         r.source === 'staff' && r.id === updated.id ? { ...updated, source: 'staff' as const } : r,
       ),
     );
+    refreshInPlace();
   };
 
   // Same in-place patch for a learner. `load()` follows behind, because the
@@ -473,9 +582,8 @@ export default function UsersListPage() {
     load();
   };
 
-  const applyLearnerImport = (imported: UserListRow[]) => {
-    // Keep the saved rows in local state while refreshing server-derived fields.
-    setRows(previous => uniqueDirectoryRows([...imported, ...previous]));
+  const applyLearnerImport = () => {
+    // The server decides which imported learners belong on the current page.
     setQueryValues({ page: 1 });
     load();
   };
@@ -486,6 +594,22 @@ export default function UsersListPage() {
     setRows((prev) =>
       prev.map((r) => (r.source === 'employer' && r.id === updated.id ? employerToRow(updated) : r)),
     );
+    refreshInPlace();
+  };
+
+  const openBulk = async () => {
+    setBulkError('');
+    setBulkLoading(true);
+    try {
+      // The bulk window offers select-all across every learner. Its legacy
+      // full list is fetched only when an administrator opens that window.
+      setBulkRows(await fetchEnrolmentUsers());
+      setBulkOpen(true);
+    } catch (error) {
+      setBulkError(error instanceof Error ? error.message : 'Could not load learners for bulk actions.');
+    } finally {
+      setBulkLoading(false);
+    }
   };
 
   return (
@@ -506,10 +630,11 @@ export default function UsersListPage() {
               </button>
               {/* Admin-only: the attendance mode endpoint rejects writes from any other role. */}
               {isAdmin && (
-                <button type="button" className={btnSecondary} onClick={() => setBulkOpen(true)} disabled={loading}>
-                  <AppIcon className="ri-checkbox-multiple-line" />Bulk actions
+                <button type="button" className={btnSecondary} onClick={openBulk} disabled={pageLoading || bulkLoading}>
+                  <AppIcon className="ri-checkbox-multiple-line" />{bulkLoading ? 'Loading learners…' : 'Bulk actions'}
                 </button>
               )}
+              {bulkError && <span role="alert" className="text-[12px] text-red-600">{bulkError}</span>}
             <div ref={createRef} className="relative">
               <button
                 type="button"
@@ -538,9 +663,9 @@ export default function UsersListPage() {
 
         </div>
         <div aria-label="User totals" className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <UserMetricCard icon="ri-group-line" label="Total users" value={rows.length} detail="Across all roles" active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
-          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" value={learners} detail={`${rows.length ? Math.round((learners / rows.length) * 100) : 0}% of total`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
-          <ActiveProgrammeCard active={active} total={rows.length} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
+          <UserMetricCard icon="ri-group-line" label="Total users" value={pageLoading || error || totalCount === null ? '—' : totalCount} detail={totalCount === null ? supportState === 'pending' ? 'Loading staff and employer totals' : 'Staff and employer totals unavailable' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
+          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" value={pageLoading || error ? '—' : learners} detail={totalCount === null || pageLoading || error ? 'Share unavailable' : `${totalCount ? Math.round((learners / totalCount) * 100) : 0}% of total`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
+          <ActiveProgrammeCard active={pageLoading || error ? null : active} total={pageLoading || error ? null : totalCount} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
         </div>
 
         {/* Filter card */}
@@ -601,13 +726,24 @@ export default function UsersListPage() {
           </div>
         </div>
 
+        {!pageLoading && !error && supportState !== 'ready' && (
+          <div role={supportState === 'unavailable' ? 'alert' : 'status'} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+            {supportState === 'pending'
+              ? 'Loading staff and employer results. Learner results are available below.'
+              : 'Staff and employer results are unavailable. Learners remain available; user totals and results are incomplete.'}
+            {supportState === 'unavailable' && (
+              <button type="button" className="ml-3 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
+            )}
+          </div>
+        )}
+
         {/* Results table */}
         <div className="admin-cool-table overflow-hidden rounded-2xl border border-foreground-100 bg-background-50 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-5">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><AppIcon className="ri-group-line" /></span>
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({filtered.length})</h2>
+                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : supportState === 'ready' ? filteredCount : '—'})</h2>
               </div>
             </div>
             <div role="search" aria-label="User directory" className="relative order-last w-full sm:order-none sm:ml-auto sm:w-80">
@@ -660,14 +796,14 @@ export default function UsersListPage() {
                 {/* Skeleton rows, not a spinner in a merged cell: the table keeps
                     its column widths and height, so the header stops jumping when
                     the first page of users lands. */}
-                {loading && <TableBodySkeleton rows={6} columns={11} />}
-                {!loading && error && (
+                {pageLoading && <TableBodySkeleton rows={6} columns={11} />}
+                {!pageLoading && error && (
                   <tr><td colSpan={11} className="py-10 text-center text-[13px]">
                     <p className="text-red-600 mb-2"><AppIcon className="ri-error-warning-line mr-1.5" />{error}</p>
                     <button className={btnSecondary} onClick={load}><AppIcon className="ri-refresh-line" />Retry</button>
                   </td></tr>
                 )}
-                {!loading && !error && pageRows.map((row, i) => {
+                {!pageLoading && !error && pageRows.map((row, i) => {
                   const isLearner = isLearnerRow(row);
                   const isStaff = row.source === 'staff';
                   const isEmployer = row.source === 'employer';
@@ -839,13 +975,20 @@ export default function UsersListPage() {
                   </tr>
                   );
                 })}
-                {!loading && !error && pageRows.length === 0 && <tr><td colSpan={11} className="py-10 text-center text-[13px] text-foreground-400">{rows.length === 0 ? 'No users yet. Use “Create” to add the first learner.' : applied.attendanceMode && attendanceModes === 'failed' ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : applied.attendanceMode && attendanceModes === null ? 'Loading attendance modes…' : 'No users match your filters.'}</td></tr>}
+                {!pageLoading && !error && pageRows.length === 0 && <tr><td colSpan={11} className="py-10 text-center text-[13px] text-foreground-400">{applied.attendanceMode && attendanceModes === 'failed' ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : supportState !== 'ready' ? 'No matching learners on this page. Staff and employer results are still loading or unavailable.' : totalCount === 0 ? 'No users yet. Use “Create” to add the first learner.' : 'No users match your filters.'}</td></tr>}
               </tbody>
             </table>
           </div>
           <div className="flex flex-col items-center justify-between gap-3 border-t border-foreground-100 px-5 py-2.5 sm:flex-row">
-            <p className="text-[11px] text-foreground-500">Showing {showingStart} to {showingEnd} of {filtered.length} users</p>
-            <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />
+            <p className="text-[11px] text-foreground-500">{supportState === 'ready' && !pageLoading && !error
+              ? `Showing ${showingStart} to ${showingEnd} of ${filteredCount} users`
+              : !pageLoading && !error
+                ? `Showing ${pageRows.length} matching learner${pageRows.length === 1 ? '' : 's'} on this page; staff and employer results ${supportState === 'pending' ? 'loading' : 'unavailable'}`
+                : 'Loading user results…'}</p>
+            {!pageLoading && !error && page <= totalPages && <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />}
+            {!pageLoading && !error && supportState === 'unavailable' && page > totalPages && (
+              <button type="button" className={btnSecondary} onClick={() => setQueryValues({ page: 1 }, { replace: false })}>Back to learner pages</button>
+            )}
             <label className="hidden items-center gap-2 text-[11px] text-foreground-500 sm:flex">
               Rows per page
               <select className="rounded-lg border border-foreground-200 bg-background-50 px-2 py-1 text-[11px] text-foreground-700" value={PAGE_SIZE} aria-label="Rows per page" onChange={() => undefined}>
@@ -858,7 +1001,7 @@ export default function UsersListPage() {
 
       {createModalOpen && <CreateUserModal onClose={() => setCreateModalOpen(false)} onCreated={load} />}
       {importModalOpen && <ImportLearnersModal onClose={() => setImportModalOpen(false)} onImported={applyLearnerImport} />}
-      {bulkOpen && <BulkAttendanceModeModal rows={rows} onClose={() => { setBulkOpen(false); loadAttendanceModes(); }} />}
+      {bulkOpen && <BulkAttendanceModeModal rows={bulkRows} onClose={() => { setBulkOpen(false); refreshInPlace(); }} />}
       {createAdminOpen && <CreateStaffModal onClose={() => setCreateAdminOpen(false)} onCreated={load} />}
       {editStaff && <EditStaffModal row={editStaff} onClose={() => setEditStaff(null)} onSaved={applyStaffUpdate} />}
       {/* The create form again, in edit mode — one form per record, so the

@@ -5,16 +5,15 @@
 // the app needed them: a module named for one section that every section imports
 // is a name that lies about its scope.
 //
-// One animation, deliberately: Tailwind's `animate-pulse` over `bg-background-200`.
-// The gold shimmer in index.css is decorative and is not a loading pattern — two
-// competing "this is loading" animations read as two different kinds of wait.
+// One animation, deliberately: the subdued `.kbc-skeleton` shimmer in index.css.
+// Surrounding cards stay still; reduced-motion turns the shimmer off.
 //
 // The rule for using these: a skeleton stands in for content whose SHAPE is
 // already known — a table with rows, a grid of cards, a page with a hero. It is
 // not action feedback. A button that has been clicked keeps its spinner, because
 // what the reader is waiting for there is an outcome, not a layout.
 // ============================================================================
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { SIDEBAR_RAIL_WIDTH, SIDEBAR_EXPANDED_WIDTH, SIDEBAR_CONTENT_GAP } from './Sidebar';
 import { LEARNER_SIDEBAR_WIDTH } from './learnerShellAssets';
 
@@ -23,7 +22,7 @@ interface SkeletonProps {
 }
 
 export function SkeletonBlock({ className = '' }: SkeletonProps) {
-  return <span className={`kbc-skeleton block rounded bg-background-200 animate-pulse ${className}`} />;
+  return <span aria-hidden="true" className={`kbc-skeleton block rounded bg-background-200 ${className}`} />;
 }
 
 /** A paragraph's worth of lines. The last one is short, as prose usually is. */
@@ -44,7 +43,7 @@ export function HeroStatsSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
           <div className="flex items-center gap-2 mb-3">
             <SkeletonBlock className="w-7 h-7 rounded-md" />
             <SkeletonBlock className="h-2.5 w-24" />
@@ -60,7 +59,7 @@ export function TableRowsSkeleton({ rows = 8, columns = 6, gridClass }: { rows?:
   return (
     <>
       {Array.from({ length: rows }).map((_, rowIndex) => (
-        <div key={rowIndex} className={`${gridClass} gap-3 px-4 py-3.5 items-center animate-pulse`}>
+        <div key={rowIndex} className={`${gridClass} gap-3 px-4 py-3.5 items-center`}>
           {Array.from({ length: columns }).map((_, columnIndex) => (
             <SkeletonBlock
               key={columnIndex}
@@ -121,7 +120,7 @@ export function TableBodySkeleton({
  */
 export function CardSkeleton({ lines = 2 }: { lines?: number }) {
   return (
-    <div className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+    <div className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
       <div className="flex items-center gap-3 mb-3">
         <SkeletonBlock className="w-10 h-10 rounded-xl shrink-0" />
         <div className="flex-1 min-w-0 space-y-2">
@@ -139,7 +138,7 @@ export function CardGridSkeleton({ count = 6 }: { count?: number }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-5 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-5">
           <div className="flex items-start justify-between mb-4">
             <div className="flex items-center gap-3">
               <SkeletonBlock className="w-10 h-10 rounded-xl" />
@@ -169,7 +168,7 @@ export function ListSkeleton({ count = 5 }: { count?: number }) {
   return (
     <div className="space-y-2">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4 animate-pulse">
+        <div key={index} className="bg-background-50 rounded-xl border border-foreground-200/60 p-4">
           <div className="flex items-center gap-4">
             <SkeletonBlock className="w-10 h-10 rounded-lg shrink-0" />
             <div className="flex-1 space-y-2">
@@ -261,20 +260,75 @@ export function HeroSkeleton() {
   );
 }
 
+/** A stable content region, announced once rather than once per placeholder. */
+export function SkeletonRegion({ label, children, className = '' }: {
+  label: string; children: ReactNode; className?: string;
+}) {
+  return <div role="status" aria-label={label} aria-busy="true" className={className}>{children}</div>;
+}
+
+export function TablePanelSkeleton({ rows = 6, columns = 6 }: { rows?: number; columns?: number }) {
+  return <SkeletonRegion label="Loading table" className="rounded-2xl border border-foreground-200/70 bg-background-50 p-4 sm:p-5">
+    <div className="mb-4 flex items-center justify-between gap-4"><SkeletonBlock className="h-5 w-44" /><SkeletonBlock className="h-9 w-28 rounded-xl" /></div>
+    <div className="overflow-x-auto"><table className="w-full min-w-[42rem] text-left"><thead><tr>{Array.from({ length: columns }).map((_, i) =>
+      <th key={i} className="bg-primary-800 p-3"><SkeletonBlock className="h-3 w-16 opacity-40" /></th>)}</tr></thead>
+      <tbody><TableBodySkeleton rows={rows} columns={columns} /></tbody></table></div>
+  </SkeletonRegion>;
+}
+
+export function TabsSkeleton({ tabs = 5 }: { tabs?: number }) {
+  return <div className="flex gap-1 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-100 p-1.5" aria-hidden="true">
+    {Array.from({ length: tabs }).map((_, i) => <SkeletonBlock key={i} className="h-9 w-24 shrink-0 rounded-xl" />)}
+  </div>;
+}
+
+export function ProfileSkeleton() {
+  return <SkeletonRegion label="Loading profile" className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+    <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
+      <div className="flex items-center gap-4"><SkeletonBlock className="h-14 w-14 shrink-0 rounded-full" /><div className="min-w-0 flex-1 space-y-3"><SkeletonBlock className="h-5 w-48 max-w-full" /><SkeletonBlock className="h-3 w-72 max-w-full" /></div></div>
+    </div>
+    <TabsSkeleton />
+    <div className="grid gap-4 lg:grid-cols-2"><PanelSkeleton lines={5} /><PanelSkeleton lines={5} /></div>
+  </SkeletonRegion>;
+}
+
+export function FormPageSkeleton({ fields = 8 }: { fields?: number }) {
+  return <SkeletonRegion label="Loading form" className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
+    <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5"><HeroSkeleton /></div>
+    <TabsSkeleton tabs={6} />
+    <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5"><FormSkeleton fields={fields} /><div className="mt-6 flex justify-end"><SkeletonBlock className="h-10 w-28 rounded-xl" /></div></div>
+  </SkeletonRegion>;
+}
+
+export function DashboardSkeleton() {
+  return <SkeletonRegion label="Loading dashboard" className="space-y-5 p-4 sm:p-6">
+    <HeroStatsSkeleton />
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]"><PanelSkeleton lines={6} /><PanelSkeleton lines={6} /></div>
+  </SkeletonRegion>;
+}
+
+export function CalendarSkeleton() {
+  return <SkeletonRegion label="Loading calendar" className="space-y-4 p-4 sm:p-6">
+    <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-4"><SkeletonBlock className="h-4 w-64 max-w-full" /><SkeletonBlock className="mt-3 h-3 w-80 max-w-full" /></div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(17rem,1fr)]">
+      <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-4"><div className="mb-4 flex justify-between"><SkeletonBlock className="h-5 w-32" /><SkeletonBlock className="h-8 w-24" /></div>
+        <div className="grid grid-cols-7 gap-2">{Array.from({ length: 35 }).map((_, i) => <SkeletonBlock key={i} className="h-16 rounded-lg sm:h-20" />)}</div></div>
+      <PanelSkeleton lines={7} />
+    </div>
+  </SkeletonRegion>;
+}
+
+export function ModalContentSkeleton({ fields = 4 }: { fields?: number }) {
+  return <SkeletonRegion label="Loading dialog content" className="space-y-4">
+    <SkeletonBlock className="h-5 w-48 max-w-full" /><FormSkeleton fields={fields} />
+    <div className="flex justify-end gap-2"><SkeletonBlock className="h-9 w-20 rounded-lg" /><SkeletonBlock className="h-9 w-24 rounded-lg" /></div>
+  </SkeletonRegion>;
+}
+
 /**
  * The whole-page fallback, shown while a route's chunk downloads (router/index.ts).
- * Every route is lazy() and the boundary above it is keyed by pathname, so this
- * is what the site shows between a click and the page arriving.
- *
- * It draws the shell's CHROME and nothing else, deliberately. It used to add a
- * hero, four stat cards and a six-row table — "a typical workspace page" — and
- * that was the page-flash people reported as loading the wrong page: open the
- * learner overview, which is cards and a calendar, and you got a grey table
- * first, then the real layout replaced it. Nothing here can know the shape of
- * the page being fetched, and this module's own rule is that a skeleton stands
- * in for content whose shape is ALREADY KNOWN. So the content area stays empty:
- * an empty frame cannot be mistaken for the wrong page, and the chrome's own
- * pulse is what says "loading".
+ * RouteLoadingSkeleton supplies destination-shaped content for known routes.
+ * Other routes keep only the chrome until their own page content is available.
  *
  * The chrome mirrors WorkspaceShell exactly — rail width, the h-14 header, the
  * h-8 breadcrumb strip — so the swap to the real page moves nothing. The header
@@ -284,7 +338,7 @@ export function HeroSkeleton() {
  * The rail width is imported rather than typed as a class so it cannot drift
  * away from the real sidebar's.
  */
-export function PageSkeleton({ workspaceRole, hideSidebar = false }: { workspaceRole?: string; hideSidebar?: boolean } = {}) {
+export function PageSkeleton({ workspaceRole, hideSidebar = false, content }: { workspaceRole?: string; hideSidebar?: boolean; content?: ReactNode } = {}) {
   const learnerShell = workspaceRole === 'learner';
   const [sidebarExpanded] = useState(() => {
     try {
@@ -331,8 +385,7 @@ export function PageSkeleton({ workspaceRole, hideSidebar = false }: { workspace
           <SkeletonBlock className="h-2 w-40" />
         </div>
 
-        {/* Content: intentionally empty — see the note above. */}
-        <div className="flex-1 bg-background-200" />
+        <div className="flex-1 overflow-y-auto bg-background-200">{content}</div>
       </div>
     </div>
   );

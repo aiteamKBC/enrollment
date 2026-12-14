@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
+import { RowsSkeleton, SkeletonRegion } from '@/components/feature/Skeletons';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   deleteCustomUpload,
@@ -8,7 +9,7 @@ import {
   uploadCustomFile,
   type CustomUpload,
 } from '@/api/wizardLayout';
-import { EmptyState, FieldRow } from '../../components/ui';
+import { FieldRow } from '../../components/ui';
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../steps/fields';
 import { FieldError } from '../stepErrors';
 import { missingMessage, useMissing } from "../stepErrors.helpers";
@@ -229,7 +230,7 @@ function CustomUploadField({ item, label, required }: { item: LayoutItem; label:
     <FieldRow label={label} required={required}>
       <div className="space-y-2">
         {loading ? (
-          <EmptyState text="Loading…" />
+          <SkeletonRegion label="Loading uploaded files" className="rounded-lg border border-foreground-100 p-3"><RowsSkeleton rows={2} avatar={false} /></SkeletonRegion>
         ) : files.length > 0 && (
           <div className="divide-y divide-foreground-100 rounded-lg border border-foreground-100">
             {files.map((f) => (

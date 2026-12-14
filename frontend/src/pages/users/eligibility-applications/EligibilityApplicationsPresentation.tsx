@@ -17,7 +17,10 @@ export function EligibilityHero() {
         <p>Review submitted applications and their screening results. Pending assessment is separate from technical verification or invitation failures.</p>
       </div>
     </div>
-    <img className="ea-hero-illustration" src="/images/eligibility/eligibility-hero.png" alt="" />
+    <picture>
+      <source type="image/webp" srcSet="/images/eligibility/eligibility-hero-sm.webp 640w, /images/eligibility/eligibility-hero.webp 1600w" sizes="(max-width: 640px) 80vw, 300px" />
+      <img className="ea-hero-illustration" src="/images/eligibility/eligibility-hero.png" alt="" width="1605" height="980" fetchPriority="high" />
+    </picture>
   </section>;
 }
 

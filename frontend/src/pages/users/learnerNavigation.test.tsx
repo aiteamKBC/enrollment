@@ -3,15 +3,18 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppIcon } from '@/components/feature/AppIcon';
-import { fetchEnrolmentUsers } from '@/api/enrolmentUsers';
+import { fetchEnrolmentUsersPage } from '@/api/enrolmentUsers';
 import type { UserListRow } from './types';
 import UsersListPage from './page';
 
 vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: true }) }));
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/api/enrolmentUsers', async importOriginal => ({
-  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsers: vi.fn(),
+  ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsersPage: vi.fn(),
 }));
+vi.mock('@/api/directorySupport', () => ({ fetchDirectorySupport: vi.fn(async () => ({
+  count: 0, totalCount: 0, staffCount: 0, employerCount: 0, types: [], caseOwners: [], results: [],
+})) }));
 vi.mock('@/api/staffUsers', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/staffUsers')>(), fetchStaffUsers: vi.fn(async () => []),
 }));
@@ -40,7 +43,10 @@ it.each(['commercial', 'apprenticeship'] as const)('opens the %s learner Dashboa
     email: 'learner@example.test', group: '', subscriptionStatus: 'FullUser',
     subscriptionVerified: true, learningPlan: false, hasSignedIn: true, programmeStatus: 'Delivery',
   };
-  vi.mocked(fetchEnrolmentUsers).mockResolvedValue([learner]);
+  vi.mocked(fetchEnrolmentUsersPage).mockResolvedValue({
+    count: 1, results: [learner], totalCount: 1, activeCount: 1,
+    facets: { programmes: [], caseOwners: [], types: [], cohorts: [], groups: [] },
+  });
   render(<MemoryRouter initialEntries={['/users']}><Routes>
     <Route path="/users" element={<UsersListPage />} />
     <Route path="*" element={<Destination />} />

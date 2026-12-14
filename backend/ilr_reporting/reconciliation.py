@@ -68,6 +68,19 @@ def _candidate(code, amount, source, source_id, revision, current, *, eligible=T
             'explanation': explanation}
 
 
+def _approved_rpl_hours(approval, report, reductions):
+    """Return the approved HRS4 amount from the same evidence used by preview."""
+    if not report or approval.get('status') != 'approved':
+        return None
+    field = report.get if isinstance(report, dict) else lambda name: getattr(report, name)
+    application = (field('source_versions') or {}).get('planApplication') or {}
+    if (approval.get('reportVersion') != field('report_version') or
+            application.get('planHash') != approval.get('planHash')):
+        return None
+    reduction = sum(reductions, Decimal('0'))
+    return _whole(reduction) if reduction > 0 else None
+
+
 def _signed_documents(learner_id):
     """Read existing unmanaged document tables without installing their app in isolation.
 
@@ -150,15 +163,13 @@ def _source_candidates(episode, aim):
         if connection.in_atomic_block:
             reduction_query = reduction_query.select_for_update()
         reductions = list(reduction_query.values_list('reduced_hours', flat=True))
-        reduction = sum(reductions, Decimal('0'))
-        if reduction > 0:
-            amount = _whole(reduction)
-            if amount is not None:
-                candidates.append(_candidate('4', amount, 'approved_rpl_report', report.pk,
-                    f'{report.report_version}:{report.revision}:{report.source_snapshot_hash}:'
-                    f'{hashlib.sha256(json.dumps([str(value) for value in reductions]).encode()).hexdigest()}',
-                    current.get('4'),
-                    explanation='Approved prior-learning hours removed from the programme; rounded to a whole hour.'))
+        amount = _approved_rpl_hours(approval, report, reductions)
+        if amount is not None:
+            candidates.append(_candidate('4', amount, 'approved_rpl_report', report.pk,
+                f'{report.report_version}:{report.revision}:{report.source_snapshot_hash}:'
+                f'{hashlib.sha256(json.dumps([str(value) for value in reductions]).encode()).hexdigest()}',
+                current.get('4'),
+                explanation='Approved prior-learning hours removed from the programme; rounded to a whole hour.'))
         if plan:
             planned = (plan['otjh'] or {}).get('plannedTotal') if isinstance(plan['otjh'], dict) else None
             amount = _whole(planned)

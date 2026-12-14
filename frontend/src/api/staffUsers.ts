@@ -6,6 +6,7 @@
 // ============================================================================
 import type { UserListRow } from '@/pages/users/types';
 import { notifyStaffDirectoryChanged } from './staffDirectoryEvents';
+import { createCachedResource } from './cachedRequest';
 
 const BASE = '/learner_api/staff-users';
 
@@ -192,17 +193,15 @@ async function request<T>(url: string, init?: globalThis.RequestInit): Promise<T
 }
 
 /** List staff/admin accounts, optionally restricted to the given positions. */
-export async function fetchStaffUsers(positions?: string[]): Promise<StaffUserRow[]> {
-  const qs = (positions ?? []).map((p) => `position=${encodeURIComponent(p)}`).join('&');
-  const data = await request<{ count: number; results: StaffUserRow[] }>(`${BASE}/${qs ? `?${qs}` : ''}`);
-  return data.results;
-}
+const staffListResource = createCachedResource<StaffUserRow[]>(
+  'staff-directory',
+  async url => (await request<{ count: number; results: StaffUserRow[] }>(url)).results,
+  30_000,
+);
 
-/** Super Admins eligible to follow up a learner's case. */
-export async function fetchCaseOwners(): Promise<string[]> {
-  const rows = await fetchStaffUsers();
-  return rows.filter((row) => row.name?.trim() && (row.accesses ?? [row.access]).includes('super-admin'))
-    .map((row) => row.name);
+export function fetchStaffUsers(positions?: string[]): Promise<StaffUserRow[]> {
+  const qs = (positions ?? []).map((p) => `position=${encodeURIComponent(p)}`).join('&');
+  return staffListResource.read(`${BASE}/${qs ? `?${qs}` : ''}`);
 }
 
 /** A staff member who can be assigned as a learner's skills coach. */
@@ -212,18 +211,28 @@ export interface CoachOption {
 }
 
 /**
- * Staff with Coach or Tutor access as {name, email} pairs. Skills coach assignments are
- * independent of the Enrolment case owner and the staff member's job title.
- *
- * Rows with no email are dropped: they cannot fill both columns, and a
- * name-only pick would leave the two fields disagreeing about who the coach is.
+ * The server projects staff with Coach or Tutor access as {name, email} pairs.
+ * Skills coach assignments are independent of the case owner and job title.
+ * Staff without email are excluded because both contact fields are required.
  */
+interface StaffAssignmentOptions { caseOwners: string[]; coaches: CoachOption[] }
+const assignmentOptionsUrl = '/learner_api/staff-assignment-options/';
+const assignmentOptions = createCachedResource<StaffAssignmentOptions>(
+  'staff-assignment-options', url => request<StaffAssignmentOptions>(url), 30_000,
+);
+
+/** Compact server projection, shared by both selectors and scoped to the current account. */
+export async function fetchCaseOwners(): Promise<string[]> {
+  return (await assignmentOptions.read(assignmentOptionsUrl)).caseOwners;
+}
+export function peekCaseOwners(): string[] | undefined {
+  return assignmentOptions.peek(assignmentOptionsUrl)?.caseOwners;
+}
 export async function fetchCoachOptions(): Promise<CoachOption[]> {
-  const rows = await fetchStaffUsers();
-  return rows
-    .filter((r) => r.name?.trim() && r.email?.trim() && (r.accesses ?? [r.access])
-      .some((access) => access === 'coach' || access === 'tutor'))
-    .map((r) => ({ name: r.name, email: r.email }));
+  return (await assignmentOptions.read(assignmentOptionsUrl)).coaches;
+}
+export function peekCoachOptions(): CoachOption[] | undefined {
+  return assignmentOptions.peek(assignmentOptionsUrl)?.coaches;
 }
 
 /**

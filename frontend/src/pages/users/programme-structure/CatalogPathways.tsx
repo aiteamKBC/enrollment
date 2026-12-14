@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Settings, Landmark, Trophy, ArrowUp, ArrowDown, Plus } from 'lucide-react';
 import { request } from '@/features/programme-suitability/api';
 import { ordered, isModuleGroup, selectableModules, type ModulesConfiguration, type ProgrammeModule, type ProgrammeModules, type CohortPathways } from '@/features/programme-suitability/modules/configuration';
@@ -113,7 +114,7 @@ export function CatalogPathways({ programmeId, cohortId, cohortName, onDirtyChan
         }}>Keep my draft after this review</button>
       </details>}
       <p className="mt-2">Review this cohort’s saved draft in Enrolment Form Builder, then use “Publish changes”. Existing learner versions are preserved.</p>
-      {data?.hasDraft && !dirty && !busy ? <a className={`${btnSecondary} mt-3 inline-flex`} href="/users/wizard-builder?step=programme-suitability&programme=PCP_L6">Review and publish saved draft</a>
+      {data?.hasDraft && !dirty && !busy ? <Link className={`${btnSecondary} mt-3 inline-flex`} to="/users/wizard-builder?step=programme-suitability&programme=PCP_L6">Review and publish saved draft</Link>
         : <button type="button" className={`${btnSecondary} mt-3`} disabled>Save your draft before publication review</button>}
     </div>
     {message && <p role="status" className="my-3 rounded-lg bg-purple-50 p-3 text-sm">{message}</p>}

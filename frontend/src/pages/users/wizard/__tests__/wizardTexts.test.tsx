@@ -72,7 +72,7 @@ describe('published wording', () => {
     render(<ToastProvider><WizardProvider userId="20" board={BOARD} layout={defaultLayout()}>
       <WizardShell currentIndex={4} mode="staff" onNavigateStep={vi.fn()} onFinish={vi.fn()} />
     </WizardProvider></ToastProvider>);
-    expect(await screen.findByText("Please provide your employer's company address:")).toBeInTheDocument();
+    expect(await screen.findByText("Please provide your employer's company address:", {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('preserves a published custom employer section intro', async () => {

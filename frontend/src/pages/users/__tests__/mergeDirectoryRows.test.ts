@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matches, uniqueDirectoryRows } from '../page.helpers';
+import { matches, mergeDirectoryPage, uniqueDirectoryRows } from '../page.helpers';
 import type { UserListRow } from '../types';
 
 function row(over: Partial<UserListRow>): UserListRow {
@@ -49,5 +49,27 @@ describe('user directory record identity', () => {
     const rows = uniqueDirectoryRows([learner, staff]);
     expect(rows.filter((entry) => matches(entry, { type: 'Admin' } as never))).toEqual([staff]);
     expect(rows.filter((entry) => matches(entry, { type: 'User' } as never))).toEqual([learner]);
+  });
+});
+
+describe('paged mixed directory', () => {
+  const filter = { type: 'all', caseOwner: 'any' } as never;
+
+  it('fills a learner page boundary with staff then employers', () => {
+    const lastLearners = [row({ id: '9', source: 'apprenticeship' }), row({ id: '10', source: 'commercial' })];
+    const employer = row({ id: '43', source: 'employer', type: 'Employer' });
+    const result = mergeDirectoryPage(lastLearners, 10, [staff, employer], 8, 8, filter, '', 'all');
+    expect(result.count).toBe(12);
+    expect(result.rows.map((entry) => `${entry.source}:${entry.id}`)).toEqual([
+      'apprenticeship:9', 'commercial:10', 'staff:43', 'employer:43',
+    ]);
+  });
+
+  it('pages directly into nonlearners and retains summary and search rules', () => {
+    const employer = row({ id: '44', source: 'employer', type: 'Employer', name: 'Acme Contact' });
+    expect(mergeDirectoryPage([], 8, [staff, employer], 8, 8, filter, '', 'all').rows).toEqual([staff, employer]);
+    expect(mergeDirectoryPage([], 0, [staff, employer], 0, 8, filter, '', 'admins').rows).toEqual([staff]);
+    expect(mergeDirectoryPage([], 0, [staff, employer], 0, 8, filter, 'Acme', 'all').rows).toEqual([employer]);
+    expect(mergeDirectoryPage([], 8, [staff, employer], 0, 8, filter, '', 'learners').count).toBe(8);
   });
 });

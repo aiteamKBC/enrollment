@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { FormSkeleton, SkeletonRegion, TabsSkeleton } from '@/components/feature/Skeletons';
 import { AppIcon } from '@/components/feature/AppIcon';
 import './eligibilityBuilder.css';
 import { SelectMenu } from '@/components/feature/SelectField';
@@ -257,15 +258,18 @@ export default function EligibilityBuilderPage() {
             </div>
         </div>
 
-        {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line mr-2 inline animate-spin" />Loading the eligibility form…</p>}
-        {!loading && loadError && (
+        {loading && !layout && <SkeletonRegion label="Loading eligibility form" className="space-y-4">
+          <TabsSkeleton tabs={5} />
+          <div className="rounded-2xl border border-foreground-200 bg-background-50 p-5"><FormSkeleton fields={8} /></div>
+        </SkeletonRegion>}
+        {loadError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
             <AppIcon className="ri-error-warning-line mr-1.5 inline" />{loadError}
             <button type="button" className={`${btnSecondary} ml-3`} onClick={() => setReloadToken((n) => n + 1)}><AppIcon className="ri-refresh-line" />Retry</button>
           </div>
         )}
 
-        {!loading && !loadError && layout && (
+        {layout && (
           <>
             <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-foreground-200 bg-background-50 p-4">
               <div className="eb-version-control flex min-w-[16rem] flex-1 flex-col gap-1 text-[12px] font-medium text-foreground-700">

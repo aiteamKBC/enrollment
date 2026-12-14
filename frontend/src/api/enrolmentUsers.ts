@@ -7,7 +7,7 @@ import type { UserListRow, EnrolmentBoard } from '@/pages/users/types';
 import { invalidateWizardCacheById } from './extendedIlr';
 import { invalidateLearnerDetailCache } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, invalidateCachedResource } from './cachedRequest';
 
 const BASE = '/learner_api/enrolment-users';
 export type FunctionalSkillsStatus = 'EXEMPT' | 'NOT_EXEMPT' | 'OPT_OUT';
@@ -222,6 +222,55 @@ export async function fetchEnrolmentUsers(learnerType?: LearnerType): Promise<Us
   return data.results;
 }
 
+export interface LearnerDirectoryFacets {
+  programmes: string[];
+  caseOwners: string[];
+  types: string[];
+  cohorts: string[];
+  groups: string[];
+}
+
+export interface LearnerDirectoryPage {
+  count: number;
+  results: UserListRow[];
+  totalCount: number;
+  activeCount: number;
+  facets: LearnerDirectoryFacets;
+}
+
+export interface LearnerDirectoryQuery {
+  limit: number;
+  offset: number;
+  search?: string;
+  summary?: string;
+  name?: string;
+  email?: string;
+  groups?: string[];
+  statuses?: string[];
+  type?: string;
+  programme?: string;
+  cohort?: string;
+  programmeStatus?: string;
+  caseOwner?: string;
+  attendanceMode?: string;
+}
+
+/** Only the visible learner slice is transferred; legacy full-list callers remain unchanged. */
+export function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, signal?: AbortSignal): Promise<LearnerDirectoryPage> {
+  const params = new URLSearchParams();
+  Object.entries(query).forEach(([key, value]) => {
+    const encoded = Array.isArray(value) ? value.join('~') : String(value ?? '');
+    if (encoded && encoded !== 'all' && encoded !== 'any') params.set(key, encoded);
+  });
+  return request<LearnerDirectoryPage>(`${BASE}/?${params}`, { signal });
+}
+
+export function fetchLearnerDirectoryOptions(programme: string, cohort = '', signal?: AbortSignal): Promise<LearnerDirectoryFacets> {
+  const params = new URLSearchParams({ programme });
+  if (cohort) params.set('cohort', cohort);
+  return request<LearnerDirectoryFacets>(`${BASE}/directory-options/?${params}`, { signal });
+}
+
 const boardResource = createCachedResource<EnrolmentBoard>('enrolment-board', id => request<EnrolmentBoard>(`${BASE}/${id}/`));
 
 /** The route gate, entry resolver and page share the same short-lived read. */
@@ -246,8 +295,10 @@ export function fetchEnrolmentUserFields(id: string): Promise<EnrolmentUserField
 }
 
 /** Create a user; returns the new list row. */
-export function createEnrolmentUser(input: CreateEnrolmentUserInput): Promise<UserListRow> {
-  return request<UserListRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+export async function createEnrolmentUser(input: CreateEnrolmentUserInput): Promise<UserListRow> {
+  const row = await request<UserListRow>(`${BASE}/`, { method: 'POST', body: JSON.stringify(input) });
+  invalidateCachedResource('organisation-profile-learners');
+  return row;
 }
 
 /** Update flat fields on a user (e.g. wizard save-back); returns the board. */
@@ -257,6 +308,7 @@ export async function updateEnrolmentUser(id: string, patch: Partial<CreateEnrol
   // the learner their pre-edit details on the next open.
   invalidateWizardCacheById(id);
   invalidateLearnerDetailCache();
+  invalidateCachedResource('organisation-profile-learners');
   return board;
 }
 
@@ -265,6 +317,7 @@ export async function deleteEnrolmentUser(id: string): Promise<void> {
   await request<{ deleted: boolean }>(`${BASE}/${id}/`, { method: 'DELETE' });
   invalidateWizardCacheById(id);
   invalidateLearnerDetailCache();
+  invalidateCachedResource('organisation-profile-learners');
 }
 
 /**

@@ -5,6 +5,7 @@ import { ModulesAdmin } from '@/features/programme-suitability/modules/ModulesAd
 import { CatalogueAdmin } from '@/features/programme-suitability/skills-radar/catalogue/CatalogueAdmin';
 import { configurationErrors } from '@/features/programme-suitability/modules/configuration';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { FormPageSkeleton, RowsSkeleton } from '@/components/feature/Skeletons';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { SelectMenu, type SelectOption } from '@/components/feature/SelectField';
 import './wizardBuilder.css';
@@ -268,7 +269,7 @@ export default function WizardBuilderPage() {
             <img className="wb-hero-steps" src="/images/enrolment-builder/enrolment-wizard-steps-icon.png" alt="" />
             <div><p className="wb-eyebrow">ENROLMENT</p><h2 id="wb-hero-title">{ kind === 'apprenticeship' ? 'Apprenticeship' : 'Commercial'} enrolment wizard</h2><p>Edit the onboarding wizard. Learners use the latest version until they reach Skills Radar; submitted learners keep their submitted version.</p></div>
           </div>
-          <img className="wb-hero-laptop" src="/images/enrolment-builder/enrolment-wizard-laptop.png" alt="" />
+          <picture><source type="image/webp" srcSet="/images/enrolment-builder/enrolment-wizard-laptop-sm.webp" /><img className="wb-hero-laptop" src="/images/enrolment-builder/enrolment-wizard-laptop.png" alt="" width="1536" height="1024" decoding="async" /></picture>
             <div className="wb-hero-actions flex flex-wrap items-start gap-2">
               <button type="button" className={btnSecondary} disabled={!layout || !version} onClick={() => setVersionAction('create')}>
                 <AppIcon className="ri-git-branch-line" />Create targeted version
@@ -325,7 +326,7 @@ export default function WizardBuilderPage() {
         </div>
         {version !== defaultVersion && <p className="text-[12px] text-foreground-600">You are editing a copy of an earlier or targeted version. Use Create targeted version to save it as a new named version.</p>}
 
-        {loading && <p className="text-[13px] text-foreground-400"><AppIcon className="ri-loader-4-line mr-2 animate-spin" />Loading the wizard…</p>}
+        {loading && <FormPageSkeleton fields={8} />}
         {!loading && loadError && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
             <AppIcon className="ri-error-warning-line mr-1.5" />{loadError}
@@ -995,7 +996,7 @@ function WizardVersionDialog({
           <input className={`${inputClass} mt-1`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" />
         </label>
         <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-foreground-200">
-          {loading ? <p className="p-4 text-[12px] text-foreground-500">Loading learners and versions…</p> : visibleUsers.length ? visibleUsers.map((row) => (
+          {loading ? <RowsSkeleton rows={5} /> : visibleUsers.length ? visibleUsers.map((row) => (
             <label key={`${row.source}:${row.id}`} className="flex cursor-pointer items-center gap-2 border-b border-foreground-100 px-3 py-2 last:border-0 hover:bg-background-100">
               <input type="checkbox" className="accent-primary-600" checked={selected.includes(row.id)} onChange={() => toggleUser(row.id)} />
               <span className="min-w-0"><span className="block truncate text-[12px] font-medium text-foreground-900">{row.name || row.email}</span><span className="block truncate text-[11px] text-foreground-500">{row.email}</span></span>

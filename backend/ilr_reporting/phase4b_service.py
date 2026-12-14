@@ -310,22 +310,97 @@ def save_admin_record(profile_id, *, kind, record_id, values, expected_revision,
     return row, profile.revision
 
 
-def _source_projection(learner_id):
+def _source_projection_inputs(learner_ids):
+    """Read the current source rows once per table for a provider ledger."""
+    _aliases()
+    learner_ids = list(learner_ids)
+    if not learner_ids:
+        return {}
+
+    def first_by(rows, key):
+        result = {}
+        for row in rows:
+            result.setdefault(key(row), row)
+        return result
+
+    def grouped(rows, key):
+        result = {}
+        for row in rows:
+            result.setdefault(key(row), []).append(row)
+        return result
+
+    learners = {row.id: row for row in EnrolmentUser.all_learners.using('default').filter(
+        id__in=learner_ids).only('id', 'uuid', 'reference_number', 'learner_type',
+        'legal_sex', 'date_of_birth', 'current_postcode', 'national_insurance_number',
+        'address_line_1', 'address_line_2', 'address_line_3', 'address_line_4',
+        'phone_number', 'email')}
+    details = first_by(WizardIlrLearnerDetails.objects.using('default').filter(
+        learner_id__in=learner_ids).order_by('pk'), lambda row: row.learner_id)
+    personal = first_by(WizardPersonalDetails.objects.using('default').filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('-updated_at', '-id'),
+        lambda row: row.learner_id) if _table_exists(WizardPersonalDetails) else {}
+    extended = first_by(ExtendedIlr.objects.using('default').filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('pk'),
+        lambda row: row.learner_id)
+    plr = first_by(WizardPlr.objects.using('default').filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('pk'),
+        lambda row: row.learner_id) if _table_exists(WizardPlr) else {}
+    starts = first_by(IlrLearningDelivery.objects.filter(
+        learner_id__in=learner_ids, aim_type='1').order_by('start_date').values_list(
+        'learner_id', 'start_date'), lambda row: row[0])
+    assessments = first_by(Assessment.objects.filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('pk').values(),
+        lambda row: row['learner_id'])
+    reports = grouped(SuitabilityRplReport.objects.filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('id').values(),
+        lambda row: row['learner_id'])
+    report_ids = [row['id'] for group in reports.values() for row in group]
+    reductions = grouped(SuitabilityRplReduction.objects.filter(
+        report_id__in=report_ids).order_by('report_id', 'id').values(),
+        lambda row: row['report_id'])
+    signatures = grouped(SuitabilityRplDocumentSignature.objects.filter(
+        learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('id').values(),
+        lambda row: row['learner_id'])
+    documents = {}
+    for name, model in (('signed_ilr_document', IlrDocument),
+                        ('signed_agreement', ApprenticeshipAgreement),
+                        ('signed_training_plan', TrainingPlanDocument)):
+        documents[name] = (grouped(model.objects.using('default').filter(
+            learner_id__in=learner_ids, learner_kind='apprenticeship').order_by('id').values(),
+            lambda row: row['learner_id']) if _table_exists(model) else None)
+
+    return {learner_id: {
+        'learner': learners.get(learner_id), 'details': details.get(learner_id),
+        'personal': personal.get(learner_id), 'extended': extended.get(learner_id),
+        'plr': plr.get(learner_id), 'programme_start': starts.get(learner_id, (None, None))[1],
+        'assessment': assessments.get(learner_id), 'reports': reports.get(learner_id, []),
+        'reductions': [item for report in reports.get(learner_id, []) for item in reductions.get(report['id'], [])],
+        'signatures': signatures.get(learner_id, []),
+        'documents': {name: None if group is None else group.get(learner_id, [])
+                      for name, group in documents.items()},
+    } for learner_id in learner_ids}
+
+
+def _source_projection(learner_id, *, prepared=None):
     """Read existing sources without altering wizard, signed or RPL storage."""
     _aliases()
-    learner_row = _learner(learner_id)
-    details = (WizardIlrLearnerDetails.objects.using('default')
+    learner_row = prepared['learner'] if prepared is not None else _learner(learner_id)
+    if learner_row is None or not learner_row.uuid or not learner_row.reference_number:
+        fail('learner_identity', 'Learner identity and reference are required', 404)
+    if str(learner_row.learner_type or '').casefold() != 'apprenticeship':
+        fail('learner_scope', 'This reporting workflow requires an apprenticeship learner', 422)
+    details = prepared['details'] if prepared is not None else (WizardIlrLearnerDetails.objects.using('default')
                .filter(learner_id=learner_id).first())
-    personal = (WizardPersonalDetails.objects.using('default')
+    personal = prepared['personal'] if prepared is not None else (WizardPersonalDetails.objects.using('default')
                 .filter(learner_id=learner_id, learner_kind='apprenticeship')
                 .order_by('-updated_at', '-id').first()
                 if _table_exists(WizardPersonalDetails) else None)
-    extended = (ExtendedIlr.objects.using('default')
+    extended = prepared['extended'] if prepared is not None else (ExtendedIlr.objects.using('default')
                 .filter(learner_id=learner_id, learner_kind='apprenticeship').first())
-    plr = (WizardPlr.objects.using('default').filter(learner_id=learner_id,
+    plr = prepared['plr'] if prepared is not None else (WizardPlr.objects.using('default').filter(learner_id=learner_id,
             learner_kind='apprenticeship').first() if _table_exists(WizardPlr) else None)
     history = (extended.wizard_draft or {}).get(HISTORY_KEY, []) if extended else []
-    programme_start = (IlrLearningDelivery.objects.filter(learner_id=learner_id, aim_type='1')
+    programme_start = prepared['programme_start'] if prepared is not None else (IlrLearningDelivery.objects.filter(learner_id=learner_id, aim_type='1')
                        .order_by('start_date').values_list('start_date', flat=True).first())
     employment = ilr_records(history, programme_start=programme_start)
     for row in employment:
@@ -375,14 +450,17 @@ def _source_projection(learner_id):
                 'plr_uln': _digest({'id': plr.pk, 'uln': plr.uln} if plr else None),
                 'learner_identity_fields': _source_hash(learner_fields),
                 'identity_conflicts': identity_conflicts}
-    assessment = Assessment.objects.filter(learner_id=learner_id,
+    assessment = prepared['assessment'] if prepared is not None else Assessment.objects.filter(learner_id=learner_id,
         learner_kind='apprenticeship').values().first()
-    reports = list(SuitabilityRplReport.objects.filter(learner_id=learner_id,
+    reports = prepared['reports'] if prepared is not None else list(SuitabilityRplReport.objects.filter(learner_id=learner_id,
         learner_kind='apprenticeship').order_by('id').values())
-    report_ids = [row['id'] for row in reports]
-    reductions = list(SuitabilityRplReduction.objects.filter(report_id__in=report_ids)
-                      .order_by('report_id', 'id').values())
-    signatures = list(SuitabilityRplDocumentSignature.objects.filter(
+    if prepared is not None:
+        reductions = prepared['reductions']
+    else:
+        report_ids = [row['id'] for row in reports]
+        reductions = list(SuitabilityRplReduction.objects.filter(report_id__in=report_ids)
+                          .order_by('report_id', 'id').values())
+    signatures = prepared['signatures'] if prepared is not None else list(SuitabilityRplDocumentSignature.objects.filter(
         learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
     manifest['confirmed_assessment'] = _source_hash(assessment)
     manifest['suitability_rpl'] = _source_hash(reports)
@@ -391,7 +469,7 @@ def _source_projection(learner_id):
     for name, model in (('signed_ilr_document', IlrDocument),
                         ('signed_agreement', ApprenticeshipAgreement),
                         ('signed_training_plan', TrainingPlanDocument)):
-        rows = (list(model.objects.using('default').filter(
+        rows = prepared['documents'][name] if prepared is not None else (list(model.objects.using('default').filter(
             learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
             if _table_exists(model) else None)
         manifest[name] = _source_hash(rows)
@@ -1053,8 +1131,16 @@ def batch_preview(profile_id):
     latest = IlrReportingRevision.objects.filter(profile=profile).order_by('-number').first()
     if latest is None:
         fail('candidate_missing', 'Seal a whole-learner candidate before previewing batch intent')
-    snapshot = json.loads(latest.canonical_snapshot)
     decisions = list(IlrBatchDecision.objects.filter(profile=profile).order_by('recorded_at', 'id'))
+    snapshot = json.loads(latest.canonical_snapshot)
+    aim_ids = [uuid.UUID(aim['logical_aim_id']) for episode in snapshot['episodes'] for aim in episode['aims']]
+    aims = {aim.id: aim for aim in IlrLogicalAim.objects.filter(pk__in=aim_ids).select_related('base_aim')}
+    return _batch_preview_from_rows(profile, latest, decisions, aims, snapshot=snapshot)
+
+
+def _batch_preview_from_rows(profile, latest, decisions, aims, *, snapshot=None):
+    """The same intent resolution for one profile, using already loaded rows."""
+    snapshot = snapshot if snapshot is not None else json.loads(latest.canonical_snapshot)
     by_scope = {}
     for row in decisions:
         by_scope[(row.episode_id, row.aim_id)] = row
@@ -1066,7 +1152,9 @@ def batch_preview(profile_id):
             aim_id = uuid.UUID(aim['logical_aim_id'])
             chosen = (by_scope.get((episode_id, aim_id)) or
                       by_scope.get((episode_id, None)) or learner_decision)
-            registry = IlrLogicalAim.objects.select_related('base_aim').get(pk=aim_id)
+            registry = aims.get(aim_id)
+            if registry is None:
+                raise IlrLogicalAim.DoesNotExist(f'IlrLogicalAim matching query does not exist: {aim_id}')
             historic = bool(registry.base_aim and registry.base_aim.previously_reported)
             excluded = bool(chosen and chosen.decision == 'exclude')
             items.append({'episode_id': str(episode_id), 'aim_id': str(aim_id),

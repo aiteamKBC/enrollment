@@ -8,6 +8,7 @@ import { moduleSelectionComplete, selectableModules, type ModulesConfiguration, 
 import { resolveCatalogueRadar } from '../skills-radar/catalogue/runtime';
 import type { RadarCatalogue } from '../skills-radar/catalogue/types';
 import { CatalogPathways, type PathwayDraft } from '@/pages/users/programme-structure/CatalogPathways';
+import { MemoryRouter } from 'react-router-dom';
 import { request } from '../api';
 
 vi.mock('../api', () => ({ request: vi.fn() }));
@@ -62,7 +63,7 @@ describe('Programme Structure PCP pathways', () => {
     const value: PathwayDraft = { configuration: structuredClone(config), baseVersion: 27, draftUpdatedAt: null, hasDraft: false,
       issues: [], publishable: true };
     vi.mocked(request).mockResolvedValue(value);
-    render(<CatalogPathways programmeId="pcp" />);
+    render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     const name = await screen.findByRole('textbox', { name: 'Module name pmp in operational' });
     expect(name).toHaveValue('Project Management Professional (PMP)');
     expect(screen.queryByRole('combobox')).toBeNull();
@@ -102,7 +103,7 @@ describe('Programme Structure PCP pathways', () => {
       }
       return structuredClone(stored);
     });
-    const view = render(<CatalogPathways programmeId="pcp" />);
+    const view = render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     await screen.findByRole('textbox', { name: 'Module name pmp in operational' });
     for (const path of paths) {
       const card = within(screen.getByRole('region', { name: path.title }));
@@ -131,7 +132,7 @@ describe('Programme Structure PCP pathways', () => {
     }
     const order = screen.getAllByRole('textbox').map(input => (input as HTMLTextAreaElement).value);
     view.unmount();
-    render(<CatalogPathways programmeId="pcp" />);
+    render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     await screen.findByDisplayValue('Extra operational module');
     expect(screen.getAllByRole('textbox').map(input => (input as HTMLTextAreaElement).value)).toEqual(order);
   });
@@ -139,7 +140,7 @@ describe('Programme Structure PCP pathways', () => {
   it('moves nested modules within their group and cancels adding without changing the draft', async () => {
     const value: PathwayDraft = { configuration: structuredClone(config), baseVersion: 27, draftUpdatedAt: null, hasDraft: false, issues: [], publishable: true };
     vi.mocked(request).mockResolvedValue(value);
-    render(<CatalogPathways programmeId="pcp" />);
+    render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     await screen.findByRole('textbox', { name: 'Module name pmp in operational' });
     const card = within(screen.getByRole('region', { name: 'Chartered Pathway' }));
     await userEvent.click(card.getByRole('button', { name: 'Add module' }));
@@ -169,7 +170,7 @@ describe('Programme Structure PCP pathways', () => {
       }
       return structuredClone(value);
     });
-    const page = render(<CatalogPathways programmeId="pcp" />);
+    const page = render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     const name = await screen.findByRole('textbox', { name: 'Module name pmp in operational' });
     expect(name).toHaveValue('Project Management Professional (PMP)'); // Never select a similar name automatically.
     const card = within(screen.getByRole('region', { name: 'Operational Pathway' }));
@@ -186,7 +187,7 @@ describe('Programme Structure PCP pathways', () => {
     expect(saved[1]).toMatchObject({ baseVersion: 8, draftUpdatedAt: 'old-draft-token' });
     expect(value.configuration.programmes.find(p => p.id === 'PCP_L6')!.pathways[0].modules[0]).toEqual({ ...paths[0].modules[0], title: 'Project Management Professional' });
     expect(vi.mocked(request).mock.calls.some(call => call[0].includes('/publish/'))).toBe(false);
-    page.unmount(); render(<CatalogPathways programmeId="pcp" />);
+    page.unmount(); render(<MemoryRouter><CatalogPathways programmeId="pcp" /></MemoryRouter>);
     expect(await screen.findByRole('textbox', { name: 'Module name pmp in operational' })).toHaveValue('Project Management Professional');
   });
 });

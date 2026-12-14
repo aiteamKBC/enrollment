@@ -10,6 +10,7 @@ import ExtendedIlr from '@/pages/users/wizard/steps/Ilr';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
 import { fetchLearnerEpisodes, type LearnerEpisode } from './api';
 import { ReportingAdmin } from './ReportingAdmin';
+import { FormSkeleton, SkeletonRegion } from '@/components/feature/Skeletons';
 
 type EditTab = 'ilr' | 'admin' | 'extended';
 const section = 'rounded-2xl border border-foreground-200/70 bg-background-50 p-4 shadow-sm sm:p-5';
@@ -33,7 +34,7 @@ function WizardSectionContent({ tab }: { tab: 'ilr' | 'extended' }) {
     {feedback && <p role="status" className="mb-4 text-[12px] text-foreground-700">{feedback}</p>}
     {ilrSavedAt && <p className="mb-4 text-[11px] text-foreground-500">Last saved {new Date(ilrSavedAt).toLocaleString()}</p>}
     {ilrFinalisedAt || ilrLegacyReadOnly ? <p className="mb-4 rounded-lg bg-amber-50 p-3 text-[12px] text-amber-900">This signed ILR is protected. Its existing values remain available to review.</p> : null}
-    {!hydrated ? <p role="status" className="text-[13px] text-foreground-500">Loading existing ILR answers…</p>
+    {!hydrated ? <SkeletonRegion label="Loading ILR answers"><FormSkeleton fields={6} /></SkeletonRegion>
       : <fieldset disabled={Boolean(ilrFinalisedAt || ilrLegacyReadOnly)} className="min-w-0">
         {tab === 'ilr' ? <IlrLearnerDetails /> : <ExtendedIlr />}
       </fieldset>}

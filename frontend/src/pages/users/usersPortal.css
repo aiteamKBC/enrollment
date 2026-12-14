@@ -12,8 +12,12 @@
 .up-content::before {
   content: ''; position: absolute; z-index: -1; top: -12px; right: 0; width: min(74%, 1000px); height: 244px;
   background: url('/images/kbc-administration-building.png') 58% top / cover no-repeat;
+  background-image: image-set(url('/images/kbc-administration-building.webp') type('image/webp'), url('/images/kbc-administration-building.png') type('image/png'));
   mask-image: linear-gradient(90deg, transparent 0%, #000 23%), linear-gradient(#000 88%, transparent 100%);
   mask-composite: intersect; pointer-events: none;
+}
+@media (max-width: 640px) {
+  .up-content::before { background-image: image-set(url('/images/kbc-administration-building-sm.webp') type('image/webp'), url('/images/kbc-administration-building.png') type('image/png')); }
 }
 .up-breadcrumb { position: relative; display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 11px 28px 0; color: #8a7999; font-size: 11px; }
 .up-breadcrumb > svg:first-child { color: #c5b4d4; }

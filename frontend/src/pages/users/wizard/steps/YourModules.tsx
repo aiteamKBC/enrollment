@@ -8,6 +8,7 @@ import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalL
 import { useMissing } from '../stepErrors.helpers';
 import { FieldError } from '../stepErrors';
 import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 
 export default function YourModules() {
   const compactLearnerHeader = useCompactLearnerStepHeader();
@@ -76,7 +77,7 @@ export default function YourModules() {
   const reload = () => { setRetry(value => value + 1); retryRadarImpact?.(); };
   const retryButton = <button type="button" className="mt-2 rounded-lg border border-purple-300 px-3 py-1 text-sm text-purple-900" onClick={reload}>Retry</button>;
   if (state.error) return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="alert" className="mt-3 text-red-700">{state.error}</p>{retryButton}</section>;
-  if (!state.data) return <p role="status">Loading Your Modules…</p>;
+  if (!state.data) return <section aria-label="Your Modules" role="status"><RowsSkeleton rows={5} avatar={false} /></section>;
   if (data.status !== 'ready') return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="status" className="mt-3">{data.message}</p>{retryButton}</section>;
   const homeStart = new Map((data.offerings ?? []).filter(item => item.home).map(item => [item.moduleId, item.start]));
   const modules = data.modules.filter(module => !data.requiresModuleSelection || context?.screening[module.id] !== undefined)

@@ -11,7 +11,7 @@
 
 import type { InvitationOutcome } from '@/pages/users/types';
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
-import { clearCachedResourcesContaining, createCachedResource } from './cachedRequest';
+import { clearCachedResourcesContaining, createCachedResource, invalidateCachedResource } from './cachedRequest';
 import { refreshOrganisationBranding } from './organisationBranding';
 
 const ORGS = '/learner_api/organisations';
@@ -124,6 +124,68 @@ export interface OrganisationPage {
   page: number;
   pageSize: number;
   results: OrganisationRow[];
+  backgroundExportEnabled?: boolean;
+}
+
+export interface LearningProviderOption {
+  id: string;
+  name: string;
+  ukprn: string;
+  isDefault: boolean;
+}
+
+export interface LearningProviderPage {
+  count: number;
+  page: number;
+  pageSize: number;
+  results: LearningProviderOption[];
+}
+
+const defaultLearningProvider = createCachedResource<{ provider: LearningProviderOption | null }>(
+  'default-learning-provider', url => request<{ provider: LearningProviderOption | null }>(url), 15_000);
+const learningProviderPages = createCachedResource<LearningProviderPage>(
+  'learning-provider-options', url => request<LearningProviderPage>(url), 15_000, 50);
+const defaultLearningProviderUrl = `${ORGS}/?providerView=default`;
+
+export function fetchDefaultLearningProvider(): Promise<LearningProviderOption | null> {
+  return defaultLearningProvider.read(defaultLearningProviderUrl).then(data => data.provider);
+}
+export function peekDefaultLearningProvider(): LearningProviderOption | null | undefined {
+  return defaultLearningProvider.peek(defaultLearningProviderUrl)?.provider;
+}
+function learningProviderUrl(search: string, page: number): string {
+  const qs = new URLSearchParams({ providerView: 'eligible', page: String(page) });
+  if (search) qs.set('search', search);
+  return `${ORGS}/?${qs}`;
+}
+export function listLearningProviders(search = '', page = 1): Promise<LearningProviderPage> {
+  return learningProviderPages.read(learningProviderUrl(search, page));
+}
+export function peekLearningProviders(search = '', page = 1): LearningProviderPage | undefined {
+  return learningProviderPages.peek(learningProviderUrl(search, page));
+}
+
+function invalidateLearningProviderOptions(): void {
+  invalidateCachedResource('default-learning-provider');
+  invalidateCachedResource('learning-provider-options');
+}
+
+const organisationPages = createCachedResource<OrganisationPage>(
+  'organisation-directory', url => request<OrganisationPage>(url), 15_000, 50);
+const organisationById = createCachedResource<OrganisationRow>(
+  'organisation-by-id', url => request<OrganisationRow>(url), 15_000, 100);
+const employerPages = createCachedResource<{ count: number; results: EmployerRow[] }>(
+  'employer-directory', url => request<{ count: number; results: EmployerRow[] }>(url), 15_000, 50);
+const employerOptions = createCachedResource<EmployerOptions>(
+  'employer-options', url => request<EmployerOptions>(url), 5 * 60_000);
+
+function invalidateOrganisationDirectory(): void {
+  invalidateCachedResource('organisation-directory');
+  invalidateCachedResource('support-directory-summary');
+}
+function invalidateEmployerDirectory(): void {
+  invalidateCachedResource('employer-directory');
+  invalidateCachedResource('support-directory-summary');
 }
 
 interface OrganisationFilters {
@@ -152,13 +214,24 @@ function organisationQuery(opts: OrganisationFilters) {
   return qs;
 }
 
-/** Omit page to return all rows, as used by the form pickers. */
-export function listOrganisations(opts: OrganisationFilters & { page?: number; pageSize?: number } = {}): Promise<OrganisationPage> {
+function organisationListUrl(opts: OrganisationFilters & { page?: number; pageSize?: number }): string {
   const qs = organisationQuery(opts);
   if (opts.page) qs.set('page', String(opts.page));
   if (opts.page && opts.pageSize) qs.set('pageSize', String(opts.pageSize));
-  const suffix = qs.toString() ? `?${qs}` : '';
-  return request<OrganisationPage>(`${ORGS}/${suffix}`);
+  return `${ORGS}/${qs.toString() ? `?${qs}` : ''}`;
+}
+
+/** Omit page to return all rows, as used by the form pickers. */
+export function listOrganisations(opts: OrganisationFilters & { page?: number; pageSize?: number } = {}): Promise<OrganisationPage> {
+  return organisationPages.read(organisationListUrl(opts));
+}
+export function peekOrganisations(opts: OrganisationFilters & { page?: number; pageSize?: number } = {}): OrganisationPage | undefined {
+  return organisationPages.peek(organisationListUrl(opts));
+}
+
+/** Resolve a selected organisation without loading the entire directory. */
+export function fetchOrganisation(id: string): Promise<OrganisationRow> {
+  return organisationById.read(organisationPath(id));
 }
 
 export async function exportOrganisations(filters: OrganisationFilters): Promise<Blob> {
@@ -167,8 +240,83 @@ export async function exportOrganisations(filters: OrganisationFilters): Promise
   return response.blob();
 }
 
+export type ExportJobStatus = 'queued' | 'running' | 'completed' | 'failed';
+
+/** Large exports run in PostgreSQL's durable worker and remain private to the staff account. */
+export async function exportOrganisationsInBackground(
+  filters: OrganisationFilters,
+  onStatus: (status: ExportJobStatus) => void,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  // A CSRF bootstrap failure occurs before a queue request, so the existing
+  // authenticated GET export is a safe fallback.
+  let csrfToken: string;
+  try {
+    ({ csrfToken } = await prefetchAssessmentSecurity());
+  } catch {
+    return exportOrganisations(filters);
+  }
+  const qs = organisationQuery(filters).toString();
+  // Only an explicit pre-acceptance response may fall back. A transport error,
+  // malformed response or later polling error could follow a committed job.
+  const response = await fetch(`/learner_api/jobs/organisations-export/${qs ? `?${qs}` : ''}`, {
+    method: 'POST', credentials: 'include', signal,
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken },
+  });
+  const payload = await response.json().catch(() => null) as {
+    id?: string; status?: ExportJobStatus; code?: string; fallbackAllowed?: boolean; error?: string;
+  } | null;
+  if (response.status !== 202) {
+    if ((response.status === 409 || response.status === 503) && payload?.fallbackAllowed === true &&
+        (payload.code === 'background_exports_disabled' || payload.code === 'job_ledger_missing')) {
+      return exportOrganisations(filters);
+    }
+    throw new Error(payload?.error || 'Could not confirm whether the export was queued. Please check before retrying.');
+  }
+  if (!payload?.id || !payload.status) throw new Error('Could not confirm the accepted export. Please check before retrying.');
+  const start = { id: payload.id, status: payload.status };
+  onStatus(start.status);
+  const path = `/learner_api/jobs/${encodeURIComponent(start.id)}/`;
+  try {
+    for (let attempt = 0; attempt < 240; attempt += 1) {
+    await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Export polling cancelled', 'AbortError'));
+        return;
+      }
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        reject(new DOMException('Export polling cancelled', 'AbortError'));
+      };
+      const timer = window.setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, 1500);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+      const state = await request<{ status: ExportJobStatus; resultReady: boolean }>(path, { signal });
+      onStatus(state.status);
+      if (state.status === 'failed') throw new Error('The export failed. Please try again.');
+      if (state.status === 'completed') {
+        if (!state.resultReady) throw new Error('The export result expired. Please try again.');
+        return (await requestResponse(`${path}result/`, { signal })).blob();
+      }
+    }
+    throw new Error('The accepted export is still pending. Do not start another export; check again later.');
+  } catch (reason) {
+    if (signal?.aborted || (reason instanceof Error && (
+      reason.message === 'The export failed. Please try again.' ||
+      reason.message === 'The export result expired. Please try again.' ||
+      reason.message === 'The accepted export is still pending. Do not start another export; check again later.'
+    ))) throw reason;
+    throw new Error(`Export ${start.id} was accepted, but its status could not be confirmed. Do not start another export; check again later.`);
+  }
+}
+
 export async function createOrganisation(input: OrganisationInput): Promise<OrganisationRow> {
   const row = await request<OrganisationRow>(`${ORGS}/`, { method: 'POST', body: JSON.stringify(input) });
+  invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
   if (row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
 }
@@ -177,6 +325,9 @@ export async function updateOrganisation(id: string, patch: OrganisationInput): 
   const url = organisationPath(id);
   const row = await request<OrganisationRow>(url, { method: 'PATCH', body: JSON.stringify(patch) });
   clearCachedResourcesContaining(patch.isDefault ? ORGS : url);
+  invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
+  invalidateCachedResource('organisation-profile-learners');
   if ('type' in patch || row.type === 'Our Organisation') refreshOrganisationBranding();
   return row;
 }
@@ -231,6 +382,9 @@ export async function deleteOrganisation(id: string): Promise<void> {
     headers: { 'X-CSRFToken': csrfToken },
   });
   clearCachedResourcesContaining(url);
+  invalidateOrganisationDirectory();
+  invalidateLearningProviderOptions();
+  invalidateCachedResource('organisation-profile-learners');
   refreshOrganisationBranding();
 }
 
@@ -248,6 +402,7 @@ export async function createOrganisationContact(organisationId: string, input: {
     method: 'POST', body: JSON.stringify(input),
   });
   clearCachedResourcesContaining(organisationPath(organisationId));
+  invalidateOrganisationDirectory();
   return contact;
 }
 
@@ -257,21 +412,32 @@ export function listEmployers(opts: { search?: string; organisation?: string } =
   if (opts.search) qs.set('search', opts.search);
   if (opts.organisation) qs.set('organisation', opts.organisation);
   const suffix = qs.toString() ? `?${qs}` : '';
-  return request<{ count: number; results: EmployerRow[] }>(`${EMPLOYERS}/${suffix}`);
+  return employerPages.read(`${EMPLOYERS}/${suffix}`);
 }
 
 export async function createEmployer(input: EmployerInput): Promise<EmployerRow> {
   const row = await request<EmployerRow>(`${EMPLOYERS}/`, { method: 'POST', body: JSON.stringify(input) });
+  invalidateEmployerDirectory();
+  // Employer contacts also participate in the organisation contact filters.
+  invalidateOrganisationDirectory();
+  invalidateCachedResource('organisation-profile-learners');
   row.employerGroupIds.forEach((organisationId) => clearCachedResourcesContaining(organisationPath(organisationId)));
   return row;
 }
 
 export async function updateEmployer(id: string, patch: EmployerInput): Promise<EmployerRow> {
   const row = await request<EmployerRow>(`${EMPLOYERS}/${id}/`, { method: 'PATCH', body: JSON.stringify(patch) });
+  invalidateEmployerDirectory();
+  invalidateOrganisationDirectory();
+  // The server keeps each contact in its existing organisation.
+  invalidateCachedResource('organisation-profile-learners');
   row.employerGroupIds.forEach((organisationId) => clearCachedResourcesContaining(organisationPath(organisationId)));
   return row;
 }
 
 export function fetchEmployerOptions(): Promise<EmployerOptions> {
-  return request<EmployerOptions>(`${EMPLOYERS}/options/`);
+  return employerOptions.read(`${EMPLOYERS}/options/`);
+}
+export function peekEmployerOptions(): EmployerOptions | undefined {
+  return employerOptions.peek(`${EMPLOYERS}/options/`);
 }

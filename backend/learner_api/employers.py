@@ -24,6 +24,7 @@ session and Django CSRF protection.
 """
 from hashlib import md5
 
+from django.conf import settings
 from django.db import DatabaseError, IntegrityError, connections, transaction
 from django.db.models import F
 from django.db.models.functions import MD5
@@ -158,6 +159,39 @@ def organisations(request):
     include search, type, postcode, cityTown, status, category, contactName and contactEmail.
     """
     if request.method == "GET":
+        provider_view = request.GET.get("providerView")
+        if provider_view:
+            if provider_view not in {"default", "eligible"}:
+                return _error("Invalid provider view.", 400)
+            from .learning_providers import eligible_providers
+
+            def option(row):
+                return {"id": str(row["id"]), "name": row["name"] or "",
+                        "ukprn": row["ukprn"] or "", "isDefault": row["is_default"]}
+
+            try:
+                providers = eligible_providers()
+                if provider_view == "default":
+                    default = providers.filter(is_default=True).values(
+                        "id", "name", "ukprn", "is_default").first()
+                    return JsonResponse({"provider": option(default) if default else None})
+                try:
+                    page_no = int(request.GET.get("page", "1"))
+                except (TypeError, ValueError):
+                    return _error("page must be a whole number.", 400)
+                if page_no < 1:
+                    return _error("page must be positive.", 400)
+                search = (request.GET.get("search") or "").strip()
+                if search:
+                    providers = providers.filter(name__icontains=search)
+                providers = providers.order_by("name", "pk")
+                total = providers.count()
+                start = (page_no - 1) * PAGE_SIZE
+                rows = providers.values("id", "name", "ukprn", "is_default")[start:start + PAGE_SIZE]
+                return JsonResponse({"count": total, "page": page_no, "pageSize": PAGE_SIZE,
+                                     "results": [option(row) for row in rows]})
+            except DatabaseError as exc:
+                return _error(f"Database error: {exc}", 502)
         try:
             qs = _filtered_organisations(request.GET)
             total = qs.count()
@@ -190,6 +224,7 @@ def organisations(request):
             "page": page_no,
             "pageSize": page_size,
             "results": rows,
+            "backgroundExportEnabled": settings.BACKGROUND_ORGANISATION_EXPORTS_ENABLED,
         })
 
     if request.method == "POST":

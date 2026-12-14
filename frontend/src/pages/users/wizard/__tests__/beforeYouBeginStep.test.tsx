@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { WIZARD_STEPS, type WizardDraft } from '../../types';
 import { STEP_BODIES } from '../WizardShell';
+import { preloadWizardStepBody } from '../stepComponents';
 import { missingForStep } from '../validation';
 import BeforeYouBegin from '../steps/BeforeYouBegin';
 
@@ -16,12 +17,13 @@ beforeAll(() => {
 });
 
 describe('Before You Begin step', () => {
-  it('comes straight after the Introduction, with a body for every step', () => {
+  it('comes straight after the Introduction, with a body for every step', async () => {
     expect(WIZARD_STEPS.slice(0, 3).map((step) => step.slug)).toEqual([
       'introduction', 'before-you-begin', 'personal-details',
     ]);
     expect(STEP_BODIES).toHaveLength(WIZARD_STEPS.length);
-    expect(STEP_BODIES[index('before-you-begin')]).toBe(BeforeYouBegin);
+    expect(await preloadWizardStepBody('before-you-begin')).toBe(BeforeYouBegin);
+    expect(STEP_BODIES[index('before-you-begin')]).toBeDefined();
   });
 
   it('has nothing to answer, while ILR requires the relocated signature', () => {

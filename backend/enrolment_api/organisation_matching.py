@@ -30,6 +30,53 @@ def _postcode_area(value):
     return compact[:-3] if len(compact) > 3 else compact
 
 
+def _candidate_organisations(postcode, *, name=None):
+    """Load only possible exact offices, or same-area offices for fuzzy review.
+
+    Postcodes are normally ASCII letters and digits. Unusual submitted codes
+    keep the original full scan. The SQL also includes stored Unicode/control
+    postcodes conservatively: Python's whitespace and uppercasing semantics
+    decide the final match, so the SQL must never exclude a possible match.
+    """
+    name_key = _key(name) if name is not None else None
+    if not re.fullmatch(r"[A-Z0-9]+", postcode) or (name is not None and not name_key):
+        return list(Organisation.objects.filter(merged_into_organisation_id__isnull=True))
+    exact = name is not None
+    # A regex subsequence is a superset of Python's normalised exact name.
+    # SQL narrows the rows; Python below retains the final identity decision.
+    def ascii_case_pattern(char):
+        return f"[{char.lower()}{char.upper()}]" if char.isalpha() else re.escape(char)
+
+    name_pattern = ".*".join(ascii_case_pattern(char) for char in name_key.replace(" ", "")) if exact else None
+    with connections["enrolment"].cursor() as cursor:
+        cursor.execute("""
+            WITH active AS (
+              SELECT id, "Name", "Post_code",
+                     translate(regexp_replace(coalesce("Post_code", ''),
+                               '[[:space:]]+', '', 'g'),
+                               'abcdefghijklmnopqrstuvwxyz',
+                               'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS compact
+              FROM enrolment."Organisations"
+              WHERE "Merged_into_organisation_id" IS NULL
+            )
+            SELECT id FROM active
+            WHERE ((%s AND compact = %s)
+               OR (NOT %s AND (CASE WHEN length(compact) > 3
+                        THEN left(compact, length(compact) - 3)
+                        ELSE compact END) = %s)
+               OR octet_length("Post_code") <> length("Post_code")
+               OR "Post_code" ~ '[[:cntrl:]]')
+              AND (NOT %s OR "Name" ~ %s
+                   OR octet_length("Name") <> length("Name")
+                   OR "Name" ~ '[[:cntrl:]]')
+            ORDER BY id
+        """, [exact, postcode, exact, _postcode_area(postcode), exact, name_pattern or ""])
+        ids = [found[0] for found in cursor.fetchall()]
+    return list(Organisation.objects.filter(
+        pk__in=ids, merged_into_organisation_id__isnull=True
+    ).only('name', 'post_code').order_by('pk')) if ids else []
+
+
 def resolve_application_organisation(row):
     """Reuse one unambiguous company/office, or create it; never guess a match.
 
@@ -52,7 +99,7 @@ def resolve_application_organisation(row):
     }
     with connections["enrolment"].cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))", [_key(name), postcode])
-    active = list(Organisation.objects.filter(merged_into_organisation_id__isnull=True))
+    active = _candidate_organisations(postcode, name=name)
     exact = [org for org in active if _key(org.name) == _key(name)
              and _postcode(org.post_code) == postcode]
     if len(exact) > 1:
@@ -60,6 +107,7 @@ def resolve_application_organisation(row):
     if exact:
         organisation = exact[0]
     else:
+        active = _candidate_organisations(postcode)
         possible = [org.pk for org in active
                     if _postcode_area(org.post_code) == _postcode_area(postcode)
                     and SequenceMatcher(None, _key(org.name), _key(name)).ratio() >= 0.8]

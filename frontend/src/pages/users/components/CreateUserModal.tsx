@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
+import { ModalContentSkeleton } from '@/components/feature/Skeletons';
 import { SelectMenu } from '@/components/feature/SelectField';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
-import { fetchProgrammes, fetchCohorts, fetchGroups } from '@/api/curriculum';
-import { fetchCaseOwners, fetchCoachOptions, type CoachOption } from '@/api/staffUsers';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
+import { fetchCaseOwners, fetchCoachOptions, peekCaseOwners, peekCoachOptions, type CoachOption } from '@/api/staffUsers';
 import {
   ATTENDANCE_TYPE_OPTIONS,
   createEnrolmentUser,
@@ -14,7 +16,12 @@ import {
   STATUS_OPTIONS,
   TYPE_OPTIONS,
 } from '@/api/enrolmentUsers';
-import { createOrganisationContact, listOrganisationContacts, listOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
+import {
+  createOrganisationContact, fetchDefaultLearningProvider, fetchOrganisation,
+  listLearningProviders, listOrganisationContacts, listOrganisations,
+  peekDefaultLearningProvider, peekLearningProviders, peekOrganisations,
+  type LearningProviderOption, type OrganisationContactRow, type OrganisationRow,
+} from '@/api/employers';
 import { COUNTRY_OPTIONS as ALL_COUNTRIES, DEFAULT_COUNTRY } from '@/lib/countries';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
@@ -224,16 +231,16 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   // Live curriculum cascade: programmes load once, then cohorts follow the chosen
   // programme and groups follow the chosen cohort.
-  const [programmes, setProgrammes] = useState<string[]>([]);
+  const [programmes, setProgrammes] = useState<string[]>(() => peekProgrammes?.() || []);
   const [cohorts, setCohorts] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupLookupError, setGroupLookupError] = useState<string | null>(null);
   // Enrolment case owners and skills coaches are independent staff assignments.
   // Load their options once alongside programmes.
-  const [caseOwners, setCaseOwners] = useState<string[]>([]);
-  const [coaches, setCoaches] = useState<CoachOption[]>([]);
-  const [coachesLoading, setCoachesLoading] = useState(true);
+  const [caseOwners, setCaseOwners] = useState<string[]>(() => peekCaseOwners?.() || []);
+  const [coaches, setCoaches] = useState<CoachOption[]>(() => peekCoachOptions?.() || []);
+  const [coachesLoading, setCoachesLoading] = useState(() => !peekCoachOptions?.());
   const [coachError, setCoachError] = useState<string | null>(null);
   // Manager records are filtered by the selected organisation.
   const [contacts, setContacts] = useState<OrganisationContactRow[]>([]);
@@ -242,11 +249,46 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [newContact, setNewContact] = useState<{ field: string; name: string; email: string; phone: string } | null>(null);
   const [savingContact, setSavingContact] = useState(false);
   const organisationId = formData.organisationId ?? '';
-  const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
+  const [organisations, setOrganisations] = useState<OrganisationRow[]>(() => peekOrganisations?.({ page: 1 })?.results || []);
+  const [selectedOrganisation, setSelectedOrganisation] = useState<OrganisationRow | null>(null);
+  const [organisationSearch, setOrganisationSearch] = useState('');
+  const [appliedOrganisationSearch, setAppliedOrganisationSearch] = useState('');
+  const [organisationPage, setOrganisationPage] = useState(1);
+  const [organisationCount, setOrganisationCount] = useState(0);
+  const [organisationLoading, setOrganisationLoading] = useState(false);
   const [savedLearningProvider, setSavedLearningProvider] = useState('');
-  const learningProviders = organisations.filter((org) => org.status === 'Confirmed'
-    && ['Our Organisation', 'Training Provider'].includes(org.type));
-  const defaultLearningProvider = learningProviders.find((org) => org.isDefault);
+  const [defaultLearningProvider, setDefaultLearningProvider] = useState<LearningProviderOption | null>(
+    () => peekDefaultLearningProvider() ?? null,
+  );
+  const [defaultProviderLoading, setDefaultProviderLoading] = useState(!editing && !peekDefaultLearningProvider());
+  const [defaultProviderError, setDefaultProviderError] = useState<string | null>(null);
+  const [savedProvider, setSavedProvider] = useState<OrganisationRow | null>(null);
+  const [savedProviderError, setSavedProviderError] = useState<string | null>(null);
+  const [providerOptionsRequested, setProviderOptionsRequested] = useState(false);
+  const [providerRows, setProviderRows] = useState<LearningProviderOption[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<LearningProviderOption | null>(null);
+  const [providerSearch, setProviderSearch] = useState('');
+  const [appliedProviderSearch, setAppliedProviderSearch] = useState('');
+  const [providerRowsSearch, setProviderRowsSearch] = useState('');
+  const [providerPage, setProviderPage] = useState(1);
+  const [providerCount, setProviderCount] = useState(0);
+  const [providerLoading, setProviderLoading] = useState(false);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const scopeGeneration = useRef(0);
+  const [scopeEpoch, setScopeEpoch] = useState(0);
+  useEffect(() => onCachedResourceScopeChange(() => {
+    scopeGeneration.current += 1;
+    setScopeEpoch(epoch => epoch + 1);
+    setDefaultLearningProvider(null);
+    setDefaultProviderLoading(!editing);
+    setDefaultProviderError(null);
+    setSavedProvider(null);
+    setSavedProviderError(null);
+    setProviderRows([]);
+    setSelectedProvider(null);
+    setProviderOptionsRequested(false);
+    setProviderError(null);
+  }), [editing]);
   const [creatingOrganisation, setCreatingOrganisation] = useState(false);
   const organisationNameCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -270,7 +312,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       if (name === 'programme') { next.cohort = ''; next.group = ''; }
       if (name === 'cohort') { next.group = ''; }
       if (name === 'organisationId') {
-        const picked = organisations.find((org) => org.id === value);
+        const picked = [selectedOrganisation, ...organisations].find((org) => org?.id === value);
         next.organization = picked?.name ?? '';
         next.representativeContactId = '';
         next.lineManagerContactId = '';
@@ -306,7 +348,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .catch((e: Error) => { if (!cancelled) setHydrateError(e.message); })
       .finally(() => { if (!cancelled) setHydrating(false); });
     return () => { cancelled = true; };
-  }, [editing]);
+  }, [editing, scopeEpoch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -322,11 +364,105 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .then((rows) => { if (!cancelled) setCoaches(rows); })
       .catch((e: Error) => { if (!cancelled) setCoachError(e.message); })
       .finally(() => { if (!cancelled) setCoachesLoading(false); });
-    listOrganisations()
-      .then((res) => { if (!cancelled) setOrganisations(res.results); })
-      .catch((e: Error) => { if (!cancelled) setEmployerError(e.message); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setAppliedOrganisationSearch(organisationSearch.trim());
+      setOrganisationPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [organisationSearch]);
+
+  useEffect(() => {
+    let current = true;
+    setOrganisationLoading(true);
+    setEmployerError(null);
+    listOrganisations({ search: appliedOrganisationSearch || undefined, page: organisationPage })
+      .then((res) => {
+        if (!current) return;
+        setOrganisations(previous => organisationPage === 1 ? res.results : [
+          ...previous, ...res.results.filter(row => !previous.some(old => old.id === row.id)),
+        ]);
+        setOrganisationCount(res.count);
+      })
+      .catch((reason: Error) => { if (current) setEmployerError(reason.message); })
+      .finally(() => { if (current) setOrganisationLoading(false); });
+    return () => { current = false; };
+  }, [appliedOrganisationSearch, organisationPage]);
+
+  useEffect(() => {
+    if (!organisationId || selectedOrganisation?.id === organisationId || organisations.some(org => org.id === organisationId)) return;
+    let current = true;
+    fetchOrganisation(organisationId)
+      .then(org => { if (current) setSelectedOrganisation(org); })
+      .catch((reason: Error) => { if (current) setEmployerError(reason.message); });
+    return () => { current = false; };
+  }, [organisationId, organisations, selectedOrganisation]);
+
+  useEffect(() => {
+    if (editing) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    setDefaultProviderLoading(true);
+    fetchDefaultLearningProvider()
+      .then(provider => { if (current && generation === scopeGeneration.current) setDefaultLearningProvider(provider); })
+      .catch((reason: Error) => { if (current && generation === scopeGeneration.current) setDefaultProviderError(reason.message); })
+      .finally(() => { if (current && generation === scopeGeneration.current) setDefaultProviderLoading(false); });
+    return () => { current = false; };
+  }, [editing, scopeEpoch]);
+
+  useEffect(() => {
+    if (!editing || !savedLearningProvider) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    fetchOrganisation(savedLearningProvider)
+      .then(provider => { if (current && generation === scopeGeneration.current) setSavedProvider(provider); })
+      .catch((reason: Error) => { if (current && generation === scopeGeneration.current) setSavedProviderError(reason.message); });
+    return () => { current = false; };
+  }, [editing, savedLearningProvider, scopeEpoch]);
+
+  useEffect(() => {
+    if (!providerOptionsRequested) return;
+    const timer = window.setTimeout(() => {
+      setAppliedProviderSearch(providerSearch.trim());
+      setProviderPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [providerOptionsRequested, providerSearch]);
+
+  useEffect(() => {
+    if (!providerOptionsRequested) return;
+    let current = true;
+    const generation = scopeGeneration.current;
+    const warm = peekLearningProviders(appliedProviderSearch, providerPage);
+    if (warm) {
+      setProviderRows(previous => providerPage === 1 ? warm.results : [
+        ...previous, ...warm.results.filter(row => !previous.some(old => old.id === row.id)),
+      ]);
+      setProviderCount(warm.count);
+      setProviderRowsSearch(appliedProviderSearch);
+    }
+    setProviderLoading(!warm);
+    setProviderError(null);
+    listLearningProviders(appliedProviderSearch, providerPage)
+      .then(result => {
+        if (!current || generation !== scopeGeneration.current) return;
+        setProviderRows(previous => providerPage === 1 ? result.results : [
+          ...previous, ...result.results.filter(row => !previous.some(old => old.id === row.id)),
+        ]);
+        setProviderCount(result.count);
+        setProviderRowsSearch(appliedProviderSearch);
+      })
+      .catch((reason: Error) => {
+        if (current && generation === scopeGeneration.current) setProviderError(reason.message);
+      })
+      .finally(() => {
+        if (current && generation === scopeGeneration.current) setProviderLoading(false);
+      });
+    return () => { current = false; };
+  }, [providerOptionsRequested, appliedProviderSearch, providerPage]);
 
   useEffect(() => {
     let current = true;
@@ -367,7 +503,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   // be submitted alongside a newly chosen programme.
   useEffect(() => {
     let cancelled = false;
-    setCohorts([]);
+    setCohorts(programme ? peekCohorts?.(programme) || [] : []);
     setGroups([]);
     if (!programme) return;
     fetchCohorts(programme)
@@ -378,7 +514,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   useEffect(() => {
     let cancelled = false;
-    setGroups([]);
+    setGroups(programme && cohort ? peekGroups?.(programme, cohort) || [] : []);
     setGroupLookupError(null);
     setGroupsLoading(false);
     if (!programme || !cohort) return;
@@ -582,6 +718,19 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
     }
   };
 
+  const visibleProviderRows = providerRowsSearch === appliedProviderSearch
+    && providerSearch.trim() === appliedProviderSearch ? providerRows : [];
+  const providerChoices = [
+    ...(savedLearningProvider ? [{
+      id: savedLearningProvider,
+      name: savedProvider?.name || 'Current provider',
+      ukprn: savedProvider?.ukprn || '',
+      isDefault: Boolean(savedProvider?.isDefault),
+    }] : []),
+    ...(selectedProvider ? [selectedProvider] : []),
+    ...visibleProviderRows,
+  ].filter((provider, index, all) => all.findIndex(other => other.id === provider.id) === index);
+
   /** One Aptem-style row: label on the left, control on the right. */
   const renderField = (field: FieldDef, index: number) => {
     if (!shows(field, kind, phase)) return null;
@@ -605,8 +754,17 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 id={`cu-${field.name}`}
                 ariaLabel={field.label}
                 value={formData.organisationId ?? ''}
-                onChange={(selected) => { if (!savingContact) setField('organisationId', selected); }}
-                options={organisations.map((org) => ({
+                onChange={(selected) => {
+                  if (savingContact) return;
+                  setSelectedOrganisation(organisations.find(org => org.id === selected) ?? null);
+                  setField('organisationId', selected);
+                }}
+                onSearchChange={setOrganisationSearch}
+                hasMore={appliedOrganisationSearch === organisationSearch.trim() && organisations.length < organisationCount}
+                loadingMore={organisationLoading}
+                onLoadMore={() => { if (!organisationLoading) setOrganisationPage(page => page + 1); }}
+                options={(selectedOrganisation && !organisations.some(org => org.id === selectedOrganisation.id)
+                  ? [selectedOrganisation, ...organisations] : organisations).map((org) => ({
                   value: org.id,
                   label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
                     ? `${org.name} — ${org.postCode}` : org.name,
@@ -623,21 +781,49 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
               </button>
             </div>
           ) : field.lookup === 'learningProvider' ? (
-            <select id={`cu-${field.name}`} className={inputClass}
-              value={value || (!editing ? defaultLearningProvider?.id ?? '' : '')}
-              disabled={Boolean(employerError) || !learningProviders.length
-                || (learningProviders.length === 1 && (!value || value === learningProviders[0].id))}
-              onChange={(event) => setField(field.name, event.target.value)}>
-              <option value="" disabled>{employerError ? 'Could not load organisations' : 'Select…'}</option>
-              {value && !learningProviders.some((provider) => provider.id === value) && (
-                <option value={value}>{organisations.find((org) => org.id === value)?.name || 'Current provider'} (assigned)</option>
-              )}
-              {learningProviders.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name}{provider.ukprn ? ` · UKPRN ${provider.ukprn}` : ''}
-                </option>
-              ))}
-            </select>
+            editing ? (
+              <div className="space-y-1">
+                <SelectMenu
+                  id={`cu-${field.name}`}
+                  ariaLabel={field.label}
+                  value={value}
+                  onOpen={() => setProviderOptionsRequested(true)}
+                  onSearchChange={setProviderSearch}
+                  onLoadMore={() => { if (!providerLoading) setProviderPage(page => page + 1); }}
+                  hasMore={providerOptionsRequested && !providerLoading
+                    && providerRowsSearch === appliedProviderSearch && providerRows.length < providerCount}
+                  loadingMore={providerLoading}
+                  loadMoreLabel="Load more providers"
+                  onChange={(id) => {
+                    setSelectedProvider(providerChoices.find(provider => provider.id === id) ?? null);
+                    setField(field.name, id);
+                  }}
+                  options={providerChoices.map(provider => ({
+                    value: provider.id,
+                    label: `${provider.name}${provider.ukprn ? ` · UKPRN ${provider.ukprn}` : ''}${
+                      provider.id === savedLearningProvider && !visibleProviderRows.some(row => row.id === provider.id)
+                        ? ' (assigned)' : ''}`,
+                  }))}
+                  placeholder={providerError ? 'Could not load providers' : 'Select…'}
+                  searchable
+                  searchPlaceholder="Search learning providers"
+                  emptyMessage={providerLoading ? 'Loading providers…' : 'No eligible providers match your search'}
+                  triggerClassName={styles.organisationPicker}
+                />
+                {savedProviderError && <p role="alert" className="text-xs text-red-700">Could not load the assigned provider name. The assignment will be preserved.</p>}
+                {providerError && <p role="alert" className="text-xs text-red-700">{providerError}</p>}
+              </div>
+            ) : (
+              <select id={`cu-${field.name}`} className={inputClass}
+                value={defaultLearningProvider?.id ?? ''} disabled>
+                <option value="">{defaultProviderError ? 'Could not load the default Learning Provider'
+                  : defaultProviderLoading ? 'Loading Learning Provider…' : 'No default Learning Provider'}</option>
+                {defaultLearningProvider && <option value={defaultLearningProvider.id}>
+                  {defaultLearningProvider.name}{defaultLearningProvider.ukprn
+                    ? ` · UKPRN ${defaultLearningProvider.ukprn}` : ''}
+                </option>}
+              </select>
+            )
           ) : field.lookup === 'employer' ? (
             <div className="space-y-2">
               <select
@@ -788,7 +974,13 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
   if (creatingOrganisation) {
     return <CreateOrganisationModal onClose={() => setCreatingOrganisation(false)} onSaved={(organisation) => {
+      setSelectedOrganisation(organisation);
       setOrganisations((current) => [...current, organisation]);
+      setProviderOptionsRequested(false);
+      setProviderRows([]);
+      setProviderSearch('');
+      setAppliedProviderSearch('');
+      setProviderPage(1);
       setFormData((current) => ({
         ...current, organisationId: organisation.id, organization: organisation.name,
         employer: organisation.name, lineManagerContactId: '', representativeContactId: '',
@@ -833,12 +1025,8 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
           </p>
         </div>
       )}
-      {hydrating && !hydrateError && (
-        <p className="mb-4 text-[12px] text-foreground-500">
-          <AppIcon className="ri-loader-4-line animate-spin mr-1" />Loading {editing?.name || 'this learner'}&apos;s details…
-        </p>
-      )}
-      <form onSubmit={handleSubmit} className="space-y-5">
+      {hydrating && !hydrateError && <ModalContentSkeleton fields={8} />}
+      {!hydrating && !hydrateError && <form onSubmit={handleSubmit} className="space-y-5">
         {SECTIONS.map((section) => {
           const fields = section.fields.filter((f) => shows(f, kind, phase));
           if (fields.length === 0) return null;
@@ -965,7 +1153,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
 
         {/* allow Enter-to-submit without a visible duplicate button */}
         <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
-      </form>
+      </form>}
     </Modal>
   );
 }

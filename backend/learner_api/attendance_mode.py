@@ -163,10 +163,20 @@ def attendance_modes(request):
     A learner with no saved row is on Live Sessions, so only saved rows are
     returned, keyed by learner id.
     """
+    ids_param = request.GET.get('ids')
+    learner_ids = None
+    if ids_param is not None:
+        parts = ids_param.split(',') if ids_param else []
+        if len(parts) > 100 or any(not part.isdecimal() for part in parts):
+            return JsonResponse({'error': 'ids must contain at most 100 learner IDs.'}, status=400)
+        learner_ids = [int(part) for part in parts]
     with connections['enrolment'].cursor() as cur:
         if not _ready(cur):
             return JsonResponse({'available': False, 'modes': {}})
-        cur.execute(f'SELECT * FROM {TABLE}')
+        if learner_ids is None:
+            cur.execute(f'SELECT * FROM {TABLE}')
+        else:
+            cur.execute(f'SELECT * FROM {TABLE} WHERE learner_id = ANY(%s)', [learner_ids])
         saved = rows(cur)
     modes = {}
     for state in saved:

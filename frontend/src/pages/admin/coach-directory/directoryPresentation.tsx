@@ -34,7 +34,10 @@ export function DirectoryHero({ coaches }: { coaches: DirectoryCoach[] | null })
       <p>Manage public booking pages, session types, and coach availability<br className={styles.desktopBreak} /> for your coaching team — all in one place.</p>
       <p className={styles.permissionGuidance}>Super admins, enrolment and curriculum staff can add, edit or remove coaches.</p>
     </div>
-    <img className={styles.heroIllustration} src="/images/coach-directory/coach-directory-hero.png" alt="" />
+    <picture>
+      <source type="image/webp" srcSet="/images/coach-directory/coach-directory-hero-sm.webp 640w, /images/coach-directory/coach-directory-hero.webp 1600w" sizes="(max-width: 900px) 70vw, 500px" />
+      <img className={styles.heroIllustration} src="/images/coach-directory/coach-directory-hero.png" alt="" width="1672" height="941" fetchPriority="high" />
+    </picture>
     <dl className={styles.statistics}>
       {cards.map(({ label, value, icon: Icon }) => <div key={label} className={styles.statCard}>
         <span className={styles.statIcon} aria-hidden="true"><Icon size={27} /></span>
