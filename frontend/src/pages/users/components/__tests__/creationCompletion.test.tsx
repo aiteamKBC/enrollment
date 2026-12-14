@@ -24,7 +24,7 @@ vi.mock('@/api/employers', () => ({
   updateOrganisation: mocks.updateOrganisation,
   fetchEmployerOptions: async () => ({
     type: ['Employer', 'Training Provider', 'Our Organisation'], category: ['Marketing', 'Project Management'],
-    status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'],
+    status: ['Confirmed', 'Opportunity', 'Archived'], levyStatus: ['Levy', 'Non levy'],
   }),
   listEmployers: async () => ({ results: [] }),
   listOrganisationContacts: async () => ({ results: [] }),
@@ -48,7 +48,20 @@ it('requires explicit admin confirmation before switching the default Learning P
     <CreateOrganisationModal organisation={organisation} onClose={vi.fn()} onSaved={vi.fn()} />
   </AuthContext.Provider>);
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Default Learning Provider' }));
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Default Learning Provider' });
+  const fundingCard = screen.getByRole('heading', { name: 'Funding & compliance' }).closest('section');
+  const lastFormRow = checkbox.form?.lastElementChild;
+  expect(fundingCard?.nextElementSibling).toBe(lastFormRow);
+  expect(lastFormRow).toContainElement(checkbox);
+  const status = screen.getByRole('combobox', { name: /^Status/ });
+  await within(status).findByRole('option', { name: 'Opportunity' });
+  fireEvent.change(status, { target: { value: 'Opportunity' } });
+  expect(checkbox).toBeDisabled();
+  expect(checkbox.closest('label')).toHaveClass('opacity-50', 'cursor-not-allowed');
+  fireEvent.change(status, { target: { value: 'Confirmed' } });
+  expect(checkbox).toBeEnabled();
+  expect(checkbox.closest('label')).not.toHaveClass('opacity-50');
+  fireEvent.click(checkbox);
   const save = screen.getByRole('button', { name: 'Save changes' });
   fireEvent.click(save);
   expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Existing users will keep their assigned Learning Provider'));

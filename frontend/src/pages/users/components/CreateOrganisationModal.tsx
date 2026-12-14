@@ -130,6 +130,7 @@ const EMPTY: FormState = {
 };
 
 const FORM_FIELDS = Object.keys(EMPTY) as (keyof FormState)[];
+const fieldLabelClass = 'text-[12px] font-medium text-foreground-600 leading-snug';
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
@@ -173,8 +174,10 @@ export function CreateOrganisationModal({
   const [logoError, setLogoError] = useState('');
   const [makeDefault, setMakeDefault] = useState(false);
   const supportsUkprnAndLogo = ['Training Provider', 'Our Organisation'].includes(form.type);
-  const willChangeDefault = Boolean(organisation && canChangeDefault && supportsUkprnAndLogo
-    && form.status === 'Confirmed' && !organisation.isDefault && makeDefault);
+  const canSelectDefault = Boolean(organisation && canChangeDefault && supportsUkprnAndLogo
+    && form.status === 'Confirmed' && !organisation.isDefault);
+  const defaultProviderDisabled = submitting || !canSelectDefault;
+  const willChangeDefault = canSelectDefault && makeDefault;
   const logoSource = logoChange === undefined ? organisation?.logoImageUrl : logoPreview;
 
   // The option lists come from the same choices the API validates.
@@ -288,7 +291,7 @@ export function CreateOrganisationModal({
     const original = isCategory ? '' : initial[name];
     const digitLimit = name === 'edrsErnNumber' ? 9 : name === 'ukprn' ? 8 : undefined;
     const fieldId = `co-${name}`;
-    const labelClass = 'text-[12px] font-medium text-foreground-600 sm:py-2 leading-snug';
+    const labelClass = `${fieldLabelClass} sm:py-2`;
     const label = <>{field.label}{field.required
       ? <span className="text-red-500 ml-0.5">*</span>
       : <span className="text-foreground-300 ml-1">(O)</span>}</>;
@@ -387,21 +390,6 @@ export function CreateOrganisationModal({
             </header>
             <div className="divide-y divide-foreground-100">
               {section.fields.map(renderField)}
-              {section.title === 'Organisation' && organisation && supportsUkprnAndLogo && (
-                <div className="px-4 py-2.5">
-                  <label className="flex items-center gap-2 text-sm text-foreground-700">
-                    <input type="checkbox" checked={Boolean(organisation.isDefault || willChangeDefault)}
-                      disabled={submitting || !canChangeDefault || organisation.isDefault || form.status !== 'Confirmed'}
-                      onChange={(event) => setMakeDefault(event.target.checked)} />
-                    Default Learning Provider
-                  </label>
-                  {willChangeDefault && (
-                    <p className="mt-1 text-xs text-amber-700">
-                      Saving will ask you to confirm this change for new users.
-                    </p>
-                  )}
-                </div>
-              )}
               {section.title === 'Organisation' && supportsUkprnAndLogo && (
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5">
                   <span className="text-[12px] font-medium leading-snug text-foreground-600 sm:py-2">
@@ -442,6 +430,23 @@ export function CreateOrganisationModal({
             </div>
           </section>
         ))}
+        {organisation && supportsUkprnAndLogo && (
+          <div className="px-4">
+            <label className={`${fieldLabelClass} inline-flex items-center gap-2 py-2 ${defaultProviderDisabled
+              ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
+              <input type="checkbox" checked={Boolean(organisation.isDefault || willChangeDefault)}
+                disabled={defaultProviderDisabled}
+                className="cursor-pointer disabled:cursor-not-allowed"
+                onChange={(event) => setMakeDefault(event.target.checked)} />
+              Default Learning Provider
+            </label>
+            {willChangeDefault && (
+              <p className="text-xs text-amber-700">
+                Saving will ask you to confirm this change for new users.
+              </p>
+            )}
+          </div>
+        )}
       </form>
     </Modal>
   );
