@@ -102,6 +102,7 @@ export function WizardShell({
   currentIndex,
   mode,
   onNavigateStep,
+  onOpenContractPreview,
   onValidationNavigate,
   onFinish,
   validationRequest,
@@ -112,6 +113,7 @@ export function WizardShell({
   currentIndex: number;
   mode: 'staff' | 'learner';
   onNavigateStep: (index: number) => void;
+  onOpenContractPreview?: () => void;
   onValidationNavigate?: (index: number, entries?: ServerFieldEntry[]) => void;
   onFinish: () => Promise<void>;
   validationRequest?: { stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null;
@@ -164,8 +166,10 @@ export function WizardShell({
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, currentIndex]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
+  const isContractPreviewTarget = (i: number) => Boolean(onOpenContractPreview) && mode === 'learner'
+    && i > currentIndex && steps[i]?.slug === 'contract-of-services';
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
-    && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
+    && !(previewIlr && canPreviewIlrStep(steps[i]?.slug)) && !isContractPreviewTarget(i);
 
   // Count Next Steps only after the learner opens it with all earlier steps
   // complete. The rail and Finish use the same completion requirements.
@@ -395,6 +399,11 @@ export function WizardShell({
     await leaveStep();
   }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation]);
 
+  const selectStep = (i: number) => {
+    if (isContractPreviewTarget(i)) onOpenContractPreview?.();
+    else void navigateTo(i);
+  };
+
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
   const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? BODIES_BY_SLUG[currentStep.slug] : undefined;
   const body = !currentStep ? null : BuiltinBody ? <BuiltinBody /> : (
@@ -483,7 +492,7 @@ export function WizardShell({
         <div className={`flex flex-col gap-4 lg:flex-row lg:items-start ${mode === 'learner' ? enrolmentStyles.wizardLayout : ''}`}>
           {/* Step rail — lg and up. Below that the same list would push the form
               off the fold, so small screens get the compact header inside the
-              card instead (both drive the same navigateTo). */}
+              card instead. */}
           <nav aria-label="Enrolment progress" className={`hidden shrink-0 lg:block lg:w-64 xl:w-72 ${mode === 'learner' ? enrolmentStyles.progressRail : ''}`}>
             <div className={`overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 shadow-sm ${mode === 'learner' ? enrolmentStyles.progressPanel : ''}`}>
               <div className={`border-b border-foreground-100 px-4 py-3.5 ${mode === 'learner' ? enrolmentStyles.progressHeading : ''}`}>
@@ -523,7 +532,7 @@ export function WizardShell({
                       // burying the label the learner is looking for.
                       aria-label={step.label}
                       title={isLocked ? `${step.label} — complete the earlier steps first` : step.label}
-                      onClick={() => navigateTo(i)}
+                      onClick={() => selectStep(i)}
                       className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-smooth ${mode === 'learner' ? enrolmentStyles.timelineItem : ''} ${
                         active
                           ? 'cursor-pointer bg-primary-50 text-primary-700'
@@ -593,7 +602,7 @@ export function WizardShell({
                   const isLocked = locked(i);
                   const done = statusKnown && shownComplete[i];
                   return <button key={step.slug} type="button" aria-current={active ? 'step' : undefined} aria-disabled={isLocked || undefined}
-                    title={isLocked ? `${step.label} — complete the earlier steps first` : step.label} onClick={() => navigateTo(i)}
+                    title={isLocked ? `${step.label} — complete the earlier steps first` : step.label} onClick={() => selectStep(i)}
                     className={`${enrolmentStyles.compactStepItem} ${active ? enrolmentStyles.compactStepItemActive : ''}`}>
                     <span className={enrolmentStyles.timelineIcon}><EnrolmentStepIcon slug={step.slug} locked={isLocked} /></span>
                     <span className={enrolmentStyles.compactStepText}><strong>{step.label}</strong><small>{done ? 'Complete' : active ? 'In progress' : !statusKnown ? '' : isLocked ? 'Locked' : 'Not started'}</small></span>

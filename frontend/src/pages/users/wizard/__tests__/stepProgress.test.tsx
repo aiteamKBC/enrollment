@@ -77,6 +77,33 @@ it('does not tick or advance if required inputs are incomplete', () => {
   expect(tab('Your Modules').queryByText('Complete')).toBeNull();
 });
 
+it.each(['progress rail', 'compact step menu'])('opens only the contract preview from the %s when Your Modules is incomplete', menu => {
+  const { layout, draft } = state.wizard;
+  const contract = defaultLayout().steps.find(step => step.slug === 'contract-of-services')!;
+  layout.steps.splice(3, 0, { ...contract, items: [], hidden: false });
+  state.wizard.steps = visibleSteps(layout);
+  draft.yourModulesSelectionRequired = true;
+  draft.yourModulesProposal = { complete: false };
+  const openContractPreview = vi.fn();
+  const navigate = vi.fn();
+  render(<WizardShell currentIndex={2} mode="learner" onNavigateStep={navigate}
+    onOpenContractPreview={openContractPreview} onFinish={vi.fn()} />);
+
+  const compact = menu === 'compact step menu';
+  if (compact) fireEvent.click(screen.getByRole('button', { name: 'View all enrolment steps' }));
+  const list = within(screen.getByRole('navigation', { name: compact ? 'Enrolment steps' : 'Enrolment progress' }));
+  const role = compact ? 'button' : 'tab';
+  const contractStep = list.getByRole(role, { name: /Contract of Services/ });
+  expect(contractStep).not.toHaveAttribute('aria-disabled');
+  expect(list.getByRole(role, { name: /What Happens Now/ })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+  fireEvent.click(contractStep);
+  expect(openContractPreview).toHaveBeenCalledOnce();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+});
+
 it.each(['network error', 'validation error'])('a failed %s keeps the step incomplete and retryable', async failure => {
   state.wizard.saveIlr.mockRejectedValueOnce(new Error(failure));
   render(<Journey />);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
 import { useToast } from "@/hooks/useToast.helpers";
@@ -40,6 +40,7 @@ const learnerNav = roleNavMap.learner;
 function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onDone: () => void }) {
   const { userId, isCommercial, board, draft, ready, saveIlr, layout, steps, suitability, ilrFinalisedAt } = useWizard();
   const navigate = useNavigate();
+  const { search } = useLocation();
   const { success, error } = useToast();
   const [validationRequest, setValidationRequest] = useState<{ stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null>(null);
   const validationToken = useRef(0);
@@ -47,12 +48,15 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   // Resolved against the published layout's steps (see the wizard builder).
   const idx = steps.findIndex((s) => s.slug === stepSlug);
   const currentIndex = idx === -1 ? 0 : idx;
-  // Keep the isolated browser fixture available for automated contract tests.
-  // The ordinary learner journey always follows the published wizard layout.
-  const localContractPreview = import.meta.env.DEV && import.meta.env.VITE_CONTRACT_PREVIEW === '1'
-    && stepSlug === 'contract-of-services'
-    && new URLSearchParams(window.location.search).get('phase9Preview') === '1';
+  const contractPreviewEnabled = import.meta.env.DEV && import.meta.env.VITE_CONTRACT_PREVIEW === '1'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  const localContractPreview = contractPreviewEnabled && stepSlug === 'contract-of-services'
+    && new URLSearchParams(search).get('phase9Preview') === '1';
   const goTo = (i: number) => { setValidationRequest(null); navigate(`/learner/onboarding/${steps[i].slug}`); };
+  const openContractPreview = () => {
+    setValidationRequest(null);
+    navigate('/learner/onboarding/contract-of-services?phase9Preview=1');
+  };
   const showErrorsOn = (i: number, entries?: ServerFieldEntry[]) => {
     setValidationRequest({ stepIndex: i, token: ++validationToken.current, entries });
     navigate(`/learner/onboarding/${steps[i].slug}`);
@@ -143,6 +147,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       currentIndex={currentIndex}
       mode="learner"
       onNavigateStep={goTo}
+      onOpenContractPreview={contractPreviewEnabled ? openContractPreview : undefined}
       onValidationNavigate={showErrorsOn}
       onFinish={finish}
       validationRequest={validationRequest}
