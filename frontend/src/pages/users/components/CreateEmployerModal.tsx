@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   createEmployer,
-  listOrganisations,
+  listOrganisationOptions,
   updateEmployer,
   type EmployerRow,
-  type OrganisationRow,
+  type OrganisationOption,
 } from '@/api/employers';
 import { Modal } from './Modal';
 import { inputClass, btnPrimary, btnSecondary } from './ui';
@@ -79,13 +79,13 @@ function EmployerGroupPicker({
   selected,
   onToggle,
 }: {
-  selected: OrganisationRow[];
-  onToggle: (org: OrganisationRow) => void;
+  selected: OrganisationOption[];
+  onToggle: (org: OrganisationOption) => void;
 }) {
   const [search, setSearch] = useState('');
   const [applied, setApplied] = useState('');
   const [page, setPage] = useState(1);
-  const [rows, setRows] = useState<OrganisationRow[]>([]);
+  const [rows, setRows] = useState<OrganisationOption[]>([]);
   const [count, setCount] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(true);
@@ -95,7 +95,7 @@ function EmployerGroupPicker({
   const load = useCallback(() => {
     setLoading(true);
     setErr(null);
-    listOrganisations({ search: applied || undefined, page })
+    listOrganisationOptions({ search: applied || undefined, page })
       .then((res) => {
         setRows(res.results);
         setCount(res.count);
@@ -227,7 +227,7 @@ export function CreateEmployerModal({
   const { success, error } = useToast();
   const editing = Boolean(row);
   const [form, setForm] = useState<FormState>(() => (row ? initialValues(row) : EMPTY));
-  const [groups, setGroups] = useState<OrganisationRow[]>([]);
+  const [groups, setGroups] = useState<OrganisationOption[]>([]);
   // The employer row carries group ids and names but not whole organisations, so
   // in edit mode the current selection is resolved from the organisation list.
   // Until it arrives the picker would show nothing ticked, which would silently
@@ -240,7 +240,7 @@ export function CreateEmployerModal({
     let live = true;
     const ids = new Set(row.employerGroupIds);
     if (ids.size === 0) { setGroupsReady(true); return; }
-    listOrganisations()
+    listOrganisationOptions()
       .then((res) => {
         if (!live) return;
         setGroups(res.results.filter((o) => ids.has(o.id)));
@@ -258,7 +258,7 @@ export function CreateEmployerModal({
 
   const set = (name: keyof FormState, value: string) => setForm((f) => ({ ...f, [name]: value }));
 
-  const toggleGroup = (org: OrganisationRow) =>
+  const toggleGroup = (org: OrganisationOption) =>
     setGroups((prev) => (prev.some((s) => s.id === org.id) ? [] : [org]));
 
   const handleSubmit = async (e?: React.FormEvent) => {

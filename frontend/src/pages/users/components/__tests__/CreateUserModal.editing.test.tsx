@@ -24,11 +24,11 @@ vi.mock('@/api/staffUsers', () => ({
   fetchCoachOptions: mocks.coaches,
 }));
 vi.mock('@/api/employers', () => ({
-  listOrganisationContacts: async () => ({ results: [
-    { id: '7', name: 'Old Manager', organisationId: '1' },
-    { id: '8', name: 'New Manager', organisationId: '1' },
+  listOrganisationContactOptions: async () => ({ results: [
+    { id: '7', name: 'Old Manager', organisationId: '1', email: 'old@example.test' },
+    { id: '8', name: 'New Manager', organisationId: '1', email: 'new@example.test' },
   ] }),
-  listOrganisations: mocks.organisations,
+  listOrganisationOptions: mocks.organisations,
 }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => mocks }));
 vi.mock('../Modal', () => ({
@@ -58,6 +58,19 @@ beforeEach(() => {
 });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('shows organisation names without a postcode even when two organisations have the same name', async () => {
+  mocks.organisations.mockResolvedValue({ results: [
+    { id: '1', name: 'Example Org', postCode: 'ME14 5FY' },
+    { id: '2', name: 'Example Org', postCode: 'CT1 1AA' },
+  ] });
+  render(<CreateUserModal onClose={vi.fn()} onCreated={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('combobox', { name: 'Organisation' }));
+  const options = await screen.findAllByRole('option', { name: 'Example Org' });
+  expect(options).toHaveLength(2);
+  expect(screen.queryByRole('option', { name: /ME14 5FY|CT1 1AA/ })).not.toBeInTheDocument();
+});
 
 it('prefills the saved Learning Provider and saves a provider override separately from the employer', async () => {
   mocks.organisations.mockResolvedValue({ results: [
@@ -112,6 +125,7 @@ it.each([
 
   await screen.findByDisplayValue('Sample Learner');
   await screen.findAllByRole('option', { name: 'New Manager' });
+  expect(screen.queryByRole('option', { name: /new@example\.test/ })).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/^Mentor/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/^Line manager/), { target: { value: '8' } });
   fireEvent.change(screen.getByLabelText(/^Employer representative/), { target: { value: '7' } });

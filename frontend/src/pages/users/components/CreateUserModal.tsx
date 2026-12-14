@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
 import { SelectMenu } from '@/components/feature/SelectField';
@@ -14,7 +14,10 @@ import {
   STATUS_OPTIONS,
   TYPE_OPTIONS,
 } from '@/api/enrolmentUsers';
-import { createOrganisationContact, listOrganisationContacts, listOrganisations, type OrganisationContactRow, type OrganisationRow } from '@/api/employers';
+import {
+  createOrganisationContact, listOrganisationContactOptions, listOrganisationOptions,
+  type OrganisationContactOption, type OrganisationOption,
+} from '@/api/employers';
 import { COUNTRY_OPTIONS as ALL_COUNTRIES, DEFAULT_COUNTRY } from '@/lib/countries';
 import type { UserListRow } from '../types';
 import { Modal } from './Modal';
@@ -188,6 +191,7 @@ const SECTIONS: SectionDef[] = [
 const INITIAL: Record<string, string> = {
   country: DEFAULT_COUNTRY,
 };
+const inlineActionClass = 'text-[12px] font-medium text-primary-700 hover:underline disabled:opacity-50 disabled:cursor-not-allowed';
 
 /** Whether a field belongs on the form as it is currently being used. */
 function shows(field: FieldDef, kind: LearnerKind, phase: 'create' | 'edit'): boolean {
@@ -236,26 +240,18 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
   const [coachesLoading, setCoachesLoading] = useState(true);
   const [coachError, setCoachError] = useState<string | null>(null);
   // Manager records are filtered by the selected organisation.
-  const [contacts, setContacts] = useState<OrganisationContactRow[]>([]);
+  const [contacts, setContacts] = useState<OrganisationContactOption[]>([]);
   const [contactsLoading, setContactsLoading] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [newContact, setNewContact] = useState<{ field: string; name: string; email: string; phone: string } | null>(null);
   const [savingContact, setSavingContact] = useState(false);
   const organisationId = formData.organisationId ?? '';
-  const [organisations, setOrganisations] = useState<OrganisationRow[]>([]);
+  const [organisations, setOrganisations] = useState<OrganisationOption[]>([]);
   const [savedLearningProvider, setSavedLearningProvider] = useState('');
   const learningProviders = organisations.filter((org) => org.status === 'Confirmed'
     && ['Our Organisation', 'Training Provider'].includes(org.type));
   const defaultLearningProvider = learningProviders.find((org) => org.isDefault);
   const [creatingOrganisation, setCreatingOrganisation] = useState(false);
-  const organisationNameCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const org of organisations) {
-      const name = org.name.trim().replace(/\s+/g, ' ').toLowerCase();
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    return counts;
-  }, [organisations]);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [employerError, setEmployerError] = useState<string | null>(null);
@@ -322,7 +318,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
       .then((rows) => { if (!cancelled) setCoaches(rows); })
       .catch((e: Error) => { if (!cancelled) setCoachError(e.message); })
       .finally(() => { if (!cancelled) setCoachesLoading(false); });
-    listOrganisations()
+    listOrganisationOptions()
       .then((res) => { if (!cancelled) setOrganisations(res.results); })
       .catch((e: Error) => { if (!cancelled) setEmployerError(e.message); });
     return () => { cancelled = true; };
@@ -335,7 +331,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
     setNewContact(null);
     setContactsLoading(Boolean(organisationId));
     if (organisationId) {
-      listOrganisationContacts(organisationId)
+      listOrganisationContactOptions(organisationId)
         .then(({ results }) => { if (current) setContacts(results); })
         .catch((reason: Error) => { if (current) setContactError(reason.message); })
         .finally(() => { if (current) setContactsLoading(false); });
@@ -608,8 +604,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 onChange={(selected) => { if (!savingContact) setField('organisationId', selected); }}
                 options={organisations.map((org) => ({
                   value: org.id,
-                  label: org.postCode && (organisationNameCounts.get(org.name.trim().replace(/\s+/g, ' ').toLowerCase()) ?? 0) > 1
-                    ? `${org.name} — ${org.postCode}` : org.name,
+                  label: org.name,
                 }))}
                 placeholder={employerError ? 'Could not load organisations' : 'Select…'}
                 searchable
@@ -617,7 +612,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 emptyMessage="No organisations match your search"
                 triggerClassName={styles.organisationPicker}
               />
-              <button type="button" className="text-sm text-primary-700" disabled={savingContact}
+              <button type="button" className={inlineActionClass} disabled={savingContact}
                 onClick={() => setCreatingOrganisation(true)}>
                 Create organisation
               </button>
@@ -650,12 +645,12 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 <option value="">{!organisationId ? 'Select organisation first…' : contactsLoading ? 'Loading contacts…' : 'Select…'}</option>
                 {contacts.filter((contact) => contact.organisationId === organisationId).map((contact) => (
                   <option key={contact.id} value={contact.id}>
-                    {contact.email ? `${contact.name} — ${contact.email}` : contact.name}
+                    {contact.name}
                   </option>
                 ))}
               </select>
               {organisationId && newContact?.field !== field.name && (
-                <button type="button" className="text-sm text-primary-700"
+                <button type="button" className={inlineActionClass}
                   disabled={savingContact || contactsLoading}
                   onClick={() => { setContactError(null); setNewContact({ field: field.name, name: '', email: '', phone: '' }); }}>
                   Add {field.name === 'lineManagerContactId' ? 'line manager' : 'representative'}

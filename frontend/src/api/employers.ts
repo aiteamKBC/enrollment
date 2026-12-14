@@ -119,11 +119,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return text ? JSON.parse(text) : null;
 }
 
-export interface OrganisationPage {
+export type OrganisationOption = Pick<OrganisationRow, 'id' | 'name' | 'type' | 'status' | 'isDefault' | 'ukprn'>;
+
+export interface OrganisationPage<T = OrganisationRow> {
   count: number;
   page: number;
   pageSize: number;
-  results: OrganisationRow[];
+  results: T[];
 }
 
 interface OrganisationFilters {
@@ -152,13 +154,23 @@ function organisationQuery(opts: OrganisationFilters) {
   return qs;
 }
 
-/** Omit page to return all rows, as used by the form pickers. */
-export function listOrganisations(opts: OrganisationFilters & { page?: number; pageSize?: number } = {}): Promise<OrganisationPage> {
+type OrganisationListOptions = OrganisationFilters & { page?: number; pageSize?: number };
+
+function organisationListUrl(opts: OrganisationListOptions, view?: 'picker') {
   const qs = organisationQuery(opts);
   if (opts.page) qs.set('page', String(opts.page));
   if (opts.page && opts.pageSize) qs.set('pageSize', String(opts.pageSize));
-  const suffix = qs.toString() ? `?${qs}` : '';
-  return request<OrganisationPage>(`${ORGS}/${suffix}`);
+  if (view) qs.set('view', view);
+  const query = qs.toString();
+  return query ? `${ORGS}/?${query}` : `${ORGS}/`;
+}
+
+export function listOrganisations(opts: OrganisationListOptions = {}): Promise<OrganisationPage> {
+  return request<OrganisationPage>(organisationListUrl(opts));
+}
+
+export function listOrganisationOptions(opts: OrganisationListOptions = {}): Promise<OrganisationPage<OrganisationOption>> {
+  return request<OrganisationPage<OrganisationOption>>(organisationListUrl(opts, 'picker'));
 }
 
 export async function exportOrganisations(filters: OrganisationFilters): Promise<Blob> {
@@ -234,8 +246,10 @@ export async function deleteOrganisation(id: string): Promise<void> {
   refreshOrganisationBranding();
 }
 
-export function listOrganisationContacts(organisationId: string) {
-  return request<{ results: OrganisationContactRow[] }>(organisationContactsUrl(organisationId));
+export type OrganisationContactOption = Pick<OrganisationContactRow, 'id' | 'name' | 'organisationId'>;
+
+export function listOrganisationContactOptions(organisationId: string) {
+  return request<{ results: OrganisationContactOption[] }>(`${organisationContactsUrl(organisationId)}?view=picker`);
 }
 
 export async function createOrganisationContact(organisationId: string, input: {

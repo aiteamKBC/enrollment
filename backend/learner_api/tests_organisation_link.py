@@ -1,11 +1,13 @@
 """Learner assignments use contacts scoped to one organisation."""
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.db import ProgrammingError
-from django.test import SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase
 
 from enrolment_api.auth import _employs
+from learner_api import employers
 from learner_api import organisation_contacts as contacts
 from learner_api.employer_portal import _attach_learner_otjh_progress
 from learner_api.mappers import ValidationError, _contact_id_fields
@@ -13,6 +15,45 @@ from learner_api.models import EnrolmentUser, OrganisationContact
 
 
 class OrganisationLinkTests(SimpleTestCase):
+    def test_organisation_picker_returns_selection_fields_only(self):
+        request = RequestFactory().get("/learner_api/organisations/", {"view": "picker", "page": 1})
+        with (
+            patch("login.permissions.authenticate_request", return_value=SimpleNamespace(role="staff")),
+            patch.object(employers, "_filtered_organisations") as organisations,
+            patch.object(employers, "primary_contacts") as primary_contacts,
+        ):
+            query = organisations.return_value
+            query.count.return_value = 1
+            page = query.__getitem__.return_value
+            page.values_list.return_value = [(12, "Example Provider", "Training Provider", "Confirmed", True, "12345678")]
+            response = employers.organisations(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content), {
+            "count": 1, "page": 1, "pageSize": employers.PAGE_SIZE,
+            "results": [{"id": "12", "name": "Example Provider", "type": "Training Provider",
+                         "status": "Confirmed", "isDefault": True, "ukprn": "12345678"}],
+        })
+        page.values_list.assert_called_once_with("pk", "name", "organisation_type", "status", "is_default", "ukprn")
+        primary_contacts.assert_not_called()
+
+    def test_contact_picker_returns_names_and_ids_for_the_requested_organisation(self):
+        request = RequestFactory().get("/learner_api/organisations/12/contacts/", {"view": "picker"})
+        with (
+            patch("login.permissions.authenticate_request", return_value=SimpleNamespace(role="staff")),
+            patch.object(employers, "_organisation_contacts") as organisation_contacts,
+        ):
+            ordered = organisation_contacts.return_value.order_by.return_value
+            ordered.values_list.return_value = [(7, "Example Manager")]
+            response = employers.organisation_contacts(request, pk=12)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content), {
+            "results": [{"id": "7", "name": "Example Manager", "organisationId": "12"}],
+        })
+        organisation_contacts.assert_called_once_with(12)
+        ordered.values_list.assert_called_once_with("pk", "contact_name")
+
     def test_both_roles_reject_a_contact_from_another_organisation(self):
         for field in contacts.ASSIGNMENTS:
             with self.subTest(field=field), patch.object(contacts, "lock_organisation",

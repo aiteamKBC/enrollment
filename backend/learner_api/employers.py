@@ -154,13 +154,13 @@ def _filtered_organisations(params):
 def organisations(request):
     """Organisation profiles — enrolment."Organisations".
 
-    The directory and Employer Group picker share this paged endpoint. Filters
+    The directory and organisation pickers share this paged endpoint, with
+    view=picker returning only selection fields. Filters
     include search, type, postcode, cityTown, status, category, contactName and contactEmail.
     """
     if request.method == "GET":
         try:
             qs = _filtered_organisations(request.GET)
-            total = qs.count()
 
             # ?page= is optional: without it the whole list is returned, which is
             # what a plain "list all organisations" caller wants.
@@ -176,17 +176,28 @@ def organisations(request):
                 except ValueError:
                     return _error("pageSize must be a whole number.", 400)
                 start = (page_no - 1) * page_size
+                total = qs.count()
                 qs = qs[start:start + page_size]
             else:
                 page_no = 1
+                total = None
 
-            organisations_page = list(qs)
-            contacts = primary_contacts([org.pk for org in organisations_page])
-            rows = [to_organisation_row(org, contacts.get(org.pk)) for org in organisations_page]
+            if request.GET.get("view") == "picker":
+                rows = [
+                    {"id": str(pk), "name": (name or "").strip(), "type": kind,
+                     "status": (status or "").strip(), "isDefault": is_default, "ukprn": (ukprn or "").strip()}
+                    for pk, name, kind, status, is_default, ukprn in qs.values_list(
+                        "pk", "name", "organisation_type", "status", "is_default", "ukprn",
+                    )
+                ]
+            else:
+                organisations_page = list(qs)
+                contacts = primary_contacts([org.pk for org in organisations_page])
+                rows = [to_organisation_row(org, contacts.get(org.pk)) for org in organisations_page]
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         return JsonResponse({
-            "count": total,
+            "count": total if total is not None else len(rows),
             "page": page_no,
             "pageSize": page_size,
             "results": rows,
@@ -569,9 +580,15 @@ def _organisation_contacts(pk):
 def organisation_contacts(request, pk):
     if request.method == "GET":
         try:
-            response = JsonResponse({"results": [
-                _contact_row(c) for c in _organisation_contacts(pk).order_by("contact_name", "pk")
-            ]})
+            contacts = _organisation_contacts(pk).order_by("contact_name", "pk")
+            if request.GET.get("view") == "picker":
+                rows = [
+                    {"id": str(contact_id), "name": name, "organisationId": str(pk)}
+                    for contact_id, name in contacts.values_list("pk", "contact_name")
+                ]
+            else:
+                rows = [_contact_row(contact) for contact in contacts]
+            response = JsonResponse({"results": rows})
         except DatabaseError:
             return _error("Could not load this organisation’s contacts. Try again.", 503)
         response["Cache-Control"] = "private, no-store"

@@ -27,8 +27,8 @@ vi.mock('@/api/employers', () => ({
     status: ['Confirmed', 'Opportunity', 'Archived'], levyStatus: ['Levy', 'Non levy'],
   }),
   listEmployers: async () => ({ results: [] }),
-  listOrganisationContacts: async () => ({ results: [] }),
-  listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
+  listOrganisationContactOptions: async () => ({ results: [] }),
+  listOrganisationOptions: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
 }));
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }));
 vi.mock('../Modal', () => ({ Modal: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div> }));
