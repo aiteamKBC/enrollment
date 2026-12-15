@@ -72,11 +72,14 @@ def company_employer_values(row):
     return values
 
 
-def defaults(learner_id):
+def defaults(learner_id, *, include_source=False):
     row = verified_application(learner_id)
     if not row:
         return None
     row = dict(row)
+    # Ownership evidence must describe the actual Eligibility answers, before
+    # current profile overlays used for display. Never send this private copy.
+    source_draft = mapped(row, DRAFT_FIELDS) if include_source else None
     current = row.get('_learner') or {}
     # First-login/staff identity corrections are newer than the application.
     for source, column in {'phone_number':'Phone_number', 'date_of_birth':'Date_of_birth',
@@ -102,13 +105,14 @@ def defaults(learner_id):
     # collected or copied from the public eligibility application.
     if current.get('Title'):
         draft.setdefault('personalDetails', {})['title'] = current['Title']
-    return {'applicationId': str(row['id']), 'draft': draft, 'answers': answers,
+    return {**({'_sourceDraft': source_draft} if include_source else {}),
+            'applicationId': str(row['id']), 'draft': draft, 'answers': answers,
             'employerRepresentative': {'name': row.get('representative_name') or '', 'email': row.get('representative_email') or ''}}
 
 
-def add_defaults(payload, kind, learner_id):
+def add_defaults(payload, kind, learner_id, *, include_source=False):
     if kind == 'apprenticeship':
-        value = defaults(learner_id)
+        value = defaults(learner_id, include_source=include_source)
         if value:
             payload['prefill'] = value
     return payload

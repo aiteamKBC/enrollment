@@ -6,9 +6,55 @@ from .plr_pdf_preview import plr_pdf_preview
 from .plr_pdf_import import plr_pdf_import
 from . import eligibility_applications, eligibility_exception, programme_catalog, programme_structure_views
 from programme_delivery_sessions.views import delivery_schedule
+from ilr_reporting import views as ilr_reference_views
+from ilr_reporting import learner_views as ilr_learner_views
+from ilr_reporting import phase4b_views as ilr_phase4b_views
+from ilr_reporting import phase5_views as ilr_phase5_views
+from ilr_reporting import phase6_views as ilr_phase6_views
+from ilr_reporting import phase7_views as ilr_phase7_views
+from ilr_reporting import template_views as ilr_template_views
 from . import bksb, cv_job_documents, documents, education_level_date, eligibility_form, eligibility_layout, employment_status_records, extended_ilr, ilr_eligibility_evidence, ilr_employer_details, ilr_learner_record, plr_evidence, policy_documents, postcode_lookup, views, wizard_bootstrap, wizard_custom_uploads, wizard_inclusion, wizard_layout
 
 urlpatterns = [
+    path('ilr/management/', ilr_phase7_views.management, name='ilr-management'),
+    path('ilr/batches/preview/', ilr_phase7_views.preview, name='ilr-batch-preview'),
+    path('ilr/batches/', ilr_phase7_views.generate, name='ilr-batch-generate'),
+    path('ilr/batches/<uuid:batch_id>/', ilr_phase7_views.detail, name='ilr-batch-detail'),
+    path('ilr/batches/<uuid:batch_id>/download/', ilr_phase7_views.download, name='ilr-batch-download'),
+    path('ilr/providers/', ilr_phase4b_views.reporting_providers, name='ilr-reporting-providers'),
+    path('ilr/providers/<uuid:provider_id>/access/', ilr_phase4b_views.reporting_provider_access, name='ilr-reporting-provider-access'),
+    path('ilr/providers/<uuid:provider_id>/approve/', ilr_phase4b_views.reporting_provider_approve, name='ilr-reporting-provider-approve'),
+    path('ilr/providers/<uuid:provider_id>/config/', ilr_phase4b_views.reporting_provider_configs, name='ilr-reporting-provider-configs'),
+    path('ilr/providers/<uuid:provider_id>/config/<uuid:config_id>/approve/', ilr_phase4b_views.reporting_config_approve, name='ilr-reporting-config-approve'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/', ilr_phase4b_views.learner_reporting_profile, name='learner-reporting-profile'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/identity-verification/', ilr_phase4b_views.learner_identity_verification, name='learner-identity-verification'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/admin/<str:kind>/<str:record_id>/', ilr_phase4b_views.learner_admin_record, name='learner-reporting-admin'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/corrections/', ilr_phase4b_views.learner_corrections, name='learner-reporting-corrections'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/corrections/<uuid:draft_id>/', ilr_phase4b_views.learner_corrections, name='learner-reporting-correction'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/corrections/<uuid:draft_id>/seal/', ilr_phase4b_views.learner_correction_seal, name='learner-reporting-seal'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/corrections/<uuid:draft_id>/sources/', ilr_phase4b_views.learner_correction_sources, name='learner-reporting-sources'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/batch-decisions/', ilr_phase4b_views.learner_batch_decision, name='learner-reporting-batch'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/validation/', ilr_phase5_views.validation, name='learner-reporting-validation'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/qa-decision/', ilr_phase5_views.qa_decision, name='learner-reporting-qa-decision'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/diagnostic-xml/', ilr_phase6_views.diagnostic_xml, name='learner-reporting-diagnostic-xml'),
+    path('learners/<int:learner_id>/ilr/reporting-profile/<str:year>/diagnostic-xml/<uuid:event_id>/download/', ilr_phase6_views.diagnostic_download, name='learner-reporting-diagnostic-download'),
+    path('ilr-reference/releases/', ilr_reference_views.reference_releases, name='ilr-reference-releases'),
+    path('ilr-reference/options/', ilr_reference_views.reference_options, name='ilr-reference-options'),
+    path('ilr-reference/learning-aims/', ilr_reference_views.learning_aim_search, name='ilr-reference-learning-aims'),
+    path('ilr-reference/standards/', ilr_reference_views.apprenticeship_standard_search, name='ilr-reference-standards'),
+    path('ilr-reference/validate-aim/', ilr_reference_views.validate_aim_record, name='ilr-reference-validate-aim'),
+    path('programme-structure/catalog/ilr-template/preflight/', ilr_reference_views.template_preflight, name='programme-ilr-template-preflight'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/ilr-template/', ilr_template_views.programme_template, name='programme-ilr-template'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/ilr-template/draft/', ilr_template_views.programme_template_draft, name='programme-ilr-template-draft'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/ilr-template/publish/', ilr_template_views.programme_template_publish, name='programme-ilr-template-publish'),
+    path('programme-structure/catalog/programmes/<uuid:programme_id>/ilr-template/versions/<uuid:version_id>/', ilr_template_views.programme_template_version, name='programme-ilr-template-version'),
+    path('learners/<int:learner_id>/ilr/episodes/', ilr_learner_views.learner_episodes, name='learner-ilr-episodes'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/', ilr_learner_views.learner_episode, name='learner-ilr-episode'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/', ilr_learner_views.learner_aims, name='learner-ilr-aims'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/<uuid:aim_id>/', ilr_learner_views.learner_aim, name='learner-ilr-aim'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/<uuid:aim_id>/children/<str:kind>/', ilr_learner_views.learner_aim_children, name='learner-ilr-children'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/<uuid:aim_id>/reconciliation/', ilr_learner_views.learner_aim_reconciliation, name='learner-ilr-reconciliation'),
+    path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/<uuid:aim_id>/children/<str:kind>/<uuid:record_id>/', ilr_learner_views.learner_aim_children, name='learner-ilr-child'),
     path('wizard/<str:kind>/<int:learner_id>/complete-step/', complete_wizard_step, name='wizard-complete-step'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-import/', plr_pdf_import, name='plr-pdf-import'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-preview/', plr_pdf_preview, name='plr-pdf-preview'),

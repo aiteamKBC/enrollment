@@ -10,6 +10,9 @@ export function notifyStaffAssignmentChanged(): void {
 let version = 0;
 export function staffDirectoryVersion(): number { return version; }
 export function notifyStaffDirectoryChanged(): void {
+  invalidateCachedResource('staff-directory');
+  invalidateCachedResource('staff-assignment-options');
+  invalidateCachedResource('support-directory-summary');
   invalidateCachedResource('programme-assignment-staff');
   invalidateCachedResource('personal-calendar-availability');
   version++;

@@ -4,7 +4,7 @@
 // Django backend.
 // ============================================================================
 
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, invalidateCachedResource } from './cachedRequest';
 
 const BASE = '/learner_api/curriculum';
 
@@ -36,19 +36,37 @@ async function request<T>(url: string): Promise<T> {
 const qs = (params: Record<string, string>) =>
   new URLSearchParams(params).toString();
 
+const referenceLists = createCachedResource<string[]>('curriculum-reference-lists',
+  async url => (await request<{ results: string[] }>(url)).results, 30_000);
+
+/** Drop reference lists after programme/cohort/group catalogue writes. */
+export function invalidateCurriculumLookups(): void {
+  invalidateCachedResource('curriculum-reference-lists');
+  invalidateCachedResource('ksb-profile');
+}
+
 /** Distinct programmes. */
-export async function fetchProgrammes(): Promise<string[]> {
-  return (await request<{ results: string[] }>(`${BASE}/programmes/`)).results;
+export function fetchProgrammes(): Promise<string[]> {
+  return referenceLists.read(`${BASE}/programmes/`);
+}
+export function peekProgrammes(): string[] | undefined {
+  return referenceLists.peek(`${BASE}/programmes/`);
 }
 
 /** Cohorts for a programme. */
-export async function fetchCohorts(programme: string): Promise<string[]> {
-  return (await request<{ results: string[] }>(`${BASE}/cohorts/?${qs({ programme })}`)).results;
+export function fetchCohorts(programme: string): Promise<string[]> {
+  return referenceLists.read(`${BASE}/cohorts/?${qs({ programme })}`);
+}
+export function peekCohorts(programme: string): string[] | undefined {
+  return referenceLists.peek(`${BASE}/cohorts/?${qs({ programme })}`);
 }
 
 /** Groups for a programme + cohort. */
-export async function fetchGroups(programme: string, cohort: string): Promise<string[]> {
-  return (await request<{ results: string[] }>(`${BASE}/groups/?${qs({ programme, cohort })}`)).results;
+export function fetchGroups(programme: string, cohort: string): Promise<string[]> {
+  return referenceLists.read(`${BASE}/groups/?${qs({ programme, cohort })}`);
+}
+export function peekGroups(programme: string, cohort: string): string[] | undefined {
+  return referenceLists.peek(`${BASE}/groups/?${qs({ programme, cohort })}`);
 }
 
 /**

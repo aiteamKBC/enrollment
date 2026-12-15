@@ -93,3 +93,28 @@ export function matches(row: DirectoryRow, f: UsersFilter): boolean {
   if (f.caseOwner && f.caseOwner !== 'any' && differs(row.caseOwner, f.caseOwner)) return false;
   return true;
 }
+
+/** Preserve the old learner → staff → employer order around a page boundary. */
+export function mergeDirectoryPage(
+  learners: UserListRow[], learnerMatchCount: number, supporting: DirectoryRow[],
+  offset: number, pageSize: number, filters: UsersFilter, quickSearch: string, summary: string,
+): { rows: DirectoryRow[]; count: number } {
+  const term = quickSearch.trim().toLowerCase();
+  const other = supporting.filter((row) => {
+    if (term && ![row.name, row.email, row.group, row.programme]
+      .some((value) => (value ?? '').toLowerCase().includes(term))) return false;
+    if (!matches(row, filters) || filters.attendanceMode) return false;
+    if (summary === 'learners' || summary === 'active') return false;
+    if (summary === 'admins') return row.source === 'staff';
+    if (summary === 'employers') return row.source === 'employer';
+    return true;
+  });
+  const otherStart = Math.max(0, offset - learnerMatchCount);
+  return {
+    rows: uniqueDirectoryRows([
+      ...learners,
+      ...other.slice(otherStart, otherStart + pageSize - learners.length),
+    ]),
+    count: learnerMatchCount + other.length,
+  };
+}

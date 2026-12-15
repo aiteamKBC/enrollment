@@ -11,6 +11,8 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'learner' } }, isAdmin: false }) }));
+
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
 const pdfApi = vi.hoisted(() => ({ preview: vi.fn(), import: vi.fn() }));
@@ -100,6 +102,8 @@ describe('consolidated policy acknowledgement persistence', () => {
       <Probe />
     </WizardProvider></ToastProvider>);
     await waitFor(() => expect(latest?.ready).toBe(true));
+    await screen.findByRole('button', { name: 'Read and Confirm All' }, { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(saveExtendedIlr).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
@@ -511,8 +515,8 @@ describe('Next Steps in the step rail', () => {
       completedContentSteps: { introduction: true, 'before-you-begin': true },
     }, meta: { updatedAt: 'saved' } });
     renderWizard(board());
-    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
-    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('14%')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('15%')).toBeInTheDocument();
     for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
       expect(within(screen.getByRole('tab', { name })).getByText('Locked')).toBeInTheDocument();
     }
@@ -520,7 +524,7 @@ describe('Next Steps in the step rail', () => {
 
   it('keeps the Eligibility prefill path measurable without empty steps counting as done', async () => {
     renderWizard(board(FROM_FIRST_SIGN_IN));
-    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
     expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Locked')).toBeInTheDocument();
   });
 
@@ -544,7 +548,7 @@ describe('Next Steps in the step rail', () => {
     expect(within(tab).queryByText('Complete')).toBeNull();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
     // Opening an empty wizard does not complete any content step.
-    expect(screen.getByText('0 of 14 steps complete')).toBeInTheDocument();
+    expect(screen.getByText('0 of 13 steps complete')).toBeInTheDocument();
   });
 
   it('shows its number rather than a tick for staff, who are not gated', async () => {
@@ -552,7 +556,7 @@ describe('Next Steps in the step rail', () => {
     const tab = await screen.findByRole('tab', { name: 'What Happens Now?' });
 
     await waitFor(() => expect(within(tab).getByText('Not started')).toBeInTheDocument());
-    expect(within(tab).getByText('14')).toBeInTheDocument();
+    expect(within(tab).getByText('13')).toBeInTheDocument();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
   });
 

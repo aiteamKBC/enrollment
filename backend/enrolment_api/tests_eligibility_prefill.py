@@ -182,6 +182,25 @@ class LinkedInvitationTests(SimpleTestCase):
         cursor.__enter__.return_value=cursor
         cursor.fetchone.return_value=None
         connection=SimpleNamespace(in_atomic_block=False,cursor=lambda:cursor)
-        with patch.object(links,'connections',{'enrolment':connection}), patch.object(links.transaction,'atomic',lambda **_:nullcontext()), patch('login.services.invite_eligible_applicant') as mail:
-            self.assertEqual(links.dispatch(41),'invitePending')
-        mail.assert_not_called()
+        with (
+            patch.object(links, 'connections', {'enrolment': connection}),
+            patch.object(links.transaction, 'atomic', return_value=nullcontext()) as atomic,
+            patch('login.models.Invitation.objects.filter') as invitation_lookup,
+            patch('login.invitations.send_eligibility_invitation') as send,
+            patch.object(links.logger, 'exception') as log_exception,
+        ):
+            invitation_lookup.return_value.first.return_value = None
+            self.assertEqual(links.dispatch(41), 'invitePending')
+
+        invitation_lookup.assert_called_once()
+        self.assertEqual(invitation_lookup.call_args.kwargs['eligibility_application_id'], 41)
+        invitation_lookup.return_value.first.assert_called_once_with()
+        atomic.assert_called_once_with(using='enrolment')
+        cursor.execute.assert_called_once()
+        query, params = cursor.execute.call_args.args
+        self.assertIn("SET invitation_status='sending'", query)
+        self.assertIn('RETURNING link.application_id', query)
+        self.assertEqual(params[1], 41)
+        cursor.fetchone.assert_called_once_with()
+        send.assert_not_called()
+        log_exception.assert_not_called()

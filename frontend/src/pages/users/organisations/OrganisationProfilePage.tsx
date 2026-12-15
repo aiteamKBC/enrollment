@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Building2 } from 'lucide-react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { ProfileSkeleton, TableBodySkeleton } from '@/components/feature/Skeletons';
 import {
   deleteOrganisation, organisationContactsResource, organisationContactsUrl, organisationLearnersResource,
   organisationLearnersUrl, organisationSummaryResource, organisationSummaryUrl, type OrganisationProfileSummary,
@@ -143,7 +144,7 @@ function Contacts({ organisationId, revision }: { organisationId: string; revisi
   return (
     <ProfileDisclosure id="organisation-contacts" title={contacts ? `Contacts (${contacts.length})` : 'Contacts'} icon="ri-contacts-book-2-line" onOpen={() => setOpened(true)}>
       {opened && (
-        <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<p className="od-empty" role="status">Loading contacts…</p>}>
+        <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<table className="od-table od-profile-table"><tbody><TableBodySkeleton rows={3} columns={5} /></tbody></table>}>
           {contacts?.length ? (
             <div className="overflow-x-auto">
               <table className="od-table od-profile-table" aria-labelledby="organisation-contacts">
@@ -182,7 +183,7 @@ function Learners({ organisationId, revision }: { organisationId: string; revisi
   );
   return (
     <ProfileDisclosure id="organisation-learners" title={learners ? `Learners (${learners.count})` : 'Learners'} icon="ri-graduation-cap-line" onOpen={() => setOpened(true)}>
-      {opened && <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<p className="od-empty" role="status">Loading learners…</p>}>
+      {opened && <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<table className="od-table od-profile-table"><tbody><TableBodySkeleton rows={4} columns={5} /></tbody></table>}>
         {learners?.count ? (
           <>
             <div className="overflow-x-auto">
@@ -314,7 +315,7 @@ export default function OrganisationProfilePage() {
               tone={mergedInto || organisation.status === 'Archived' ? 'neutral' : organisation.status === 'Confirmed' ? 'ok' : 'warn'} />
           </span>
         )} />
-        <DataPanel loading={loading} error={error} onRetry={retry}>
+        <DataPanel loading={loading} error={error} onRetry={retry} skeleton={<ProfileSkeleton />}>
           {profile && (
             <OrganisationSections key={organisationId} profile={profile} revision={revision}
               onSaved={() => setRevision((value) => value + 1)} />

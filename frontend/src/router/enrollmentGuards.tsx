@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { mayAccessRoute } from '@/lib/routeAccess';
@@ -27,7 +27,12 @@ export function AccessGate() {
       (!['/', '/choose-workspace', '/enrollment', '/lms'].includes(pathname) && !mayAccessRoute(pathname, auth.account))) {
     return <div role="alert" className="p-6">Your account does not have access to this enrolment page.</div>;
   }
-  return <><Outlet /><MeetingReservationGate /><ManagerScheduleGate /></>;
+  const accountKey = JSON.stringify([auth.account.id, auth.account.role, auth.account.access,
+    auth.account.subjectType, auth.account.subjectId, auth.account.learnerType,
+    auth.account.learnerRecordId, auth.account.learnerRecordKind,
+    [...(auth.account.accesses || [])].sort(), [...(auth.account.permissions || [])].sort(),
+    [...(auth.account.organisationIds || [])].sort((a, b) => a - b)]);
+  return <Fragment key={accountKey}><Outlet /><MeetingReservationGate /><ManagerScheduleGate /></Fragment>;
 }
 
 export function LearnerStart() {

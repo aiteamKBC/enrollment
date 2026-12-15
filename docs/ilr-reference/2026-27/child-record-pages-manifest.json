@@ -1,0 +1,62 @@
+{
+  "retrieved_utc": "2026-12-11T14:51:02.386764+00:00",
+  "source": "DfE 2026/27 ILR specification and Provider Support Manual",
+  "pages": [
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryFAM",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM",
+      "archive_entry": "01-26-27_ilr_entity_LearningDeliveryFAM.html",
+      "sha256": "f6a9c396f271a33e613d130b31b900202d2f4f8aca9e91d43eef2944e2d524e9",
+      "bytes": 20549
+    },
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMDateFrom",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMDateFrom",
+      "archive_entry": "02-26-27_ilr_entity_LearningDeliveryFAM_field_LearnDelFAMDateFrom.html",
+      "sha256": "f3c2b9e5db8740356627b9df2b93bd4426719984f0aa5455adec4488ec2110f3",
+      "bytes": 18812
+    },
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMDateTo",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMDateTo",
+      "archive_entry": "03-26-27_ilr_entity_LearningDeliveryFAM_field_LearnDelFAMDateTo.html",
+      "sha256": "c7c98ae61a2a15141a7473a7e2db59993204b4f03cf6213c1f77ac644bbbe5fa",
+      "bytes": 19484
+    },
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/LSF",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/LSF",
+      "archive_entry": "04-26-27_ilr_entity_LearningDeliveryFAM_field_LearnDelFAMType_attribute_LSF.html",
+      "sha256": "22aa9ff23858cf8abbb55764a18241fa86054143fbf623b744008822ef4a0736",
+      "bytes": 20553
+    },
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/LDM",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/LDM",
+      "archive_entry": "05-26-27_ilr_entity_LearningDeliveryFAM_field_LearnDelFAMType_attribute_LDM.html",
+      "sha256": "31506afdf945179ad2c081d4630650f671f5efc1ead8afa9345ae1466d7ac229",
+      "bytes": 73760
+    },
+    {
+      "path": "/26-27/ilr/entity/ProviderSpecDeliveryMonitoring",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/ProviderSpecDeliveryMonitoring",
+      "archive_entry": "06-26-27_ilr_entity_ProviderSpecDeliveryMonitoring.html",
+      "sha256": "f0b2c8cbcc2d7d3e3b31e3200c25e5b03d7710c90583388b2077db6b7401d79c",
+      "bytes": 18791
+    },
+    {
+      "path": "/26-27/ilr/entity/LearningDeliveryHE",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryHE",
+      "archive_entry": "07-26-27_ilr_entity_LearningDeliveryHE.html",
+      "sha256": "a2927d75480307b4452b6eba4d26034ab0f1310e21235e2bc5dc081a1a0a54e6",
+      "bytes": 26318
+    },
+    {
+      "path": "/provider-support-manual/article/Recordingapprenticeship-programmes",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/provider-support-manual/article/Recordingapprenticeship-programmes",
+      "archive_entry": "08-provider-support-manual_article_Recordingapprenticeship-programmes.html",
+      "sha256": "5df8b7700a637a4c54864a84d9cd034912e3d2e11aa782c5423c8210f0a53e98",
+      "bytes": 109556
+    }
+  ]
+}

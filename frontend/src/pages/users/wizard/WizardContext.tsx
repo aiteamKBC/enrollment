@@ -4,7 +4,6 @@ import {
   fetchExtendedIlr,
   peekExtendedIlr,
   saveExtendedIlr,
-  beginIlrCorrection,
   type ExtendedIlrResponse,
   type LearnerKind,
 } from '@/api/extendedIlr';
@@ -14,8 +13,7 @@ import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
 import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
-import type { IlrLearnerRecord } from '@/api/ilrLearnerRecord';
-import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
+import type { IlrLearnerRecord, IlrFieldPolicy } from '@/api/ilrLearnerRecord';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
 import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
@@ -268,10 +266,12 @@ export function WizardProvider({
   const [ilrSaving, setIlrSaving] = useState(false);
   const [ilrSavedAt, setIlrSavedAt] = useState(() => seed?.meta.updatedAt ?? '');
   const [ilrFinalisedAt, setIlrFinalisedAt] = useState(() => seed?.meta.ilrFinalisedAt ?? '');
+  const [ilrFieldPolicy, setIlrFieldPolicy] = useState<IlrFieldPolicy | undefined>(() => seed?.meta.ilrFieldPolicy);
+  const fieldPolicyRef = useRef(ilrFieldPolicy);
+  fieldPolicyRef.current = ilrFieldPolicy;
   const [ilrCorrectionToken, setIlrCorrectionToken] = useState(() => seed?.meta.ilrCorrectionToken ?? '');
   const [ilrLegacyReadOnly, setIlrLegacyReadOnly] = useState(() => seed?.meta.ilrLegacyReadOnly ?? false);
-  const [ilrCorrectionError, setIlrCorrectionError] = useState('');
-  const correctionFlight = useRef<Promise<void> | null>(null);
+  const [ilrCorrectionError] = useState('');
   const ilrState = useRef({ finalisedAt: ilrFinalisedAt, legacy: ilrLegacyReadOnly, token: ilrCorrectionToken });
   ilrState.current = { finalisedAt: ilrFinalisedAt, legacy: ilrLegacyReadOnly, token: ilrCorrectionToken };
   const [ilrFiling, setIlrFiling] = useState(false);
@@ -447,6 +447,7 @@ export function WizardProvider({
         });
         setIlrSavedAt(res.meta.updatedAt);
         setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
+        setIlrFieldPolicy(res.meta.ilrFieldPolicy);
         setIlrCorrectionToken(res.meta.ilrCorrectionToken ?? '');
         setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
       })
@@ -675,36 +676,9 @@ export function WizardProvider({
     [inclusionChecking, inclusionError]
   );
 
-  const startIlrCorrection = useCallback((): Promise<void> => {
-    if (correctionFlight.current) return correctionFlight.current;
-    if (!hydrated || isCommercial || readOnlyLearnerSteps) return Promise.reject(new Error('ILR correction is not available.'));
-    const expected = ilrState.current.finalisedAt;
-    setIlrSaving(true);
-    setIlrCorrectionError('');
-    const operation = saveQueue.current.catch(() => {}).then(async () => {
-      const res = await beginIlrCorrection(kind, userId, expected);
-      // Edits made during this request stay in the local draft. The response
-      // contains the starting unsigned copy, not the learner's latest typing.
-      lastSavedDraft.current = null;
-      ilrState.current = { finalisedAt: res.meta.ilrFinalisedAt ?? '', legacy: res.meta.ilrLegacyReadOnly ?? false,
-        token: res.meta.ilrCorrectionToken ?? '' };
-      setIlrFinalisedAt(ilrState.current.finalisedAt);
-      setIlrLegacyReadOnly(ilrState.current.legacy);
-      setIlrCorrectionToken(ilrState.current.token);
-      setIlrSavedAt(res.meta.updatedAt);
-    }).catch(reason => {
-      setIlrCorrectionError('Your changes could not be prepared for saving. Please try editing again, or refresh and retry.');
-      throw reason;
-    }).finally(() => {
-      correctionFlight.current = null;
-      setIlrSaving(false);
-    });
-    correctionFlight.current = operation;
-    saveQueue.current = operation;
-    return operation;
-  }, [hydrated, isCommercial, readOnlyLearnerSteps, kind, userId]);
-
   const applyLearnerRecord = useCallback((record: IlrLearnerRecord) => {
+    if (record.ilrFieldPolicy) setIlrFieldPolicy(record.ilrFieldPolicy);
+    const policy = record.ilrFieldPolicy ?? fieldPolicyRef.current;
     const fields: Partial<WizardDraft['personalDetails']> = {
       firstName: record.givenNames, lastName: record.familyName, email: record.email,
       dob: record.dateOfBirth, age: ageFromDob(record.dateOfBirth), phone: record.telephone,
@@ -715,9 +689,18 @@ export function WizardProvider({
       ...(record.title !== undefined ? { title: record.title } : {}),
       ...(record.country !== undefined ? { country: record.country } : {}),
     };
+    if (policy && policy.fields['personalDetails.dob']?.readOnly !== true) delete fields.age;
+    if (policy && [1, 2, 3, 4].some(n => policy.fields[`personalDetails.addressLine${n}`]?.readOnly !== true)) delete fields.address;
+    if (policy) for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+      if (key !== 'age' && key !== 'address' && policy.fields[`personalDetails.${key}`]?.readOnly !== true) delete fields[key];
+    }
+    const details: Partial<WizardDraft['ilrDetails']> = {};
+    if (policy?.fields['ilrDetails.legalSex']?.readOnly) details.legalSex = record.legalSex;
+    if (policy?.fields['ilrDetails.niNumber']?.readOnly) details.niNumber = record.nationalInsuranceNumber;
     // This is a read refresh, not a learner edit or a new signing action.
-    setDraft(previous => Object.entries(fields).some(([key, value]) => previous.personalDetails[key as keyof typeof fields] !== value)
-      ? { ...previous, personalDetails: { ...previous.personalDetails, ...fields } } : previous);
+    setDraft(previous => Object.entries(fields).some(([key, value]) => previous.personalDetails[key as keyof typeof fields] !== value) ||
+      Object.entries(details).some(([key, value]) => previous.ilrDetails[key as keyof typeof details] !== value)
+      ? { ...previous, personalDetails: { ...previous.personalDetails, ...fields }, ilrDetails: { ...previous.ilrDetails, ...details } } : previous);
   }, []);
 
   const value = useMemo<WizardContextValue>(
@@ -725,6 +708,7 @@ export function WizardProvider({
       userId,
       applyLearnerRecord,
       identityReadOnly: !readOnlyLearnerSteps,
+      ilrFieldPolicy,
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
@@ -772,15 +756,8 @@ export function WizardProvider({
       setSection: (key, val) => {
         if (key === 'plr' && draft.plr.loadError) return;
         if ((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial && !readOnlyLearnerSteps && (key === 'personalDetails' || key === 'ilrDetails')) {
-          if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
-          // A learner edit is the correction action. Opening the page never
-          // writes, and concurrent keystrokes share one revision request.
-          setDraft(prev => ({ ...prev, [key]: val, personalDetails: {
-            ...(key === 'personalDetails' ? val as WizardDraft['personalDetails'] : prev.personalDetails),
-            signature: '', signatureDate: '', signatureDeclaration: null,
-          } }));
-          void startIlrCorrection().catch(() => {});
           return;
+
         }
         if (key === 'programmeModules') { moduleEditRef.current += 1; setModuleEditVersion(moduleEditRef.current); }
         setDraft((prev) => ({ ...prev, [key]: val,
@@ -791,11 +768,8 @@ export function WizardProvider({
         const ilrField = layout.steps.some(step => step.slug === 'ilr-details' &&
           step.items.some(item => !item.builtin && item.key === fieldKey));
         if (ilrField && !isCommercial && !readOnlyLearnerSteps && (ilrState.current.finalisedAt || ilrState.current.legacy)) {
-          if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
-          setDraft(prev => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val },
-            personalDetails: { ...prev.personalDetails, signature: '', signatureDate: '', signatureDeclaration: null } }));
-          void startIlrCorrection().catch(() => {});
           return;
+
         }
         setDraft(prev => ({ ...prev, custom: { ...(prev.custom ?? {}), [fieldKey]: val } }));
       },
@@ -823,11 +797,9 @@ export function WizardProvider({
       registerPathwayNavigation,
       preparePathwayNavigation,
       prepareIlrSignature: async () => {
-        if (!(ilrState.current.finalisedAt || ilrState.current.legacy) || isCommercial || readOnlyLearnerSteps) return;
-        if (signedIlrComplete(draft, layout, ilrState.current.finalisedAt)) return;
-        setDraft(prev => ({ ...prev, personalDetails: { ...prev.personalDetails,
-          signature: '', signatureDate: '', signatureDeclaration: null } }));
-        await startIlrCorrection();
+        if (!isCommercial && (ilrState.current.finalisedAt || ilrState.current.legacy)) {
+          throw new Error('Your completed ILR is read-only. Ask an authorised administrator to correct it.');
+        }
       },
       saveIlr: async (options = {}) => {
         if (!hydrated || loadFailed.current) throw new Error('Your saved answers could not be loaded. Refresh and try again before saving.');
@@ -952,6 +924,7 @@ export function WizardProvider({
             ilrState.current = { finalisedAt: res.meta.ilrFinalisedAt ?? '', legacy: res.meta.ilrLegacyReadOnly ?? false,
               token: res.meta.ilrCorrectionToken ?? '' };
             setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
+        setIlrFieldPolicy(res.meta.ilrFieldPolicy);
             setIlrCorrectionToken(res.meta.ilrCorrectionToken ?? '');
             setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
           } finally {
@@ -977,6 +950,7 @@ export function WizardProvider({
       fileIlrDocument: async () => {
         setIlrFiling(true);
         try {
+          const { ilrDocumentBlob, ilrDocumentFilename } = await import('./steps/ilrDocument');
           const sig = draft.ilr.learnerSignature;
           // Printed in the wording the learner was asked — edits from the builder included.
           const pdf = await ilrDocumentBlob(draft.ilr, board, layout.texts);
@@ -998,7 +972,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, startIlrCorrection, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
+    [ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

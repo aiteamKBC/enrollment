@@ -9,7 +9,7 @@ import {
   type LearningPlanModule,
   type LearningPlanResponse,
 } from '@/api/learningPlan';
-import { fetchProgrammes, fetchCohorts, fetchGroups } from '@/api/curriculum';
+import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { fetchFreeProgrammeModules } from '@/lib/curriculumApi';
 import type { FreeCourseAssignment } from '@/api/trainingPlan';
@@ -101,7 +101,7 @@ export function LearningPlanModal({ learnerId, learnerName, onClose, onSaved, re
   // Where an unplaced learner is being put. Names, not ids: that is what the
   // learner record stores and what the plan reads back.
   const [place, setPlace] = useState({ programme: '', cohort: '', group: '' });
-  const [programmeOptions, setProgrammeOptions] = useState<string[]>([]);
+  const [programmeOptions, setProgrammeOptions] = useState<string[]>(() => peekProgrammes?.() || []);
   const [cohortOptions, setCohortOptions] = useState<string[]>([]);
   const [groupOptions, setGroupOptions] = useState<string[]>([]);
   const [placing, setPlacing] = useState(false);
@@ -250,6 +250,7 @@ export function LearningPlanModal({ learnerId, learnerName, onClose, onSaved, re
       return;
     }
     let cancelled = false;
+    setCohortOptions(peekCohorts?.(place.programme) || []);
     fetchCohorts(place.programme)
       .then((names) => !cancelled && setCohortOptions(names))
       .catch(() => !cancelled && setCohortOptions([]));
@@ -262,6 +263,7 @@ export function LearningPlanModal({ learnerId, learnerName, onClose, onSaved, re
       return;
     }
     let cancelled = false;
+    setGroupOptions(peekGroups?.(place.programme, place.cohort) || []);
     fetchGroups(place.programme, place.cohort)
       .then((names) => !cancelled && setGroupOptions(names))
       .catch(() => !cancelled && setGroupOptions([]));

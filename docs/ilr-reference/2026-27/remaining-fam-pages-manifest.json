@@ -1,0 +1,61 @@
+{
+  "retrieved_utc": "2026-12-11T15:00:28.711248+00:00",
+  "pages": [
+    {
+      "code": "FFI",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/FFI",
+      "archive_entry": "FFI.html",
+      "sha256": "715dbbf29d6dd65aec4db7e4191d5ce2cd0fb7192b56c444a76876bd204beac2",
+      "bytes": 19757
+    },
+    {
+      "code": "ADL",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/ADL",
+      "archive_entry": "ADL.html",
+      "sha256": "5c5efd5a25d8c9f7f9a38f0aa571bcd22f7edf4cc9f16b727efbf7e646728014",
+      "bytes": 19243
+    },
+    {
+      "code": "ALB",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/ALB",
+      "archive_entry": "ALB.html",
+      "sha256": "45371e21a03a7d2f558a8a678811871693e9bdedc653ded7e51be89d11c45717",
+      "bytes": 21594
+    },
+    {
+      "code": "FLN",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/FLN",
+      "archive_entry": "FLN.html",
+      "sha256": "ae021f11f38703b20502e1fc222514516ca7a4f0edb1a239928eb9189b76e260",
+      "bytes": 19955
+    },
+    {
+      "code": "DAM",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/DAM",
+      "archive_entry": "DAM.html",
+      "sha256": "785b1efc489ff762ea6e1267cc740c068685f2df4baaf8db28ffd8c0b800e788",
+      "bytes": 126211
+    },
+    {
+      "code": "ACL",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/ACL",
+      "archive_entry": "ACL.html",
+      "sha256": "1ab95d153b231639b41ec9d81bb9056b65c96b2393e88a7cdbbea3116a724368",
+      "bytes": 21884
+    },
+    {
+      "code": "AFL",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/AFL",
+      "archive_entry": "AFL.html",
+      "sha256": "505a52db186bcc46a41a7125c081c870277bea7463a6c92c0b910fd64970bc7e",
+      "bytes": 19038
+    },
+    {
+      "code": "EVI",
+      "url": "https://guidance.submit-learner-data.service.gov.uk/26-27/ilr/entity/LearningDeliveryFAM/field/LearnDelFAMType/attribute/EVI",
+      "archive_entry": "EVI.html",
+      "sha256": "ee810c3043189ff033b5778f7039fe333e6fe63de8cd35d560a515382dede46c",
+      "bytes": 25977
+    }
+  ]
+}

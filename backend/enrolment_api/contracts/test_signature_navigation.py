@@ -1,10 +1,13 @@
 """Signature artifact identity, read-only access and navigation regressions."""
+import base64
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import hashlib
 import fitz
+from PIL import Image, ImageOps
 from django.core import signing
 from django.test import SimpleTestCase
 from . import invitation_workflow as flow, services
@@ -14,35 +17,74 @@ from .test_phase8 import fictional_content, drawn_signature
 
 
 class SignedReviewTests(SimpleTestCase):
-    def test_derived_review_page_has_actual_marks_dates_and_preserves_unsigned_and_employer_artifacts(self):
+    def test_provider_review_and_signature_certificates_preserve_unsigned_and_employer_artifacts(self):
         from .form_layout import redesign_layout
         content = fictional_content()
         content.update(schemaVersion=2, formLayout=redesign_layout(refined=True))
+        learning_provider = {'id': 13, 'name': 'Example Training', 'ukprn': '12345678', 'address': '1 Example Street'}
         snapshot = {'templateContent': content, 'termsVersion': content['termsVersion'],
+            'learningProvider': learning_provider,
             'contractAnswers': {'representative': {'name': 'Fictional Rep', 'position': 'Director'}}}
         original = render_issued(snapshot, issue_id='fictional', issued_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
         digest = hashlib.sha256(original).hexdigest()
-        def signature(party, name):
+        def signature(party, name, day, mark):
             return SimpleNamespace(signer_party=party, signer_name=name, verified_email='fictional@example.test',
-                signed_at=datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc), consent_version=content['termsVersion'],
-                authority_declared=True, signature_data=drawn_signature())
-        employer = signature('employer_representative', 'Fictional Rep')
-        provider = signature('provider', 'Fictional KBC')
-        employer_pdf = render_signed(original, issue_id='fictional', unsigned_hash=digest, signatures=[employer], fully_executed=False)
+                signed_at=datetime(2026, 12, day, 10, 0, tzinfo=timezone.utc), consent_version=content['termsVersion'],
+                authority_declared=True, signature_data=mark)
+        employer_mark = drawn_signature()
+        employer_png = base64.b64decode(employer_mark.split(',', 1)[1])
+        provider_png = BytesIO()
+        with Image.open(BytesIO(employer_png)) as source:
+            ImageOps.mirror(source).save(provider_png, format='PNG')
+        provider_mark = 'data:image/png;base64,' + base64.b64encode(provider_png.getvalue()).decode('ascii')
+        employer = signature('employer_representative', 'Fictional Rep', 15, employer_mark)
+        provider = signature('provider', 'Fictional Provider Signer', 16, provider_mark)
+        employer_digest = fitz.Pixmap(employer_png).digest
+        provider_digest = fitz.Pixmap(provider_png.getvalue()).digest
+        self.assertNotEqual(employer_digest, provider_digest)
+        employer_pdf = render_signed(original, issue_id='fictional', unsigned_hash=digest,
+                                     signatures=[employer], fully_executed=False, provider=learning_provider)
         employer_hash = hashlib.sha256(employer_pdf).hexdigest()
-        final = render_signed(original, issue_id='fictional', unsigned_hash=digest, signatures=[employer, provider])
-        counts = []
-        for raw in (original, employer_pdf, final):
+        final = render_signed(original, issue_id='fictional', unsigned_hash=digest,
+                              signatures=[employer, provider], provider=learning_provider)
+        for raw, employer_signed, provider_signed in (
+            (original, False, False), (employer_pdf, True, False), (final, True, True),
+        ):
             with fitz.open(stream=raw, filetype='pdf') as document:
                 review = next(page for page in document if '07 Review & Sign' in page.get_text())
-                counts.append(len(review.get_images()))
                 text = review.get_text()
                 self.assertIn('Fictional Rep', text)
                 self.assertIn('Director', text)
-                self.assertIn('Separate KBC countersignature', text)
-                self.assertEqual(text.count('Signed 15 December 2026'), len(counts)-1)
-                if raw == final: self.assertIn('Fictional KBC', text)
-        self.assertEqual(counts, [counts[0], counts[0]+1, counts[0]+2])
+                self.assertIn(f"{learning_provider['name']}\nSeparate provider countersignature", text)
+                middle = review.rect.width / 2
+                images = review.get_image_info(hashes=True)
+                self.assertEqual([image['digest'] for image in images if image['bbox'][2] <= middle],
+                                 [employer_digest] if employer_signed else [])
+                self.assertEqual([image['digest'] for image in images if image['bbox'][0] >= middle],
+                                 [provider_digest] if provider_signed else [])
+                self.assertEqual(bool(review.search_for('Signed 15 December 2026, 10:00 UK')), employer_signed)
+                self.assertEqual(bool(review.search_for('Signed 16 December 2026, 10:00 UK')), provider_signed)
+                self.assertEqual('Fictional Provider Signer' in text, provider_signed)
+                self.assertEqual('Awaiting authorised provider signature.' in text, not provider_signed)
+        for raw, certificate_heading, is_final in (
+            (employer_pdf, 'Employer Signature Certificate', False),
+            (final, 'Final Signature Certificate', True),
+        ):
+            with fitz.open(stream=raw, filetype='pdf') as document:
+                certificate = document[-1]
+                text = certificate.get_text()
+                self.assertIn(certificate_heading, text)
+                self.assertIn(learning_provider['name'], text)
+                self.assertIn('Name: Fictional Rep', text)
+                self.assertIn('Signed: 15 December 2026', text)
+                self.assertIn(digest, text)
+                self.assertEqual(len(certificate.get_image_info()), 2 if is_final else 1)
+                if is_final:
+                    self.assertIn('Provider countersignatory', text)
+                    self.assertIn('Name: Fictional Provider Signer', text)
+                    self.assertIn('Signed: 16 December 2026', text)
+                else:
+                    self.assertNotIn('Name: Fictional Provider Signer', text)
         self.assertEqual(hashlib.sha256(original).hexdigest(), digest)
         self.assertEqual(hashlib.sha256(employer_pdf).hexdigest(), employer_hash)
 

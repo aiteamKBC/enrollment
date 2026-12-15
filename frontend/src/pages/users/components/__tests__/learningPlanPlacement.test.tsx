@@ -23,7 +23,8 @@ vi.mock('@/api/learningPlan', async () => {
   return { ...actual, fetchLearningPlan, saveLearningPlan, saveConfirmedProgrammePlan };
 });
 vi.mock('@/api/enrolmentUsers', () => ({ updateEnrolmentUser }));
-vi.mock('@/api/curriculum', () => ({ fetchProgrammes, fetchCohorts, fetchGroups }));
+vi.mock('@/api/curriculum', () => ({ fetchProgrammes, fetchCohorts, fetchGroups,
+  peekProgrammes: () => undefined, peekCohorts: () => undefined, peekGroups: () => undefined }));
 vi.mock('@/lib/curriculumApi', async () => {
   const actual = await vi.importActual<typeof import('@/lib/curriculumApi')>('@/lib/curriculumApi');
   return { ...actual, fetchFreeProgrammeModules };

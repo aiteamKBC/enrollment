@@ -47,13 +47,18 @@ it('still displays verified external completion when it is received', () => {
 it('records the final page review and allows Submit while the Inclusion rail stays incomplete', async () => {
   const layout = defaultLayout();
   layout.steps = layout.steps.filter(step => ['inclusion', 'next-steps'].includes(step.slug));
-  const setSection = vi.fn();
+  const setSection = vi.fn((key: string, value: unknown) => {
+    fixture.wizard = { ...fixture.wizard, draft: { ...fixture.wizard.draft, [key]: value } };
+  });
   fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
     steps: layout.steps, isCommercial: false, setSection, saveIlr: vi.fn(),
     draft: { ...fixture.wizard.draft, completedContentSteps: {} } };
   const onFinish = vi.fn(async () => {});
-  render(<WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish} finishLabel="Submit enrolment" />);
+  const shell = <WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish} finishLabel="Submit enrolment" />;
+  const { rerender } = render(shell);
   await waitFor(() => expect(setSection).toHaveBeenCalledWith('completedContentSteps', { 'next-steps': true }));
+  rerender(<WizardShell {...shell.props} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit enrolment' })).toBeEnabled(), { timeout: 5000 });
   expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Submit enrolment' }));
   await waitFor(() => expect(onFinish).toHaveBeenCalledOnce());

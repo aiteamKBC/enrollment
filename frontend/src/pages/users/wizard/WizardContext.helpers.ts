@@ -42,6 +42,7 @@ export interface WizardContextValue {
   /** Apply freshly read staff-owned identity without revising signed answers. */
   applyLearnerRecord?: (record: import('@/api/ilrLearnerRecord').IlrLearnerRecord) => void;
   identityReadOnly?: boolean;
+  ilrFieldPolicy?: import('@/api/ilrLearnerRecord').IlrFieldPolicy;
   importPlrPdf?: (file: File, enteredUln: string, signal: AbortSignal) => Promise<import('@/api/plrPdfPreview').PlrPdfImportResult>;
   canEditUln?: boolean;
   plrCheck?: { checking: boolean; refresh: () => void };

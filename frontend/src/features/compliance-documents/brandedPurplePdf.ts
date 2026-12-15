@@ -2,20 +2,30 @@ import type jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import assets from './brandingAssets.json';
 import { BRANDED_PURPLE as T, BRAND_WAVES, BRAND_ID, CURRENT_BRAND_ID } from './brandedPurpleTheme';
-import { headerLogoGeometry } from './documentHeader';
+import { headerLogoGeometry, PDF_HEADER, usesKbcLogo } from './documentHeader';
 import { lavenderPainter, type PdfBounds } from './lavenderPdf';
 import { purpleReferencePainter, pathCommands, roundedTableFrame } from './purpleReferencePdf';
 import { substitute } from './fields';
-import type { IssuedTemplate } from './types';
+import type { IssuedTemplate, LearningProviderSnapshot } from './types';
 import { drawLearningPlan, type LearningPlanModule } from './learningPlanLayout';
 const rgb = (value: readonly [number, number, number]): [number, number, number] => [...value];
 
-export function brandedPage(doc: jsPDF, presentationTheme:string=BRAND_ID) {
+export function brandedPage(doc: jsPDF, presentationTheme:string=BRAND_ID, provider?: LearningProviderSnapshot) {
   doc.saveGraphicsState();
   for (const wave of BRAND_WAVES) doc.setFillColor(...rgb(wave.colour)).path(pathCommands(wave.path)).fill();
-  if(presentationTheme===CURRENT_BRAND_ID) {
+  if(presentationTheme===CURRENT_BRAND_ID || provider) {
     for(const name of ['kbcDeepPurple','dfe'] as const) {
       const position=headerLogoGeometry(name);
+      if (name === 'kbcDeepPurple' && provider && (provider.logo || !usesKbcLogo(provider.name))) {
+        if (provider.logo) {
+          doc.addImage(provider.logo, 'WEBP', PDF_HEADER.left, PDF_HEADER.top, 39.6, PDF_HEADER.kbcHeight, 'learning-provider', 'FAST');
+        } else {
+          doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...rgb(T.accent));
+          const title = doc.splitTextToSize(provider.name, 100) as string[];
+          doc.text(title.slice(0, 3), PDF_HEADER.left, PDF_HEADER.top + 5);
+        }
+        continue;
+      }
       doc.addImage(assets[name].data,'PNG',position.x,position.y,position.width,position.height,`official-${name}`,'FAST');
     }
     doc.restoreGraphicsState();return;

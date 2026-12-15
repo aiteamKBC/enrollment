@@ -156,14 +156,18 @@ def _module_breakdown(module_ids):
     return breakdown
 
 
-def derive_content(learner, *, activities=False):
+def derive_content(learner, *, activities=False, provider=None):
     """Everything the Training Plan states, from the learner's own records."""
     from enrolment_api.document_templates.learner_sources import document_dates
+    from .learning_providers import provider_snapshot
+    if provider is None:
+        provider = provider_snapshot(learner)
+    delivery_lead = provider.get("name") or MAIN_PROVIDER
     start, practical_end, dates_from = document_dates(learner)
     overview = None
     if activities:
         from .training_plan_activities import build
-        overview = build(learner)
+        overview = build(learner, delivery_responsibility=delivery_lead)
         from enrolment_api.document_templates.learner_sources import lms_apprenticeship_end
         end, end_issue = lms_apprenticeship_end(learner)
         if end_issue:
@@ -211,7 +215,6 @@ def derive_content(learner, *, activities=False):
 
     # Each module with the weeks and components that deliver it, so the printed
     # plan lists actual teaching activities rather than just module names.
-    delivery_lead = MAIN_PROVIDER
     breakdown = {} if overview else _module_breakdown([_s(m.get("moduleId")) for m in modules])
     learning_plan = []
     for m in modules:
@@ -431,7 +434,9 @@ def issue_training_plan(request, pk):
             return _error("Final learner documents become available after successful Wizard Finish.", 409)
 
         kind = _learner_kind(learner)
-        derived = derive_content(learner, activities=True)
+        from .learning_providers import provider_snapshot
+        provider = provider_snapshot(learner, include_logo=True)
+        derived = derive_content(learner, activities=True, provider=provider)
         from .training_plan_activities import require_ready, require_applied_plan
         require_applied_plan(learner, derived.get('activitiesOverview'))
         require_ready(derived.get('activitiesOverview'))
@@ -453,7 +458,7 @@ def issue_training_plan(request, pk):
                 epa=derived["epa"],
                 contacts=derived["contacts"],
             )
-            template_service.bind_issue('training-plan', document, learner, _document_json(document))
+            template_service.bind_issue('training-plan', document, learner, _document_json(document), provider=provider)
             from personal_calendar.reservations import bind_document
             bind_document(document)
     except template_service.TemplateError as exc:

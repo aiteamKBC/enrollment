@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Building2, Download, Pencil } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { TablePanelSkeleton } from '@/components/feature/Skeletons';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { DataPanel, Pager, StatusBadge } from '@/pages/admin/_shared/AdminPage';
 import { roleNavMap } from '@/mocks/navigation';
-import { exportOrganisations, fetchEmployerOptions, listOrganisations, type OrganisationPage, type OrganisationRow } from '@/api/employers';
+import { exportOrganisations, exportOrganisationsInBackground, fetchEmployerOptions, listOrganisations, peekEmployerOptions, peekOrganisations, type ExportJobStatus, type OrganisationPage, type OrganisationRow } from '@/api/employers';
 import { useToast } from '@/hooks/useToast.helpers';
 import { CreateOrganisationModal } from '../components/CreateOrganisationModal';
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
@@ -93,14 +94,25 @@ export default function OrganisationsPage() {
   const { error: showError } = useToast();
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  const [categories, setCategories] = useState<string[]>();
+  const [categories, setCategories] = useState<string[] | undefined>(() => peekEmployerOptions()?.category);
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
-  const [result, setResult] = useState<OrganisationPage | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<OrganisationPage | null>(() => peekOrganisations({ ...EMPTY_FILTERS, page: 1, pageSize: DIRECTORY_PAGE_SIZE }) ?? null);
+  const [loadedKey, setLoadedKey] = useState(() => result ? JSON.stringify([EMPTY_FILTERS, 1, 0]) : '');
+  const [loading, setLoading] = useState(() => !result);
   const [exporting, setExporting] = useState(false);
+  const [exportState, setExportState] = useState<ExportJobStatus | null>(null);
+  const exportAbort = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<'create' | OrganisationRow | null>(null);
+  const directoryKey = JSON.stringify([applied, page, reload]);
+  const query = { ...applied, page, pageSize: DIRECTORY_PAGE_SIZE };
+  const cachedResult = peekOrganisations(query);
+  const visibleResult = cachedResult ?? (loadedKey === directoryKey ? result : null);
+  const pageLoading = !cachedResult && (loading || loadedKey !== directoryKey);
+  const visibleError = loadedKey === directoryKey ? error : null;
+
+  useEffect(() => () => exportAbort.current?.abort(), []);
 
   useEffect(() => {
     let current = true;
@@ -114,7 +126,10 @@ export default function OrganisationsPage() {
 
   useEffect(() => {
     let current = true;
-    setLoading(true);
+    const warm = peekOrganisations({ ...applied, page, pageSize: DIRECTORY_PAGE_SIZE });
+    setLoading(!warm);
+    setResult(warm ?? null);
+    setLoadedKey(warm ? directoryKey : '');
     setError(null);
     listOrganisations({
       ...applied,
@@ -128,13 +143,17 @@ export default function OrganisationsPage() {
         return;
       }
       setResult(data);
+      setLoadedKey(directoryKey);
     }).catch((reason: unknown) => {
-      if (current) setError(reason instanceof Error ? reason.message : 'Could not load organisations.');
+      if (current) {
+        setError(reason instanceof Error ? reason.message : 'Could not load organisations.');
+        setLoadedKey(directoryKey);
+      }
     }).finally(() => {
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [applied, page, reload]);
+  }, [applied, page, reload, directoryKey]);
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -168,9 +187,14 @@ export default function OrganisationsPage() {
   };
 
   const downloadExport = async () => {
+    const controller = new AbortController();
+    exportAbort.current = controller;
     setExporting(true);
+    setExportState(null);
     try {
-      const workbook = await exportOrganisations(applied);
+      const workbook = visibleResult?.backgroundExportEnabled && (visibleResult?.count ?? 0) > 5000
+        ? await exportOrganisationsInBackground(applied, setExportState, controller.signal)
+        : await exportOrganisations(applied);
       const url = URL.createObjectURL(workbook);
       const link = document.createElement('a');
       link.href = url;
@@ -179,10 +203,15 @@ export default function OrganisationsPage() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportState('completed');
     } catch (reason) {
-      showError('Could not export organisations', reason instanceof Error ? reason.message : 'Try again shortly.');
+      if (!controller.signal.aborted) {
+        setExportState((current) => current === 'queued' || current === 'running' ? current : 'failed');
+        showError('Could not export organisations', reason instanceof Error ? reason.message : 'Try again shortly.');
+      }
     } finally {
       setExporting(false);
+      exportAbort.current = null;
     }
   };
 
@@ -273,20 +302,20 @@ export default function OrganisationsPage() {
           <div className="od-panel-heading flex-wrap justify-between">
             <div className="flex items-center gap-3">
               <span className="od-panel-icon" aria-hidden="true"><Building2 size={19} strokeWidth={1.7} /></span>
-              <h2 id="organisations-directory-title">Organisations ({result?.count ?? 0})</h2>
+              <h2 id="organisations-directory-title">Organisations ({visibleResult?.count ?? 0})</h2>
             </div>
             <button
               type="button"
-              className={`${btnSecondary} od-button od-button-secondary ml-auto shrink-0 whitespace-nowrap`}
+              className={`${btnSecondary} od-button od-button-secondary ml-auto min-w-36 shrink-0 whitespace-nowrap`}
               onClick={downloadExport}
-              disabled={exporting || loading || Boolean(error) || !result?.count}
+              disabled={exporting || exportState === 'queued' || exportState === 'running' || pageLoading || Boolean(visibleError) || !visibleResult?.count}
             >
               <Download size={16} aria-hidden="true" />
-              {exporting ? 'Exporting…' : 'Export'}
+              <span aria-live="polite">{exportState === 'queued' ? 'Export queued…' : exportState === 'running' ? 'Preparing export…' : exporting ? 'Exporting…' : exportState === 'completed' ? 'Export complete' : exportState === 'failed' ? 'Retry export' : 'Export'}</span>
             </button>
           </div>
-          <DataPanel loading={loading} error={error} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none">
-            {result?.results.length ? (
+          <DataPanel loading={pageLoading} error={visibleError} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none" skeleton={<TablePanelSkeleton rows={6} columns={7} />}>
+            {visibleResult?.results.length ? (
               <div className="relative overflow-x-auto">
                 <table id="organisations-directory-table" className="od-table">
                   <colgroup>
@@ -305,7 +334,7 @@ export default function OrganisationsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {result.results.map((organisation) => (
+                    {visibleResult.results.map((organisation) => (
                       <tr key={organisation.id}>
                         <td className="od-org-name">
                           <Link className="od-profile-link" to={`/users/organisations/${organisation.id}`}>
@@ -348,7 +377,7 @@ export default function OrganisationsPage() {
                 </table>
               </div>
             ) : <p className="od-empty">No organisations match your search or filters.</p>}
-            {result && <div className="od-pager"><Pager page={page} pageSize={result.pageSize} count={result.count} onPage={setPage} /></div>}
+            {visibleResult && <div className="od-pager"><Pager page={page} pageSize={visibleResult.pageSize} count={visibleResult.count} onPage={setPage} /></div>}
           </DataPanel>
         </section>
       </div>

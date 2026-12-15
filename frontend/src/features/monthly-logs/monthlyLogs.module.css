@@ -20,6 +20,7 @@
 .learnerMeta > span + span { position: relative; padding-left: 20px; }
 .learnerMeta > span + span::before { position: absolute; left: 0; content: '|'; }
 .calendarArt { display: grid; flex: 0 0 clamp(130px, 13vw, 200px); min-width: 0; place-items: center; pointer-events: none; }
+.calendarArt picture, .coachHero picture { display: contents; }
 .calendarArt img { display: block; width: 100%; height: auto; filter: drop-shadow(0 10px 10px #38207820); }
 .completion { display: flex; align-items: flex-start; gap: 16px; flex: 0 1 360px; min-width: 270px; padding: 22px 24px; border: 1px solid #ffffffbd; border-radius: 22px; background: #ffffffb8; box-shadow: 0 10px 30px #3d22700a; backdrop-filter: blur(8px); }
 .completionIcon { display: grid; width: 54px; height: 54px; flex-shrink: 0; place-items: center; border-radius: 16px; background: #eee9f9; color: #8f77c8; font-size: 28px; }

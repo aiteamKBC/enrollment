@@ -54,6 +54,7 @@ vi.mock("../WizardContext.helpers", async (importOriginal) => ({
     setSection: wizard.setSection,
     board: { contact: { savedSignature: undefined } },
     ilrFinalisedAt: wizard.finalisedAt,
+    ilrFieldPolicy: { version: 1, fields: Object.fromEntries(['firstName', 'lastName', 'dob', 'email', 'phone', 'country', 'currentPostcode', 'addressLine1', 'addressLine2', 'addressLine3', 'addressLine4'].map(key => [`personalDetails.${key}`, { source: 'eligibility', readOnly: true }])) },
     readOnly: false,
   }),
 }));
@@ -103,11 +104,11 @@ describe('ILR Learner Details step', () => {
     wizard.details = { ...ANSWERED };
     wizard.finalisedAt = '2026-11-04T12:00:00Z';
     render(<IlrLearnerDetails />);
-    expect(await screen.findByText(/previous signed version is preserved/i)).toBeInTheDocument();
+    expect(await screen.findByText(/can no longer make changes/i)).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /^Title/ })).toBeDisabled();
     expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toHaveAttribute('readonly');
-    expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Re-sign' })).toBeEnabled();
+    expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Re-sign' })).not.toBeInTheDocument();
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
   it('offers the existing Title choices and saves through the existing personal-details contract', async () => {
@@ -156,7 +157,7 @@ describe('ILR Learner Details step', () => {
 
     expect(fetchIlrLearnerRecord).toHaveBeenCalledWith('apprenticeship', '41');
     expect(await screen.findByDisplayValue('1 Waterton')).toHaveAttribute('readonly');
-    expect(screen.getByDisplayValue('12/06/1991')).toHaveAttribute('readonly');
+    expect(screen.getByDisplayValue('12/06/1991')).toBeDisabled();
     expect(screen.getByDisplayValue('learner@example.test')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('Swanley')).toHaveAttribute('readonly');
   });
@@ -194,11 +195,10 @@ describe('ILR Learner Details step', () => {
     expect(telephone).toHaveAttribute('readonly');
   });
 
-  it('starts the prior postcode as the current one, in a single update', async () => {
+  it('shows server-provided identity without autosaving defaults on opening', async () => {
     render(<IlrLearnerDetails />);
-
-    await waitFor(() => expect(wizard.setSection).toHaveBeenCalledWith('ilrDetails', expect.objectContaining({ postcodePriorToEnrolment: 'BR8 7EU' })));
-    expect(wizard.setSection).toHaveBeenCalledTimes(1);
+    expect(await screen.findByDisplayValue('BR8 7EU')).toHaveAttribute('readonly');
+    expect(wizard.setSection).not.toHaveBeenCalled();
   });
 
   it('keeps a prior postcode the learner already gave', async () => {
@@ -288,7 +288,7 @@ describe('ILR Learner Details step', () => {
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
 
-    const draft = { ilrDetails: wizard.details, personalDetails: { title: 'Ms', dob: wizard.dob, currentPostcode: 'BR8 7EU',
+    const draft = { ilrDetails: wizard.details, personalDetails: { firstName: 'Test', lastName: 'Learner', email: 'learner@example.test', title: 'Ms', dob: wizard.dob, currentPostcode: 'BR8 7EU',
       country: 'United Kingdom', addressLine1: '1 Waterton', addressLine3: 'Swanley', phone: '07123456789', signature: wizard.personalSignature } } as unknown as WizardDraft;
     const missing = missingForStep(WIZARD_STEPS.findIndex(step => step.slug === 'ilr-details'), draft);
     expect(missing).toEqual(['Ethnicity', 'Full-time education or training', 'Your signature']);
@@ -479,7 +479,7 @@ describe('Apprenticeship ILR health and hours', () => {
 describe('ILR Learner Details completeness', () => {
   const index = WIZARD_STEPS.findIndex((s) => s.slug === 'ilr-details');
   const draftWith = (details: Partial<Details> | undefined) =>
-    ({ personalDetails: { title: 'Ms', dob: '1991-06-12', currentPostcode: 'CT1 1AA', country: 'United Kingdom',
+    ({ personalDetails: { firstName: 'Test', lastName: 'Learner', email: 'learner@example.test', title: 'Ms', dob: '1991-06-12', currentPostcode: 'CT1 1AA', country: 'United Kingdom',
       addressLine1: '1 High Street', addressLine3: 'Canterbury', phone: '07123456789', signature: 'data:image/png;base64,SAVED',
       signatureDeclaration: { text: signatureDeclaration(), confirmedAt: '2026-11-03T10:00:00Z' } },
       ilrDetails: details === undefined ? undefined : { ...BLANK, ...details } }) as unknown as WizardDraft;
@@ -506,7 +506,7 @@ describe('ILR Learner Details completeness', () => {
     const slugs = WIZARD_STEPS.map((s) => s.slug);
     expect(WIZARD_STEPS[index].label).toBe('ILR');
     expect(slugs.slice(slugs.indexOf('before-you-begin'), slugs.indexOf('cv-job') + 1))
-      .toEqual(['before-you-begin', 'personal-details', 'ilr-details', 'ilr', 'programme-suitability', 'cv-job']);
+      .toEqual(['before-you-begin', 'ilr-details', 'ilr', 'programme-suitability', 'cv-job']);
   });
 
   it('is complete once every required answer is given', () => {

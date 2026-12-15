@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { CircleAlert, Copy, FileText, RefreshCw, Send } from 'lucide-react';
+import { PanelSkeleton } from '@/components/feature/Skeletons';
 import { AuthContext } from '@/hooks/useAuth.helpers';
 import { useWizard } from '../WizardContext.helpers';
 import { StepHeading } from './fields';
@@ -217,7 +218,7 @@ export default function ContractOfServices() {
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
       {error} <button type="button" className={`${btnSecondary} ml-3`} onClick={() => void refresh()} disabled={loading}>Retry</button>
     </div>}
-    {!status && loading ? <p className="text-sm text-foreground-500">Loading contract details…</p> : status ? <>
+    {!status && loading ? <PanelSkeleton lines={5} /> : status ? <>
       <section className="rounded-2xl border border-foreground-200 bg-white p-5 shadow-sm" aria-label="Contract status">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h3 className="text-base font-semibold text-foreground-900">Contract Status</h3>

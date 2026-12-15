@@ -3,6 +3,7 @@
 This module does not expose signing or account provisioning. The external
 representative has only a contract-scoped, email-verified cookie.
 """
+import hashlib
 import json
 import logging
 import os
@@ -27,8 +28,8 @@ from .domain import ContractConflict, issuance_missing
 from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
                      ContractScope, ContractSignature, ContractRequirement,
                      EmployerMembership, ManagerAssignment)
-from .template import approved_terms
-from .pdf import PROVIDER
+from .template import approved_terms, require_provider_terms
+from .pdf import provider_fields
 from .request_reads import once, scope as read_scope, bound_version
 
 DB = 'enrolment'
@@ -210,21 +211,40 @@ def _correction(row, contract):
 
 
 def _legal(contract):
+    provider = (contract.draft_source or {}).get('learningProvider')
+    provider_details = [{'label': label, 'value': value} for label, value in provider_fields(provider)]
+    incomplete = {'status': 'incomplete', 'version': None, 'sections': [], 'provider': provider_details}
     if not contract.template_version_id:
-        return {'status': 'incomplete', 'version': None, 'sections': []}
-    version = bound_version(contract.template_version_id)
+        return incomplete
+    try:
+        version = bound_version(contract.template_version_id)
+    except TemplateVersion.DoesNotExist:
+        return incomplete
     try:
         approved = approved_terms(version)
     except ContractConflict:
-        return {'status': 'incomplete', 'version': None, 'sections': []}
+        return incomplete
+    try:
+        require_provider_terms(version, provider)
+    except ContractConflict as exc:
+        return {**incomplete, 'missingClauses': [str(exc)]}
+    # HttpContractApi echoes templateHash as an opaque response-reuse binding.
+    # Provider details are contract-specific, so a matching published-template
+    # hash alone must not reuse stale provider data. Hash only this small
+    # projection; the immutable published content/PDF checksums stay unchanged.
+    binding = hashlib.sha256(json.dumps({
+        'template': approved['template_hash'],
+        'providerId': (provider or {}).get('id'), 'provider': provider_details,
+    }, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')).hexdigest()
     return {'status': 'approved', 'version': approved['terms_version'],
-            'provider': [{'label': label, 'value': value} for label, value in PROVIDER],
+            'provider': provider_details,
             'sections': [{'number': part['number'], 'heading': part['heading'], 'body': part['body']}
                          for part in version.content['termsParts']],
             'declarations': version.content.get('contractDeclarations', []),
             'privacyStatement': (version.content.get('sourceStatements') or {}).get('dataProcessing', ''),
             'formLayout': services._contract_layout(contract),
-            'templateHash': approved['template_hash'],
+            'templateHash': binding,
+            'templateContentHash': approved['template_hash'],
             'signatureRequirements': version.content.get('signatureRequirements', {})}
 
 

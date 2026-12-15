@@ -41,7 +41,8 @@ function setup(pid: ProgrammeId, updated = true) {
   return catalogue;
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Reset queued one-time responses as well as call counts before setting defaults.
+  for (const mock of Object.values(api)) mock.mockReset();
   vi.stubGlobal('AppIcon', ({ className }: { className?: string }) => <i className={className} />);
   const index = catalogueIndex(); index.catalogues.ME_L4 = addedCatalogue();
   api.layout.mockResolvedValue({ version: 11, layout: { steps: [], programmeModules: index.modules, skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
@@ -93,19 +94,22 @@ it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visi
   api.layout.mockResolvedValue({ version: 11, layout: { ...defaultLayout(), programmeModules: index.modules,
     skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
   function StepRefreshJourney() {
-    const [step, setStep] = useState(0);
+    const { steps } = useWizard();
+    const [stepId, setStepId] = useState('introduction');
+    const currentIndex = steps.findIndex(step => step.slug === stepId);
+    if (currentIndex < 0) throw new Error(`Missing wizard step in refresh test: ${stepId}`);
     return <>
-      <button onClick={() => setStep(0)}>Open unrelated step</button>
-      <button onClick={() => setStep(8)}>Open Skills Radar step</button>
-      <button onClick={() => setStep(9)}>Open Your Modules step</button>
-      <WizardShell currentIndex={step} mode={mode} onNavigateStep={setStep} onFinish={async () => {}} />
+      <button onClick={() => setStepId('introduction')}>Open unrelated step</button>
+      <button onClick={() => setStepId('skills-radar')}>Open Skills Radar step</button>
+      <button onClick={() => setStepId('your-modules')}>Open Your Modules step</button>
+      <WizardShell currentIndex={currentIndex} mode={mode} onNavigateStep={target => setStepId(steps[target].slug)} onFinish={async () => {}} />
       <Observe />
     </>;
   }
   render(<ToastProvider><WizardProvider userId="41" board={board}><StepRefreshJourney /></WizardProvider></ToastProvider>);
   await waitFor(() => expect(latest.ready).toBe(true));
   const progress = screen.getByText(/of \d+ steps complete/).textContent;
-  const tabStatuses = screen.getAllByRole('tab', { name: /Welcome|Before You Begin|Personal Details|ILR|Policies/ })
+  const tabStatuses = screen.getAllByRole('tab', { name: /Welcome|Before You Begin|ILR|Policies/ })
     .map(tab => tab.textContent?.endsWith('Complete'));
   const answers = structuredClone(latest.draft.skillsRadar.assessments);
   const initialReads = api.read.mock.calls.length;
@@ -128,7 +132,7 @@ it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visi
     expect(latest.radarImpact).toBe(lastImpact);
     expect(screen.queryByText(/Loading your answers/)).not.toBeInTheDocument();
     expect(screen.getByText(progress!)).toBeVisible();
-    expect(screen.getAllByRole('tab', { name: /Welcome|Before You Begin|Personal Details|ILR|Policies/ })
+    expect(screen.getAllByRole('tab', { name: /Welcome|Before You Begin|ILR|Policies/ })
       .map(tab => tab.textContent?.endsWith('Complete'))).toEqual(tabStatuses);
     expect(latest.draft.skillsRadar.assessments).toEqual(answers);
     expect(api.read).toHaveBeenCalledTimes(initialReads);
@@ -248,18 +252,46 @@ it('keeps pinned 33-question history after a 34-question publication, refresh an
 it('uses the existing Answer modal and saves signed version metadata without changing prior evidence or other wizard answers', async () => {
   const catalogue = setup('ME_L4'); const existing = catalogue.records[0];
   const answer = { ksbId: existing.id, level: 'rarely', note: 'Keep prior note', evidenceFiles: ['keep.pdf'], actionPlan: { text: 'Keep plan' } };
-  api.read.mockResolvedValue({ answers: null, draft: { skillsRadar: { standardId: '', assessments: { [existing.id]: answer } }, cvJob: { experienceText: 'Saved CV' } }, meta: { updatedAt: 'old' } });
-  render(page());
-  await screen.findByText('1 of 34');
+  const originalCv = { experienceText: 'Saved CV' };
+  let storedDraft: Record<string, unknown> = {
+    skillsRadar: { standardId: '', assessments: { [existing.id]: answer } },
+    cvJob: originalCv,
+  };
+  let updatedAt = 'old';
+  const readStoredDraft = () => ({ answers: null, draft: structuredClone(storedDraft), meta: { updatedAt } });
+  api.read.mockImplementation(async () => readStoredDraft());
+  // Model the API contract so a fresh mount reads the result of this save.
+  api.write.mockImplementationOnce(async (_kind, _id, _answers, incoming: Record<string, unknown>, options?: { mergeDraft?: boolean }) => {
+    storedDraft = options?.mergeDraft ? { ...storedDraft, ...structuredClone(incoming) } : structuredClone(incoming);
+    updatedAt = 'saved';
+    return readStoredDraft();
+  });
+  const first = render(page());
+  await screen.findByText(`1 of ${catalogue.records.length}`);
   const next = catalogue.records[1];
-  act(() => latest.setSection('skillsRadar', { ...latest.draft.skillsRadar, assessments: { ...latest.draft.skillsRadar.assessments, [next.id]: { ...answer, ksbId: next.id, level: 'occasionally' } } }));
+  const newAnswer: KsbAssessment = { ...answer, ksbId: next.id, level: 'occasionally' };
+  act(() => latest.setSection('skillsRadar', { ...latest.draft.skillsRadar, assessments: { ...latest.draft.skillsRadar.assessments, [next.id]: newAnswer } }));
   await userEvent.click(screen.getByRole('button', { name: 'Save answers' }));
-  await waitFor(() => expect(api.write).toHaveBeenCalledTimes(1));
-  const saved = api.write.mock.calls[0][3];
+  await waitFor(() => expect(latest.ilrSavedAt).toBe('saved'));
+  expect(api.write).toHaveBeenCalledTimes(1);
+  const [, , answers, saved, options] = api.write.mock.calls[0];
+  expect(options).toMatchObject({ mergeDraft: true });
+  expect(answers).toBeUndefined();
+  expect(Object.keys(saved)).toEqual(['skillsRadar']);
+  expect(saved).not.toHaveProperty('cvJob');
   expect(saved.skillsRadar.catalogueToken).toBe('signed:ME_L4');
   expect(saved.skillsRadar.assessments[existing.id]).toEqual(answer);
-  expect(saved.cvJob.experienceText).toBe('Saved CV');
+  expect(saved.skillsRadar.assessments[next.id]).toEqual(newAnswer);
   expect(saved.skillsRadar).not.toHaveProperty('programmeKsbIds');
+
+  const readsBeforeReload = api.read.mock.calls.length;
+  first.unmount();
+  render(page());
+  await screen.findByText(`2 of ${catalogue.records.length}`);
+  expect(api.read).toHaveBeenCalledTimes(readsBeforeReload + 1);
+  expect(latest.draft.cvJob).toMatchObject(originalCv);
+  expect(latest.draft.skillsRadar.assessments[existing.id]).toEqual(answer);
+  expect(latest.draft.skillsRadar.assessments[next.id]).toEqual(newAnswer);
   await userEvent.click(screen.getByRole('button', { name: 'Continue assessment' }));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getAllByRole('radio')).toHaveLength(9);

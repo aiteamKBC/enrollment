@@ -37,6 +37,14 @@ export interface TemplateVersion {
 }
 export interface IssuedTemplate extends TemplateVersion {
   fields: Record<string, string | number | boolean | null>; issueId?: string; legacy?: boolean;
+  learningProvider?: LearningProviderSnapshot;
+}
+export interface LearningProviderSnapshot {
+  id: number;
+  name: string;
+  ukprn: string;
+  address: string;
+  logo?: string;
 }
 export interface TemplateListItem {
   templateId: string; documentKey: DocumentKey | DynamicDocumentKey; title: string; fullTitle?: string; category: 'Compliance' | 'Review'; programmes: ProgrammeId[];

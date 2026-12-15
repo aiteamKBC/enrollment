@@ -90,6 +90,15 @@ export function systemRequirement(item: LayoutItem): 'required' | 'optional' | n
  * gating and validation still lines up.
  */
 export function layoutForLearner(layout: WizardLayout, commercial: boolean): WizardLayout {
+  // A learner-facing projection only: immutable publications remain unchanged.
+  const personal = layout.steps.find(step => step.slug === 'personal-details');
+  const priorIlr = layout.steps.find(step => step.slug === 'ilr-details');
+  const commercialIdentityOnly = commercial && priorIlr?.items.some(item => item.key.startsWith('pd.')) &&
+    priorIlr.items.filter(item => item.key.startsWith('ild.')).every(item => item.hidden);
+  layout = { ...layout, steps: layout.steps.map(step => ({ ...step,
+    hidden: step.slug === 'personal-details' ? true : step.hidden,
+    items: step.items.map(item => ({ ...item })),
+  })) };
   const enforceIlrRequirements = (steps: LayoutStep[]) => steps.map(step => step.slug !== 'ilr-details' ? step : {
     ...step,
     items: step.items.map(item => (systemRequirement(item) === 'required' || SYSTEM_VISIBLE_ILR_ITEMS.has(item.key)) &&
@@ -114,6 +123,9 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
         { key: 'ild.title', builtin: true, hidden: false, required: true });
       const dob = ilr.items.find(item => item.builtin && item.key === 'ild.dob');
       if (dob) Object.assign(dob, { hidden: false, required: true, condition: undefined });
+      const email = ilr.items.find(item => item.builtin && item.key === 'ild.email');
+      if (email) Object.assign(email, { hidden: false, condition: undefined });
+      else ilr.items.push({ key: 'ild.email', builtin: true, hidden: false });
       // Keep the editable residential postcode immediately after the learner
       // record block, even when an older published layout placed it elsewhere.
       const currentPostcode = ilr.items.find(item => item.builtin && item.key === 'ild.currentPostcode')
@@ -128,7 +140,7 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
     }
     return { ...layout, steps: enforceIlrRequirements(steps) };
   }
-  return {
+  const commercialLayout = {
     ...layout,
     steps: enforceIlrRequirements(layout.steps.map((s) => ({
       ...s,
@@ -139,6 +151,18 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
           ? { ...it, hidden: true } : it),
     }))),
   };
+  // Preserve existing commercial identity/signature requirements in ILR. The
+  // old step never contributes a navigation entry or separate progress gate.
+  const ilr = commercialLayout.steps.find(step => step.slug === 'ilr-details');
+  if (ilr && commercialIdentityOnly) ilr.items = ilr.items.map(item => item.key.startsWith('ild.') ? { ...item, hidden: true } : item);
+  if (ilr && personal && !personal.hidden) {
+    if (ilr.hidden) ilr.items = ilr.items.map(item => ({ ...item, hidden: true }));
+    ilr.hidden = false;
+    const existing = new Set(ilr.items.map(item => item.key));
+    ilr.items.push(...personal.items.filter(item => (!item.builtin || item.key.startsWith('pd.')) && !existing.has(item.key))
+      .map(item => ({ ...item })));
+  }
+  return commercialLayout;
 }
 
 /** Default active apprenticeship journey; defaultLayout remains the shared builder catalog. */
@@ -216,7 +240,7 @@ export function resolveLayout(saved: WizardLayout | null | undefined): WizardLay
 
 /** The steps a learner walks through, in order. */
 export function visibleSteps(layout: WizardLayout): LayoutStep[] {
-  return layout.steps.filter((s) => !s.hidden);
+  return layout.steps.filter((s) => !s.hidden && s.slug !== 'personal-details');
 }
 
 export function builtinDef(item: LayoutItem): BuiltinItemDef | undefined {
@@ -327,6 +351,7 @@ export function customMissing(item: LayoutItem, draft: WizardDraft): string[] {
 
 /** Everything a step still needs, in the order its items appear. */
 export function missingForLayoutStep(step: LayoutStep, draft: WizardDraft, layout: WizardLayout): string[] {
+  if (step.slug === 'personal-details') return [];
   const index = indexItems(layout);
   const out: string[] = [];
   for (const item of step.items) {

@@ -14,9 +14,9 @@ describe('backend field validation', () => {
     const entries = serverFieldEntries(error, draft, defaultLayout());
     expect(entries.map(({ stepIndex }) => stepIndex)).toEqual([2, 2]);
     expect(activeServerEntries(entries, draft)).toEqual([
-      'Email — Email is already used', 'Date of Birth — Enter a valid date',
+      'Email — Email is already used', 'Date of birth — Enter a valid date',
     ]);
     expect(activeServerEntries(entries, { ...draft, personalDetails: { ...draft.personalDetails, email: 'new@example.com' } }))
-      .toEqual(['Date of Birth — Enter a valid date']);
+      .toEqual(['Date of birth — Enter a valid date']);
   });
 });

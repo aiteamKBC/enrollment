@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { FormSkeleton, TablePanelSkeleton } from '@/components/feature/Skeletons';
 import { AdminPageHeader, DataPanel } from '@/pages/admin/_shared/AdminPage';
 import { roleNavMap } from '@/mocks/navigation';
 import { useAuth } from '@/hooks/useAuth.helpers';
@@ -88,7 +89,7 @@ function ApplicationsList() {
         <button type="submit" className={`${btnPrimary} ea-button ea-search-submit`}><Search size={16} aria-hidden="true" />Search</button>
       </div>
     </form>
-    <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)}>
+    <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)} skeleton={<TablePanelSkeleton rows={5} columns={9} />}>
       {data?.applications.length === 0 ? <EligibilityEmptyState onClear={() => { setDraft(''); reset(); }} /> : data && <section className="ea-panel ea-results" aria-labelledby="eligibility-results-title">
         <div className="ea-panel-heading">
           <span className="ea-panel-icon" aria-hidden="true"><ClipboardList size={19} strokeWidth={1.7} /></span>
@@ -159,7 +160,7 @@ function ApplicationDetails({ id }: { id: string }) {
   }, [id, attempt]);
   return <>
     <AdminPageHeader title="Eligibility application details" description="Applicant declarations and geography recorded during backend postcode verification are shown separately." icon="ri-file-search-line" eyebrow="Enrolment" actions={<Link to={`${BASE}${search}`} className={btnSecondary}>Back to applications</Link>} />
-    <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)}>
+    <DataPanel loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)} skeleton={<FormSkeleton fields={8} />}>
       {application && <div className="space-y-4">
         <section className="rounded-2xl border border-foreground-200 bg-background-50 p-5"><h2 className="text-lg font-semibold">{[application.first_name, application.surname].filter(Boolean).join(' ') || 'Unnamed applicant'}</h2>
           <p className="mb-3 text-sm text-foreground-500">Application #{application.id} · Submitted {dateTime(application.submitted_at)}</p>

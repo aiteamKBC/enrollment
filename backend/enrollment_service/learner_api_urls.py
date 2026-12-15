@@ -2,15 +2,19 @@
 from django.urls import path
 from learner_api.coach_availability import coach_available_slots, case_owner_available_slots
 from learner_api import learner_import, evidence
+from background_jobs import views as background_job_views
 from learner_api.attendance_mode import attendance_modes, review_attendance_mode
 from learner_api.first_session_bookings import first_session_bookings
 from learner_api.first_login_details import first_login_details
 from learner_api.account_settings import learner_account_settings
 from learner_api.profile_photo import learner_profile_photo
-from learner_api import apprenticeship_agreement, calendar, curriculum, employer_portal, employers, ilr_document, training_plan_document, written_agreement, learner_detail, learning_plan, review_form, views
+from learner_api import apprenticeship_agreement, calendar, curriculum, employer_portal, employers, ilr_document, training_plan_document, written_agreement, learner_detail, learning_plan, review_form, views, support_directory
 from enrollment_service import study_boundary as module_shift
 
 urlpatterns = [
+    path('jobs/organisations-export/', background_job_views.queue_organisations_export, name='organisations-export-job'),
+    path('jobs/<uuid:job_id>/', background_job_views.job_status, name='background-job-status'),
+    path('jobs/<uuid:job_id>/result/', background_job_views.job_result, name='background-job-result'),
     path('calendar/<str:kind>/<int:pk>/coach-availability/', coach_available_slots, name='coach-available-slots'),
     path('calendar/case-owner-availability/', case_owner_available_slots, name='case-owner-availability'),
     path('attendance-mode/review/', review_attendance_mode, name='attendance-mode-review'),
@@ -27,6 +31,7 @@ urlpatterns = [
     path('enrolment-users/import-template/', learner_import.import_template, name='enrolment-users-import-template'),
     path('enrolment-users/import/', learner_import.import_students, name='enrolment-users-import'),
     path('enrolment-users/options/', views.enrolment_user_options, name='enrolment-user-options'),
+    path('enrolment-users/directory-options/', views.enrolment_directory_options, name='enrolment-directory-options'),
     path('enrolment-users/<int:pk>/', views.enrolment_user_detail, name='enrolment-user-detail'),
     path('enrolment-users/<int:pk>/fields/', views.enrolment_user_fields, name='enrolment-user-fields'),
     path('enrolment-users/<int:pk>/finish/', views.enrolment_user_finish, name='enrolment-user-finish'),
@@ -50,6 +55,8 @@ urlpatterns = [
     path('commercial-users/', views.commercial_users, name='commercial-users'),
     path('commercial-users/<int:pk>/', views.commercial_user_detail, name='commercial-user-detail'),
     path('staff-users/', views.staff_users, name='staff-users'),
+    path('directory-support/', support_directory.support_directory, name='directory-support'),
+    path('staff-assignment-options/', support_directory.staff_assignment_options, name='staff-assignment-options'),
     path('staff-users/<int:pk>/', views.staff_user_detail, name='staff-user-detail'),
     path('employers/options/', employers.employer_options, name='employer-options'),
     path('organisations/', employers.organisations, name='organisations'),

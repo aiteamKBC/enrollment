@@ -57,6 +57,13 @@ if DEBUG:
 ENROLLMENT_SESSION_COOKIE_NAME = 'enrollment_session'
 LMS_URL = os.environ.get('LMS_URL', '').rstrip('/')
 ENROLLMENT_ONLY = True
+# The 0037-0045 learner-reference guards require a coordinated writer cutover.
+# This switch is independent of ILR reporting and stays off until the database
+# and every learner writer have been updated together.
+_ilr_reference_allocation_flag = os.environ.get('ILR_REFERENCE_ALLOCATION_ENABLED', '0')
+if _ilr_reference_allocation_flag not in {'0', '1'}:
+    raise ImproperlyConfigured('ILR_REFERENCE_ALLOCATION_ENABLED must be 0 or 1.')
+ILR_REFERENCE_ALLOCATION_ENABLED = _ilr_reference_allocation_flag == '1'
 # The approved ULN expansion/reconciliation has been applied centrally.
 # New backends use canonical storage; explicit legacy mode is retained only for
 # a coordinated rollback (see sql/uln_created_users/README.md).

@@ -1,10 +1,35 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { fetchCaseOwners, fetchCoachOptions, createStaffUser, updateStaffUser } from '../staffUsers';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fetchCaseOwners, fetchCoachOptions, fetchStaffUsers, createStaffUser, updateStaffUser } from '../staffUsers';
 import { accountAction } from '../platformAdmin';
-import { staffDirectoryVersion } from '../staffDirectoryEvents';
-import { createCachedResource } from '../cachedRequest';
+import { notifyStaffDirectoryChanged, staffDirectoryVersion } from '../staffDirectoryEvents';
+import { clearAllCachedResources, createCachedResource } from '../cachedRequest';
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => clearAllCachedResources());
+afterEach(() => { clearAllCachedResources(); vi.unstubAllGlobals(); });
+
+it('shares one compact assignment response while keeping the full staff resource separate', async () => {
+  const rows = [
+    { id: '1', name: 'Case owner', email: 'owner@example.invalid', access: 'super-admin', accesses: ['super-admin'] },
+    { id: '2', name: 'Coach', email: 'coach@example.invalid', access: 'coach', accesses: ['coach'] },
+  ];
+  const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(
+    url.includes('staff-assignment-options')
+      ? { caseOwners: ['Case owner'], coaches: [{ name: 'Coach', email: 'coach@example.invalid' }] }
+      : { count: rows.length, results: rows },
+  ), { status: 200 }));
+  vi.stubGlobal('fetch', fetcher);
+  const [all, owners, coaches] = await Promise.all([fetchStaffUsers(), fetchCaseOwners(), fetchCoachOptions()]);
+  expect(all).toHaveLength(2);
+  expect(owners).toEqual(['Case owner']);
+  expect(coaches).toEqual([{ name: 'Coach', email: 'coach@example.invalid' }]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await fetchStaffUsers();
+  await fetchCaseOwners();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  notifyStaffDirectoryChanged();
+  await Promise.all([fetchStaffUsers(), fetchCaseOwners(), fetchCoachOptions()]);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
 
 it('invalidates staff options only after successful create, role/name updates and account suspension', async () => {
   const start=staffDirectoryVersion();
@@ -22,18 +47,13 @@ it('invalidates staff options only after successful create, role/name updates an
   expect(staffDirectoryVersion()).toBe(start+3);
 });
 
-it('offers only staff with Coach or Tutor access and both contact fields', async () => {
-  const rows = [
-    { id: '1', name: 'Case Owner Only', email: 'owner@example.test', position: 'Caseowner', access: 'enrolment', accesses: ['enrolment'] },
-    { id: '2', name: 'Primary Coach', email: 'primary@example.test', position: 'Admin', access: 'coach', accesses: ['coach'] },
-    { id: '3', name: 'Primary Tutor', email: 'tutor@example.test', position: 'Tutor', access: 'tutor' },
-    { id: '4', name: 'Additional Tutor', email: 'additional@example.test', position: 'Admin', access: 'enrolment', accesses: ['enrolment', 'tutor'] },
-    { id: '5', name: 'Additional Coach', email: 'extra.coach@example.test', position: 'Admin', access: 'enrolment', accesses: ['enrolment', 'coach'] },
-    { id: '6', name: 'Tutor Title Only', email: 'title@example.test', position: 'Tutor', access: 'curriculum', accesses: ['curriculum'] },
-    { id: '7', name: 'Admin Only', email: 'admin@example.test', position: 'Admin', access: 'super-admin', accesses: ['super-admin'] },
-    { id: '8', name: 'Tutor Without Email', email: '', position: 'Tutor', access: 'tutor', accesses: ['tutor'] },
-  ];
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ count: rows.length, results: rows }), {
+it('reads compact coach options from the protected assignment endpoint', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ caseOwners: [], coaches: [
+    { name: 'Primary Coach', email: 'primary@example.test' },
+    { name: 'Primary Tutor', email: 'tutor@example.test' },
+    { name: 'Additional Tutor', email: 'additional@example.test' },
+    { name: 'Additional Coach', email: 'extra.coach@example.test' },
+  ] }), {
     status: 200, headers: { 'Content-Type': 'application/json' },
   })));
 
@@ -45,18 +65,10 @@ it('offers only staff with Coach or Tutor access and both contact fields', async
   ]);
 });
 
-it('offers only Super Admins as case owners independently of job title', async () => {
-  const rows = [
-    { name: 'Enrolment Owner', position: 'Enrolment', access: 'enrolment' },
-    { name: 'Shared Owner', position: 'Tutor', access: 'coach', accesses: ['coach', 'enrolment'] },
-    { name: 'Super Admin', position: 'Admin', access: 'super-admin', accesses: ['super-admin'] },
-    { name: 'Additional Admin', position: 'Tutor', access: 'tutor', accesses: ['super-admin'] },
-    { name: 'Primary Admin', position: 'Caseowner', access: 'super-admin' },
-    { name: 'Coach Only', position: 'Admin', access: 'coach', accesses: ['coach'] },
-    { name: 'No Access', position: 'Caseowner', access: '', accesses: [] },
-    { name: '', position: 'Admin', access: 'enrolment' },
-  ];
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ count: rows.length, results: rows }), {
+it('reads compact case-owner choices from the protected assignment endpoint', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ caseOwners: [
+    'Super Admin', 'Additional Admin', 'Primary Admin',
+  ], coaches: [] }), {
     status: 200, headers: { 'Content-Type': 'application/json' },
   })));
   await expect(fetchCaseOwners()).resolves.toEqual(['Super Admin', 'Additional Admin', 'Primary Admin']);

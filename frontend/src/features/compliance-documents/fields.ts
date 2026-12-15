@@ -17,7 +17,11 @@ export function displayValue(raw: unknown, definition?: FieldDefinition, binding
 }
 export function substitute(text: string, template: IssuedTemplate): string {
   const fields = definitions(template.content.documentKey);
-  return text.replace(/\{\{([A-Za-z0-9_.-]+)\}\}/g, (_, key: string) => displayValue(template.fields[key], fields[key],template.bindingVersion));
+  return text.replace(/\{\{([A-Za-z0-9_.-]+)\}\}|\b(?:Kent Business College(?: Ltd)?|KBC)\b/gi, (match, key?: string) => {
+    if (key) return displayValue(template.fields[key], fields[key], template.bindingVersion);
+    const name = template.learningProvider?.name;
+    return name && name.toLowerCase() !== 'kent business college' ? name : match;
+  });
 }
 export function reviewLabels(template?: IssuedTemplate, section?: string): Record<string, string> {
   return Object.assign({}, ...(template?.content.blocks.filter((b) => b.source?.startsWith('review:') && (!section || b.source === `review:${section}`)).map((b) => b.labels || {}) ?? []));

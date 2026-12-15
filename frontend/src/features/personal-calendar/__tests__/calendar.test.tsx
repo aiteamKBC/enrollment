@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LearningCalendarGrid } from '../LearningCalendarGrid';
 import { SupportPreferences } from '../SupportPreferences';
 import { PersonalLearningCalendar, CalendarContent } from '../PersonalLearningCalendar';
@@ -29,6 +29,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+});
+
+it('hides the prior learner calendar during a rapid learner switch', async () => {
+  let resolveNext!: (value: CalendarData) => void;
+  const next = new Promise<CalendarData>(resolve => { resolveNext = resolve; });
+  api.getCalendar.mockImplementation((_kind: string, id: string) => id === '5' ? Promise.resolve(data()) : next);
+  const { rerender } = render(<PersonalLearningCalendar kind="apprenticeship" learnerId="5" />);
+  expect(await screen.findByText('Real module session')).toBeInTheDocument();
+  rerender(<PersonalLearningCalendar kind="apprenticeship" learnerId="6" />);
+  expect(screen.queryByText('Real module session')).not.toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'Loading calendar' })).toBeInTheDocument();
+  const replacement = data();
+  replacement.events = [{ ...event, id: 'other', title: 'Other learner session' }];
+  await act(async () => resolveNext(replacement));
+  expect(await screen.findByText('Other learner session')).toBeInTheDocument();
+  expect(api.getCalendar).toHaveBeenCalledTimes(2);
 });
 
 it('uses the saved learner calendar event directly and ignores another learner without refetching',async()=>{

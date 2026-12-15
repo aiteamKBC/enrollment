@@ -8,6 +8,7 @@ import {getCalendar,getMeetingReservation,previewRecurring,reserveMeetings,verif
 import type {CalendarData,MeetingReservation} from './types';
 import './personalCalendar.css';
 import {useMeetingAvailability} from './useMeetingAvailability';
+import { ModalContentSkeleton } from '@/components/feature/Skeletons';
 
 export function RebookingPopup({kind,learnerId,onComplete,onLogout}:{kind:string;learnerId:string;onComplete:(data:CalendarData)=>void;onLogout?:()=>void}){
  const [data,setData]=useState<CalendarData>();const [error,setError]=useState('');const [busy,setBusy]=useState(false);
@@ -36,7 +37,7 @@ export function RebookingPopup({kind,learnerId,onComplete,onLogout}:{kind:string
       else if(failure.preview){availability.accept(failure.availability);setError('');}
       else setError(reason instanceof Error?reason.message:'Could not reserve the complete schedule.');throw reason;}
     finally{saving.current=false;setBusy(false);setVerifyingOutcome(false);}
-   }}/>:<p role="status">{error||data?.message||(data?'Your academic schedule is unavailable. Contact the enrolment team to review it.':'Loading your scheduling preferences…')}{(error||data)&&<button onClick={()=>void load()}>Retry</button>}</p>}
+   }}/>:!data&&!error?<ModalContentSkeleton fields={4}/>:<p role="status">{error||data?.message||'Your academic schedule is unavailable. Contact the enrolment team to review it.'}<button onClick={()=>void load()}>Retry</button></p>}
   <div className="flex gap-4"><button type="button" disabled={busy} onClick={()=>void load()}>Refresh scheduling information</button><a href="/learner/support">Get support</a>{onLogout&&<button type="button" onClick={onLogout}>Log out</button>}</div>
   </div>
  </Modal>;
@@ -49,6 +50,7 @@ function LearnerGate(){
  const sequence=useRef(0);
  const refresh=useCallback(()=>{const seq=++sequence.current;return getMeetingReservation(kind,id).then(value=>{if(seq===sequence.current){setReservation(value);setFailure('');}}).catch(reason=>{if(seq===sequence.current)setFailure(reason.message);});},[kind,id]);
  useEffect(()=>{
+  const sequenceRef=sequence;
   void refresh();const focus=(event:Event)=>{
    const saved=savedMeetingCalendar(event,kind,id);
    if(saved){++sequence.current;setReservation(saved.reservation);setFailure('');}
@@ -56,8 +58,8 @@ function LearnerGate(){
    else if(document.visibilityState!=='hidden')void refresh();
   };
   window.addEventListener('focus',focus);window.addEventListener(MEETING_SCHEDULE_CHANGED,focus);
-  return()=>{++sequence.current;window.removeEventListener('focus',focus);window.removeEventListener(MEETING_SCHEDULE_CHANGED,focus);};
- },[refresh,location.pathname,location.search]);
+  return()=>{++sequenceRef.current;window.removeEventListener('focus',focus);window.removeEventListener(MEETING_SCHEDULE_CHANGED,focus);};
+ },[refresh,location.pathname,location.search,kind,id]);
  if(failure)return <Modal title="Check your meeting reservation" onClose={()=>{}} dismissible={false}><p role="alert">{failure}</p><button onClick={()=>void refresh()}>Retry</button><a href="/learner/support">Get support</a><button onClick={()=>void logout()}>Log out</button></Modal>;
  return reservation?.enabled&&reservation.rebookingRequired?<RebookingPopup kind={kind} learnerId={id} onLogout={()=>void logout()} onComplete={data=>{++sequence.current;setReservation(data.reservation);}}/>:null;
 }

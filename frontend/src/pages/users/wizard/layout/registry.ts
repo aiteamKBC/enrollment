@@ -173,7 +173,10 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       { ...content('ild.record', 'Details from the learner record (name, date of birth, address)'),
         defaultRequired: true,
         missing: (d, r) => r && d.personalDetails.country !== undefined
-          ? [...text('Country of residence', d.personalDetails.country, true),
+          ? [...text('Given names', d.personalDetails.firstName, true),
+            ...text('Family name', d.personalDetails.lastName, true),
+            ...text('Email', d.personalDetails.email, true, 'email'),
+            ...text('Country of residence', d.personalDetails.country, true),
             ...text('Address line 1', d.personalDetails.addressLine1, true),
             ...text('Address line 3', d.personalDetails.addressLine3, true)] : [] },
       field('ild.dob', 'Date of birth', (d, r) => {

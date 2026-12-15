@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Download, Eye, FileText, Loader2, Trash2, Upload, X } from 'lucide-react';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { deleteEvidence, fetchEvidence, getEvidenceDownloadUrl, uploadEvidence, type EvidenceRecord } from '@/api/evidence';
 import { updateFunctionalSkillsStatus, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
 import type { LearnerKind } from '@/api/extendedIlr';
@@ -132,7 +133,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
             </label>
           )}
         </div>
-        {loadingFiles && <p className="mt-2 text-[12px] text-foreground-500">Loading evidence…</p>}
+        {loadingFiles && <RowsSkeleton rows={2} avatar={false} className="mt-2" />}
         {!loadingFiles && !error && files.length === 0 && <p className="mt-2 text-[12px] text-foreground-500">No evidence uploaded</p>}
         {!loadingFiles && files.length > 0 && (
           <ul className="mt-2 space-y-2">

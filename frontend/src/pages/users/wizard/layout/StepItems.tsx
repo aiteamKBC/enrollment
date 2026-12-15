@@ -1,15 +1,7 @@
-import { Fragment, type ComponentType, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { useAuth } from '@/hooks/useAuth.helpers';
 import { useWizard } from "../WizardContext.helpers";
-import Introduction from '../steps/Introduction';
-import BeforeYouBegin from '../steps/BeforeYouBegin';
-import Plr from '../steps/Plr';
-import SkillsRadar from '../steps/SkillsRadar';
-import YourModules from '../steps/YourModules';
-import Inclusion from '../steps/Inclusion';
-import Policies from '../steps/Policies';
-import ContractOfServices from '../steps/ContractOfServices';
-import InitialAssessments from '../steps/InitialAssessments';
-import NextSteps from '../steps/NextSteps';
+import { BLOCK_BODY_SLUGS, getWizardStepBody } from '../stepComponents';
 import { CustomField } from './CustomField';
 import { BUILTIN_ITEMS, BUILTIN_STEP_BY_SLUG } from './registry';
 import { indexItems, isRequired, isShown } from './resolve';
@@ -23,19 +15,13 @@ import type { LayoutItem } from './types';
  */
 export type ItemRenderer = (ctx: { required: boolean; children?: ReactNode }) => ReactNode;
 
-/** Self-contained parts that can sit on any step. */
-const BLOCKS: Record<string, ComponentType> = {
-  'block.introduction': Introduction,
-  'block.beforeYouBegin': BeforeYouBegin,
-  'block.plr': Plr,
-  'block.skillsRadar': SkillsRadar,
-  'block.yourModules': YourModules,
-  'block.inclusion': Inclusion,
-  'block.policies': Policies,
-  'block.contractOfServices': ContractOfServices,
-  'block.initialAssessments': InitialAssessments,
-  'block.nextSteps': NextSteps,
-};
+function IlrCustomField({ item }: { item: LayoutItem }) {
+  const { ilrFieldPolicy, ilrFinalisedAt, ilrLegacyReadOnly, isCommercial } = useWizard();
+  const { isAdmin } = useAuth();
+  return <fieldset className="min-w-0 border-0 p-0"
+    disabled={!isCommercial && !isAdmin && Boolean(ilrFinalisedAt || ilrLegacyReadOnly ||
+      !ilrFieldPolicy || ilrFieldPolicy.fields[`custom.${item.key}`]?.readOnly)}><CustomField item={item} /></fieldset>;
+}
 
 /**
  * A step's items, in the published layout's order: removed items and
@@ -51,10 +37,12 @@ export function StepItems({ slug, renderers = {} }: { slug: string; renderers?: 
   const grouped = Boolean(BUILTIN_STEP_BY_SLUG[slug]?.sectionStyle);
 
   const renderItem = (item: LayoutItem): ReactNode => {
-    if (!item.builtin) return <CustomField key={item.key} item={item} />;
+    if (!item.builtin) return slug === 'ilr-details'
+      ? <IlrCustomField key={item.key} item={item} /> : <CustomField key={item.key} item={item} />;
     const own = renderers[item.key];
     if (own) return <Fragment key={item.key}>{own({ required: isRequired(item) })}</Fragment>;
-    const Block = BLOCKS[item.key];
+    const blockSlug = BLOCK_BODY_SLUGS[item.key];
+    const Block = blockSlug ? getWizardStepBody(blockSlug) : null;
     return Block ? <Block key={item.key} /> : null;
   };
 

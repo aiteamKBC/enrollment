@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ModalContentSkeleton } from '@/components/feature/Skeletons';
 import type { LearnerKind } from '@/api/extendedIlr';
 import { btnPrimary, btnSecondary, inputClass } from '@/pages/users/components/ui';
 import { saveAssessment } from './api';
@@ -138,7 +139,8 @@ export function AssessmentDialog({ initial, initialAlternative, kind, learnerId,
       <p>{error || loadError}</p><button type="button" className={`${btnSecondary} mt-2`} disabled={busy || loading}
         onClick={() => { if (retry.current) retry.current(); else onRetry?.(); }}>Retry</button>
     </div>}
-    {!config && <p role="status">{loading ? 'Loading assessment…' : loadError ? 'The assessment could not be loaded.' : 'No published assessment is available.'}</p>}
+    {!config && (loading ? <ModalContentSkeleton fields={4} /> :
+      <p role="status">{loadError ? 'The assessment could not be loaded.' : 'No published assessment is available.'}</p>)}
     {config && state && <fieldset disabled={busy} className="min-w-0 space-y-4 disabled:opacity-70">
       {readOnly && (stage === 'pathway' || stage === 'questions') && <SubmittedAnswers state={state} />}
       {!readOnly && stage === 'pathway' && <div className="grid gap-3 sm:grid-cols-2">{(['marketing', 'project-controls'] as Pathway[]).map((pathway) =>

@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('respects the published apprenticeship Personal Details step and moves its stable signature key to ILR last', () => {
+it('retires Personal Details even in visible pinned publications and moves its signature key to ILR last', () => {
   const base = defaultLayout();
   const pd = base.steps.find(step => step.slug === 'personal-details')!;
   pd.hidden = false;
@@ -40,24 +40,48 @@ it('respects the published apprenticeship Personal Details step and moves its st
   base.texts = { 'pd.signature.help': 'Historic paperwork wording' };
   const before = structuredClone(base);
   const active = layoutForLearner(resolveLayout(base), false);
-  expect(visibleSteps(active).some(step => step.slug === 'personal-details')).toBe(true);
+  expect(visibleSteps(active).some(step => step.slug === 'personal-details')).toBe(false);
   expect(active.steps.find(step => step.slug === 'ilr-details')!.items.at(-1)).toMatchObject({ key: 'pd.signature', required: true, hidden: false });
   expect(active.texts?.['pd.signature.help']).toBe('Historic paperwork wording');
   expect(base).toEqual(before);
   expect(layoutForLearner(active, false)).toEqual(active);
   const commercial = layoutForLearner(resolveLayout(base), true);
-  expect(visibleSteps(commercial).some(step => step.slug === 'personal-details')).toBe(true);
-  expect(commercial.steps.find(step => step.slug === 'personal-details')!.items.at(-1)!.key).toBe('pd.signature');
+  expect(visibleSteps(commercial).some(step => step.slug === 'personal-details')).toBe(false);
+  expect(commercial.steps.find(step => step.slug === 'ilr-details')!.items.at(-1)!.key).toBe('pd.signature');
   expect(commercial.steps.find(step => step.slug === 'ilr-details')!.items.filter(item =>
     ['ild.niApplied', 'ild.healthConditions', 'ild.primaryHealth', 'ild.additionalSupport', 'ild.workingHours'].includes(item.key)
   ).every(item => item.hidden)).toBe(true);
 });
 
-it('uses the saved Personal Details visibility for both older and newer layouts', () => {
+it('never restores Personal Details from older or newer published visibility', () => {
   const layout = resolveLayout(defaultLayout());
-  expect(layoutForLearner(layout, false).steps.find(step => step.slug === 'personal-details')!.hidden).toBe(false);
+  expect(layoutForLearner(layout, false).steps.find(step => step.slug === 'personal-details')!.hidden).toBe(true);
   layout.steps.find(step => step.slug === 'personal-details')!.hidden = true;
   expect(layoutForLearner(layout, false).steps.find(step => step.slug === 'personal-details')!.hidden).toBe(true);
+});
+
+it('preserves commercial custom requirements without reviving requirements of a hidden retired step', () => {
+  const base = defaultLayout();
+  const personalStep = base.steps.find(step => step.slug === 'personal-details')!;
+  personalStep.items.push({ key: 'commercial-personal', builtin: false, hidden: false, type: 'text', label: 'Commercial detail', required: true });
+  const active = layoutForLearner(resolveLayout(base), true);
+  expect(active.steps.find(step => step.slug === 'ilr-details')!.items.some(item => item.key === 'commercial-personal')).toBe(true);
+  personalStep.hidden = true;
+  const hidden = layoutForLearner(resolveLayout(base), true);
+  expect(hidden.steps.find(step => step.slug === 'ilr-details')!.items.some(item => item.key === 'commercial-personal')).toBe(false);
+  expect(visibleSteps(base).some(step => step.slug === 'personal-details')).toBe(false);
+});
+
+it('moves a commercial identity-only journey without adding previously hidden ILR questions', () => {
+  const base = defaultLayout();
+  base.steps.find(step => step.slug === 'ilr-details')!.hidden = true;
+  const active = layoutForLearner(resolveLayout(base), true);
+  const ilr = active.steps.find(step => step.slug === 'ilr-details')!;
+  expect(ilr.hidden).toBe(false);
+  expect(ilr.items.filter(item => item.key.startsWith('ild.')).every(item => item.hidden)).toBe(true);
+  expect(ilr.items.find(item => item.key === 'pd.signature')!.hidden).toBe(false);
+  expect(visibleSteps(active).some(step => step.slug === 'personal-details')).toBe(false);
+  expect(layoutForLearner(active, true)).toEqual(active);
 });
 
 it('requires the relocated signature while retired identity questions no longer gate apprenticeships', () => {

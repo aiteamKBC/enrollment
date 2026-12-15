@@ -8,6 +8,10 @@ const GEOMETRY = {
 } as const;
 export const PDF_HEADER = {...GEOMETRY,contentTop:GEOMETRY.top+Math.max(GEOMETRY.kbcHeight,GEOMETRY.dfeHeight)+GEOMETRY.clearance} as const;
 
+export function usesKbcLogo(providerName: string): boolean {
+  return /^kent business college(?: ltd)?$/i.test(providerName.trim());
+}
+
 export function headerLogoGeometry(name:'kbcDeepPurple'|'dfe') {
   const asset=assets[name], bounds=asset.bounds;
   const visibleHeight=name==='dfe'?PDF_HEADER.dfeHeight:PDF_HEADER.kbcHeight;

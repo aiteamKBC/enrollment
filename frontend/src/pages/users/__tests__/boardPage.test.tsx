@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { EnrolmentBoard, FsBlock } from '../types';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { fetchCoachOptions } from '@/api/staffUsers';
@@ -18,7 +18,10 @@ const toast = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), error: vi.fn(
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => toast }));
 const authState = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: authState.isAdmin, auth: { user: { fullName: 'Staff Member' } } }) }));
-vi.mock('../components/LearnerHeaderDates', () => ({ LearnerHeaderDates: () => <div>Learner dates</div> }));
+vi.mock('../components/LearnerHeaderDates', () => ({
+  LearnerHeaderDates: () => <div>Learner dates</div>,
+  LearnerDatesEditor: () => <div>Staff learner dates editor</div>,
+}));
 vi.mock('../components/FirstSessionReschedule', () => ({ FirstSessionReschedule: () => null }));
 
 const api = vi.hoisted(() => ({
@@ -182,6 +185,29 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
+  it('keeps the next learner hidden until their own board settles, even if the prior read finishes late', async () => {
+    let resolveOld!: (value: EnrolmentBoard) => void;
+    let resolveNew!: (value: EnrolmentBoard) => void;
+    const oldRead = new Promise<EnrolmentBoard>(resolve => { resolveOld = resolve; });
+    const newRead = new Promise<EnrolmentBoard>(resolve => { resolveNew = resolve; });
+    api.fetchEnrolmentBoard.mockImplementation((id: string) => id === '20' ? oldRead : newRead);
+    function SwitchLearner() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate('/users/21')}>Switch learner</button>;
+    }
+    render(<MemoryRouter initialEntries={['/users/20']}><SwitchLearner /><Routes>
+      <Route path="/users/:userId" element={<BoardPage />} />
+    </Routes></MemoryRouter>);
+    expect(screen.getByRole('status', { name: 'Loading profile' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch learner' }));
+    await act(async () => resolveOld(makeBoard()));
+    expect(screen.queryByRole('heading', { name: 'Sam Example' })).toBeNull();
+    expect(screen.getByRole('status', { name: 'Loading profile' })).toBeTruthy();
+    await act(async () => resolveNew(makeBoard({ user: { ...makeBoard().user, id: '21', name: 'New Learner' } })));
+    expect(await screen.findByRole('heading', { name: 'New Learner' })).toBeTruthy();
+    expect(api.fetchEnrolmentBoard).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['provisional', 'Feb 2027', 'Not assigned yet', 'Provisional cohort'],
     ['assigned', 'Feb 2027', 'G1', 'Cohort'],
@@ -238,7 +264,7 @@ describe('the enrolment board', () => {
     rplApi.fetch.mockReturnValueOnce(new Promise((resolve) => { resolveReport = resolve; }));
     renderBoard('/users/20?tab=suitability-rpl');
     await screen.findByRole('heading', { name: 'Sam Example' });
-    expect(screen.getByText(/Loading report evidence/)).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Loading report evidence' })).toBeVisible();
     expect(screen.queryByText('The report evidence is unavailable.')).not.toBeInTheDocument();
     resolveReport({ report: null, aiEnabled: false, history: [], sourceVersions: {}, context: { key: 'synthetic', programmeId: 'ME-L4', programmeName: 'Marketing Executive Level 4', enrolmentReference: 'SYN-20', practicalStartDate: '2026-09-01' }, evidence: { learner: { id: '20', name: 'Sam Example', reference: 'SYN-20', employer: '', jobTitle: '', responsibilities: [] }, programme: { id: 'ME-L4', name: 'Marketing Executive Level 4', level: '4', startDate: '' }, programmeUnderstanding: [], programmeSuitability: { status: 'available', responses: [] }, skillsRadar: { status: 'available', scaleMaximum: 9, catalogueVersion: '', items: [] }, evidence: { cv: { status: 'not_provided', experience: '', documents: [] }, qualifications: { status: 'not_provided', items: [], documents: [] }, plr: { status: 'not_available', message: 'Not available' } }, trainingPlan: { available: false, source: 'authoritative_training_plan', plannedHours: null, modules: [], message: '' }, limitations: [], capturedAt: '' } });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Suitability assessment' })).toBeVisible());
@@ -648,7 +674,7 @@ describe('the enrolment board', () => {
     renderBoard('/users/20');
     await screen.findByRole('heading', { name: 'Sam Example' });
     expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, '').trim())).toEqual([
-      'Overview', 'Modules', 'Suitability & RPL Report', 'Documents', 'Skills & progress', 'Activity',
+      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'Skills & progress', 'Activity',
     ]);
     expect(screen.queryByRole('region', { name: 'Assigned LMS modules' })).not.toBeInTheDocument();
     fireEvent.click(tab(/^Modules$/));
@@ -661,6 +687,22 @@ describe('the enrolment board', () => {
     fireEvent.click(tab(/^Overview$/));
     expect(screen.queryByRole('region', { name: 'Assigned LMS modules' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Contact details' })).toBeVisible();
+  });
+
+  it('opens the learner ILR interface directly from profile navigation', async () => {
+    api.fetchEnrolmentBoard.mockResolvedValue(makeBoard());
+    renderBoard('/users/20');
+    await screen.findByRole('heading', { name: 'Sam Example' });
+    expect(screen.queryByRole('heading', { name: 'Education Level' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Employment Status' })).not.toBeInTheDocument();
+    fireEvent.click(tab(/^ILR$/));
+    expect(location).toBe('/users/20?tab=ilr');
+    const sections = screen.getByRole('tablist', { name: 'ILR sections' });
+    expect(within(sections).getAllByRole('tab').map(row => row.textContent)).toEqual(['ILR', 'Admin', 'Extended ILR']);
+    expect(within(sections).getByRole('tab', { name: 'ILR' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'ILR learner details' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit ILR' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close Edit ILR' })).not.toBeInTheDocument();
   });
 
   it('shows pending assessor approval without representing cohort curriculum as assigned', async () => {

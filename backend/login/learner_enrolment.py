@@ -97,6 +97,13 @@ def add_learner_record(account, *, programme="", cohort="", group="", learner_ty
     the learner they become is recognisably the same person rather than a row
     labelled with whatever the account happened to cache.
     """
+    # The person already has a login account, so the normal cross-role
+    # availability check would reject this legitimate conversion. Take the
+    # same email lock, then re-check learner rows inside it instead.
+    from django.db import connections
+    with connections['enrolment'].cursor() as cursor:
+        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                       [normalize_email(account.email)])
     reason = can_add_learner_record(account)
     if reason:
         raise EnrolmentError(reason)

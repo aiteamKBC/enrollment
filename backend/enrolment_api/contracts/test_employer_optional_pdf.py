@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from django.test import SimpleTestCase
 from django.utils import timezone
@@ -62,6 +62,9 @@ class EmployerOptionalPdfTests(SimpleTestCase):
         self.events=models['ContractEvent'].using.return_value.create
         self.signature_create=models['ContractSignature'].using.return_value.create
         self.signature_create.return_value=SimpleNamespace(pk='signature')
+        self.organisations = self.enterContext(patch.object(services.Organisation, 'objects'))
+        self.organisation_filter = self.organisations.using.return_value.filter
+        self.organisation_filter.return_value.update.return_value = 1
         learners=self.enterContext(patch.object(services.EnrolmentUser,'all_learners'))
         learners.using.return_value.select_for_update.return_value.get.return_value=learner
         issue_manager=self.enterContext(patch('enrolment_api.document_templates.models.IssuedTemplate.objects'))
@@ -85,12 +88,18 @@ class EmployerOptionalPdfTests(SimpleTestCase):
         self.assertEqual(self.signature_create.call_args.kwargs['pdf_sha256'],self.sha)
         self.assertEqual([call.kwargs['event_type'] for call in self.events.call_args_list],['employer_signed'])
         self.assertEqual(self.contract.status,'awaiting_provider_signature')
+        self.organisations.using.assert_called_once_with(services.DB)
+        self.organisation_filter.assert_called_once_with(
+            pk=self.contract.organisation_id, status='Opportunity', merged_into_organisation_id__isnull=True,
+        )
+        self.organisation_filter.return_value.update.assert_called_once_with(status='Confirmed', updated_at=ANY)
 
     def test_unchecked_declarations_still_block_before_provisioning(self):
         for field in ('accepted_terms','authority_declared'):
             with self.subTest(field=field),self.assertRaises(ContractConflict):
                 services.submit_employer_signature(self.contract.pk,**{**self.payload,field:False})
         self.contact.assert_not_called();self.signature_create.assert_not_called()
+        self.organisation_filter.assert_not_called()
 
     def test_wrong_hash_and_issue_still_fail_closed(self):
         for change in ({'artifact_sha256':'0'*64},{'issue_id':'different-issue'}):

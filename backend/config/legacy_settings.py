@@ -415,6 +415,7 @@ INSTALLED_APPS = [
     # One shared projection table, one transactional outbox and one short-lived
     # performance-sample table for aggregate screens across every workspace.
     'read_models',
+    'background_jobs',
     # Platform authentication (auth schema on the Neon enrolment database).
     # Its tables are unmanaged and created by `manage.py apply_login_tables`.
     'login',
@@ -468,6 +469,9 @@ MIDDLEWARE = [
 ]
 
 PERFORMANCE_DIAGNOSTICS = os.environ.get('PERFORMANCE_DIAGNOSTICS', 'false').lower() == 'true'
+BACKGROUND_ORGANISATION_EXPORTS_ENABLED = os.environ.get(
+    'BACKGROUND_ORGANISATION_EXPORTS_ENABLED', 'false'
+).lower() == 'true'
 SLOW_REQUEST_THRESHOLD_MS = int(os.environ.get('SLOW_REQUEST_THRESHOLD_MS', '750'))
 PERFORMANCE_DIAGNOSTIC_ACCOUNT_IDS = frozenset(
     value.strip()
@@ -582,10 +586,10 @@ READ_MODEL_OUTBOX_RETENTION_DAYS = int(os.environ.get('READ_MODEL_OUTBOX_RETENTI
 # Share expensive curriculum payloads between Django workers in production.
 # The backend subclasses Django's built-in Redis cache, which uses the
 # already-installed ``redis`` package, so no additional cache dependency is
-# required. It degrades to a process-local cache while Redis is unreachable --
-# a developer machine with no Redis running behaves like the branch below
-# instead of raising on every read. Development and tests retain a
-# process-local cache when no Redis URL is configured.
+# required. A failed read is a miss, while writes, invalidation and atomic
+# operations fail explicitly. There is no process-local fallback for a shared
+# cache: OAuth nonces and cross-worker locks must never appear durable when
+# Redis is unavailable. Development retains LocMem when no URL is configured.
 CACHE_URL = os.environ.get('CACHE_URL') or os.environ.get('REDIS_URL')
 if CACHE_URL:
     from redis.backoff import NoBackoff

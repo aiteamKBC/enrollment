@@ -9,9 +9,10 @@ import { LearnerDocumentRevisions } from '@/features/compliance-documents/Learne
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
 import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
 import { REVIEW_DOCUMENT_KEYS } from '@/features/compliance-documents/revisionApi';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { ProfileSkeleton, RowsSkeleton } from '@/components/feature/Skeletons';
 import { useToast } from "@/hooks/useToast.helpers";
 import { roleNavMap } from '@/mocks/navigation';
 import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_STATUS_OPTIONS } from '@/api/enrolmentUsers';
@@ -22,8 +23,6 @@ import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgree
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerHeaderDates } from './components/LearnerHeaderDates';
-import { EmploymentStatusCard } from './components/EmploymentStatusCard';
-import { EducationLevelDateCard } from './components/EducationLevelDateCard';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
@@ -81,6 +80,7 @@ import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigati
 import type { LearnerKind } from '@/api/extendedIlr';
 import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportTab';
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
+import { LearnerIlrProfile } from '@/features/learner-ilr/EditIlr';
 import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import type { EnrolmentBoard } from './types';
@@ -914,7 +914,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
       {adminPreview.dialog}
       <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
       {err && <p className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
-      {!loaded && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading documents…</p>}
+      {!loaded && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
       {/* Until the agreement is issued neither party can sign it, and it does
           not appear in the employer's portal — so offer it here. */}
@@ -1375,7 +1375,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
       </div>)}
       {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}{issueRetry && <button type="button" className={`${btnSecondary} ml-2`} disabled={Boolean(busy)} onClick={() => { void issue(issueRetry); }}>Retry issuing document</button>}</p>}
       {cancelMessage && <p role="status" className="text-[12px] text-emerald-700 mb-2">{cancelMessage}</p>}
-      {reviews === null && !err && <p className="text-[12px] text-foreground-400 py-2"><i className="ri-loader-4-line animate-spin mr-1.5" />Loading reviews…</p>}
+      {reviews === null && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {reviews !== null && reviews.length === 0 && <EmptyState text="No enrolment reviews for this learner" />}
       {reviews !== null && reviews.length > 0 && (
         <div className="space-y-2">
@@ -1490,17 +1490,19 @@ export default function BoardPage() {
   const [loaded, setLoaded] = useState<{ key: string; board: EnrolmentBoard } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSequence = useRef(0);
 
-  const load = () => {
+  const load = useCallback(() => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
     setError(null);
     (isCommercial ? fetchCommercialBoard(userId) : fetchEnrolmentBoard(userId))
-      .then((board) => setLoaded({ key, board }))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  };
+      .then((board) => { if (sequence === requestSequence.current) setLoaded({ key, board }); })
+      .catch((e: Error) => { if (sequence === requestSequence.current) setError(e.message); })
+      .finally(() => { if (sequence === requestSequence.current) setLoading(false); });
+  }, [isCommercial, userId, key]);
 
-  useEffect(load, [userId, isCommercial, key]);
+  useEffect(() => { const sequenceRef = requestSequence; load(); return () => { sequenceRef.current += 1; }; }, [load]);
 
   // Only this learner's board: another learner's never shows while theirs loads.
   const board = loaded?.key === key ? loaded.board : null;
@@ -1509,7 +1511,7 @@ export default function BoardPage() {
     return (
       <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Enrolment Details" pageSubtitle="" userName="Enrolment Officer" userRole="Enrolment Officer">
         <div className="p-6 max-w-6xl mx-auto">
-          {loading && <div className="py-20 text-center text-[13px] text-foreground-400"><i className="ri-loader-4-line animate-spin mr-2" />Loading profile…</div>}
+          {loading && <ProfileSkeleton />}
           {!loading && error && (
             <div className="py-20 text-center text-[13px]">
               <p className="text-red-600 mb-3"><i className="ri-error-warning-line mr-1.5" />{error}</p>
@@ -1532,7 +1534,7 @@ export default function BoardPage() {
 // writes any more appear only for learners who have some.                     //
 // --------------------------------------------------------------------------- //
 
-type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'documents' | 'skills' | 'activity';
+type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'ilr' | 'documents' | 'skills' | 'activity';
 
 /** A titled card, with an optional count and actions. */
 function Card({
@@ -1677,6 +1679,7 @@ function BoardView({
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
     { id: 'modules', label: 'Modules', icon: Layers },
     ...(isAdmin ? [{ id: 'suitability-rpl' as const, label: 'Suitability & RPL Report', icon: FileCheck2 }] : []),
+    ...(isCommercial ? [] : [{ id: 'ilr' as const, label: 'ILR', icon: ClipboardList }]),
     // The compliance paperwork, reviews and uploads are apprenticeship-only.
     ...(isCommercial ? [] : [{ id: 'documents' as const, label: 'Documents', icon: FolderOpen }]),
     { id: 'skills', label: 'Skills & progress', icon: Target, count: board.competencies.length },
@@ -1804,7 +1807,7 @@ function BoardView({
             enrolledAt={board.programme.enrolledAt}
             dates={
               <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-                <LearnerHeaderDates learnerId={userId} startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
+                <LearnerHeaderDates startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
                 {/* Renders nothing unless this learner has a booked first
                     session. Moving it rewrites the programme start date, hence
                     the reload. */}
@@ -1842,6 +1845,8 @@ function BoardView({
           {tab === 'suitability-rpl' && isAdmin && (
             <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
+
+          {tab === 'ilr' && !isCommercial && <LearnerIlrProfile board={board} canEditAdmin={isAdmin} onDatesSaved={onReload} />}
 
           {tab === 'modules' && <>
             {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}
@@ -1889,12 +1894,9 @@ function BoardView({
                 >
                   <Facts variant="programme" items={[
                     { label: 'Programme', value: board.programme.name, wide: true },
-                    { label: 'Type', value: board.programme.type },
                     { label: 'Cohort', value: board.programme.cohort },
                     { label: 'Group', value: board.contact.groupMembership },
-                    { label: 'Cohort start', value: board.programme.startDate },
-                    { label: 'Cohort end', value: board.programme.endDate },
-                    { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' ') },
+                    { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' '), wide: true },
                     { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
                     { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
                   ]} />
@@ -1907,8 +1909,6 @@ function BoardView({
                 <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
                 <EmploymentDetailsCard details={board.employmentDetails} />
               </div>
-              {isAdmin && <EducationLevelDateCard kind={kind} learnerId={userId} />}
-              {isAdmin && <EmploymentStatusCard kind={kind} learnerId={userId} />}
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>

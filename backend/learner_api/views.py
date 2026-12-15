@@ -44,7 +44,10 @@ from .identity import learner_profile_for_source
 from .account_deletion import delete_learner_account
 from .learner_dates import save_enrolment_fields
 from .coach_assignment import case_owner_coach, current_coach, resolve_case_owner_assignment, resolve_coach_assignment
-from .directory import learner_directory_queryset
+from .directory import (
+    learner_directory_facets, learner_directory_filtered, learner_directory_queryset,
+    learner_directory_totals,
+)
 from .learner_progression import ACTIVE_STATUS, advance_learner
 from login.services import sync_account
 
@@ -416,17 +419,16 @@ def _check_employer_id(fields, existing=None):
 
 
 def _check_learner_reference(fields, existing=None):
-    """Friendly uniqueness guard; the reviewed partial index closes races."""
-    reference = _s(fields.get("reference_number"))
-    if not reference:
+    """Ordinary creation and edits cannot assign or change a learner reference."""
+    if 'reference_number' not in fields:
         return
-    matches = EnrolmentUser.all_learners.using("enrolment").filter(
-        reference_number__iexact=reference
-    )
+    reference = _s(fields.get("reference_number"))
     if existing is not None:
-        matches = matches.exclude(pk=existing.pk)
-    if matches.exists():
-        raise ValidationError("Learner Reference Number is already assigned to another learner.")
+        if reference != _s(getattr(existing, 'reference_number', None)):
+            raise ValidationError('Learner Reference Number is permanent; use historical reconciliation for a correction.')
+        return
+    if reference:
+        raise ValidationError('Learner Reference Number is assigned automatically by the backend.')
 
 
 def _profile_is_apprenticeship(profile):
@@ -729,7 +731,10 @@ def enrolment_users(request):
     """The single learner collection — both kinds live in one table.
 
     GET  ?learnerType=apprenticeship|commercial narrows the listing; omitted
-         returns every learner regardless of kind.
+         returns every learner regardless of kind. Supplying limit/offset
+         returns the filtered learner slice plus whole-directory counts and
+         filter choices. Omitted limit/offset retains the existing full-list
+         contract for bulk actions and the wizard builder.
     POST accepts "learnerType" to say which kind to create (default
          apprenticeship). Both land in enrolment."Created_users".
     """
@@ -739,11 +744,28 @@ def enrolment_users(request):
             return _error(
                 f"Invalid learnerType: {wanted!r}. Allowed: {', '.join(LEARNER_TYPE_CHOICES)}", 400
             )
+        paged = "limit" in request.GET or "offset" in request.GET
+        if paged:
+            try:
+                limit = int(request.GET.get("limit", "8"))
+                offset = int(request.GET.get("offset", "0"))
+            except ValueError:
+                return _error("limit and offset must be whole numbers.", 400)
+            if not 1 <= limit <= 100 or offset < 0:
+                return _error("limit must be 1–100 and offset must be non-negative.", 400)
         try:
             # Use the shared projection and its mapper annotation together.
             # A duplicate query with a different annotation name made the
             # mapper fetch the deferred plan documents again for every learner.
-            learners = list(learner_directory_queryset(wanted))
+            queryset = learner_directory_queryset(wanted)
+            if paged:
+                totals = learner_directory_totals(queryset)
+                facets = learner_directory_facets(queryset)
+                filtered = learner_directory_filtered(queryset, request.GET)
+                count = filtered.count()
+                learners = list(filtered[offset:offset + limit])
+            else:
+                learners = list(queryset)
             # Keep this collection read bounded: advancing every learner here
             # performs up to four compliance-document queries per row and can
             # exceed the database statement timeout on a directory-sized list.
@@ -758,7 +780,11 @@ def enrolment_users(request):
             _annotate_account_state(rows, "learner")
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
+        if paged:
+            return JsonResponse({"count": count, "results": rows, "totalCount": totals["totalCount"],
+                                 "activeCount": totals["activeCount"], "facets": facets})
         return JsonResponse({"count": len(rows), "results": rows})
+
 
     if request.method == "POST":
         try:
@@ -820,6 +846,8 @@ def _create_enrolment_user(request, fields, *, require_account=False,
     """
     fields = dict(fields)
     _check_employer_id(fields)
+    from .learning_providers import validate_provider_assignment
+    validate_provider_assignment(fields)
 
     # Reserve the address before any learner or booking is written. This also
     # checks staff and employer profiles, including ones without login accounts.
@@ -866,6 +894,8 @@ def _create_enrolment_user(request, fields, *, require_account=False,
         ))
     owner_contact = case_owner_coach(fields.get("case_owner", ""))
     user = EnrolmentUser.all_learners.create(**fields)
+    from enrolment_api.ilr_field_policy import record_staff_profile
+    record_staff_profile(user, fields, request, creating=True)
 
     # Commercial learners are date-driven from the moment they are
     # created: before the start date they are Delivery, and on/after it
@@ -902,6 +932,19 @@ def _create_enrolment_user(request, fields, *, require_account=False,
         raise ValidationError("The learner's platform account could not be created. No students were imported.")
     return row
 
+@require_GET
+@staff_only()
+def enrolment_directory_options(request):
+    """Free-text filter values for the selected programme/cohort, across all rows."""
+    try:
+        facets = learner_directory_facets(
+            learner_directory_queryset(), request.GET.get("programme", ""),
+            request.GET.get("cohort", ""),
+        )
+    except DatabaseError as exc:
+        return _error(f"Database error: {exc}", 502)
+    return JsonResponse(facets)
+
 @csrf_exempt
 # Intentionally ungated (reviewed 2026-09-05): pure static enum lists (status,
 # type, programmeStatus, position, learnerType choices), no DB read and no PII,
@@ -926,6 +969,7 @@ def enrolment_user_options(request):
 # is not permission to set programmeStatus on it.
 @staff_only(allow_own_learner="pk")  # A4: staff, or the learner reading their own.
 def enrolment_user_detail(request, pk):
+    from enrolment_api import ilr_field_policy
     try:
         # all_learners, not objects: `objects` is scoped to apprenticeship rows, so
         # looking a learner up by id must span both kinds or a commercial learner
@@ -1068,6 +1112,14 @@ def enrolment_user_detail(request, pk):
                     return _error('Use the controlled learner allocation action for placement or withdrawal.', 409)
         try:
             with transaction.atomic(using="enrolment"):
+                from enrolment_api.ilr_field_policy import record_values, MODEL_PATHS, record_staff_profile
+                identity_change = bool(MODEL_PATHS.keys() & fields.keys())
+                if identity_change:
+                    user = EnrolmentUser.all_learners.select_for_update().get(pk=pk)
+                identity_before = record_values(user) if identity_change else {}
+                if "learning_provider_id" in fields:
+                    from .learning_providers import validate_provider_assignment
+                    validate_provider_assignment(fields)
                 if {"organisation_id", "representative_contact_id", "line_manager_contact_id"} & fields.keys():
                     user = EnrolmentUser.all_learners.select_for_update().get(pk=pk)
                     _check_employer_id(fields, user)
@@ -1092,6 +1144,8 @@ def enrolment_user_detail(request, pk):
                     setattr(user, attr, value)
                 if fields:
                     handover = save_enrolment_fields(user, fields)
+                    if identity_change and not getattr(request, 'learner_self_write', False):
+                        record_staff_profile(user, fields, request, before=identity_before)
                     # The address and name on this row ARE the sign-in identity, and
                     # the login account keeps its own copy — which is what an
                     # invitation is sent to. Correcting an email here without this
@@ -1117,6 +1171,8 @@ def enrolment_user_detail(request, pk):
                         # hook cannot notice Active -> Active, leaving the profile
                         # in Delivery and hiding coach/review/calendar records.
                         sync_active_user(user)
+        except ilr_field_policy.PolicyError as exc:
+            return _error(str(exc), 403)
         except FinishModulesError as exc:
             return _error(str(exc), 409)
         except ValidationError as exc:

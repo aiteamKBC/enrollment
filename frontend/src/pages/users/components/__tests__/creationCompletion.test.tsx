@@ -4,34 +4,78 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateUserModal } from '../CreateUserModal';
 import { CreateEmployerModal } from '../CreateEmployerModal';
 import { CreateOrganisationModal } from '../CreateOrganisationModal';
+import { AuthContext, type RbacContextValue } from '@/hooks/useAuth.helpers';
+import type { OrganisationRow } from '@/api/employers';
 
 const mocks = vi.hoisted(() => ({
   createLearner: vi.fn(), createEmployer: vi.fn(), createOrganisation: vi.fn(),
+  fetchOrganisation: vi.fn(), updateOrganisation: vi.fn(), defaultProvider: vi.fn(),
   success: vi.fn(), error: vi.fn(),
 }));
 vi.mock('@/api/enrolmentUsers', async () => ({ ...await vi.importActual('@/api/enrolmentUsers'), createEnrolmentUser: mocks.createLearner }));
-vi.mock('@/api/curriculum', () => ({ fetchProgrammes: async () => [], fetchCohorts: async () => [], fetchGroups: async () => [] }));
+vi.mock('@/api/curriculum', () => ({ fetchProgrammes: async () => [], fetchCohorts: async () => [], fetchGroups: async () => [],
+  peekProgrammes: () => undefined, peekCohorts: () => undefined, peekGroups: () => undefined }));
 vi.mock('@/api/staffUsers', () => ({
   fetchCaseOwners: async () => ['Test Owner'],
   fetchCoachOptions: async () => [{ name: 'Learning Coach', email: 'coach@example.test' }],
+  peekCaseOwners: () => undefined, peekCoachOptions: () => undefined,
 }));
 vi.mock('@/api/employers', () => ({
   createEmployer: mocks.createEmployer,
   createOrganisation: mocks.createOrganisation,
+  fetchOrganisation: mocks.fetchOrganisation,
+  updateOrganisation: mocks.updateOrganisation,
+  fetchDefaultLearningProvider: mocks.defaultProvider,
+  peekDefaultLearningProvider: () => undefined,
+  listLearningProviders: async () => ({ results: [], count: 0, page: 1, pageSize: 10 }),
+  peekLearningProviders: () => undefined,
   fetchEmployerOptions: async () => ({
     type: ['Employer', 'Training Provider', 'Our Organisation'], category: ['Marketing', 'Project Management'],
     status: ['Confirmed'], levyStatus: ['Levy', 'Non levy'],
   }),
   listEmployers: async () => ({ results: [] }),
   listOrganisations: async () => ({ results: [{ id: '1', name: 'Test organisation', type: 'Training Provider' }], count: 1 }),
+  listOrganisationContacts: async () => ({ results: [] }),
+  peekOrganisations: () => undefined,
 }));
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: mocks.success, error: mocks.error }) }));
 vi.mock('../Modal', () => ({ Modal: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div> }));
 
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('AppIcon', () => null);
+  mocks.fetchOrganisation.mockImplementation(async (id: string) => ({ id, name: 'Saved organisation', type: 'Employer' }));
+  mocks.defaultProvider.mockResolvedValue({ id: '12', name: 'Kent Business College', ukprn: '', isDefault: true });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('resolves an employer edit selection by ID without loading the full organisation list', async () => {
+  render(<CreateEmployerModal row={{ id: '9', name: 'Manager', firstName: 'Test', surname: 'Manager',
+    email: 'manager@example.invalid', employerGroupIds: ['42'], employerGroupNames: ['Saved organisation'],
+  } as never} onCreated={vi.fn()} onClose={vi.fn()} />);
+  await waitFor(() => expect(mocks.fetchOrganisation).toHaveBeenCalledWith('42'));
+  expect(await screen.findByText('1 record(s) selected.')).toBeInTheDocument();
+});
+
+it('requires explicit admin confirmation before switching the default Learning Provider', async () => {
+  const organisation = { id: '13', name: 'Example Provider', type: 'Training Provider', status: 'Confirmed' } as OrganisationRow;
+  const admin = { auth: { account: { role: 'admin' } } } as RbacContextValue;
+  const confirmation = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal('confirm', confirmation);
+  mocks.updateOrganisation.mockResolvedValue({ ...organisation, isDefault: true });
+  render(<AuthContext.Provider value={admin}>
+    <CreateOrganisationModal organisation={organisation} onClose={vi.fn()} onSaved={vi.fn()} />
+  </AuthContext.Provider>);
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Default Learning Provider' }));
+  const save = screen.getByRole('button', { name: 'Save changes' });
+  fireEvent.click(save);
+  expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Existing users will keep their assigned Learning Provider'));
+  expect(mocks.updateOrganisation).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await waitFor(() => expect(mocks.updateOrganisation).toHaveBeenCalledWith('13', {
+    isDefault: true, confirmDefaultChange: true,
+  }));
+});
 
 it('offers Type directly after the organisation name and saves the selected type', async () => {
   mocks.createOrganisation.mockResolvedValue({ id: '1', name: 'Example Training', type: 'Training Provider' });
@@ -102,7 +146,7 @@ describe('successful creation awaiting a manual invitation', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
     fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));
     expect(screen.getByLabelText(/^Skills coach/)).not.toBeRequired();
-    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
     expect(mocks.createLearner).toHaveBeenCalledWith(expect.objectContaining({
       caseOwner: 'Test Owner', coachName: '', coachEmail: '',
@@ -137,12 +181,13 @@ describe('successful creation awaiting a manual invitation', () => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Search organisations' }), { target: { value: 'Test' } });
       fireEvent.click(screen.getByRole('option', { name: 'Test organisation' }));
     }
-    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(row));
     if (kind === 'learner') {
       expect(mocks.createLearner).toHaveBeenCalledWith(expect.objectContaining({
         caseOwner: 'Test Owner', coachName: 'Learning Coach', coachEmail: 'coach@example.test',
       }));
+      expect(mocks.createLearner.mock.calls[0][0]).not.toHaveProperty('learningProviderId');
       expect(screen.queryByLabelText(/^Mentor/)).not.toBeInTheDocument();
       expect(mocks.createLearner.mock.calls[0][0]).not.toHaveProperty('mentor');
     } else {
@@ -150,6 +195,10 @@ describe('successful creation awaiting a manual invitation', () => {
     }
     expect(onClose).toHaveBeenCalledOnce();
     expect(mocks.error).not.toHaveBeenCalled();
-    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining(kind === 'learner' ? 'learner' : 'Employer'), expect.stringContaining('Send their invitation from Accounts'));
+    if (kind === 'learner') {
+      expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('learner'), expect.stringContaining('Send their invitation from Accounts'));
+    } else {
+      expect(mocks.success).toHaveBeenCalledWith('Line manager contact created', 'New Person was saved.');
+    }
   });
 });

@@ -1,9 +1,33 @@
 """Contract-specific approval gate on the existing immutable TemplateVersion."""
+import re
 from copy import deepcopy
 from enrolment_api.document_templates.registry import digest
 from .domain import ContractConflict
 from .template_management import validate_content
 from .legal_review import published_decision
+
+
+def is_kbc_provider(provider):
+    name = str((provider or {}).get('name') or '').strip().casefold()
+    return name in {'', 'kent business college', 'kent business college ltd'}
+
+
+def require_provider_terms(version, provider):
+    """The approved wording and the selected party must agree."""
+    if is_kbc_provider(provider):
+        return
+    content = version.content
+    def names_kbc(value):
+        if isinstance(value, dict):
+            return any(names_kbc(item) for item in value.values())
+        if isinstance(value, list):
+            return any(names_kbc(item) for item in value)
+        return isinstance(value, str) and bool(re.search(r'\b(?:Kent Business College|KBC|10367575)\b', value, re.I))
+
+    if any(names_kbc(content.get(key)) for key in (
+        'termsParts', 'contractDeclarations', 'sourceStatements', 'builderSections',
+    )):
+        raise ContractConflict('Publish approved terms for the assigned Learning Provider before accepting or issuing this contract.')
 
 
 def approved_terms(version):
@@ -41,6 +65,8 @@ def approved_terms(version):
 def build_issue_snapshot(contract, version):
     """Freeze one approved legal version and one ready contract revision for PDF rendering."""
     approved = approved_terms(version)
+    provider = (getattr(contract, 'draft_source', None) or {}).get('learningProvider') or {}
+    require_provider_terms(version, provider)
     if contract.status != 'ready_to_issue' or str(contract.template_version_id) != str(version.pk):
         raise ContractConflict('The contract is not ready for this template version.')
     if contract.draft_answers.get('declarations', {}).get('terms_version') != approved['terms_version']:
@@ -48,6 +74,7 @@ def build_issue_snapshot(contract, version):
     return {'contractId': str(contract.pk), 'contractRevision': contract.revision,
             'organisationId': str(contract.organisation_id),
             'representative': deepcopy(contract.draft_answers.get('representative', {})),
+            'learningProvider': deepcopy(provider),
             'providerSignatureRequired': contract.provider_signature_required,
             'templateHash': approved['template_hash'], 'termsVersion': approved['terms_version'],
             'termsHash': approved['terms_hash'], 'templateContent': deepcopy(version.content),
@@ -66,4 +93,5 @@ def issued_binding_matches(contract, issue, approved):
             and digest(snapshot['templateContent']) == approved['template_hash']
             and digest(snapshot['templateContent'].get('termsText')) == approved['terms_hash']
             and snapshot.get('contractAnswers') == contract.draft_answers
+            and (snapshot.get('learningProvider') or {}) == ((contract.draft_source or {}).get('learningProvider') or {})
             and snapshot.get('programmeSnapshot') == contract.draft_answers.get('programme', {}))

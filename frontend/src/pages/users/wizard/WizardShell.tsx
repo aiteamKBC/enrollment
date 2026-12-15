@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { WIZARD_STEPS } from '../types';
 import { btnDestructive, btnPrimary, btnSuccess, btnSecondary } from '../components/ui';
@@ -7,65 +7,34 @@ import { useWizard } from "./WizardContext.helpers";
 import { StepErrorsContext } from "./stepErrors.helpers";
 import { focusFirstInvalid } from './validationFocus';
 import { activeServerEntries, serverFieldEntries, type ServerFieldEntry } from './backendValidation';
-import Introduction from './steps/Introduction';
-import BeforeYouBegin from './steps/BeforeYouBegin';
-import PersonalDetails from './steps/PersonalDetails';
-import IlrLearnerDetails from './steps/IlrLearnerDetails';
-import SkillsRadar from './steps/SkillsRadar';
-import YourModules from './steps/YourModules';
-import Inclusion from './steps/Inclusion';
-import Ilr from './steps/Ilr';
-import Plr from './steps/Plr';
-import CvJob from './steps/CvJob';
-import Policies from './steps/Policies';
-import ContractOfServices from './steps/ContractOfServices';
-import InitialAssessments from './steps/InitialAssessments';
-import NextSteps from './steps/NextSteps';
+import { BLOCK_BODY_SLUGS, getWizardStepBody, hasWizardStepBody, preloadWizardStepBody } from './stepComponents';
+import { mayPrefetchWizardStep, nextWizardStepSlug } from './stepPrefetch';
 import { StepHeading } from './steps/fields';
 import { StepItems } from './layout/StepItems';
+import { indexItems, isShown } from './layout/resolve';
 import { REQUIRED_MESSAGE } from '@/features/programme-suitability/useSuitability';
-import ProgrammeSuitabilityStep from '@/features/programme-suitability/ProgrammeSuitabilityStep';
 import { SUITABILITY_STEP } from '@/features/programme-suitability/wizardStep';
 import { canPreviewIlrStep } from '@/lib/localIlrPreview';
 import { EnrolmentStepIcon } from '@/features/learner-enrolment/EnrolmentVisuals';
-import { CompactLearnerStepHeaderContext, LearnerEnrolmentVisualContext } from '@/features/learner-enrolment/enrolmentPresentation';
+import { CompactLearnerStepHeaderContext, LearnerEnrolmentVisualContext, enrolmentAsset } from '@/features/learner-enrolment/enrolmentPresentation';
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
 import { Check } from 'lucide-react';
 import { LearnerStepContent } from '@/features/learner-enrolment/LearnerStepContent';
 import { EnrolmentSupportCard } from '@/features/learner-enrolment/EnrolmentSupportCard';
+import { RowsSkeleton } from '@/components/feature/Skeletons';
 
 /**
  * The step bodies are mode-agnostic — every one reads and writes only through
  * useWizard(), so the same components serve the staff wizard and the learner's
  * own onboarding form. Only the chrome around them differs (see WizardShell).
  */
-const BODIES_BY_SLUG: Record<string, ComponentType> = {
-  introduction: Introduction,
-  'before-you-begin': BeforeYouBegin,
-  'personal-details': PersonalDetails,
-  'ilr-details': IlrLearnerDetails,
-  ilr: Ilr,
-  [SUITABILITY_STEP.slug]: ProgrammeSuitabilityStep,
-  'cv-job': CvJob,
-  plr: Plr,
-  'skills-radar': SkillsRadar,
-  'your-modules': YourModules,
-  inclusion: Inclusion,
-  policies: Policies,
-  'contract-of-services': ContractOfServices,
-  'initial-assessments': InitialAssessments,
-  'next-steps': NextSteps,
-};
-
 /**
  * One body per WIZARD_STEPS entry, in its order. Matched on the slug rather
  * than written out positionally, so reordering the steps cannot put one step's
  * page under another step's name.
  */
 export const STEP_BODIES: ComponentType[] = WIZARD_STEPS.map((step) => {
-  const body = BODIES_BY_SLUG[step.slug];
-  if (!body) throw new Error(`No wizard step body for '${step.slug}'`);
-  return body;
+  return getWizardStepBody(step.slug);
 });
 
 /**
@@ -86,6 +55,13 @@ function LayoutStepBody({ slug, label, custom }: { slug: string; label: string; 
       </div>
     </div>
   );
+}
+
+function StepBodyReady({ slug, onReady, children }: {
+  slug: string; onReady: (slug: string) => void; children: ReactNode;
+}) {
+  useEffect(() => { onReady(slug); }, [onReady, slug]);
+  return <div className="contents" data-wizard-step-body={slug}>{children}</div>;
 }
 
 /**
@@ -121,6 +97,8 @@ export function WizardShell({
 }) {
   const { draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, preparePathwayNavigation, readOnly } = useWizard();
   const learningStepSlug = steps[currentIndex]?.slug;
+  const [renderedStepSlug, setRenderedStepSlug] = useState<string | null>(null);
+  const bodyReady = renderedStepSlug === learningStepSlug;
   useEffect(() => {
     if (learningStepSlug === 'skills-radar' || learningStepSlug === 'your-modules') refreshLearningStep?.();
   }, [learningStepSlug, refreshLearningStep]);
@@ -161,6 +139,51 @@ export function WizardShell({
   const stepPassable = useMemo(() => steps.map((step, i) => isStepPassable(i, draft, layout) &&
     !(mode === 'learner' && !isCommercial && step.slug === 'ilr-details' && !ilrFinalisedAt && i !== currentIndex)),
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, currentIndex]);
+  const nextSlug = nextWizardStepSlug(steps, currentIndex);
+  const nextStep = steps[currentIndex + 1];
+  const nextBodySlugs = useMemo(() => {
+    if (mode !== 'learner' || !nextStep) return [];
+    const bodies = new Set<string>();
+    if (nextStep.builtin && !BLOCK_STEPS.has(nextStep.slug) && hasWizardStepBody(nextStep.slug)) {
+      bodies.add(nextStep.slug);
+    }
+    const published = layout.steps.find(step => step.slug === nextStep.slug);
+    if (published) {
+      const indexed = indexItems(layout);
+      for (const item of published.items) {
+        if (!item.builtin || !isShown(item, draft, indexed)) continue;
+        const blockSlug = BLOCK_BODY_SLUGS[item.key];
+        if (blockSlug) bodies.add(blockSlug);
+      }
+    }
+    return [...bodies];
+  }, [mode, nextStep, layout, draft]);
+  const nextBodyKey = nextBodySlugs.join('|');
+  useEffect(() => {
+    if (mode !== 'learner' || !ready || !layoutReady || !bodyReady || !nextSlug || !nextBodyKey || !mayPrefetchWizardStep()) return;
+    const prefetchSlugs = nextBodyKey.split('|');
+    let asset: HTMLLinkElement | null = null;
+    // The current body has committed before this effect runs. Prepare only its
+    // successor, soon enough to overlap the learner's reading and confirmed save.
+    const timer = window.setTimeout(() => {
+      if (!mayPrefetchWizardStep()) return;
+      for (const slug of prefetchSlugs) void preloadWizardStepBody(slug).catch(() => {});
+      // Do not preload Initial Assessments data: its status GET can update a
+      // contract prerequisite while checking eligibility in active rollouts.
+      if (prefetchSlugs.includes('next-steps')) {
+        asset = document.createElement('link');
+        asset.rel = 'prefetch';
+        asset.as = 'image';
+        asset.href = enrolmentAsset('coach-meetings-calendar.webp');
+        document.head.appendChild(asset);
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      asset?.remove();
+    };
+  }, [mode, ready, layoutReady, bodyReady, learningStepSlug, nextSlug,
+    draft.programmeChangeRevision, nextBodyKey]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
@@ -268,6 +291,7 @@ export function WizardShell({
   const navigateTo = useCallback(async (target: number, viaNext = false) => {
     if (target < 0 || target >= steps.length) return;
     if (navigatingSignature.current) return;
+    if (mode === 'learner' && target > currentIndex && !bodyReady) return;
     if (mode === 'learner' && viaNext && !ready) {
       error('Loading enrolment', 'Please wait for your saved enrolment information to finish loading.');
       return;
@@ -392,10 +416,10 @@ export function WizardShell({
     }
 
     await leaveStep();
-  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation]);
+  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation]);
 
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
-  const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? BODIES_BY_SLUG[currentStep.slug] : undefined;
+  const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? getWizardStepBody(currentStep.slug) : undefined;
   const body = !currentStep ? null : BuiltinBody ? <BuiltinBody /> : (
     <LayoutStepBody slug={currentStep.slug} label={currentStep.label} custom={!currentStep.builtin} />
   );
@@ -424,6 +448,7 @@ export function WizardShell({
   const scrollTabs = (dir: number) => tabScrollRef.current?.scrollBy({ left: dir * 220, behavior: 'smooth' });
 
   const finish = useCallback(async () => {
+    if (mode === 'learner' && !bodyReady) return;
     setSubmitting(true);
     try {
       if (mode === 'learner' && assessmentMissing && assessmentIndex >= 0) {
@@ -443,7 +468,7 @@ export function WizardShell({
     } finally {
       setSubmitting(false);
     }
-  }, [mode, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish]);
+  }, [mode, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish]);
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.
@@ -655,7 +680,7 @@ export function WizardShell({
               </div>
               {/* Same gate as the footer Next — this arrow is a second way
                   forward, so it cannot be allowed to skip the check. */}
-              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || ilrSaving || advancing || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" aria-busy={advancing || ilrSaving} className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
+              <button onClick={() => !isLast && navigateTo(currentIndex + 1, true)} disabled={isLast || (mode === 'learner' && (!bodyReady || !ready)) || ilrSaving || advancing || navigatingSignature.current || moduleNextDisabled} aria-label="Next step" aria-busy={advancing || ilrSaving || (mode === 'learner' && !ready)} className={`primary-action flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary-500 text-white transition-smooth hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'learner' ? enrolmentStyles.nextArrow : ''}`}>
                 <AppIcon className={advancing || ilrSaving ? 'ri-loader-4-line animate-spin' : 'ri-arrow-right-line'} />
               </button>
             </div>
@@ -669,7 +694,11 @@ export function WizardShell({
               <StepErrorsContext.Provider value={{ show: showErrors, missing: currentMissing, attempt: blockedAttempt }}>
                 <CompactLearnerStepHeaderContext.Provider value={mode === 'learner'}>
                   <LearnerEnrolmentVisualContext.Provider value={mode === 'learner' || currentStep?.slug === SUITABILITY_STEP.slug}>
-                    <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
+                    <Suspense fallback={<div role="status" aria-label="Loading enrolment step"><RowsSkeleton rows={4} /></div>}>
+                      <StepBodyReady slug={currentStep?.slug ?? ''} onReady={setRenderedStepSlug}>
+                        <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
+                      </StepBodyReady>
+                    </Suspense>
                   </LearnerEnrolmentVisualContext.Provider>
                 </CompactLearnerStepHeaderContext.Provider>
               </StepErrorsContext.Provider>
@@ -710,11 +739,11 @@ export function WizardShell({
               )}
               {/* Assessment submission is independent; ordinary step data saves behind navigation. */}
               {isLast ? (
-                <button onClick={finish} disabled={submitting} className={btnSuccess}>
+                <button onClick={finish} disabled={submitting || (mode === 'learner' && !bodyReady)} className={btnSuccess}>
                   {submitting ? <><AppIcon className="ri-loader-4-line animate-spin" />Submitting…</> : <><AppIcon className="ri-check-double-line" />{finishLabel}</>}
                 </button>
               ) : (
-                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={ilrSaving || advancing || moduleNextDisabled} aria-busy={advancing || ilrSaving} className={btnPrimary}>
+                <button onClick={() => navigateTo(currentIndex + 1, true)} disabled={(mode === 'learner' && (!bodyReady || !ready)) || ilrSaving || advancing || moduleNextDisabled} aria-busy={advancing || ilrSaving || (mode === 'learner' && !ready)} className={btnPrimary}>
                   Next<AppIcon className={advancing || ilrSaving ? 'ri-loader-4-line animate-spin' : 'ri-arrow-right-line'} />
                 </button>
               )}

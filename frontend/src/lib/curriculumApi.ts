@@ -1,4 +1,6 @@
 import { coachFetch } from '@/lib/coachFetch';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { invalidateCurriculumLookups } from '@/api/curriculum';
 
 export type CurriculumStatus = 'active' | 'draft' | 'archived' | 'published' | 'planned' | 'completed' | string;
 
@@ -2784,6 +2786,14 @@ export function clearCurriculumGetCache() {
   clearPreviewReads();
 }
 
+// This module is loaded only by curriculum screens. Once loaded, its own
+// multi-tier and preview caches must follow account/permission changes too.
+const stopCurriculumScopeReset = onCachedResourceScopeChange(() => {
+  mutationEpoch += 1;
+  clearCurriculumGetCache();
+});
+import.meta.hot?.dispose(stopCurriculumScopeReset);
+
 /**
  * Throw away the preview answers.
  *
@@ -2867,6 +2877,18 @@ function applyMutationInvalidation(path: string): void {
   }
 }
 
+function changesEnrolmentStructureLookups(path: string): boolean {
+  const parts = path.split('?')[0].split('/').filter(Boolean);
+  if (parts[0] !== 'curriculum') return false;
+  if (!['programmes', 'cohorts', 'groups'].includes(parts[1])) return false;
+  if (parts.length <= 3) return true;
+  return parts.length === 4 && (
+    parts[3] === 'restore'
+    || (parts[1] === 'programmes' && parts[3] === 'cohorts')
+    || (parts[1] === 'cohorts' && parts[3] === 'groups')
+  );
+}
+
 /** Retained for existing hook imports; remote curriculum tracking is disabled. */
 export const UNKNOWN_WRITE_PATH = '*';
 
@@ -2929,7 +2951,10 @@ async function fetchJson<T>(path: string, init?: CurriculumRequestInit): Promise
     // must not reuse it.
     mutationEpoch += 1;
     applyMutationInvalidation(path);
-    return fetchJsonUncached<T>(path, init);
+    return fetchJsonUncached<T>(path, init).then(value => {
+      if (changesEnrolmentStructureLookups(path)) invalidateCurriculumLookups();
+      return value;
+    });
   }
 
   // GET: check multi-tier cache. `revalidate` skips this read like `skipCache`

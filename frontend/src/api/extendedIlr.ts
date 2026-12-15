@@ -12,6 +12,7 @@ import { createCachedResource, invalidateCachedResource } from './cachedRequest'
 import { primeEnrolmentBoard } from './enrolmentUsers';
 import type { LearnerKind } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
+import type { IlrFieldPolicy } from './ilrLearnerRecord';
 
 export type { LearnerKind } from './learnerDetail';
 
@@ -31,6 +32,7 @@ export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
 export type PlrRecordChange = { action: 'edit' | 'delete'; id: string; expected: PlrRecord; record?: PlrRecord };
 
 export interface ExtendedIlrMeta {
+  ilrFieldPolicy?: IlrFieldPolicy;
   canEditUln?: boolean;
   learnerKind: LearnerKind;
   learnerId: number;

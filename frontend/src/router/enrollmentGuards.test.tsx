@@ -1,17 +1,20 @@
+import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
+import { AccessGate, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
 
-const state = vi.hoisted(() => ({ kind: 'apprenticeship', board: vi.fn(), session: vi.fn(), welcome: vi.fn() }));
+const state = vi.hoisted(() => ({ kind: 'apprenticeship', account: { id: 1, role: 'learner', permissions: [] as string[] }, board: vi.fn(), session: vi.fn(), welcome: vi.fn() }));
 vi.mock('@/hooks/useMyLearner', () => ({ useMyLearner: () => ({ kind: state.kind, id: '41' }) }));
 vi.mock('@/api/enrolmentUsers', () => ({ fetchEnrolmentBoard: state.board }));
 vi.mock('@/api/learnerCalendar', () => ({ fetchLearnerFirstSession: state.session }));
 vi.mock('@/api/firstLoginDetails', () => ({ fetchFirstLoginDetails: state.welcome }));
-vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'learner' } } }) }));
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: state.account }, isInitialized: true }) }));
+vi.mock('@/features/personal-calendar/MeetingReservationGate', () => ({ MeetingReservationGate: () => null }));
+vi.mock('@/features/personal-calendar/ManagerScheduleGate', () => ({ ManagerScheduleGate: () => null }));
 
 beforeEach(() => {
-  vi.clearAllMocks(); state.kind = 'apprenticeship';
+  vi.clearAllMocks(); state.kind = 'apprenticeship'; state.account = { id: 1, role: 'learner', permissions: [] };
   state.board.mockResolvedValue({ programme: { status: 'Fresh user' } });
   state.session.mockResolvedValue({ access: 'open' });
 });
@@ -74,4 +77,18 @@ it('does not fetch apprenticeship gates for commercial first login', async () =>
   state.kind = 'commercial'; open();
   expect(await screen.findByRole('heading', { name: 'Learning' })).toBeInTheDocument();
   expect(state.board).not.toHaveBeenCalled(); expect(state.welcome).not.toHaveBeenCalled();
+});
+
+it('remounts protected page state when the account changes', () => {
+  function ProtectedPage() {
+    const [value, setValue] = useState(0);
+    return <button onClick={() => setValue(value + 1)}>Local state {value}</button>;
+  }
+  const app = () => <MemoryRouter><Routes><Route element={<AccessGate />}><Route path="/" element={<ProtectedPage />} /></Route></Routes></MemoryRouter>;
+  const view = render(app());
+  fireEvent.click(screen.getByRole('button', { name: 'Local state 0' }));
+  expect(screen.getByRole('button', { name: 'Local state 1' })).toBeInTheDocument();
+  state.account = { id: 2, role: 'learner', permissions: [] };
+  view.rerender(app());
+  expect(screen.getByRole('button', { name: 'Local state 0' })).toBeInTheDocument();
 });

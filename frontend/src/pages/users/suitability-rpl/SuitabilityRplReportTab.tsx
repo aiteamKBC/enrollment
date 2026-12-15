@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot, Check, CheckCircle2, Clock3, Download, FileCheck2, FileSearch, History,
-  Loader2, LockKeyhole, Plus, Save, Sparkles, Trash2, UserRound,
+  LockKeyhole, Plus, Save, Sparkles, Trash2, UserRound,
 } from 'lucide-react';
 import type { LearnerKind } from '@/api/learnerDetail';
+import { RowsSkeleton, SkeletonBlock, SkeletonRegion } from '@/components/feature/Skeletons';
 import {
   fetchSuitabilityRplReport,
   refreshRplEvidence,
@@ -458,7 +459,10 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
     } finally { setWorking(null); }
   };
 
-  if (loading) return <div className={`${panel} flex min-h-52 items-center justify-center gap-3 p-8 text-sm text-foreground-500`}><Loader2 className="animate-spin" size={18} />Loading report evidence…</div>;
+  if (loading) return <SkeletonRegion label="Loading report evidence" className={`${panel} min-h-52 space-y-5 p-4 sm:p-5`}>
+    <SkeletonBlock className="h-5 w-48" />
+    <RowsSkeleton rows={4} avatar={false} />
+  </SkeletonRegion>;
   const versionHistory = (
     <section className={`${panel} p-4 sm:p-5`} aria-labelledby="version-history-title">
       <div className="flex items-center gap-2"><History className="text-primary-600" size={18} /><h3 id="version-history-title" className="font-heading text-lg font-semibold text-foreground-900">Version history</h3></div>

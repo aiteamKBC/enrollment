@@ -69,4 +69,14 @@ def ilr_learner_record(request, kind, learner_id):
         return JsonResponse({"error": "Learner not found."}, status=404)
     # Staff corrections are visible to both roles. The signed snapshot remains
     # historical evidence and is never rewritten to update this current view.
-    return JsonResponse(learner_record(learner))
+    result = learner_record(learner)
+    if kind == 'apprenticeship':
+        from .models import ExtendedIlr
+        from .eligibility_prefill import defaults
+        from .wizard_steps import read_ilr_details
+        from .ilr_field_policy import resolve, public
+        row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).only('wizard_draft').first()
+        policy, _ = resolve(learner, row.wizard_draft or {} if row else {}, defaults(int(learner_id), include_source=True),
+                            read_ilr_details(kind, int(learner_id)))
+        result['ilrFieldPolicy'] = public(policy)
+    return JsonResponse(result)

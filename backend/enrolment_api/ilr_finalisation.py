@@ -83,7 +83,11 @@ def validate_finalisation(draft, learner):
     if not isinstance(personal, dict) or not isinstance(details, dict):
         raise ValueError('Complete the ILR before signing and continuing.')
     validate_ilr_additions(details, finalise=True)
+    parts = str(getattr(learner, 'username', '') or '').rsplit(None, 1)
     required = {
+        'Given names': personal.get('firstName', parts[0] if parts else ''),
+        'Family name': personal.get('lastName', parts[1] if len(parts) > 1 else ''),
+        'Email': personal.get('email', getattr(learner, 'email', '')),
         'Date of birth': personal.get('dob', learner.date_of_birth),
         'Title': personal.get('title', learner.title),
         'Current postcode': personal.get('currentPostcode', learner.current_postcode),
@@ -98,6 +102,13 @@ def validate_finalisation(draft, learner):
         'State benefits': details.get('stateBenefits'),
     }
     missing = [name for name, value in required.items() if not str(value or '').strip()]
+    if required['Email']:
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError
+        try:
+            validate_email(required['Email'])
+        except ValidationError as exc:
+            raise ValueError('Enter a valid email address.') from exc
     if required['Date of birth'] and not valid_date_of_birth(str(required['Date of birth'])):
         raise ValueError('Enter a valid date of birth in the past.')
     if not isinstance(details.get('longTermDisability'), bool):

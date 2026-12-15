@@ -1,4 +1,5 @@
 import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import { invalidateCurriculumLookups } from '@/api/curriculum';
 
 export type CatalogRecord = {
   id: string;
@@ -129,7 +130,10 @@ export async function catalogRequest<Result>(
     credentials: 'include', cache: 'no-store', method, headers, signal,
     body: data === undefined ? undefined : JSON.stringify(data),
   });
-  if (response.status === 204) return undefined as Result;
+  if (response.status === 204) {
+    if (method) invalidateCurriculumLookups();
+    return undefined as Result;
+  }
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     if (!method && path === programmesPath && response.status === 404) {
@@ -145,5 +149,6 @@ export async function catalogRequest<Result>(
   if (!method && path === programmesPath && !Array.isArray(payload.programmes)) {
     throw new Error('The catalogue response did not contain a programme list.');
   }
+  if (method) invalidateCurriculumLookups();
   return payload as Result;
 }

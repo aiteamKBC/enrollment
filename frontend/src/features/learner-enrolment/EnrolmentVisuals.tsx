@@ -22,12 +22,18 @@ export function EnrolmentHero() {
   return <section className={styles.hero} aria-labelledby="enrolment-hero-title" data-testid="enrolment-hero">
     <div className={styles.heroSky} aria-hidden="true">
       <svg viewBox="0 60 1500 175" preserveAspectRatio="xMinYMax slice">
-        <image href={enrolmentAsset('images/kbc-enrolment-hero.png')} width="2172" height="724" />
+        <image href={enrolmentAsset('images/kbc-enrolment-hero.webp')} width="2172" height="724" />
       </svg>
     </div>
     <div className={styles.heroMedia}>
-      <img className={styles.heroEnvironment} src={enrolmentAsset('images/kbc-enrolment-hero.png')} alt="" aria-hidden="true" />
-      <img className={styles.heroImage} src={enrolmentAsset('images/kbc-enrolment-hero.png')} alt="Kent Business College building" />
+      <picture>
+        <source type="image/webp" srcSet={`${enrolmentAsset('images/kbc-enrolment-hero-sm.webp')} 640w, ${enrolmentAsset('images/kbc-enrolment-hero.webp')} 1600w`} sizes="(max-width: 640px) 280px, 450px" />
+        <img className={styles.heroEnvironment} src={enrolmentAsset('images/kbc-enrolment-hero.png')} alt="" aria-hidden="true" width="2172" height="724" decoding="async" />
+      </picture>
+      <picture>
+        <source type="image/webp" srcSet={`${enrolmentAsset('images/kbc-enrolment-hero-sm.webp')} 640w, ${enrolmentAsset('images/kbc-enrolment-hero.webp')} 1600w`} sizes="(max-width: 640px) 280px, 450px" />
+        <img className={styles.heroImage} src={enrolmentAsset('images/kbc-enrolment-hero.png')} alt="Kent Business College building" width="2172" height="724" fetchPriority="high" />
+      </picture>
     </div>
     <div className={styles.heroSurface} aria-hidden="true">
       <svg className={styles.heroWaves} viewBox="0 0 1400 150" preserveAspectRatio="none"><path d="M630 0H1400V150H1110C870 166 881 18 630 0Z" fill="white" opacity=".2"/><path d="M730 0H840C1010 146 1120 187 1400 86V150H1110C956 145 937 40 730 0Z" fill="#e6b5ff" opacity=".5"/></svg>

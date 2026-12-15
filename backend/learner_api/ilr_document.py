@@ -354,6 +354,8 @@ def issue_ilr(request, pk):
                 answers=answers,
             )
             template_service.bind_issue('ilr', document, learner, _document_json(document))
+    except template_service.TemplateError as exc:
+        return _error(str(exc), 409)
     except DatabaseError as exc:
         logger.exception("issue_ilr: failed")
         return _error(f"Database error: {exc}", 502)

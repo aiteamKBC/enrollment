@@ -121,8 +121,9 @@ export async function confirmAttendance(kind: LearnerKind, id: string, lectureId
 }
 export type SavedAttendanceMode = Pick<AttendanceMode, 'mode' | 'requestedMode'>;
 /** Administrators only: every saved mode keyed by learner id. A learner with no entry is on Live Sessions. */
-export async function fetchAttendanceModes(signal?: AbortSignal): Promise<{ available: boolean; modes: Record<string, SavedAttendanceMode> }> {
-  const response = await fetch('/learner_api/attendance-mode/', { credentials: 'include', signal });
+export async function fetchAttendanceModes(signal?: AbortSignal, ids?: string[]): Promise<{ available: boolean; modes: Record<string, SavedAttendanceMode> }> {
+  const suffix = ids ? `?ids=${encodeURIComponent(ids.join(','))}` : '';
+  const response = await fetch(`/learner_api/attendance-mode/${suffix}`, { credentials: 'include', signal });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error || 'Could not load attendance modes.');
   return result;

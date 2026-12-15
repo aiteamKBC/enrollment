@@ -379,8 +379,11 @@ def prepare_prefill(learner_id):
     # CatalogModule has no description column. Your Modules supplies canonical
     # titles and weeks; leave descriptions absent rather than inventing them.
     descriptions = {}
-    return build_prefill(learner=learner, organisation=organisation, eligibility=eligibility, contact=contact,
+    prepared = build_prefill(learner=learner, organisation=organisation, eligibility=eligibility, contact=contact,
         manager=manager, manager_source=manager_source, assessment=assessment,
         published=published, published_version=published_version,
         catalogue_lookup=_catalogue_programme, catalogue_cohort_lookup=_catalogue_cohort,
         module_data=module_data, module_descriptions=descriptions)
+    from learner_api.learning_providers import provider_snapshot
+    prepared['source']['learningProvider'] = provider_snapshot(learner, include_logo=True)
+    return prepared
