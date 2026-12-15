@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FunctionalSkillsStatus } from '@/api/enrolmentUsers';
 import type { EvidenceRecord } from '@/api/evidence';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 import { FunctionalSkillsExemption } from '../steps/FunctionalSkillsExemption';
 
 const api = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ function renderExemptions(initialEnglish: FunctionalSkillsStatus = 'NOT_EXEMPT')
 }
 
 beforeEach(() => {
+  clearAllCachedResources();
   api.fetchEvidence.mockResolvedValue([]);
   api.updateFunctionalSkillsStatus.mockResolvedValue({});
 });

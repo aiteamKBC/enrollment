@@ -256,13 +256,28 @@ export interface LearnerDirectoryQuery {
 }
 
 /** Only the visible learner slice is transferred; legacy full-list callers remain unchanged. */
-export function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, signal?: AbortSignal): Promise<LearnerDirectoryPage> {
+export async function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, signal?: AbortSignal): Promise<LearnerDirectoryPage> {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
     const encoded = Array.isArray(value) ? value.join('~') : String(value ?? '');
     if (encoded && encoded !== 'all' && encoded !== 'any') params.set(key, encoded);
   });
-  return request<LearnerDirectoryPage>(`${BASE}/?${params}`, { signal });
+  const data = await request<unknown>(`${BASE}/?${params}`, { signal });
+  const object = data && typeof data === 'object' && !Array.isArray(data)
+    ? data as Record<string, unknown> : null;
+  const facets = object?.facets && typeof object.facets === 'object' && !Array.isArray(object.facets)
+    ? object.facets as Record<string, unknown> : null;
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  const valid = object && facets && Array.isArray(object.results) && object.results.length <= query.limit
+    && count(object.count) && object.count >= object.results.length
+    && count(object.totalCount) && count(object.activeCount) && object.activeCount <= object.totalCount
+    && (['programmes', 'caseOwners', 'types', 'cohorts', 'groups'] as const)
+      .every(key => {
+        const values = facets[key];
+        return Array.isArray(values) && values.every((value: unknown) => typeof value === 'string');
+      });
+  if (!valid) throw new Error('The learner directory response is incompatible with this application version. Check that the local backend is running the matching code, then try again.');
+  return data as LearnerDirectoryPage;
 }
 
 export function fetchLearnerDirectoryOptions(programme: string, cohort = '', signal?: AbortSignal): Promise<LearnerDirectoryFacets> {

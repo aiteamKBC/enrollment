@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview, RecurringSpec } from './types';
 import { longDate, ukTime } from './dates';
+import { WizardContext } from '@/pages/users/wizard/WizardContext.helpers';
 
 export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, onAcknowledge, error, reservationMode=false,submitLabel, availability, progressOnly=false }: {
   data: CalendarData; readOnly: boolean; busy: boolean; error: string;
@@ -12,17 +13,35 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, on
   availability?:{loading:boolean;error:string;ready:boolean;issues:{requirementId:string;message:string}[];retry:()=>void;interact:()=>void};
 }) {
   const id = useId();
+  const wizard = useContext(WizardContext);
+  const uiKey = `calendar.preferences.${data.contextKey}`;
+  const previous = wizard?.getStepState<{ recurring: RecurringPreferences; base: { revision: number; contextKey: string }; dirty: boolean; outstandingOnly: boolean }>(uiKey);
   const support = useRef<HTMLElement>(null);
   const requestNumber = useRef(0);
-  const [recurring, setRecurring] = useState<RecurringPreferences>(() => data.recurringPreferences ?? {});
-  const [base, setBase] = useState({ revision: data.revision, contextKey: data.contextKey });
-  const [dirty, setDirty] = useState(false);
-  const [outstandingOnly, setOutstandingOnly] = useState(false);
+  const [recurring, setRecurring] = useState<RecurringPreferences>(() => previous?.recurring ?? data.recurringPreferences ?? {});
+  const [base, setBase] = useState(() => previous?.base ?? { revision: data.revision, contextKey: data.contextKey });
+  const [dirty, setDirty] = useState(() => previous?.dirty ?? false);
+  const [outstandingOnly, setOutstandingOnly] = useState(() => previous?.outstandingOnly ?? false);
   const [preview, setPreview] = useState<RecurringPreview>();
   const [calculating, setCalculating] = useState(false);
   const [localError, setLocalError] = useState('');
   const [saved, setSaved] = useState(false);
   const stale = base.contextKey !== data.contextKey || base.revision !== data.revision;
+  const setStepState = wizard?.setStepState;
+  const registerStepLeaveGuard = wizard?.registerStepLeaveGuard;
+  useEffect(() => {
+    setStepState?.(uiKey, { recurring, base, dirty, outstandingOnly });
+  }, [setStepState, uiKey, recurring, base, dirty, outstandingOnly]);
+  useEffect(() => {
+    if (!dirty) return;
+    return registerStepLeaveGuard?.('Save or reset your meeting preferences before leaving this step.');
+  }, [dirty, registerStepLeaveGuard]);
+  useEffect(() => {
+    if (!dirty || !wizard) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, wizard]);
   useEffect(() => {
     ++requestNumber.current; setCalculating(false); setPreview(undefined);
     if (!dirty) { setRecurring(data.recurringPreferences ?? {}); setBase({ revision: data.revision, contextKey: data.contextKey }); }

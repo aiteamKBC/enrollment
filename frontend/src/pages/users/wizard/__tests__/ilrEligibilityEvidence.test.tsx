@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 const api = vi.hoisted(() => ({
   fetchIlrEvidence: vi.fn(),
@@ -22,6 +23,7 @@ import IlrEligibilityEvidence from '../steps/IlrEligibilityEvidence';
 const PASSPORT = { id: 'f1', filename: 'passport.pdf', contentType: 'application/pdf', sizeBytes: 4, uploadedAt: '2026-09-27T10:00:00Z' };
 
 beforeEach(() => {
+  clearAllCachedResources();
   vi.clearAllMocks();
 });
 

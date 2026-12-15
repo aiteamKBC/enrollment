@@ -57,7 +57,7 @@ function LearnerInitialAssessments({ kind, userId, functionalSkills, onFunctiona
   const [snapshot, setSnapshot] = useState<InitialAssessmentsResponse | null>(
     () => peekSavedInitialAssessments(kind, userId) ?? null,
   );
-  const [loadingSaved, setLoadingSaved] = useState(true);
+  const [loadingSaved, setLoadingSaved] = useState(() => !peekSavedInitialAssessments(kind, userId));
   const [savedReadDenied, setSavedReadDenied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [accountWorking, setAccountWorking] = useState(false);

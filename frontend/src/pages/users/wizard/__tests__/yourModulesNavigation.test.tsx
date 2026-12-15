@@ -19,7 +19,8 @@ beforeEach(() => {
   state.wizard = { draft: { plr: {}, skillsRadar: { assessments: {} },
       completedContentSteps: { introduction: true, 'skills-radar': true, 'your-modules': true },
       yourModulesReady: true, yourModulesSelectionRequired: true, yourModulesProposal: { complete: true } },
-    hydrated: true, ready: true, layoutReady: true, layout, steps: visibleSteps(layout), saveIlr: vi.fn().mockResolvedValue(undefined), ilrSaving: false };
+    hydrated: true, ready: true, layoutReady: true, layout, steps: visibleSteps(layout), saveIlr: vi.fn().mockResolvedValue(undefined), ilrSaving: false,
+    stepLeaveMessage: () => null, canPrefetchLearningStep: false, board: { programme: { name: 'ME_L4', cohort: 'home' } } };
 });
 
 function page(currentIndex = 2) {

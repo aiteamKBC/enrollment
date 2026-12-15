@@ -6,12 +6,12 @@ import { useToast } from "@/hooks/useToast.helpers";
 import type { LearnerKind } from '@/api/extendedIlr';
 import {
   deleteCvDocument,
-  fetchCvDocuments,
   getCvDocumentUrl,
   uploadCvDocument,
   type CvDocKind,
   type CvDocument,
 } from '@/api/cvJobDocuments';
+import { cvDocumentsSnapshot } from '../stepSnapshots';
 import { EmptyState, FieldRow, YesNoRadio, inputClass } from '../../components/ui';
 import { LabeledInput, LabeledSelect, StepHeading } from './fields';
 import { FieldError, invalidClass } from '../stepErrors';
@@ -42,15 +42,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  */
 function useCvDocuments(kind: LearnerKind, learnerId: string) {
   const { error } = useToast();
-  const [docs, setDocs] = useState<CvDocument[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [docs, setDocs] = useState<CvDocument[]>(() => cvDocumentsSnapshot.peek(kind, learnerId) ?? []);
+  const [loading, setLoading] = useState(() => !cvDocumentsSnapshot.peek(kind, learnerId));
   const [uploading, setUploading] = useState<CvDocKind | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    fetchCvDocuments(kind, learnerId)
+    setLoading(!cvDocumentsSnapshot.peek(kind, learnerId));
+    cvDocumentsSnapshot.read(kind, learnerId)
       .then((res) => { if (!cancelled) setDocs(res); })
       .catch((e) => { if (!cancelled) error('Could not load your documents', e instanceof Error ? e.message : 'Unexpected error'); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -66,6 +66,7 @@ function useCvDocuments(kind: LearnerKind, learnerId: string) {
       for (const file of files) {
         try {
           const saved = await uploadCvDocument(kind, learnerId, docKind, file);
+          cvDocumentsSnapshot.invalidate(kind, learnerId);
           setDocs((prev) => [...prev, saved]);
         } catch (e) {
           error(`Could not upload ${file.name}`, e instanceof Error ? e.message : 'Unexpected error');
@@ -80,6 +81,7 @@ function useCvDocuments(kind: LearnerKind, learnerId: string) {
     setBusyId(doc.id);
     try {
       await deleteCvDocument(kind, learnerId, doc.id);
+      cvDocumentsSnapshot.invalidate(kind, learnerId);
       setDocs((prev) => prev.filter((d) => d.id !== doc.id));
     } catch (e) {
       error(`Could not remove ${doc.filename}`, e instanceof Error ? e.message : 'Unexpected error');

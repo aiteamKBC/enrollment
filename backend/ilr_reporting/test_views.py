@@ -44,6 +44,18 @@ class ReferenceApiTests(unittest.TestCase):
         self.assertIn("ZPROG001", {x["code"] for x in json.loads(response.content)["options"]})
 
     @patch("enrolment_api.auth.auth_required", return_value=False)
+    def test_standard_aim_search_uses_programme_type_and_supports_older_clients(self, _auth):
+        for extra, expected in [({}, True), ({"programme_type": "25"}, True),
+                                ({"programme_type": "24"}, False), ({"standard_code": "99999999"}, False)]:
+            request = self.factory.get("/enrolment_api/ilr-reference/learning-aims/", {
+                "q": "Z0002040", "funding_model": "36", "start_date": "2026-09-10",
+                "standard_code": "651", **extra,
+            })
+            response = learning_aim_search(request)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual("Z0002040" in {row["code"] for row in json.loads(response.content)["options"]}, expected)
+
+    @patch("enrolment_api.auth.auth_required", return_value=False)
     def test_aim_editor_context_reaches_official_option_filters(self, _auth):
         def available(field, **context):
             request = self.factory.get("/enrolment_api/ilr-reference/options/", {

@@ -17,7 +17,8 @@ function Harness({ modules = mmModules(), saved = {}, readOnly = false, programm
   modules?: ReturnType<typeof mmModules>; saved?: Record<string, KsbAssessment>; readOnly?: boolean; programme?: 'MM_L6' | 'ME_L4' | 'APM_L4';
 }) {
   const [radar, setRadar] = useState<SkillsRadarState>({ standardId: 'standard:st0612-v1-0', assessments: saved });
-  mock.context = { board: { programme: { name: programme === 'MM_L6' ? 'Marketing Manager Level 6' : programme } }, draft: { skillsRadar: radar },
+  mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
+    board: { programme: { name: programme === 'MM_L6' ? 'Marketing Manager Level 6' : programme } }, draft: { skillsRadar: radar },
     suitability: { state: { ...confirmedMm, selectedProgramme: programme } }, modules: { data: modules, error: '' }, readOnly,
     setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
   return <SkillsRadar />;

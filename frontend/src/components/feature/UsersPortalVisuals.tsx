@@ -7,17 +7,16 @@ export function UsersPortalFilterIcon() {
   return <Funnel size={18} strokeWidth={1.7} aria-hidden="true" />;
 }
 
-export function OrganisationLogo({ branding, fallback, fallbackWebp }: {
+export function OrganisationLogo({ branding, fallback }: {
   branding: OrganisationBranding | null;
   fallback: string;
-  fallbackWebp?: string;
 }) {
   const [failedUrl, setFailedUrl] = useState('');
   const custom = branding && branding.logoUrl !== failedUrl ? branding : null;
   const logo = <img src={custom?.logoUrl ?? fallback} alt={custom?.name ?? 'Kent Business College'}
     data-provider-logo={custom ? 'true' : undefined}
     onError={custom ? () => setFailedUrl(custom.logoUrl) : undefined} />;
-  return fallbackWebp && !custom ? <picture><source type="image/webp" srcSet={fallbackWebp} />{logo}</picture> : logo;
+  return logo;
 }
 
 function useSidebarArtworkVisible(drawerOpen: boolean) {
@@ -36,7 +35,7 @@ function useSidebarArtworkVisible(drawerOpen: boolean) {
 
 export function UsersPortalBrand({ branding, drawerOpen = false }: { branding: OrganisationBranding | null; drawerOpen?: boolean }) {
   const visible = useSidebarArtworkVisible(drawerOpen);
-  return <><span className="up-college-lockup">{visible && <OrganisationLogo branding={branding} fallback="/images/Kent%20logo.png" fallbackWebp="/images/Kent%20logo-sm.webp" />}</span><span className="up-brand-divider" aria-hidden="true" /></>;
+  return <><span className="up-college-lockup">{visible && <OrganisationLogo branding={branding} fallback="/images/Kent%20logo.png" />}</span><span className="up-brand-divider" aria-hidden="true" /></>;
 }
 
 export function UsersPortalNavIcon({ path }: { path: string }) {

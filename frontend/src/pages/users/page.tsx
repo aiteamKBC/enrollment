@@ -3,12 +3,11 @@ import { WorkspaceMetricContent } from '@/components/ui/WorkspaceMetricContent';
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
+import { UsersRouteFrame } from '@/router/UsersRouteFrame';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { AdminPageHeader } from '@/pages/admin/_shared/AdminPage';
 import { useAuth } from "@/hooks/useAuth.helpers";
 import { useListQueryState } from '@/hooks/useListQueryState';
-import { roleNavMap } from '@/mocks/navigation';
 import { fetchEnrolmentUsers, fetchEnrolmentUsersPage, fetchLearnerDirectoryOptions, STATUS_OPTIONS, TYPE_OPTIONS, PROGRAMME_STATUS_OPTIONS, type LearnerDirectoryFacets } from '@/api/enrolmentUsers';
 import { type StaffUserRow } from '@/api/staffUsers';
 import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
@@ -28,11 +27,11 @@ import { EditStaffModal } from './components/EditStaffModal';
 import { LearningPlanModal } from './components/LearningPlanModal';
 import { ShiftModuleModal } from './components/ShiftModuleModal';
 import { BulkAttendanceModeModal } from './components/BulkAttendanceModeModal';
-import { TableBodySkeleton } from '@/components/feature/Skeletons';
+import { SkeletonBlock, TableBodySkeleton } from '@/components/feature/Skeletons';
+import { useDelayedSkeleton } from '@/components/feature/useDelayedSkeleton';
 import { UsersPortalFilterIcon, UsersPortalHeroShape } from '@/components/feature/UsersPortalVisuals';
 import './usersPortal.css';
 
-const enrolmentNav = roleNavMap.apprentice;
 const PAGE_SIZE = 8;
 // Shifting a learner between modules is for learners already being taught: they
 // have a plan and have started on it. Not Delivery — nothing has begun there, so
@@ -137,14 +136,14 @@ function SelectFilter({ label, value, options, onChange, disabled = false }: { l
   );
 }
 
-function UserMetricCard({ icon, label, value, detail, onClick, active = false }: { icon: string; label: string; value: ReactNode; detail: string; onClick?: () => void; active?: boolean }) {
+function UserMetricCard({ icon, label, value, detail, onClick, active = false, loading = false }: { icon: string; label: string; value: ReactNode; detail: ReactNode; onClick?: () => void; active?: boolean; loading?: boolean }) {
   const surface = `card-premium flex min-h-[88px] items-center gap-3 rounded-xl border border-foreground-200/60 bg-background-50 px-3.5 py-3 text-left transition ${active ? 'ring-2 ring-primary-300' : 'hover:bg-primary-100/60'} ${onClick ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400' : ''}`;
   const content = <WorkspaceMetricContent label={label} value={value} note={detail} icon={icon} />;
 
-  return onClick ? <button type="button" onClick={onClick} aria-pressed={active} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
+  return onClick ? <button type="button" onClick={onClick} aria-pressed={active} aria-busy={loading} className={surface}>{content}</button> : <div aria-busy={loading} className={surface}>{content}</div>;
 }
 
-function ActiveProgrammeCard({ active, total, onClick, selected = false }: { active: number | null; total: number | null; onClick?: () => void; selected?: boolean }) {
+function ActiveProgrammeCard({ active, total, loading, totalPending, skeletonVisible, onClick, selected = false }: { active: number | null; total: number | null; loading: boolean; totalPending: boolean; skeletonVisible: boolean; onClick?: () => void; selected?: boolean }) {
   const percentage = active === null || total === null ? null : total > 0 ? Math.round((active / total) * 100) : 0;
 
   const content = (
@@ -152,8 +151,8 @@ function ActiveProgrammeCard({ active, total, onClick, selected = false }: { act
       <span className="up-active-icon" aria-hidden="true"><AppIcon name="ri-bar-chart-line" /></span>
       <div className="min-w-0">
         <p className="text-[13px] font-semibold text-foreground-800">Active on programme</p>
-        <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{active ?? '—'}</p>
-        <p className="mt-1 text-[12px] text-foreground-500">{percentage === null ? 'Share unavailable' : `${percentage}% of learners`}</p>
+        <p className="mt-3 min-h-7 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{loading ? skeletonVisible ? <SkeletonBlock className="h-7 w-12" /> : null : active ?? '—'}</p>
+        <p className="mt-1 min-h-4 text-[12px] text-foreground-500">{loading ? skeletonVisible ? <SkeletonBlock className="h-3 w-24" /> : null : percentage === null ? totalPending ? 'Calculating share…' : 'Share unavailable' : `${percentage}% of learners`}</p>
       </div>
       <div className="flex shrink-0 items-center">
         <div
@@ -161,7 +160,7 @@ function ActiveProgrammeCard({ active, total, onClick, selected = false }: { act
           style={{ background: `conic-gradient(#35b98a ${percentage ?? 0}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
         >
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[16px] font-semibold text-foreground-700">
-            {percentage === null ? '—' : `${percentage}%`}
+            {loading || totalPending ? skeletonVisible ? <SkeletonBlock className="h-4 w-8" /> : null : percentage === null ? '—' : `${percentage}%`}
           </div>
         </div>
       </div>
@@ -177,7 +176,7 @@ function rowAttendanceMode(modes: Record<string, SavedAttendanceMode>, row: Pick
   return modes[row.id]?.mode === 'lazy' ? 'lazy' : 'live';
 }
 
-export default function UsersListPage() {
+export function UsersDirectoryContent() {
   const { isAdmin, auth } = useAuth();
   const accountId = auth?.account?.id ?? null;
   const location = useLocation();
@@ -194,6 +193,9 @@ export default function UsersListPage() {
   }), [query.attendanceMode, query.caseOwner, query.cohort, query.email, query.groups, query.name, query.programme, query.programmeStatus, query.statuses, query.type]);
   const [draft, setDraft] = useState<UsersFilter>(applied);
   const quickSearch = String(query.search);
+  const [searchDraft, setSearchDraft] = useState(quickSearch);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ownSearchCommit = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const page = Number(query.page);
   const [createOpen, setCreateOpen] = useState(false);
@@ -214,12 +216,14 @@ export default function UsersListPage() {
   const [learnerCount, setLearnerCount] = useState(0);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [activeCount, setActiveCount] = useState(0);
+  const [statsAccountId, setStatsAccountId] = useState<number | null>(null);
   const [facets, setFacets] = useState<LearnerDirectoryFacets>(EMPTY_FACETS);
   const [scopedFacets, setScopedFacets] = useState<LearnerDirectoryFacets | null>(null);
   const [scopedFacetsKey, setScopedFacetsKey] = useState('');
   const [supportingTypes, setSupportingTypes] = useState<string[]>([]);
   const [supportingCaseOwners, setSupportingCaseOwners] = useState<string[]>([]);
   const [supportState, setSupportState] = useState<'pending' | 'ready' | 'unavailable'>('pending');
+  const [refreshing, setRefreshing] = useState(false);
   const requestVersion = useRef(0);
   const pageController = useRef<AbortController | null>(null);
   const [bulkRows, setBulkRows] = useState<UserListRow[]>([]);
@@ -237,6 +241,7 @@ export default function UsersListPage() {
   const [cascadeGroups, setCascadeGroups] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadedKey, setLoadedKey] = useState('');
+  const [skeletonRequestKey, setSkeletonRequestKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   // The staff row currently being edited, if any.
   const [editStaff, setEditStaff] = useState<StaffUserRow | null>(null);
@@ -255,23 +260,30 @@ export default function UsersListPage() {
 
   const directoryKey = JSON.stringify({ accountId, page, quickSearch, summaryFilter, applied });
   const pageLoading = loading || loadedKey !== directoryKey;
-  const fetchRows = (showSkeleton: boolean) => {
+  const skeletonVisible = useDelayedSkeleton(pageLoading && skeletonRequestKey === directoryKey, directoryKey);
+  const fetchRows = (showSkeleton: boolean, invalidateTotals = false) => {
+    const sameQueryRefresh = !showSkeleton && loadedKey === directoryKey;
     const version = ++requestVersion.current;
     pageController.current?.abort();
     const controller = new AbortController();
     pageController.current = controller;
-    if (showSkeleton) setLoading(true);
-    if (showSkeleton) setAttendanceModes(null);
-    if (!showSkeleton && loadedKey === directoryKey) {
-      setRows(previous => previous.filter(isLearnerRow));
-      setFilteredCount(learnerFilteredCount);
+    if (showSkeleton) {
+      setSkeletonRequestKey(directoryKey);
+      setLoading(true);
     }
+    setRefreshing(sameQueryRefresh);
+    if (showSkeleton) setAttendanceModes(null);
     setError(null);
     setSupportState('pending');
-    setTotalCount(null);
-    setFacets(EMPTY_FACETS);
-    setSupportingTypes([]);
-    setSupportingCaseOwners([]);
+    if (invalidateTotals || statsAccountId !== accountId) {
+      setTotalCount(null);
+      setStatsAccountId(null);
+    }
+    if (showSkeleton) {
+      setFacets(EMPTY_FACETS);
+      setSupportingTypes([]);
+      setSupportingCaseOwners([]);
+    }
     const start = (page - 1) * PAGE_SIZE;
     const filters = {
       search: quickSearch, summary: summaryFilter,
@@ -285,6 +297,8 @@ export default function UsersListPage() {
     }, controller.signal);
     const current = () => version === requestVersion.current && !controller.signal.aborted;
     let supportDenied = false;
+    let refreshedLearnerRows: DirectoryRow[] | null = null;
+    let refreshedLearnerCount = 0;
     const supportFailed = (reason: unknown) => {
       if (!current()) return;
       const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : null;
@@ -295,6 +309,8 @@ export default function UsersListPage() {
         setLearnerFilteredCount(0);
         setLearnerCount(0);
         setActiveCount(0);
+        setStatsAccountId(null);
+        setTotalCount(null);
         setFacets(EMPTY_FACETS);
         setScopedFacets(null);
         setSupportingTypes([]);
@@ -302,9 +318,15 @@ export default function UsersListPage() {
         setError(reason instanceof Error ? reason.message : 'Access to the directory was denied.');
         setLoadedKey(directoryKey);
         setLoading(false);
+        setRefreshing(false);
         return;
       }
+      if (sameQueryRefresh && refreshedLearnerRows) {
+        setRows(refreshedLearnerRows);
+        setFilteredCount(refreshedLearnerCount);
+      }
       setSupportState('unavailable');
+      setRefreshing(false);
     };
     // A support summary is auxiliary. Capture its failure so it cannot reject
     // the learner read, and keep it parallel with the learner request. Refuse
@@ -334,11 +356,16 @@ export default function UsersListPage() {
       });
       const learnerRows = modesFailed ? [] : learners.results;
       const learnerFilteredCount = modesFailed ? 0 : learners.count;
-      setRows(learnerRows);
-      setFilteredCount(learnerFilteredCount);
+      refreshedLearnerRows = learnerRows;
+      refreshedLearnerCount = learnerFilteredCount;
+      if (!sameQueryRefresh) {
+        setRows(learnerRows);
+        setFilteredCount(learnerFilteredCount);
+      }
       setLearnerFilteredCount(learnerFilteredCount);
       setLearnerCount(learners.totalCount);
       setActiveCount(learners.activeCount);
+      setStatsAccountId(accountId);
       setFacets(learners.facets);
       setLoadedKey(directoryKey);
       setLoading(false);
@@ -361,30 +388,47 @@ export default function UsersListPage() {
         setSupportingTypes(support.types);
         setSupportingCaseOwners(support.caseOwners);
         setSupportState('ready');
+        setRefreshing(false);
       } catch (reason) {
         supportFailed(reason);
       }
     }).catch((reason: Error) => {
       if (!current()) return;
       setRows([]);
+      setStatsAccountId(null);
+      setTotalCount(null);
       setError(reason.message);
       setLoadedKey(directoryKey);
       setLoading(false);
+      setRefreshing(false);
     });
   };
-  const load = () => fetchRows(true);
+  const load = () => fetchRows(true, true);
   const refreshInPlace = () => fetchRows(false);
 
   useEffect(() => {
     setLoading(true);
-    // Only typed searches need a debounce. The first page and non-search filters
-    // can begin their reads in this effect instead of waiting for another task.
-    const timer = quickSearch ? setTimeout(() => fetchRows(true), 180) : null;
-    if (!timer) fetchRows(true);
-    return () => { if (timer) clearTimeout(timer); requestVersion.current += 1; pageController.current?.abort(); };
+    // The quick-search URL is committed only after typing settles. Every
+    // committed query starts its read immediately, before the skeleton timer.
+    fetchRows(true);
+    return () => { requestVersion.current += 1; pageController.current?.abort(); };
     // The key contains every applied URL filter; draft edits do not reload rows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directoryKey]);
+
+  useEffect(() => {
+    if (ownSearchCommit.current === quickSearch) {
+      ownSearchCommit.current = null;
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    setSearchDraft(quickSearch);
+  }, [quickSearch]);
+
+  useEffect(() => () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+  }, []);
 
   useEffect(() => setDraft(applied), [applied]);
 
@@ -471,8 +515,8 @@ export default function UsersListPage() {
   const currentScopedFacets = !error && scopedFacetsKey === JSON.stringify({
     accountId, programme: draft.programme, cohort: draft.cohort,
   }) ? scopedFacets : null;
-  const currentSupportTypes = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingTypes : EMPTY_FACETS.types;
-  const currentSupportOwners = loadedKey === directoryKey && !error && supportState === 'ready' ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
+  const currentSupportTypes = loadedKey === directoryKey && !error && (supportState === 'ready' || refreshing) ? supportingTypes : EMPTY_FACETS.types;
+  const currentSupportOwners = loadedKey === directoryKey && !error && (supportState === 'ready' || refreshing) ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
   const currentProgrammes = loadedKey === directoryKey && !error ? programmes : EMPTY_FACETS.programmes;
   const currentCohorts = loadedKey === directoryKey && !error ? cohorts : EMPTY_FACETS.cohorts;
   const currentGroups = loadedKey === directoryKey && !error ? cascadeGroups : EMPTY_FACETS.groups;
@@ -516,6 +560,12 @@ export default function UsersListPage() {
   // is still a learner.
   const learners = learnerCount;
   const active = activeCount;
+  const metricsReady = !error && statsAccountId !== null && statsAccountId === accountId;
+  const knownTotal = metricsReady ? totalCount : null;
+  const metricPending = !error && !metricsReady;
+  const totalPending = !error && supportState === 'pending' && knownTotal === null;
+  const metricPlaceholder = skeletonVisible ? <SkeletonBlock className="h-6 w-12" /> : <span aria-hidden="true" className="inline-block h-6 w-12" />;
+  const notePlaceholder = skeletonVisible ? <SkeletonBlock className="h-3 w-24" /> : <span className="inline-block h-3 w-24" />;
 
   // Choosing a programme or cohort invalidates the levels below it, so a stale
   // cohort/group can't survive into a search for a different programme.
@@ -526,16 +576,48 @@ export default function UsersListPage() {
       ...('cohort' in patch ? { groups: [] } : {}),
       ...patch,
     }));
-  const search = () => setQueryValues({
+  const cancelPendingQuickSearch = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+  };
+  const search = () => {
+    cancelPendingQuickSearch();
+    ownSearchCommit.current = searchDraft;
+    setQueryValues({
+    search: searchDraft,
     name: draft.userName || '', email: draft.email || '', groups: encodeFilterList(draft.groups),
     statuses: encodeFilterList(draft.statuses), type: draft.type || 'all', programme: draft.programme || '',
     cohort: draft.cohort || '', programmeStatus: draft.programmeStatus || '',
     caseOwner: draft.caseOwner || 'any',
     attendanceMode: draft.attendanceMode || '',
-  }, { resetPage: true });
-  const updateQuickSearch = (value: string) => setQueryValues({ search: value }, { resetPage: true });
-  const reset = () => { setDraft(EMPTY_FILTER); resetQuery(); };
-  const selectSummary = (next: SummaryFilter) => setQueryValues({ summary: next }, { resetPage: true });
+    }, { resetPage: true });
+  };
+  const updateQuickSearch = (value: string, immediate = false) => {
+    setSearchDraft(value);
+    cancelPendingQuickSearch();
+    if (immediate) {
+      ownSearchCommit.current = value;
+      setQueryValues({ search: value }, { resetPage: true });
+      return;
+    }
+    searchTimer.current = setTimeout(() => {
+      ownSearchCommit.current = value;
+      searchTimer.current = null;
+      setQueryValues({ search: value }, { resetPage: true });
+    }, 180);
+  };
+  const reset = () => {
+    cancelPendingQuickSearch();
+    ownSearchCommit.current = '';
+    setSearchDraft('');
+    setDraft(EMPTY_FILTER);
+    resetQuery();
+  };
+  const selectSummary = (next: SummaryFilter) => {
+    cancelPendingQuickSearch();
+    ownSearchCommit.current = searchDraft;
+    setQueryValues({ summary: next, search: searchDraft }, { resetPage: true });
+  };
   // Commercial and apprenticeship ids come from different tables and overlap,
   // so every row action carries the row's source.
   const q = (row: UserListRow) => (row.source === 'commercial' ? '?source=commercial' : '');
@@ -571,15 +653,22 @@ export default function UsersListPage() {
     refreshInPlace();
   };
 
-  // Same in-place patch for a learner. `load()` follows behind, because the
-  // server derives things this row cannot: Subscription verified follows
-  // Status, and moving a learner's programme, cohort or group re-stamps their
-  // delivery window and can advance their programme status.
+  // Patch the confirmed learner edit immediately. The server then revalidates
+  // derived fields such as subscription verification and programme status.
+  // Filtered views reload before showing rows whose eligibility may change.
   const applyLearnerUpdate = (updated: UserListRow) => {
     setRows((prev) =>
       prev.map((r) => (r.source === updated.source && r.id === updated.id ? { ...r, ...updated } : r)),
     );
-    load();
+    const unfiltered = summaryFilter === 'all' && !quickSearch && !applied.userName && !applied.email
+      && !applied.groups?.length && !applied.statuses?.length && applied.type === 'all'
+      && !applied.programme && !applied.cohort && !applied.programmeStatus
+      && (!applied.caseOwner || applied.caseOwner === 'any') && !applied.attendanceMode;
+    // With no filters, an edit cannot remove this learner from the id-ordered
+    // page. Keep the confirmed patch visible while the server-derived fields
+    // refresh; filtered pages still reload before showing eligibility.
+    if (unfiltered) refreshInPlace();
+    else load();
   };
 
   const applyLearnerImport = () => {
@@ -613,7 +702,7 @@ export default function UsersListPage() {
   };
 
   return (
-    <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Users" pageSubtitle="Directory of learners, administrators and employers">
+    <>
       <div className="admin-console-page enrolment-users-page up-page min-w-0 space-y-4 p-3 md:space-y-5 md:p-6">
         <div className="up-hero">
         <UsersPortalHeroShape />
@@ -663,9 +752,9 @@ export default function UsersListPage() {
 
         </div>
         <div aria-label="User totals" className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <UserMetricCard icon="ri-group-line" label="Total users" value={pageLoading || error || totalCount === null ? '—' : totalCount} detail={totalCount === null ? supportState === 'pending' ? 'Loading staff and employer totals' : 'Staff and employer totals unavailable' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
-          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" value={pageLoading || error ? '—' : learners} detail={totalCount === null || pageLoading || error ? 'Share unavailable' : `${totalCount ? Math.round((learners / totalCount) * 100) : 0}% of total`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
-          <ActiveProgrammeCard active={pageLoading || error ? null : active} total={pageLoading || error ? null : totalCount} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
+          <UserMetricCard icon="ri-group-line" label="Total users" loading={totalPending} value={totalPending ? metricPlaceholder : knownTotal ?? '—'} detail={totalPending ? notePlaceholder : error ? 'Could not load totals' : knownTotal === null ? 'Staff and employer totals unavailable' : supportState === 'unavailable' ? 'Last known total · update failed' : supportState === 'pending' ? 'Updating staff and employer totals' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
+          <UserMetricCard icon="ri-graduation-cap-line" label="Learners" loading={metricPending} value={metricPending ? metricPlaceholder : metricsReady ? learners : '—'} detail={metricPending ? notePlaceholder : error ? 'Could not load learners' : knownTotal === null ? supportState === 'pending' ? 'Calculating share…' : 'Share unavailable' : `${knownTotal ? Math.round((learners / knownTotal) * 100) : 0}% of total${supportState === 'unavailable' ? ' · last known' : ''}`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
+          <ActiveProgrammeCard active={metricsReady ? active : null} total={knownTotal} loading={metricPending} totalPending={totalPending} skeletonVisible={skeletonVisible} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
         </div>
 
         {/* Filter card */}
@@ -726,11 +815,11 @@ export default function UsersListPage() {
           </div>
         </div>
 
-        {!pageLoading && !error && supportState !== 'ready' && (
+        {!pageLoading && !error && supportState !== 'ready' && !refreshing && (
           <div role={supportState === 'unavailable' ? 'alert' : 'status'} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
             {supportState === 'pending'
               ? 'Loading staff and employer results. Learner results are available below.'
-              : 'Staff and employer results are unavailable. Learners remain available; user totals and results are incomplete.'}
+              : knownTotal === null ? 'Staff and employer results are unavailable. Learners remain available; user totals and results are incomplete.' : 'Staff and employer results are unavailable. Learners remain available; the total shown is the last known value.'}
             {supportState === 'unavailable' && (
               <button type="button" className="ml-3 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
             )}
@@ -743,7 +832,9 @@ export default function UsersListPage() {
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><AppIcon className="ri-group-line" /></span>
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : supportState === 'ready' ? filteredCount : '—'})</h2>
+                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : supportState === 'ready' || refreshing ? filteredCount : '—'})</h2>
+                {searchDraft !== quickSearch && <span role="status" className="text-[11px] text-foreground-500">Showing current results while search updates…</span>}
+                {refreshing && <span role="status" className="text-[11px] text-foreground-500">Updating…</span>}
               </div>
             </div>
             <div role="search" aria-label="User directory" className="relative order-last w-full sm:order-none sm:ml-auto sm:w-80">
@@ -753,17 +844,17 @@ export default function UsersListPage() {
                 ref={searchInputRef}
                 id="users-search"
                 type="search"
-                value={quickSearch}
+                value={searchDraft}
                 onChange={(event) => updateQuickSearch(event.target.value)}
                 placeholder="Search name, email, group or programme..."
                 aria-controls="users-directory-table"
                 className={`${inputClass} pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none`}
               />
-              {quickSearch && (
+              {searchDraft && (
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => { updateQuickSearch(''); searchInputRef.current?.focus(); }}
+                  onClick={() => { updateQuickSearch('', true); searchInputRef.current?.focus(); }}
                   className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-foreground-400 hover:bg-background-100 hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-400"
                 >
                   <AppIcon className="ri-close-line" />
@@ -796,7 +887,7 @@ export default function UsersListPage() {
                 {/* Skeleton rows, not a spinner in a merged cell: the table keeps
                     its column widths and height, so the header stops jumping when
                     the first page of users lands. */}
-                {pageLoading && <TableBodySkeleton rows={6} columns={11} />}
+                {pageLoading && (skeletonVisible ? <TableBodySkeleton rows={8} columns={11} variant="users" /> : <tr aria-hidden="true"><td colSpan={11}><div className="h-[304px]" /></td></tr>)}
                 {!pageLoading && error && (
                   <tr><td colSpan={11} className="py-10 text-center text-[13px]">
                     <p className="text-red-600 mb-2"><AppIcon className="ri-error-warning-line mr-1.5" />{error}</p>
@@ -980,7 +1071,7 @@ export default function UsersListPage() {
             </table>
           </div>
           <div className="flex flex-col items-center justify-between gap-3 border-t border-foreground-100 px-5 py-2.5 sm:flex-row">
-            <p className="text-[11px] text-foreground-500">{supportState === 'ready' && !pageLoading && !error
+            <p className="text-[11px] text-foreground-500">{(supportState === 'ready' || refreshing) && !pageLoading && !error
               ? `Showing ${showingStart} to ${showingEnd} of ${filteredCount} users`
               : !pageLoading && !error
                 ? `Showing ${pageRows.length} matching learner${pageRows.length === 1 ? '' : 's'} on this page; staff and employer results ${supportState === 'pending' ? 'loading' : 'unavailable'}`
@@ -1042,6 +1133,10 @@ export default function UsersListPage() {
           onCreated={applyEmployerUpdate}
         />
       )}
-    </WorkspaceShell>
+    </>
   );
+}
+
+export default function UsersListPage() {
+  return <UsersRouteFrame><UsersDirectoryContent /></UsersRouteFrame>;
 }

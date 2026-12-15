@@ -2,7 +2,6 @@
 import json
 import uuid
 
-from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError
 from django.http import HttpResponse, JsonResponse
@@ -11,10 +10,9 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import provider_scope
+from .provider_access import is_reporting_admin, ilr_administrator_required
 from programme_suitability.phase4b_models import IlrLearnerReportingProfile
 from programme_suitability.phase7_models import IlrXmlArtifact
-from .learner_views import _capability
 from .phase4b_service import Phase4bError
 from .phase5_views import _gate as qa_gate
 from .phase6_export import diagnostic_status, generate_diagnostic_xml
@@ -22,15 +20,7 @@ from .template_views import _actor
 
 
 def _gate(request, *, generate=False):
-    if not getattr(settings, 'ILR_PHASE6_DIAGNOSTIC_XML_ENABLED', False):
-        return JsonResponse({'error': 'Diagnostic XML is not enabled'}, status=503)
-    account = getattr(request, 'login_account', None)
-    user = getattr(request, 'user', None)
-    allowed = ((getattr(account, 'role', None) == 'admin' or
-                getattr(user, 'is_superuser', False) or
-                bool(user and user.is_authenticated and
-                     user.has_perm('programme_suitability.export_learner_ilr')))
-               if generate else _capability(request, 'view'))
+    allowed = is_reporting_admin(request)
     if not allowed:
         return JsonResponse({'error': 'Diagnostic XML permission required' if generate
                              else 'Learner reporting permission required'}, status=403)
@@ -41,7 +31,7 @@ def _gate(request, *, generate=False):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def diagnostic_xml(request, learner_id, year):
     if denied := _gate(request, generate=request.method == 'POST'):
         return denied
@@ -74,7 +64,7 @@ def diagnostic_xml(request, learner_id, year):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET'])
-@provider_scope('learner')
+@ilr_administrator_required
 def diagnostic_download(request, learner_id, year, event_id):
     if denied := _gate(request, generate=True):
         return denied

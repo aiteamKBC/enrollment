@@ -2,7 +2,6 @@
 import json
 import uuid
 
-from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
@@ -11,26 +10,15 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import provider_scope
+from .provider_access import is_reporting_admin, ilr_administrator_required
 from programme_suitability.phase4b_models import IlrLearnerReportingProfile
-from .learner_views import _capability
 from .phase4b_service import Phase4bError
 from .phase5_qa import decide_qa, qa_state, run_validation
 from .template_views import _actor
 
 
 def _gate(request, *, reviewer=False):
-    if not getattr(settings, 'ILR_PHASE5_QA_ENABLED', False):
-        return JsonResponse({'error': 'Phase 5 QA is not enabled'}, status=503)
-    if reviewer:
-        account = getattr(request, 'login_account', None)
-        user = getattr(request, 'user', None)
-        allowed = (getattr(account, 'role', None) == 'admin' or
-                   getattr(user, 'is_superuser', False) or
-                   bool(user and user.is_authenticated and
-                        user.has_perm('programme_suitability.verify_learner_ilr')))
-    else:
-        allowed = _capability(request, 'view')
+    allowed = is_reporting_admin(request)
     if not allowed:
         return JsonResponse({'error': 'QA review permission required' if reviewer else
                              'Learner reporting permission required'}, status=403)
@@ -55,7 +43,7 @@ def _profile(learner_id, year):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def validation(request, learner_id, year):
     if denied := _gate(request):
         return denied
@@ -75,7 +63,7 @@ def validation(request, learner_id, year):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def qa_decision(request, learner_id, year):
     if denied := _gate(request, reviewer=True):
         return denied

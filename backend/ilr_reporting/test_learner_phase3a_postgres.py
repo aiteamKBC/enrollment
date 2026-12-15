@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from django.db import DatabaseError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.test import RequestFactory, TransactionTestCase
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 
@@ -362,8 +362,10 @@ class LearnerIlrPostgresTests(TransactionTestCase):
         self.assertEqual(legacy_episodes(request, learner_id=self.learner_id).status_code, 403)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True,
                                        is_superuser=True, pk='synthetic-admin')
-        with override_settings(ILR_LEARNER_PERSISTENCE_ENABLED=False):
-            self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 503)
+        # The historical 0036 schema predates provider grants, so current
+        # routes must deny it even for a staff user; only the unwrapped
+        # historical endpoint is exercised against this old migration leaf.
+        self.assertEqual(learner_episodes(request, learner_id=self.learner_id).status_code, 403)
         self.assertEqual(legacy_episodes(request, learner_id=self.learner_id).status_code, 200)
         created = self._instantiate()
         aim = created['aims'][1]

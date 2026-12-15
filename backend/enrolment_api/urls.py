@@ -17,12 +17,12 @@ from . import bksb, cv_job_documents, documents, education_level_date, eligibili
 
 urlpatterns = [
     path('ilr/management/', ilr_phase7_views.management, name='ilr-management'),
+    path('learners/<int:learner_id>/ilr/readiness/', ilr_phase7_views.readiness, name='ilr-readiness'),
     path('ilr/batches/preview/', ilr_phase7_views.preview, name='ilr-batch-preview'),
     path('ilr/batches/', ilr_phase7_views.generate, name='ilr-batch-generate'),
     path('ilr/batches/<uuid:batch_id>/', ilr_phase7_views.detail, name='ilr-batch-detail'),
     path('ilr/batches/<uuid:batch_id>/download/', ilr_phase7_views.download, name='ilr-batch-download'),
     path('ilr/providers/', ilr_phase4b_views.reporting_providers, name='ilr-reporting-providers'),
-    path('ilr/providers/<uuid:provider_id>/access/', ilr_phase4b_views.reporting_provider_access, name='ilr-reporting-provider-access'),
     path('ilr/providers/<uuid:provider_id>/approve/', ilr_phase4b_views.reporting_provider_approve, name='ilr-reporting-provider-approve'),
     path('ilr/providers/<uuid:provider_id>/config/', ilr_phase4b_views.reporting_provider_configs, name='ilr-reporting-provider-configs'),
     path('ilr/providers/<uuid:provider_id>/config/<uuid:config_id>/approve/', ilr_phase4b_views.reporting_config_approve, name='ilr-reporting-config-approve'),

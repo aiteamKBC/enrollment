@@ -41,6 +41,11 @@ vi.mock('@/api/curriculum', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/curriculum')>(),
   fetchProgrammes: vi.fn(async () => []), fetchCohorts: vi.fn(async () => []), fetchGroups: vi.fn(async () => []),
 }));
+vi.mock('../components/CreateUserModal', () => ({
+  CreateUserModal: ({ editing, onSaved }: { editing?: UserListRow; onSaved?: (row: UserListRow) => void }) => editing
+    ? <button type="button" onClick={() => onSaved?.({ ...editing, name: 'Renamed learner' })}>Save synthetic learner</button>
+    : null,
+}));
 
 const learner = (id: string, name: string): UserListRow => ({
   id, uuid: null, name, type: 'User', source: 'apprenticeship', email: `${id}@example.test`, group: '',
@@ -150,6 +155,8 @@ it('shows authorized learners while the support summary is still pending', async
   expect(await screen.findByText('Live learner')).toBeInTheDocument();
   expect(screen.getByText('Users (—)')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Loading staff and employer results');
+  expect(within(screen.getByLabelText('User totals')).queryByText('Share unavailable')).not.toBeInTheDocument();
+  expect(within(screen.getByLabelText('User totals')).getAllByText('Calculating share…').length).toBeGreaterThan(0);
   finish({ count: 1, totalCount: 1, staffCount: 1, employerCount: 0,
     types: ['Tutor'], caseOwners: [], results: [] });
   expect(await screen.findByText('Staff member')).toBeInTheDocument();
@@ -162,6 +169,7 @@ it('keeps learner rows and retries when the support summary fails', async () => 
   view();
   expect(await screen.findByText('Live learner')).toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Staff and employer results are unavailable');
+  expect(within(screen.getByLabelText('User totals')).getAllByText('Share unavailable').length).toBeGreaterThan(0);
   expect(screen.getByText('Users (—)')).toBeInTheDocument();
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry support results' }));
@@ -272,4 +280,65 @@ it('ignores an obsolete support slice after the filter changes', async () => {
   await Promise.resolve();
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
   expect(screen.getByText('Users (1)')).toBeInTheDocument();
+});
+
+it('keeps the current results while quick search is being typed, then hides them for the committed query', async () => {
+  vi.mocked(fetchAttendanceModes).mockResolvedValue({ available: true, modes: {} });
+  const normal = vi.mocked(fetchEnrolmentUsersPage).getMockImplementation()!;
+  let finishSearch!: (value: Awaited<ReturnType<typeof fetchEnrolmentUsersPage>>) => void;
+  vi.mocked(fetchEnrolmentUsersPage).mockImplementationOnce(normal)
+    .mockImplementationOnce(() => new Promise(resolve => { finishSearch = resolve; }));
+  view();
+  expect(await screen.findByText('Recorded learner')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search users' }), { target: { value: 'renamed' } });
+  expect(screen.getByText('Recorded learner')).toBeInTheDocument();
+  expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Recorded learner')).not.toBeInTheDocument();
+  finishSearch({ count: 1, totalCount: 2, activeCount: 0,
+    results: [learner('11', 'Renamed learner')],
+    facets: { programmes: [], caseOwners: [], types: ['User'], cohorts: [], groups: [] },
+  });
+  expect(await screen.findByText('Renamed learner')).toBeInTheDocument();
+});
+
+it('shows an incompatible learner response as a page error without rendering directory rows', async () => {
+  vi.mocked(fetchEnrolmentUsersPage).mockRejectedValue(new Error('The learner directory response is incompatible with this application version.'));
+  view();
+  expect(await screen.findByText(/learner directory response is incompatible/)).toBeInTheDocument();
+  expect(screen.queryByText('Recorded learner')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+});
+
+it('cancels an uncommitted quick search when all filters are cleared', async () => {
+  vi.mocked(fetchAttendanceModes).mockResolvedValue({ available: true, modes: {} });
+  view();
+  expect(await screen.findByText('Recorded learner')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search users' }), { target: { value: 'renamed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+  await new Promise(resolve => setTimeout(resolve, 220));
+  expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('searchbox', { name: 'Search users' })).toHaveValue('');
+  expect(screen.getByText('Recorded learner')).toBeInTheDocument();
+});
+
+it('keeps a confirmed edited learner visible during unfiltered revalidation', async () => {
+  vi.mocked(fetchAttendanceModes).mockResolvedValue({ available: true, modes: {} });
+  const normal = vi.mocked(fetchEnrolmentUsersPage).getMockImplementation()!;
+  let finishRefresh!: (value: Awaited<ReturnType<typeof fetchEnrolmentUsersPage>>) => void;
+  vi.mocked(fetchEnrolmentUsersPage).mockImplementationOnce(normal)
+    .mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+  view();
+  expect(await screen.findByText('Recorded learner')).toBeInTheDocument();
+  fireEvent.click(screen.getByTitle("Edit Recorded learner's details, placement and status"));
+  fireEvent.click(screen.getByRole('button', { name: 'Save synthetic learner' }));
+  expect(screen.getByText('Renamed learner')).toBeInTheDocument();
+  expect(screen.queryByText('Loading user results…')).not.toBeInTheDocument();
+  finishRefresh({ count: 2, totalCount: 2, activeCount: 0,
+    results: [learner('11', 'Renamed learner'), learner('12', 'Live learner')],
+    facets: { programmes: [], caseOwners: [], types: ['User'], cohorts: [], groups: [] },
+  });
+  expect(await screen.findByText('Renamed learner')).toBeInTheDocument();
 });

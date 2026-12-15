@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Clock3, Coins, FileText, Layers3, Plus, ShieldCheck } from 'lucide-react';
 import { fetchIlrOptions, searchLarsStandards, type IlrReferenceContext, type IlrReferenceField } from '@/features/ilr-reference';
 import type { ReportingBatchPreview, ReportingProfile } from './reportingAdminApi';
+import type { LearnerAdminPreview, LearnerEpisode } from './api';
 import styles from './ReportingAdminOverview.module.css';
 
 type Data = Record<string, unknown>;
 type Aim = Data & { logical_aim_id: string; aim_type: string; learn_aim_ref: string; aim_seq_number: number };
 type Episode = Data & { episode_id: string; episode_number: number; aims: Aim[] };
 const rows = (value: unknown): Data[] => Array.isArray(value) ? value as Data[] : [];
-const value = (item: unknown) => item === null || item === undefined || item === '' ? '—' : String(item);
+const value = (item: unknown) => item === null || item === undefined || item === '' ? 'Not recorded' : String(item);
 const date = (item: unknown) => typeof item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item)
   ? new Date(`${item}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : value(item);
-const money = (item: unknown) => item === null || item === undefined || item === '' ? '—'
+const money = (item: unknown) => item === null || item === undefined || item === '' ? 'Not recorded'
   : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(Number(item));
 const fact = (label: string, content: unknown, format: (value: unknown) => string = value) =>
   <div className={styles.fact} key={label}><dt>{label}</dt><dd>{format(content)}</dd></div>;
@@ -90,7 +91,7 @@ function RecordDescription({ row, group, context }: { row: Data; group: string; 
   </>;
 }
 
-function AimRecords({ aim, year, onEdit }: { aim: Aim; year: string; onEdit: (target: string) => void }) {
+function AimRecords({ aim, year, onEdit, editable }: { aim: Aim; year: string; onEdit: (target: string) => void; editable: boolean }) {
   const groups = [
     { key: 'financial_records', title: 'Financial records', icon: Coins, records: rows(aim.financial_records) },
     { key: 'hours_records', title: 'Hours records', icon: Clock3, records: rows(aim.hours_records) },
@@ -115,12 +116,12 @@ function AimRecords({ aim, year, onEdit }: { aim: Aim; year: string; onEdit: (ta
     </div>
     <div role="tabpanel" className={styles.recordPanel}>
       <div className={styles.recordToolbar}><strong>{active.title}</strong><span className="flex flex-wrap gap-2">
-        {(selected !== 'act_records' || aim.aim_type === '1') && <button type="button" onClick={() => onEdit(`group:${aim.logical_aim_id}:${active.key}`)}>
+        {(aim.aim_type === '1' || !['act_records', 'financial_records', 'hours_records'].includes(selected) || (selected === 'act_records' && Boolean(aim.english_maths_component))) && <button type="button" disabled={!editable} onClick={() => onEdit(`group:${aim.logical_aim_id}:${active.key}`)}>
           <Plus size={14} aria-hidden /> Add {addTitle[active.key]}</button>}
-        {selected === 'delivery_monitoring' && <button type="button"
+        {selected === 'delivery_monitoring' && <button type="button" disabled={!editable}
           onClick={() => onEdit(`group:${aim.logical_aim_id}:provider_monitoring_records`)}>
           <Plus size={14} aria-hidden /> Add provider specified</button>}
-        {selected === 'delivery_monitoring' && <button type="button"
+        {selected === 'delivery_monitoring' && <button type="button" disabled={!editable}
           onClick={() => onEdit(`group:${aim.logical_aim_id}:fam_records`)}>
           <Plus size={14} aria-hidden /> Add funding or restart record</button>}</span></div>
       {active.records.length ? <div className={styles.tableScroll}><table className={styles.recordTable}><thead><tr>
@@ -133,25 +134,25 @@ function AimRecords({ aim, year, onEdit }: { aim: Aim; year: string; onEdit: (ta
           : value(selected === 'hours_records' ? row.amount : row.value)}</td>}
         {dated ? <><td>{date(row.date_from)}</td><td>{date(row.date_to)}</td></>
           : selected === 'financial_records' && <td>{date(row.date)}</td>}
-        <td className={styles.rowActions}><button type="button" onClick={() => onEdit(`record:${String(row.id)}:edit`)} aria-label={`Edit ${active.title} record ${index + 1}`}>Edit</button>
-          <button type="button" onClick={() => onEdit(`record:${String(row.id)}:remove`)} aria-label={`Remove ${active.title} record ${index + 1}`}>Remove</button></td>
+        <td className={styles.rowActions}><button type="button" disabled={!editable} onClick={() => onEdit(`record:${String(row.id)}:edit`)} aria-label={`Edit ${active.title} record ${index + 1}`}>Edit</button>
+          <button type="button" disabled={!editable || Boolean(aim.reported_at) || (!aim.logical_aim_id.startsWith('temp:') && row.state === 'reported')} onClick={() => onEdit(`record:${String(row.id)}:remove`)} aria-label={`Remove ${active.title} record ${index + 1}`}>Remove</button></td>
       </tr>)}</tbody></table></div> : <p className={styles.empty}>No {active.title.toLowerCase()} recorded for this aim.</p>}
     </div>
   </div>;
 }
 
-function AimCard({ aim, episode, year, open, onToggle, onEdit }: { aim: Aim; episode: Episode; year: string; open: boolean;
-  onToggle: () => void; onEdit: (target: string) => void }) {
+function AimCard({ aim, episode, year, open, onToggle, onEdit, editable, source }: { aim: Aim; episode: Episode; year: string; open: boolean;
+  onToggle: () => void; onEdit: (target: string) => void; editable: boolean; source?: string }) {
   const context = aimContext(aim, year);
   return <article className={styles.aim} id={`reporting-overview-aim-${aim.logical_aim_id}`}>
     <div className={styles.aimHeader}><button type="button" className={styles.aimToggle} aria-expanded={open} onClick={onToggle}>
       {open ? <ChevronDown size={17} aria-hidden /> : <ChevronRight size={17} aria-hidden />}
       <strong>{aim.aim_type === '1' ? 'Programme Aim' : 'Component Aim'} – {value(aim.learn_aim_ref)}</strong>
       <span className={styles.chip}>Type {value(aim.aim_type)} · {aim.aim_type === '1' ? 'Programme' : 'Component'} aim</span>
-      <span className={styles.status}><ReferenceCode field="completion_status" code={aim.completion_status} context={context} compactStatus /></span>
-      <span className={styles.status}>{aim.reported_at ? 'Previously reported' : `Episode ${episode.episode_number}`}</span></button>
-      <div className={styles.headingActions}><button type="button" className={styles.smallAction} onClick={() => onEdit(aim.logical_aim_id)}>Edit</button>
-        <button type="button" className={styles.smallAction} onClick={() => onEdit(`aim-remove:${aim.logical_aim_id}`)}>Remove</button></div></div>
+      {aim.completion_status && <span className={styles.status}><ReferenceCode field="completion_status" code={aim.completion_status} context={context} compactStatus /></span>}
+      <span className={styles.status}>{source || (aim.reported_at ? 'Previously reported' : `Episode ${episode.episode_number}`)}</span></button>
+      <div className={styles.headingActions}><button type="button" className={styles.smallAction} disabled={!editable} onClick={() => onEdit(aim.logical_aim_id)}>Edit</button>
+        <button type="button" className={styles.smallAction} disabled={!editable || Boolean(aim.reported_at)} onClick={() => onEdit(`aim-remove:${aim.logical_aim_id}`)}>Remove</button></div></div>
     {open && <><div className={styles.aimColumns}>
       <section><h4><Clock3 size={17} aria-hidden /> Learning start information</h4><dl>
         {codeFact('Aim type', 'aim_type', aim.aim_type, context)}
@@ -164,7 +165,7 @@ function AimCard({ aim, episode, year, open, onToggle, onEdit }: { aim: Aim; epi
         {codeFact('Programme type', 'programme_type', aim.programme_type, context)}
         {codeFact('Source of funding', 'fam_code', aim.source_of_funding, { ...context, fam_type: 'SOF' })}
         {codeFact('Completion status', 'completion_status', aim.completion_status, context)}
-        {fact('Restart (RES1)', aim.restart_indicator ? 'Yes' : 'No')}
+        {fact('Restart (RES1)', aim.restart_indicator === undefined ? null : aim.restart_indicator ? 'Yes' : 'No')}
         {codeFact('Enhanced funding', 'fam_code', rows(aim.fam_records).find(row => row.type === 'EEF')?.code,
           { ...context, fam_type: 'EEF' })}</dl></section>
       <section><h4><ShieldCheck size={17} aria-hidden /> Learning end information</h4><dl>
@@ -172,29 +173,40 @@ function AimCard({ aim, episode, year, open, onToggle, onEdit }: { aim: Aim; epi
         {codeFact('Outcome grade', 'outcome_grade', aim.outcome_grade, context)}
         {codeFact('Withdrawal reason', 'withdrawal_reason', aim.withdrawal_reason, context)}
         {fact('Achievement date', aim.achievement_date, date)}</dl></section>
-    </div><AimRecords aim={aim} year={year} onEdit={onEdit} /></>}
+    </div><AimRecords aim={aim} year={year} onEdit={onEdit} editable={editable} /></>}
   </article>;
 }
 
-export function ReportingAdminOverview({ profile, ukprn, batchPreview, identityEvidenceCount, onViewEvidence, onEdit }: {
-  profile: ReportingProfile; ukprn: number | null; batchPreview: ReportingBatchPreview | null;
+export function ReportingAdminOverview({ profile, preview, baseEpisodes = [], ukprn, batchPreview, identityEvidenceCount, onViewEvidence, onEdit }: {
+  profile: ReportingProfile | null; preview?: LearnerAdminPreview | null; baseEpisodes?: LearnerEpisode[];
+  ukprn: number | null; batchPreview: ReportingBatchPreview | null;
   identityEvidenceCount: number | null;
   onViewEvidence: () => void; onEdit: (target: string) => void;
 }) {
-  const snapshot = (profile.effective_snapshot || {}) as Data;
+  const snapshot = (profile?.open_draft?.snapshot || profile?.effective_snapshot || {}) as Data;
   const learner = (snapshot.learner || {}) as Data;
   const episodes = rows(snapshot.episodes) as Episode[];
-  const aims = episodes.flatMap(episode => rows(episode.aims).map(aim => ({ aim: aim as Aim, episode })));
+  const reportedAims = episodes.flatMap(episode => rows(episode.aims).map(aim => ({ aim: aim as Aim, episode, source: undefined as string | undefined })));
+  const baseAims = baseEpisodes.filter(episode => episode.collection_year === preview?.collection_year).flatMap(episode =>
+    episode.aims.map(aim => ({ aim: { ...aim, logical_aim_id: aim.id } as unknown as Aim,
+      episode: { episode_id: episode.id, episode_number: episode.episode_number, aims: [] } as Episode,
+      source: 'Recorded base episode' })));
+  const template = preview?.template?.snapshot;
+  const proposed = preview?.proposed_aims;
+  const templateAims = template ? [template.programme_aim, ...template.component_aims].map((item, index) => ({
+    aim: { ...item, logical_aim_id: `template-${index}`, aim_type: index ? '3' : '1',
+      aim_seq_number: index + 1, funding_model: template.funding_model, programme_type: template.programme_type,
+      standard_code: template.standard_code, source_of_funding: template.source_of_funding } as Aim,
+    episode: { episode_id: '', episode_number: 0, aims: [] } as Episode,
+    source: 'Published template · proposed',
+  })) : proposed ? [{ aim: { ...proposed.programme_aim, logical_aim_id: 'proposed-programme',
+    aim_seq_number: 1 } as Aim, episode: { episode_id: '', episode_number: 0, aims: [] } as Episode,
+    source: 'Pinned LARS · proposed' }] : [];
+  const aims = reportedAims.length ? reportedAims : baseEpisodes.length ? baseAims : templateAims;
+  const editable = Boolean(profile?.candidate || profile?.open_draft || (baseEpisodes.length === 1 && baseEpisodes[0].status === 'draft'));
   const postcodes = [...new Set(aims.map(({ aim }) => String(aim.delivery_postcode || '').trim().toUpperCase()).filter(Boolean))];
   const deliveryPostcode = postcodes.length === 1 ? postcodes[0] : postcodes.length > 1 ? 'Varies by aim' : null;
-  const decisions = batchPreview?.items.map(item => item.decision) || [];
-  const batchInclusion = !batchPreview ? 'Unavailable' : !decisions.length ? 'No reportable aims'
-    : batchPreview.items.some(item => item.decision_scope === 'aim' || item.decision_scope === 'episode')
-      ? 'Mixed aim decisions'
-      : batchPreview.learner_intent === 'force' ? `Force Include (${profile.collection_year.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')})`
-        : batchPreview.learner_intent === 'exclude' ? `Exclude (${profile.collection_year.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')})`
-          : 'Default';
-  const verification = profile.identity_verification;
+  const verification = profile?.identity_verification || preview?.identity_verification;
   const [opened, setOpened] = useState<string[]>([]);
   const allOpen = aims.length > 0 && aims.every(({ aim }) => opened.includes(aim.logical_aim_id));
   const isOpen = (aim: Aim) => opened.includes(aim.logical_aim_id) || (opened.length === 0 && aim.aim_type === '1');
@@ -203,27 +215,32 @@ export function ReportingAdminOverview({ profile, ukprn, batchPreview, identityE
       <p>Core ILR identifiers and provider references for this learner.</p></div>
       <button type="button" className={styles.smallAction} onClick={() => onEdit('learner')}>Edit</button></div>
       <dl className={styles.identityFacts}>{fact('Qualification delivery location postcode', deliveryPostcode)}
-        {fact('Learner reference number', profile.reference)}{fact('ULN', learner.uln)}
-        {fact('UKPRN', profile.provider_ukprn ?? ukprn)}{fact('Batch inclusion', batchInclusion)}</dl>
+        {fact('Permanent learner reference number', profile?.reference || preview?.identity.reference)}
+        {fact('ULN', learner.uln || preview?.learner_fields.uln)}
+        {fact('Provider UKPRN', profile?.provider_ukprn ?? preview?.reporting?.ukprn ?? ukprn)}
+        {fact('Force Include in Batch', batchPreview?.learner_intent === 'force' ? preview?.collection_year || profile?.collection_year : null)}
+        {fact('Exclude from Batch', batchPreview?.learner_intent === 'exclude' ? 'Yes' : batchPreview ? 'No' : null)}</dl>
       <div className={styles.verification}><h3><ShieldCheck size={18} aria-hidden /> ID verification</h3>
-        <p>Verification status: <strong>{verification?.verified ? 'Verified' : 'Not verified'}</strong>
-          {verification?.verified && ` \u00b7 ${date(verification.verification_date)}`}</p>
+        <p>Verification status: <strong>{verification ? verification.verified ? 'Verified' : 'Not verified' : 'Not recorded'}</strong></p>
+        <p>Verification date: {date(verification?.verification_date)}</p>
         <p>Verification details: {verification?.details?.trim() || 'Not recorded'}</p>
         <p>{identityEvidenceCount === null ? 'Eligibility evidence unavailable' : `${identityEvidenceCount} eligibility evidence file${identityEvidenceCount === 1 ? '' : 's'} on record`}
           {' \u00b7 '}{verification?.changed_at ? `Decision updated ${date(verification.changed_at.slice(0, 10))}` : 'Staff review required'}</p>
         <button type="button" onClick={onViewEvidence}>View details</button></div></section>
     <section className={styles.aimSection}><div className={styles.sectionHeading}><div><h3>Learning aims</h3>
-      <p>All reportable programme and component aims for this learner.</p></div><div className={styles.headingActions}>
-      <button type="button" className={styles.primaryAction} onClick={() => onEdit('aims')}><Plus size={15} aria-hidden /> Add aim</button>
+      <p>Programme and component aims for this learner.</p></div><div className={styles.headingActions}>
+      <button type="button" className={styles.primaryAction} disabled={!editable} onClick={() => onEdit('aims')}><Plus size={15} aria-hidden /> Add Aim</button>
       <button type="button" className={styles.smallAction} onClick={() => setOpened(allOpen ? ['__none__'] : aims.map(({ aim }) => aim.logical_aim_id))}>
         {allOpen ? 'Collapse all' : 'Expand all'}</button></div></div>
-      <div className={styles.aimList}>{aims.length ? aims.map(({ aim, episode }) => <AimCard key={aim.logical_aim_id} aim={aim} episode={episode} year={profile.collection_year}
+      {!editable && <p className={styles.readiness}>No editable learner episode is available.</p>}
+      <div className={styles.aimList}>{aims.length ? aims.map(({ aim, episode, source }) => <AimCard key={aim.logical_aim_id} aim={aim} episode={episode} year={profile?.collection_year || preview?.collection_year || '2026-27'}
+        editable={editable} source={source}
         open={isOpen(aim)} onToggle={() => setOpened(current => {
           const base = current.length ? current.filter(id => id !== '__none__') : aims.filter(item => item.aim.aim_type === '1').map(item => item.aim.logical_aim_id);
           const next = base.includes(aim.logical_aim_id) ? base.filter(id => id !== aim.logical_aim_id) : [...base, aim.logical_aim_id];
           return next.length ? next : ['__none__'];
         })}
-        onEdit={onEdit} />) : <p className={styles.empty}>No sealed reporting aims yet. Create an episode and candidate to populate this view.</p>}</div>
+        onEdit={onEdit} />) : <p className={styles.empty}>Programme and component aims: Not recorded. A reviewed programme template is needed before official reporting.</p>}</div>
     </section>
   </div>;
 }

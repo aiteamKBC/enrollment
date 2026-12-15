@@ -120,10 +120,10 @@ export function recordDialogTitle(group: string, type: string) {
   return title(group).replace(/ Records$/, ' Record');
 }
 
-export function RecordDialog({ group, row, context, initialType, requireReason = false, reportedFinancial = false, onClose, onSave, onSaved }: {
+export function RecordDialog({ administrative = false, group, row, context, initialType, requireReason = false, reportedFinancial = false, onClose, onSave, onSaved }: {
   group: string; row: Row | null; context?: IlrReferenceContext;
   initialType?: string; requireReason?: boolean; reportedFinancial?: boolean;
-  onClose: () => void; onSave: (values: Row, reason: string) => Promise<void>; onSaved?: () => void;
+  administrative?: boolean; onClose: () => void; onSave: (values: Row, reason: string) => Promise<void>; onSaved?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState<Row>(() => Object.fromEntries(recordFields[group].map(field =>
@@ -147,7 +147,7 @@ export function RecordDialog({ group, row, context, initialType, requireReason =
     event.preventDefault(); setBusy(true); setError('');
     try {
       const values = Object.fromEntries(fields.map(field => [field,
-        field === 'amount' ? Number(form[field]) : text(form[field]).trim()])) as Row;
+        field === 'amount' ? (form[field] === '' ? null : Number(form[field])) : text(form[field]).trim()])) as Row;
       if (reportedFinancial && !evidenceNeeded && (row === null ||
           ['type', 'code', 'date', 'amount'].some(field => String(row[field] ?? '') !== String(values[field] ?? '')))) {
         setEvidenceNeeded(true); set('evidence', '');
@@ -169,10 +169,10 @@ export function RecordDialog({ group, row, context, initialType, requireReason =
     className="w-[min(94vw,38rem)] max-h-[90vh] rounded-2xl border border-foreground-200 bg-background-50 p-0 shadow-2xl backdrop:bg-foreground-900/40">
     <form onSubmit={event => void submit(event)} className="flex max-h-[90vh] flex-col">
       <header className="border-b border-foreground-100 px-5 py-4"><h4 className="font-heading text-[17px] font-semibold">{dialogTitle}</h4>
-         <p className="mt-1 text-[12px] text-foreground-600">{routine ? 'The record will be included in a reviewed reporting revision.'
+         <p className="mt-1 text-[12px] text-foreground-600">{administrative ? 'Save the details you know. Missing information can be added before reporting.' : routine ? 'The record will be included in a reviewed reporting revision.'
            : requireReason ? 'The change will be reviewed before a new reporting revision is sealed.' : 'Record a reason in the correction workspace before saving.'}</p></header>
       <div className="grid gap-4 overflow-y-auto p-5 sm:grid-cols-2">{fields.filter(field => field !== 'source').map(field => {
-        if (field === 'evidence' && routine && !evidenceNeeded) return null;
+        if (field === 'evidence' && routine && !administrative && !evidenceNeeded) return null;
         if (field === 'type' && fixedType) return null;
         if (context && field === 'type' && dependent) {
           const domain = group === 'fam_records' ? 'fam_type' : group === 'financial_records' ? 'financial_type' : 'hours_type';
@@ -191,7 +191,7 @@ export function RecordDialog({ group, row, context, initialType, requireReason =
         if (!context && group === 'provider_learner_monitoring_records' && field === 'occurrence') return <label key={field} className={label}>Occurrence<select className={`${input} mt-1`}
           value={text(form.occurrence) || 'A'} onChange={event => set('occurrence', event.target.value)}><option value="A">A</option><option value="B">B</option></select></label>;
         if (field === 'evidence') return <label key={field} className={`${label} sm:col-span-2`}>Source evidence or document reference<textarea className={`${input} mt-1`} rows={2}
-          value={text(form[field])} onChange={event => set(field, event.target.value)} required /></label>;
+          value={text(form[field])} onChange={event => set(field, event.target.value)} required={!administrative} /></label>;
         const fieldLabel = field === 'amount' ? group === 'financial_records' ? 'Amount (£)' : 'Hours'
           : field === 'date_from' ? 'Date From' : field === 'date_to' ? 'Date To'
           : field === 'date' ? 'Effective date' : title(field);
@@ -199,7 +199,7 @@ export function RecordDialog({ group, row, context, initialType, requireReason =
           type={field === 'date' || field === 'date_applies' || field.endsWith('_from') || field.endsWith('_to') || field === 'dateStatusApplies' ? 'date' : field === 'amount' ? 'number' : 'text'}
           min={field === 'amount' ? '0' : undefined} step={field === 'amount' ? '1' : undefined}
           value={text(form[field])} onChange={event => set(field, event.target.value)}
-          required={field !== 'date_to' && !(group === 'fam_records' && field === 'date_from'
+          required={!administrative && field !== 'date_to' && !(group === 'fam_records' && field === 'date_from'
             && ['SOF', 'RES', 'EEF'].includes(text(form.type)))} /></label>;
       })}{requireReason && (!routine || evidenceNeeded) && <label className={`${label} sm:col-span-2`}>Reason for change<textarea required
         className={`${input} mt-1`} rows={2} value={reason} onChange={event => setReason(event.target.value)} /></label>}

@@ -17,6 +17,7 @@ const wizard = vi.hoisted(() => ({
   readOnly: false,
   assessments: {} as Record<string, unknown>,
   setSection: vi.fn(),
+  stepState: new Map<string, unknown>(),
 }));
 vi.mock("../WizardContext.helpers", () => ({
   useWizard: () => ({
@@ -24,6 +25,9 @@ vi.mock("../WizardContext.helpers", () => ({
     setSection: wizard.setSection,
     readOnly: wizard.readOnly,
     board: { programme: { name: 'Marketing Executive Level 4' } },
+    getStepState: (key: string) => wizard.stepState.get(key),
+    setStepState: (key: string, value: unknown) => wizard.stepState.set(key, value),
+    registerStepLeaveGuard: () => () => {},
   }),
 }));
 
@@ -36,10 +40,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   wizard.readOnly = false;
   wizard.assessments = {};
+  wizard.stepState.clear();
 });
 afterAll(() => vi.unstubAllGlobals());
 
 describe('Skills Radar self-ratings', () => {
+  it('restores an unconfirmed working rating after a step remount without treating it as saved', async () => {
+    const user = userEvent.setup();
+    const view = render(<SkillsRadar />);
+    await user.click(screen.getByRole('button', { name: /start assessment/i }));
+    await user.click(screen.getByRole('radio', { name: /Champion/ }));
+    view.unmount();
+    render(<SkillsRadar />);
+    expect(screen.getByRole('radio', { name: /Champion/ })).toBeChecked();
+    expect(wizard.setSection).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['Never', 'never', 1],
     ['Frequently', 'frequently', 4],

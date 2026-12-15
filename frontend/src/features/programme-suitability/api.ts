@@ -1,9 +1,10 @@
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { AssessmentChanges, AssessmentState, Configuration, Pathway, ProgrammeId, Responses, Result } from './types';
-import { createCachedResource } from '@/api/cachedRequest';
+import { createCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { invalidateWizardCacheById } from '@/api/extendedIlr';
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 import { fieldValidationError } from '@/api/fieldValidation';
+import type { YourModulesData } from './your-modules/model';
 
 const BASE = '/enrolment_api/programme-suitability';
 
@@ -16,11 +17,46 @@ export interface CohortReview {
   yourModulesReviewed?: boolean;
 }
 
-export const getCohortReview = (learnerId: string) =>
-  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`);
+const cohortReviews = createCachedResource<CohortReview>('wizard-cohort-review', learnerId =>
+  request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`));
+const yourModules = createCachedResource<YourModulesData>('wizard-your-modules', key => {
+  const [kind, id] = JSON.parse(key) as [LearnerKind, string];
+  return request<YourModulesData>(`${BASE}/${kind}/${id}/your-modules/`);
+});
+const moduleKeys = new Map<string, Set<string>>();
+onCachedResourceScopeChange(() => moduleKeys.clear());
+const moduleKey = (kind: LearnerKind, id: string, dependency = '') => {
+  const key = JSON.stringify([kind, id, dependency]);
+  const learner = `${kind}/${id}`;
+  const known = moduleKeys.get(learner) ?? new Set<string>();
+  known.add(key);
+  moduleKeys.set(learner, known);
+  return key;
+};
+export const getCohortReview = (learnerId: string, revalidate = false) =>
+  cohortReviews.read(learnerId, { revalidate });
+export const peekCohortReview = (learnerId: string) => cohortReviews.peek(learnerId);
+export const getYourModules = (kind: LearnerKind, id: string, dependency = '', revalidate = false) =>
+  yourModules.read(moduleKey(kind, id, dependency), { revalidate });
+export const peekYourModules = (kind: LearnerKind, id: string, dependency = '') =>
+  yourModules.peek(moduleKey(kind, id, dependency), 5 * 60_000);
+export const hasFreshYourModules = (kind: LearnerKind, id: string, dependency = '') =>
+  Boolean(yourModules.peek(moduleKey(kind, id, dependency)));
+export function invalidateWizardLearningReads(kind?: LearnerKind, id?: string) {
+  if (kind && id) {
+    const learner = `${kind}/${id}`;
+    for (const key of moduleKeys.get(learner) ?? []) yourModules.invalidate(key);
+    moduleKeys.delete(learner);
+  }
+  else { yourModules.invalidate(); moduleKeys.clear(); }
+  if (id) cohortReviews.invalidate(id);
+  else cohortReviews.invalidate();
+}
 export async function acknowledgeCohortReview(learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) {
   const result = await request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
   assessments.invalidate();
+  invalidateWizardLearningReads('apprenticeship', learnerId);
+  cohortReviews.prime(learnerId, result);
   window.dispatchEvent(new CustomEvent('programme-curriculum-reviewed', { detail: learnerId }));
   return result;
 }
@@ -75,6 +111,7 @@ export async function saveAssessment(kind: LearnerKind, learnerId: string, state
     configurationVersion: state.configurationVersion, pathway: state.pathway, responses: state.responses,
     selectedProgramme: state.selectedProgramme, ...changes });
   assessments.invalidate();
+  invalidateWizardLearningReads(kind, learnerId);
   if ((changes.action === 'select' || changes.action === 'continue') && saved.selectionStatus === 'SELECTION_CONFIRMED') {
     invalidateWizardCacheById(learnerId);
     invalidateLearnerDetailCache();

@@ -13,6 +13,7 @@ import { DEFAULT_LAYOUT } from '../layout/resolve';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
 import { StepErrorsContext } from '../stepErrors.helpers';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 const RECORD = {
   familyName: 'Learner', givenNames: 'Test', dateOfBirth: '1991-06-12', currentPostcode: 'BR8 7EU',
@@ -62,6 +63,7 @@ import IlrLearnerDetails from '../steps/IlrLearnerDetails';
 import { ageFromDob } from "../WizardContext.helpers";
 
 beforeEach(() => {
+  clearAllCachedResources();
   vi.clearAllMocks();
   vi.stubGlobal('AppIcon', AppIcon);
   wizard.details = { ...BLANK };

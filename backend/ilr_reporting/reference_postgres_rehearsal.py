@@ -51,14 +51,8 @@ class ReferencePostgresRehearsal(unittest.TestCase):
                     email=f'disabled-{uuid.uuid4().hex}@example.invalid',
                     learner_type='apprenticeship')
 
-    def test_reporting_features_can_be_disabled_while_allocator_stays_on(self):
-        with override_settings(ILR_TEMPLATE_PERSISTENCE_ENABLED=False,
-                ILR_LEARNER_PERSISTENCE_ENABLED=False,
-                ILR_PHASE4B_PERSISTENCE_ENABLED=False,
-                ILR_PHASE5_QA_ENABLED=False,
-                ILR_PHASE6_DIAGNOSTIC_XML_ENABLED=False,
-                ILR_PHASE7_BATCH_ENABLED=False):
-            learner = self._create()
+    def test_reference_allocation_is_independent_of_reporting_modules(self):
+        learner = self._create()
         reservation = IlrLearnerReference.objects.using('enrolment').get(learner_id=learner.pk)
         self.assertEqual(reservation.value, learner.reference_number)
 

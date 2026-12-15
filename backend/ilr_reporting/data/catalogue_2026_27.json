@@ -6087,7 +6087,7 @@
     "lars-v12-csv.zip": "b0c65066f59a787ef769359fa20af62fd2608eed756c5ee6985f14b36af21b01",
     "official-schema.zip": "a19e9933b156cc3908f8f3ac224dcfb068e2ff38ce5e336b72d96638e4c77d3a",
     "remaining-fam-pages-snapshot.zip": "cb125fcba66da6680624c4ef2b39e18aab52ee8276814e1373ab5ed9cb978811",
-    "validation-rules-v5.csv": "baefb846fce345634df760cad6553bc06af7764577a97cfd853ad9a669afaf65"
+    "validation-rules-v6.csv": "e1e5181da3f7bab81de9b79939c4b10181db6a0263afb0742b75e80e0a6987d3"
   },
-  "validation_release": "v5"
+  "validation_release": "v6"
 }

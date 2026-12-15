@@ -12,16 +12,16 @@ class IlrLearnerEpisode(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     learner_id = models.PositiveBigIntegerField()
     learner_uuid = models.UUIDField()
-    catalogue_programme = models.ForeignKey(CatalogProgramme, on_delete=models.PROTECT, related_name='ilr_episodes')
-    confirmed_cohort = models.ForeignKey(CatalogCohort, on_delete=models.PROTECT, related_name='ilr_episodes')
-    template_version = models.ForeignKey(IlrProgrammeTemplateVersion, on_delete=models.PROTECT, related_name='learner_episodes')
+    catalogue_programme = models.ForeignKey(CatalogProgramme, on_delete=models.PROTECT, related_name='ilr_episodes', null=True, blank=True)
+    confirmed_cohort = models.ForeignKey(CatalogCohort, on_delete=models.PROTECT, related_name='ilr_episodes', null=True, blank=True)
+    template_version = models.ForeignKey(IlrProgrammeTemplateVersion, on_delete=models.PROTECT, related_name='learner_episodes', null=True, blank=True)
     collection_year = models.CharField(max_length=7)
-    learning_start_date = models.DateField()
+    learning_start_date = models.DateField(null=True, blank=True)
     episode_number = models.PositiveSmallIntegerField()
     idempotency_key = models.UUIDField(unique=True)
-    source_assessment_id = models.PositiveBigIntegerField()
-    source_assessment_revision = models.PositiveIntegerField()
-    source_confirmation_at = models.DateTimeField()
+    source_assessment_id = models.PositiveBigIntegerField(null=True, blank=True)
+    source_assessment_revision = models.PositiveIntegerField(null=True, blank=True)
+    source_confirmation_at = models.DateTimeField(null=True, blank=True)
     source_placement = models.JSONField(default=dict)
     status = models.CharField(max_length=12, default='draft')
     revision = models.PositiveBigIntegerField(default=1)
@@ -55,7 +55,7 @@ class IlrLearningDelivery(models.Model):
     funding_model = models.CharField(max_length=2)
     programme_type = models.CharField(max_length=2)
     standard_code = models.CharField(max_length=8)
-    start_date = models.DateField()
+    start_date = models.DateField(null=True, blank=True)
     original_start_date = models.DateField(null=True, blank=True)
     planned_end_date = models.DateField(null=True, blank=True)
     delivery_postcode = models.CharField(max_length=12, blank=True)
@@ -112,9 +112,9 @@ class IlrAimFam(models.Model):
             models.UniqueConstraint(fields=('aim', 'fam_code'), condition=Q(fam_type='LDM'), name='ilr_fam_ldm_code_uq'),
             models.UniqueConstraint(fields=('aim', 'date_from'), condition=Q(fam_type='ACT'), name='ilr_fam_act_date_uq'),
             models.CheckConstraint(condition=Q(state__in=('proposed', 'confirmed', 'reported')), name='ilr_aim_fam_state_ck'),
-            models.CheckConstraint(condition=Q(date_to__isnull=True) | Q(date_from__isnull=False, date_to__gte=F('date_from')), name='ilr_aim_fam_dates_ck'),
-            models.CheckConstraint(condition=~Q(fam_type__in=('ACT', 'LSF')) | Q(date_from__isnull=False), name='ilr_fam_required_from_ck'),
-            models.CheckConstraint(condition=~Q(fam_type='LSF') | Q(date_to__isnull=False), name='ilr_fam_lsf_to_ck'),
+            models.CheckConstraint(condition=Q(state='proposed', date_from__isnull=True) | Q(date_to__isnull=True) | Q(date_from__isnull=False, date_to__gte=F('date_from')), name='ilr_aim_fam_dates_ck'),
+            models.CheckConstraint(condition=Q(state='proposed') | ~Q(fam_type__in=('ACT', 'LSF')) | Q(date_from__isnull=False), name='ilr_fam_required_from_ck'),
+            models.CheckConstraint(condition=Q(state='proposed') | ~Q(fam_type='LSF') | Q(date_to__isnull=False), name='ilr_fam_lsf_to_ck'),
         ]
 
 
@@ -123,8 +123,8 @@ class IlrAimFinancialRecord(models.Model):
     aim = models.ForeignKey(IlrLearningDelivery, on_delete=models.PROTECT, related_name='financial_records')
     financial_type = models.CharField(max_length=3)
     financial_code = models.CharField(max_length=1)
-    record_date = models.DateField()
-    amount = models.PositiveIntegerField()
+    record_date = models.DateField(null=True, blank=True)
+    amount = models.PositiveIntegerField(null=True, blank=True)
     state = models.CharField(max_length=12, default='draft')
     source = models.CharField(max_length=32, default='staff_entry')
     evidence = models.TextField(blank=True)
@@ -152,7 +152,7 @@ class IlrAimHoursRecord(models.Model):
     aim = models.ForeignKey(IlrLearningDelivery, on_delete=models.PROTECT, related_name='hours_records')
     hours_type = models.CharField(max_length=3, default='HRS')
     hours_code = models.CharField(max_length=1)
-    amount = models.PositiveIntegerField()
+    amount = models.PositiveIntegerField(null=True, blank=True)
     state = models.CharField(max_length=12, default='draft')
     source = models.CharField(max_length=32, default='staff_entry')
     evidence = models.TextField(blank=True)
@@ -191,7 +191,7 @@ class IlrAimProviderMonitoring(models.Model):
         constraints = [
             models.UniqueConstraint(fields=('aim', 'occurrence'), name='ilr_provider_aim_occ_uq'),
             models.CheckConstraint(condition=Q(occurrence__in=('A', 'B', 'C', 'D')), name='ilr_provider_occ_ck'),
-            models.CheckConstraint(condition=~Q(value=''), name='ilr_provider_value_ck'),
+            models.CheckConstraint(condition=Q(state='draft') | ~Q(value=''), name='ilr_provider_value_ck'),
             models.CheckConstraint(condition=Q(state__in=('draft', 'confirmed', 'reported'), revision__gte=1), name='ilr_provider_state_revision_ck'),
         ]
 

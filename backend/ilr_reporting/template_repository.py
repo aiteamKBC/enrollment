@@ -74,14 +74,17 @@ def _version_data(version: IlrProgrammeTemplateVersion) -> dict:
     }
 
 
+def current_draft(programme_id, year):
+    draft = IlrProgrammeTemplateDraft.objects.filter(catalog_programme_id=programme_id, collection_year=year).first()
+    return {'revision': draft.revision, 'template': draft.payload, 'updated_at': draft.updated_at.isoformat()} if draft else None
+
+
 def load_template(programme_id, year: str) -> dict:
     _programme(programme_id)
-    draft = IlrProgrammeTemplateDraft.objects.filter(catalog_programme_id=programme_id, collection_year=year).first()
     versions = IlrProgrammeTemplateVersion.objects.filter(
         catalog_programme_id=programme_id, collection_year=year, sealed_at__isnull=False,
     ).order_by('-number')
-    return {'draft': {'revision': draft.revision, 'template': draft.payload, 'updated_at': draft.updated_at.isoformat()}
-            if draft else None, 'versions': [_version_data(row) for row in versions]}
+    return {'draft': current_draft(programme_id, year), 'versions': [_version_data(row) for row in versions]}
 
 
 def load_version(programme_id, version_id) -> dict:

@@ -20,7 +20,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 afterEach(() => vi.unstubAllGlobals());
 
 it('keeps the remaining programme sections in order and preserves navigation state', () => {
-  expect(sections.map(s => s[1])).toEqual(['Overview', 'Pricing breakdown', 'Cohorts', 'Curriculum', 'Reviews']);
+  expect(sections.map(s => s[1])).toEqual(['Overview', 'ILR Settings', 'Pricing breakdown', 'Cohorts', 'Curriculum', 'Reviews']);
   expect(catalogueView(catalogueSearch({ programmeId: 'stable-id', section: 'reviews' }))).toMatchObject({ programmeId: 'stable-id', section: 'reviews' });
   expect(catalogueView('?programme=stable-id&tab=ilr')).toMatchObject({ programmeId: 'stable-id', section: 'overview' });
 });

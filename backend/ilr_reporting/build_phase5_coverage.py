@@ -1,13 +1,13 @@
-"""Create the Phase 5 coverage inventory from the pinned official v5 CSV."""
+"""Create the Phase 5 coverage inventory from the pinned official v6 CSV."""
 import csv
 import hashlib
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'docs/ilr-reference/2026-27/validation-rules-v5.csv'
+SOURCE = ROOT / 'docs/ilr-reference/2026-27/validation-rules-v6.csv'
 TARGET = ROOT / 'docs/ILR_PHASE_5_RULE_COVERAGE.csv'
-SOURCE_SHA = 'baefb846fce345634df760cad6553bc06af7764577a97cfd853ad9a669afaf65'
+SOURCE_SHA = 'e1e5181da3f7bab81de9b79939c4b10181db6a0263afb0742b75e80e0a6987d3'
 
 # Only mark a rule implemented where Phase 5 evaluates that exact condition.
 IMPLEMENTED = {'R_07', 'R_30', 'R_31', 'R_43',
@@ -45,7 +45,7 @@ PARTIAL_SCOPE = {
 def classify(row):
     name, status, category = row['Name'], row['Status'], row['Category']
     if status == 'Deleted':
-        return 'non_applicable', 'Deleted from the pinned v5 release; retain for provenance.'
+        return 'non_applicable', 'Deleted from the pinned v6 release; retain for provenance.'
     if name in OUT_OF_SCOPE_EXCLUSIONS:
         return 'non_applicable', 'Official rule excludes the scoped FM36 apprenticeship standard programme.'
     if name in IMPLEMENTED:
@@ -78,7 +78,7 @@ def applicability(row, coverage):
 
 def main():
     if hashlib.sha256(SOURCE.read_bytes()).hexdigest() != SOURCE_SHA:
-        raise SystemExit('Pinned validation CSV hash differs from reviewed v5 input')
+        raise SystemExit('Pinned validation CSV hash differs from reviewed v6 input')
     with SOURCE.open(encoding='utf-8-sig', newline='') as source:
         rules = list(csv.DictReader(source))
     if len(rules) != 910:

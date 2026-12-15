@@ -79,7 +79,8 @@ def learning_aim_search(request):
     try:
         release(year)
         result = search(query.get("q", ""), funding_model=funding, start_date=start,
-                        standard_code=query.get("standard_code") or None)
+                        standard_code=query.get("standard_code") or None,
+                        programme_type=query.get("programme_type") or None)
     except ValueError as exc:
         return _error(str(exc))
     return JsonResponse({"year": year, "lars_release": "v12", "options": result})

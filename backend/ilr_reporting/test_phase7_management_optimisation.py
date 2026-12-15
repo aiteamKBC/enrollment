@@ -26,8 +26,12 @@ class ManagementListEquivalenceTests(SimpleTestCase):
         self.provider = obj(id=uuid.uuid4(), ukprn=12345678, legal_name='Synthetic Provider')
         self.rows = [dict(id=index, username=f'Learner {index}', reference_number=f'REF-{index}',
                           programme='Programme A' if index % 2 else 'Programme B',
-                          cohort='Autumn' if index < 6 else 'Spring') for index in range(1, 11)]
-        self.profiles = [obj(id=uuid.uuid4(), learner_id=index) for index in range(1, 9)]
+                          cohort='Autumn' if index < 6 else 'Spring',
+                          programme_status='' if index == 10 else 'Active' if index % 2 else 'Onboarding',
+                          _aptem_programme_status='Withdrawn' if index == 3 else '')
+                     for index in range(1, 11)]
+        self.profiles = [obj(id=uuid.uuid4(), learner_id=index,
+                             provider_id=self.provider.id, provider=self.provider) for index in range(1, 9)]
         self.profile_by_id = {row.learner_id: row for row in self.profiles}
         self.statuses = {1: ('qa_verified', {'error': 0, 'review_required': 0}),
                          2: ('blocking_validation_errors', {'error': 2, 'review_required': 0}),
@@ -44,14 +48,16 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                             tzinfo=timezone.utc), created_by='synthetic', reason='test',
                             scope_sha256='hash') for _ in range(2)]
 
-    def legacy_expected(self, *, search='', programme='', cohort='', reporting_status='', page=1,
+    def legacy_expected(self, *, search='', programme='', cohort='', programme_status='', reporting_status='', page=1,
                         page_size=20):
         enriched = []
         for row in copy.deepcopy(self.rows):
+            aptem_status = row.pop('_aptem_programme_status')
+            row['programme_status'] = 'Withdrawn' if aptem_status == 'Withdrawn' else row['programme_status'] or 'Fresh user'
             profile = self.profile_by_id.get(row['id'])
             status, validation = self.statuses[row['id']]
             enriched.append({**row, 'profile_id': str(profile.id) if profile else None,
-                             'status': status, 'validation': validation,
+                             'status': status, 'validation': validation, 'ready': row['id'] in {1, 7},
                              'candidate': {'id': str(profile.id)} if profile else None,
                              'issues': ([f'Issue {row["id"]}'] if profile else
                                         ['Create a reporting profile.'] if row['id'] == 9 else
@@ -61,8 +67,7 @@ class ManagementListEquivalenceTests(SimpleTestCase):
             counts = {}
             for item in items:
                 counts[item['status']] = counts.get(item['status'], 0) + 1
-            return {'total': len(items), 'locally_eligible': sum(item['status'] in {
-                'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'} for item in items),
+            return {'total': len(items), 'locally_eligible': sum(item['ready'] for item in items),
                 'validation_errors': sum((item['validation'] or {}).get('error', 0) for item in items),
                 'incomplete': sum(item['status'] in {'reporting_not_started', 'incomplete_records'}
                                   for item in items), 'status_counts': counts}
@@ -73,6 +78,7 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                      search.casefold() in item['reference_number'].casefold()) and
                     (not programme or programme.casefold() in item['programme'].casefold()) and
                     (not cohort or cohort.casefold() in item['cohort'].casefold()) and
+                    (not programme_status or programme_status.casefold() == item['programme_status'].casefold()) and
                     (not reporting_status or reporting_status == item['status'])]
         size = min(max(int(page_size), 1), 100)
         pages = max(1, (len(filtered) + size - 1) // size)
@@ -82,18 +88,19 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                 'counts': provider_summary['status_counts'], 'total': len(filtered),
                 'pages': pages, 'page': page,
                 'options': {'programmes': ['Programme A', 'Programme B'],
-                            'cohorts': ['Autumn', 'Spring']}}
+                            'cohorts': ['Autumn', 'Spring'],
+                            'programme_statuses': ['Active', 'Fresh user', 'Onboarding', 'Withdrawn']}}
 
-    def run_list(self, **filters):
+    def run_list(self, approved_providers=None, config_available=True, **filters):
         mocks = {name: MagicMock() for name in (
-            'IlrProviderIdentity', 'IlrLearnerProviderAssignment',
-            'IlrProgrammeProviderAssignment', 'IlrLearnerEpisode', 'EnrolmentUser',
+            'IlrProviderIdentity', 'IlrLearnerEpisode', 'EnrolmentUser',
             'IlrLearnerReportingProfile', 'IlrLearnerReference', 'IlrBatch',
             'IlrXmlArtifact', 'IlrBatchMembership')}
         with ExitStack() as stack:
             for name, value in mocks.items():
                 stack.enter_context(patch.object(phase7_batch, name, value))
             stack.enter_context(patch.object(phase7_batch, '_aliases'))
+            stack.enter_context(patch.object(phase7_batch, 'with_aptem_status', side_effect=lambda queryset: queryset))
             stack.enter_context(patch.object(phase7_batch, '_management_profile_reads',
                 return_value={profile.id: {} for profile in self.profiles}))
             state_mock = stack.enter_context(patch.object(phase7_batch, '_profile_state'))
@@ -103,12 +110,15 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                 candidate = {'id': str(profile.id)}
                 validation = ({'counts': counts} if summary_only else
                               {'counts': counts, 'issues': []}) if counts else None
-                return status, {'candidate': candidate, 'validation': validation}, (
+                return status, {'candidate': candidate, 'validation': validation,
+                                'diagnostic_export_eligible': profile.learner_id in {1, 7}}, (
                     [] if summary_only else [f'Issue {profile.learner_id}'])
             state_mock.side_effect = state
-            mocks['IlrProviderIdentity'].objects.get.return_value = self.provider
-            mocks['IlrLearnerProviderAssignment'].objects.filter.return_value.values_list.return_value = list(range(1, 11))
-            mocks['IlrLearnerEpisode'].objects.filter.return_value.exclude.return_value.values_list.return_value = []
+            mocks['IlrProviderIdentity'].objects.filter.return_value.order_by.return_value.__getitem__.return_value = (
+                [self.provider] if approved_providers is None else approved_providers)
+            stack.enter_context(patch.object(phase7_batch, '_approved_config',
+                return_value=obj(id=uuid.uuid4()) if config_available else None,
+                side_effect=None if config_available else ValueError('No approved configuration')))
             mocks['IlrLearnerEpisode'].objects.filter.return_value.select_related.return_value.order_by.return_value = []
             mocks['EnrolmentUser'].all_learners.using.return_value.filter.return_value.order_by.return_value.values.return_value = copy.deepcopy(self.rows)
             mocks['IlrLearnerReportingProfile'].objects.filter.return_value.select_related.return_value = self.profiles
@@ -118,7 +128,7 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                 artifact_sha256='artifact', filename='synthetic.xml')]
             mocks['IlrBatchMembership'].objects.filter.return_value.values.return_value.annotate.return_value = [
                 {'batch_id': self.history[0].id, 'total': 3}]
-            result = phase7_batch.management_list(provider_id=self.provider.id, year='2026-27', **filters)
+            result = phase7_batch.management_list(year='2026-27', **filters)
             full = [call.args[0].learner_id for call in state_mock.call_args_list
                     if not call.kwargs.get('summary_only')]
             return result, full
@@ -129,6 +139,9 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                         {'reporting_status': 'blocking_validation_errors'},
                         {'reporting_status': 'historical_reconciliation_required'},
                         {'programme': 'programme b', 'cohort': 'SPRING'},
+                        {'programme_status': 'Onboarding'},
+                        {'programme_status': 'Fresh user'},
+                        {'programme_status': 'Withdrawn', 'reporting_status': 'review_required'},
                         {'search': 'ref-7'}, {'page': 99, 'page_size': 3},
                         {'page_size': 1, 'reporting_status': 'stale_revision'}):
             with self.subTest(filters=filters):
@@ -140,6 +153,27 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                                         if row['profile_id']])
                 self.assertEqual([row['learner_count'] for row in result['history']], [3, 0])
                 self.assertEqual([row['filename'] for row in result['history']], ['synthetic.xml', None])
+
+    def test_missing_provider_does_not_hide_existing_or_unstarted_learners(self):
+        result, full = self.run_list(approved_providers=[], page=2, page_size=3)
+        self.assertIsNone(result['providers'])
+        self.assertEqual(result['reporting_setup'], 'provider_missing')
+        self.assertEqual(result['summary']['provider']['total'], 10)
+        self.assertEqual(result['total'], 10)
+        self.assertEqual([row['id'] for row in result['learners']], [4, 5, 6])
+        self.assertEqual(full, [4, 5, 6])
+
+    def test_ambiguous_provider_does_not_select_the_first_one(self):
+        other = obj(id=uuid.uuid4(), ukprn=87654321, legal_name='Other Provider')
+        result, _ = self.run_list(approved_providers=[self.provider, other])
+        self.assertIsNone(result['providers'])
+        self.assertEqual(result['reporting_setup'], 'provider_ambiguous')
+
+    def test_missing_current_config_keeps_existing_reporting_rows_visible(self):
+        result, full = self.run_list(config_available=False, page=1, page_size=3)
+        self.assertEqual(result['reporting_setup'], 'config_missing')
+        self.assertEqual([row['id'] for row in result['learners']], [1, 2, 3])
+        self.assertEqual(full, [1, 2, 3])
 
 
 class QaReadEquivalenceTests(SimpleTestCase):
@@ -182,7 +216,8 @@ class QaReadEquivalenceTests(SimpleTestCase):
 
     def test_batch_reads_choose_current_revision_and_its_historical_audit(self):
         provider = obj(id=uuid.uuid4())
-        profiles = {number: obj(id=uuid.uuid4(), learner_id=number)
+        profiles = {number: obj(id=uuid.uuid4(), learner_id=number,
+                                provider_id=provider.id, provider=provider)
                     for number in (11, 22)}
         revisions = [obj(id=uuid.uuid4(), profile_id=profile.id, number=2,
                          canonical_snapshot='{"episodes":[]}', provider_config_id=uuid.uuid4())
@@ -228,7 +263,7 @@ class QaReadEquivalenceTests(SimpleTestCase):
             models['IlrBatchDecision'].objects.filter.return_value.order_by.return_value = [
                 older_decision, newest_decision]
             models['IlrLogicalAim'].objects.filter.return_value.select_related.return_value = []
-            reads = phase7_batch._management_profile_reads(provider, '2026-27', profiles)
+            reads = phase7_batch._management_profile_reads('2026-27', profiles)
         self.assertIs(reads[profiles[11].id]['validated'], current_validation)
         self.assertIs(reads[profiles[11].id]['qa'], qa)
         self.assertTrue(reads[profiles[11].id]['included'])

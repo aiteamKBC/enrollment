@@ -1,4 +1,4 @@
-"""Database-free contract and permission checks; persistence stays disabled."""
+"""Database-free template permission checks."""
 import json
 import os
 import unittest
@@ -14,7 +14,7 @@ django.setup()
 
 from django.test import RequestFactory, override_settings  # noqa: E402
 
-from .template_views import capability, programme_template, programme_template_publish  # noqa: E402
+from .template_views import _gate, capability  # noqa: E402
 
 
 class TemplateContractTests(unittest.TestCase):
@@ -22,33 +22,26 @@ class TemplateContractTests(unittest.TestCase):
         self.factory = RequestFactory()
         self.programme_id = uuid.uuid4()
 
-    def test_distinct_view_edit_publish_permissions(self):
+    def test_administrator_template_access_does_not_expand_to_staff(self):
         request = self.factory.get('/')
-        request.login_account = SimpleNamespace(role='staff', pk=1)
+        request.login_account = SimpleNamespace(role='staff', pk=1, is_active=True)
+        self.assertFalse(capability(request, 'view'))
+        self.assertFalse(capability(request, 'edit'))
+        self.assertFalse(capability(request, 'publish'))
+        request.login_account = SimpleNamespace(role='admin', pk=2, is_active=True)
         self.assertTrue(capability(request, 'view'))
         self.assertTrue(capability(request, 'edit'))
-        self.assertFalse(capability(request, 'publish'))
-        request.login_account = SimpleNamespace(role='admin', pk=2)
         self.assertTrue(capability(request, 'publish'))
-        request.login_account = SimpleNamespace(role='learner', pk=3)
+        request.login_account = SimpleNamespace(role='learner', pk=3, is_active=True)
         self.assertFalse(capability(request, 'view'))
 
-    @patch('enrolment_api.auth.auth_required', return_value=False)
-    @patch('ilr_reporting.template_views.load_template')
     @override_settings(ILR_TEMPLATE_PERSISTENCE_ENABLED=False)
-    def test_default_gate_never_queries_a_database(self, load, _auth):
+    def test_authorized_template_view_ignores_retired_rollout_setting(self):
         request = self.factory.get('/?year=2026-27')
-        request.login_account = SimpleNamespace(role='staff', pk=1)
-        response = programme_template(request, self.programme_id)
-        self.assertEqual(response.status_code, 503)
-        load.assert_not_called()
+        request.login_account = SimpleNamespace(role='admin', pk=1, is_active=True)
+        self.assertIsNone(_gate(request, 'view'))
 
-    @patch('enrolment_api.auth.auth_required', return_value=False)
-    @patch('ilr_reporting.template_views.publish_template')
-    @override_settings(ILR_TEMPLATE_PERSISTENCE_ENABLED=True)
-    def test_staff_cannot_publish_even_if_route_enabled(self, publish, _auth):
+    def test_staff_cannot_publish(self):
         request = self.factory.post('/?year=2026-27', data=json.dumps({}), content_type='application/json')
-        request._dont_enforce_csrf_checks = True
-        request.login_account = SimpleNamespace(role='staff', pk=1)
-        self.assertEqual(programme_template_publish(request, self.programme_id).status_code, 403)
-        publish.assert_not_called()
+        request.login_account = SimpleNamespace(role='staff', pk=1, is_active=True)
+        self.assertEqual(_gate(request, 'publish').status_code, 403)

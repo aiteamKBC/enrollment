@@ -7,6 +7,8 @@ import { ReportingIdentityDialog, type IdentityChanges } from './ReportingIdenti
 import { fetchReportingSources, openReportingCorrection, reconcileReportingSources,
   saveReportingCorrection, sealReportingCorrection, saveReportingBatchDecision,
   saveReportingUlnSource, type ReportingProfile, type SourcePreview } from './reportingAdminApi';
+import { saveAdminIdentity, addLearnerComponent, saveLearnerAim, removeLearnerComponent, mutateAimChild,
+  type LearnerEpisode, type LearnerAdminPreview, type AimChildKind } from './api';
 import { saveIdentityVerification } from './reportingAdminApi';
 
 const input = 'w-full rounded-xl border border-foreground-200 bg-background-50 px-3 py-2 text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500';
@@ -29,24 +31,27 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   </dialog>;
 }
 
-export function ReportingContextEditor({ target, profile, learnerId, year, onReload, onClose }: {
-  target: string; profile: ReportingProfile; learnerId: string; year: string;
+export function ReportingContextEditor({ target, profile, entry, adminPreview, learnerId, year, onReload, onClose }: {
+  target: string; profile: ReportingProfile | null; entry?: LearnerEpisode; adminPreview?: LearnerAdminPreview | null; learnerId: string; year: string;
   onReload: () => Promise<void>; onClose: () => void;
 }) {
-  const snapshot = (profile.open_draft?.snapshot || profile.effective_snapshot || {}) as Row;
+  const snapshot: Row = entry ? { learner: adminPreview?.learner_fields || {}, episodes: [{
+    ...entry, episode_id: entry.id, fields: { learning_start_date: entry.learning_start_date },
+    aims: entry.aims.map(aim => ({ ...aim, logical_aim_id: aim.id, parent_id: aim.parent_aim_id })),
+  }] } : (profile?.open_draft?.snapshot || profile?.effective_snapshot || {});
   const episodes = rows(snapshot.episodes);
   const located = episodes.flatMap(episode => rows(episode.aims).map(aim => ({ episode, aim })));
   const findAim = (id: string): Located | undefined => located.find(item => item.aim.logical_aim_id === id);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reason, setReason] = useState(target === 'review' ? profile.open_draft?.reason || '' : '');
+  const [reason, setReason] = useState(target === 'review' ? profile?.open_draft?.reason || '' : '');
   const [routineRecordReview, setRoutineRecordReview] = useState(target === 'review'
-    && Boolean(profile.open_draft?.reason?.startsWith(routineReasonPrefix)));
+    && Boolean(profile?.open_draft?.reason?.startsWith(routineReasonPrefix)));
   const [contextualEvidence, setContextualEvidence] = useState('');
   const [stage, setStage] = useState<'edit' | 'review'>(target === 'review' ? 'review' : 'edit');
-  const [pending, setPending] = useState<Pending | null>(() => target === 'review' && profile.open_draft
-    ? { id: profile.open_draft.id, revision: profile.open_draft.revision,
-      snapshot: profile.open_draft.snapshot as Row, before: profile.open_draft.before_snapshot as Row } : null);
+  const [pending, setPending] = useState<Pending | null>(() => target === 'review' && profile?.open_draft
+    ? { id: profile?.open_draft.id, revision: profile?.open_draft.revision,
+      snapshot: profile?.open_draft.snapshot as Row, before: profile?.open_draft.before_snapshot as Row } : null);
   const [preview, setPreview] = useState<SourcePreview | null>(null);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
@@ -75,7 +80,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
   })();
   const activeRecord = recordChoice || defaultRecord;
   const activeAim = aimTarget?.aim;
-  const contextFor = (aim: Row): IlrReferenceContext => ({ year, start_date: text(aim.start_date),
+  const contextFor = (aim: Row): IlrReferenceContext => ({ year, start_date: text(aim.start_date) || (entry ? year.slice(0, 4) + '-08-01' : ''),
     funding_model: text(aim.funding_model), programme_type: text(aim.programme_type),
     aim_type: text(aim.aim_type), completion_status: text(aim.completion_status),
     standard_code: text(aim.standard_code), english_maths_component: Boolean(aim.english_maths_component) });
@@ -95,14 +100,33 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
     if (!changeReason.trim()) throw new Error('Record a reason and supporting evidence.');
     setBusy(true); setError('');
     try {
+      if (entry) {
+        const aim = entry.aims.find(row => row.id === change.aim_id);
+        if (!aim) throw new Error('Reload the learner before editing this aim.');
+        if (change.kind === 'aim_fields') {
+          await saveLearnerAim(learnerId, entry.id, aim, (change.value as { fields: Row }).fields, changeReason);
+        } else if (change.kind === 'aim_remove') {
+          await removeLearnerComponent(learnerId, entry.id, aim, changeReason);
+        } else {
+          const groups: Record<string, AimChildKind> = { financial_records: 'financial', hours_records: 'hours',
+            fam_records: 'fam', provider_monitoring_records: 'provider_monitoring' };
+          const fields = Object.fromEntries(Object.entries((change.value || {}) as Row).filter(([field]) => field !== 'source'));
+          await mutateAimChild(learnerId, aim, groups[change.field], change.kind === 'child_remove' ? 'delete'
+            : change.record_id ? 'edit' : 'add', fields, changeReason, change.record_id || undefined);
+        }
+        await onReload(); onClose(); return;
+      }
+      if (!profile) return;
       const draft = profile.open_draft || await openReportingCorrection(learnerId, year, profile, changeReason);
       const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
       const revision = draft.revision;
-      const before = (profile.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot || {}) as Row;
+      const before = (profile?.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot || {}) as Row;
       const saved = await saveReportingCorrection(learnerId, year, draftId, revision, change, changeReason);
       setPending({ id: draftId, revision: saved.revision, snapshot: saved.snapshot as Row, before });
       setReason(changeReason);
-      setRoutineRecordReview(routine && !profile.open_draft);
+      setRoutineRecordReview(routine && !profile?.open_draft);
+      setRecordChoice(null);
+      setConfirmed(false);
       setStage('review');
       await onReload();
       const compared = await fetchReportingSources(learnerId, year, draftId);
@@ -121,11 +145,17 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
     if (!changeReason.trim()) throw new Error('Record a reason and supporting evidence.');
     setBusy(true); setError('');
     try {
+      if (entry) {
+        const { funding_model, programme_type, standard_code, ...values } = fields;
+        await addLearnerComponent(learnerId, entry.id, values, changeReason);
+        await onReload(); onClose(); return;
+      }
+      if (!profile) return;
       const draft = profile.open_draft || await openReportingCorrection(learnerId, year, profile, changeReason);
       const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
       let revision = draft.revision;
       let currentSnapshot = draft.snapshot as Row;
-      const before = (profile.open_draft?.before_snapshot || profile.effective_snapshot || currentSnapshot) as Row;
+      const before = (profile?.open_draft?.before_snapshot || profile.effective_snapshot || currentSnapshot) as Row;
       let destinationId = selectedId;
       if (newEpisode) {
         const created = await saveReportingCorrection(learnerId, year, draftId, revision, {
@@ -183,10 +213,11 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
     if (!reviewReason.trim()) return;
     setBusy(true); setError('');
     try {
+      if (!profile) return;
       const draft = profile.open_draft || await openReportingCorrection(learnerId, year, profile, reviewReason);
       const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
       setPending({ id: draftId, revision: draft.revision, snapshot: draft.snapshot as Row,
-        before: (profile.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot) as Row });
+        before: (profile?.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot) as Row });
       setStage('review');
       await onReload();
       const compared = await fetchReportingSources(learnerId, year, draftId);
@@ -200,7 +231,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
 
   async function seal(event: FormEvent) {
     event.preventDefault();
-    if (!pending || !preview || !confirmed || !reason.trim()) return;
+    if (!profile || !pending || !preview || !confirmed || !reason.trim()) return;
     setBusy(true); setError('');
     try {
       const reconciled = await reconcileReportingSources(learnerId, year, pending.id, pending.revision,
@@ -215,7 +246,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
     } finally { setBusy(false); }
   }
 
-  if (stage === 'review') return <Dialog title="Review and save reporting revision" onClose={onClose}>
+  if (stage === 'review' && !recordChoice) return <Dialog title="Review and save reporting revision" onClose={onClose}>
     <h3 className="font-heading text-[17px] font-semibold">Review and save reporting revision</h3>
     <p className="mt-1 text-[12px] text-foreground-600">The existing sealed revision remains unchanged until this complete learner revision is reviewed and saved.</p>
     {pending ? <form onSubmit={event => void seal(event)} className="mt-4 space-y-4">
@@ -224,6 +255,11 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
           <p key={`${item.path}:${index}`} className="border-b border-foreground-100 py-1"><strong>{item.path}:</strong> {item.before} → {item.after}</p>)
           : <p>No draft changes recorded.</p>}
       </div>
+      {!profile?.candidate && <button type="button" className={btnSecondary} disabled={busy}
+        onClick={() => setRecordChoice({ group: 'prior_attainment_records',
+          row: rows(pending.snapshot.prior_attainment_records)[0] || null, episodeId: null, aimId: null })}>
+        {rows(pending.snapshot.prior_attainment_records).length ? 'Edit' : 'Add'} evidenced prior attainment
+      </button>}
       {preview ? <div className="space-y-2"><h4 className="text-[13px] font-semibold">Current source comparison</h4>
         {preview.proposals.map(item => <div key={item.field} className="rounded-lg border border-foreground-100 p-2 text-[12px]">
           <strong>{display(item.field)}</strong> · {item.changed ? 'Changed since this revision' : 'Matches the reviewed source'}
@@ -266,7 +302,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
     </form>
   </Dialog>;
 
-  if (activeRecord && !activeRecord.remove) return <RecordDialog key={`${activeRecord.group}:${text(activeRecord.row?.id)}:${activeRecord.initialType || ''}`}
+  if (activeRecord && !activeRecord.remove) return <RecordDialog administrative={Boolean(entry)} key={`${activeRecord.group}:${text(activeRecord.row?.id)}:${activeRecord.initialType || ''}`}
     group={activeRecord.group} row={activeRecord.row} context={recordContext} initialType={activeRecord.initialType}
     reportedFinancial={activeRecord.group === 'financial_records' && Boolean(activeRecord.aimId &&
       (findAim(activeRecord.aimId)?.aim.previously_reported || findAim(activeRecord.aimId)?.aim.reported_at))}
@@ -286,12 +322,12 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
       episode_id: activeRecord.episodeId, aim_id: activeRecord.aimId, record_id: text(activeRecord.row?.id),
       field: activeRecord.group, value: null }, reason).catch(() => {}); }} className="space-y-4">
       <h3 className="font-heading text-[17px] font-semibold">Remove {recordDialogTitle(activeRecord.group, text(activeRecord.row?.type))}</h3>
-      <p className="text-[12px]">This creates a reviewed correction. Sealed historical records remain immutable.</p>
+      <p className="text-[12px]">{entry ? 'Remove this ILR record?' : 'This creates a reviewed correction. Sealed historical records remain immutable.'}</p>
       <label className={label}>Reason and supporting evidence<textarea required className={`${input} mt-1`} rows={2}
         value={reason} onChange={event => setReason(event.target.value)} /></label>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" className={btnSecondary} onClick={onClose}>Cancel</button>
-        <button className={btnPrimary} disabled={busy || !reason.trim()}>Continue to review</button></div>
+        <button className={btnPrimary} disabled={busy || !reason.trim()}>{entry ? 'Remove' : 'Continue to review'}</button></div>
     </form>
   </Dialog>;
 
@@ -305,7 +341,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
         episode_id: text(aimTarget?.episode.episode_id), aim_id: text(activeAim.logical_aim_id),
         record_id: null, field: 'aims', value: null }, reason).catch(() => {}); }} className="space-y-4">
         <h3 className="font-heading text-[17px] font-semibold">Remove {activeAim.aim_type === '1' ? 'Programme' : 'Component'} Aim — {text(activeAim.learn_aim_ref)}</h3>
-        <p className="text-[12px]">This removes the aim only from a new reviewed reporting revision. Earlier revisions, audit history and stored XML remain unchanged.</p>
+        <p className="text-[12px]">{entry ? 'This removes the aim and its unconfirmed records.' : 'This removes the aim only from a new reviewed reporting revision. Earlier revisions, audit history and stored XML remain unchanged.'}</p>
         {reported && <p role="status" className="text-[12px] text-amber-800">This aim has been previously reported and must remain in the year-to-date return. Use Edit to record the applicable withdrawal or correction.</p>}
         {dependents.length > 0 && <p role="status" className="text-[12px] text-amber-800">Remove its {dependents.length} dependent component aim{dependents.length === 1 ? '' : 's'} first.</p>}
         {linked && <p role="status" className="text-[12px] text-amber-800">This aim is linked to a transfer episode and cannot be removed.</p>}
@@ -313,13 +349,13 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
           value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="text-[12px] text-red-700">{error}</p>}
         <div className="flex justify-end gap-2"><button type="button" className={btnSecondary} onClick={onClose}>Cancel</button>
-          <button className={btnPrimary} disabled={busy || !reason.trim() || reported || dependents.length > 0 || linked}>Continue to review</button></div>
+          <button className={btnPrimary} disabled={busy || !reason.trim() || reported || dependents.length > 0 || linked}>{entry ? 'Remove' : 'Continue to review'}</button></div>
       </form>
     </Dialog>;
   }
 
-  if (activeAim) return <ReportingAimEditDialog aim={activeAim} episodeAims={rows(aimTarget?.episode.aims)}
-    year={year} partnerUkprn={profile.pm_ukprn}
+  if (activeAim) return <ReportingAimEditDialog administrative={Boolean(entry)} aim={activeAim} episodeAims={rows(aimTarget?.episode.aims)}
+    year={year} partnerUkprn={profile?.pm_ukprn}
     onEditFam={(type, row) => setRecordChoice({ group: 'fam_records', row,
       episodeId: text(aimTarget?.episode.episode_id), aimId: text(activeAim.logical_aim_id), initialType: type })}
     busy={busy} error={error} onClose={onClose} onSave={async (fields, editReason, administrativeError) => {
@@ -328,9 +364,9 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
         value: { fields, basis: administrativeError ? 'administrative_error' : null } }, editReason);
     }} />;
 
-  if (target === 'aims') return <ReportingAimEditDialog aim={{}} year={year}
+  if (target === 'aims') return <ReportingAimEditDialog administrative={Boolean(entry)} aim={{}} year={year}
     creation={{ episodes, learner: (snapshot.learner || {}) as Row, onAdd: stageAimAdd }}
-    busy={busy} error={error} onClose={onClose} partnerUkprn={profile.pm_ukprn} />;
+    busy={busy} error={error} onClose={onClose} partnerUkprn={profile?.pm_ukprn} />;
 
   if (target === 'learner') {
     const learner = (snapshot.learner || {}) as Row;
@@ -344,6 +380,19 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
         setError('The aims have different delivery postcodes. Edit each aim separately to preserve its reporting location.');
         return;
       }
+      if (entry) {
+        setBusy(true); setError('');
+        try {
+          await saveAdminIdentity(learnerId, entry, { reason: changes.reason,
+            ...(newUln ? { uln: changes.uln, expected_uln: text(learner.uln) } : {}),
+            ...(newPostcode ? { postcode: changes.postcode } : {}),
+            ...(changes.verificationChanged ? { verification: changes.verification } : {}) });
+          await onReload(); onClose();
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not save learner identity.'); }
+        finally { setBusy(false); }
+        return;
+      }
+      if (!profile) return;
       if ((newPostcode || newUln) && changes.inclusionChanged) {
         setError('Save the batch decision separately from source or reporting corrections so each audit action can be reviewed.');
         return;
@@ -368,7 +417,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
           sourceUpdated = true;
         }
         if (newPostcode) {
-          const draft = profile.open_draft || await openReportingCorrection(learnerId, year, profile, changes.reason);
+          const draft = profile?.open_draft || await openReportingCorrection(learnerId, year, profile, changes.reason);
           const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
           let revision = draft.revision;
           let savedSnapshot = draft.snapshot as Row;
@@ -382,7 +431,7 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
             savedSnapshot = saved.snapshot as Row;
           }
           setPending({ id: draftId, revision, snapshot: savedSnapshot,
-            before: (profile.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot) as Row });
+            before: (profile?.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot) as Row });
           setReason(changes.reason); setStage('review');
           const compared = await fetchReportingSources(learnerId, year, draftId);
           setPreview(compared);
@@ -398,10 +447,11 @@ export function ReportingContextEditor({ target, profile, learnerId, year, onRel
         await onReload();
       } finally { setBusy(false); }
     }
-    return <ReportingIdentityDialog learnerId={learnerId} year={year} reference={profile.reference}
-      ukprn={profile.provider_ukprn ?? null} postcode={postcode} uln={text(learner.uln)}
-      verification={profile.identity_verification || { verified: false, verification_date: null, details: '' }}
-      canEditVerification={profile.can_edit_identity_verification === true}
+    return <ReportingIdentityDialog learnerId={learnerId} year={year} entryUlnPermission={entry ? Boolean(adminPreview?.can_edit_uln) : undefined}
+      reference={profile?.reference || adminPreview?.identity.reference || ''}
+      ukprn={profile?.provider_ukprn ?? adminPreview?.reporting?.ukprn ?? null} postcode={postcode} uln={text(learner.uln)}
+      verification={profile?.identity_verification || adminPreview?.identity_verification || { verified: false, verification_date: null, details: '' }}
+      canEditVerification={entry ? adminPreview?.can_edit_identity_verification === true : profile?.can_edit_identity_verification === true}
       busy={busy} error={error} onClose={onClose} onSave={saveIdentity} />;
   }
 

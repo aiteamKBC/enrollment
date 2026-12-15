@@ -40,7 +40,7 @@ class ReferenceCatalogueTests(unittest.TestCase):
     def test_pinned_sources_and_release(self):
         checksums = verify_sources()
         self.assertIn("remaining-fam-pages-snapshot.zip", checksums)
-        self.assertEqual(release(YEAR)["validation_release"], "v5")
+        self.assertEqual(release(YEAR)["validation_release"], "v6")
         with self.assertRaises(ValueError):
             release("2025-26")
 
@@ -142,6 +142,33 @@ class LarsTests(unittest.TestCase):
         self.assertFalse(aim_status("Z0001946", funding_model="36", start_date=START)["valid"])
         self.assertFalse(aim_status("NOTANOFFICIALAIM", funding_model="36", start_date=START)["valid"])
 
+    def test_standard_programmes_require_any_even_with_apprenticeship_validity(self):
+        periods = {"ZPROG001": [("2001-01-01", "", "")]}
+        with patch("ilr_reporting.lars.validity", side_effect=lambda category:
+                   periods if category == "APPRENTICESHIPS" else {}):
+            self.assertFalse(aim_status("ZPROG001", funding_model="36", start_date=START,
+                                        programme_type="25")["valid"])
+            self.assertTrue(aim_status("ZPROG001", funding_model="36", start_date=START,
+                                       programme_type="24")["valid"])
+
+    def test_unlinked_generic_aim_still_requires_valid_context_and_dates(self):
+        def check(**changes):
+            args = dict(funding_model="36", programme_type="25", start_date=START, standard_code="651")
+            return aim_status("Z0002040", **{**args, **changes})["valid"]
+        self.assertTrue(check())
+        self.assertFalse(check(standard_code="99999999"))
+        self.assertFalse(check(programme_type="24"))
+        self.assertFalse(check(funding_model="35"))
+        self.assertFalse(check(start_date="2012-10-01"))
+        with patch("ilr_reporting.lars.validity", return_value={"Z0002040": [
+                ("2026-08-01", "2026-08-31", "2026-12-31")]}):
+            self.assertFalse(check())
+            self.assertFalse(check(previously_reported=True))
+            self.assertTrue(check(restart=True))
+            self.assertFalse(check(restart=True, actual_end_date="2027-01-01"))
+            self.assertFalse(check(restart=True, start_date="2027-01-01"))
+            self.assertTrue(check(start_date="2026-08-31", actual_end_date="2026-12-31"))
+
     def test_standard_link_does_not_override_expired_any_validity(self):
         with patch("ilr_reporting.lars.validity", side_effect=lambda category: {
             "Z0001946": [("2013-08-01", "2025-01-01", "2025-07-31")]
@@ -151,6 +178,17 @@ class LarsTests(unittest.TestCase):
 
 
 class RuleTests(unittest.TestCase):
+    def test_only_a_recorded_restart_exempts_the_last_new_start_date(self):
+        record = programme()
+        with patch("ilr_reporting.lars.validity", return_value={"ZPROG001": [
+                ("2020-08-01", "2026-08-31", "2027-09-30")]}):
+            record["previously_reported"] = True
+            self.assertIn("lars_applicability", issue_codes(validate_aim(record, stage="submission")))
+            record["fam_records"].append({"type": "RES", "code": "1"})
+            self.assertNotIn("lars_applicability", issue_codes(validate_aim(record, stage="submission")))
+            record["actual_end_date"] = "2027-10-01"
+            self.assertIn("lars_applicability", issue_codes(validate_aim(record, stage="submission")))
+
     def test_valid_continuing_programme(self):
         result = validate_aim(programme(), stage="submission")
         self.assertTrue(result["phase_2a_preflight_passed"], result["issues"])
