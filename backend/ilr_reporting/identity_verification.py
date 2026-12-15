@@ -8,13 +8,19 @@ from datetime import date
 from django.db import transaction
 from django.utils import timezone
 
+from programme_suitability.learner_ilr_models import IlrLearnerEpisode, IlrLearnerEvent
 from programme_suitability.phase4b_models import IlrReportingAuditEvent
-from programme_suitability.phase8b_access_models import IlrLearnerProviderAssignment
-
-from .phase4b_service import Phase4bError
+from .phase4b_service import Phase4bError, _lock
 
 
 EVENT_TYPE = 'identity_verification_decision'
+
+
+def episode_identity(learner_id):
+    event = IlrLearnerEvent.objects.filter(episode__learner_id=learner_id, event_type=EVENT_TYPE).order_by('-occurred_at', '-id').first()
+    if not event:
+        return {'verified': False, 'verification_date': None, 'details': '', 'changed_by': None, 'changed_at': None}
+    return {**event.after, 'changed_by': event.actor, 'changed_at': event.occurred_at.isoformat()}
 
 
 def current_identity_verification(profile):
@@ -23,8 +29,7 @@ def current_identity_verification(profile):
         event_type=EVENT_TYPE,
     ).order_by('-occurred_at', '-id').first())
     if event is None:
-        return {'verified': False, 'verification_date': None, 'details': '',
-                'changed_by': None, 'changed_at': None}
+        return episode_identity(profile.learner_id)
     values = event.metadata
     return {'verified': values['verified'],
             'verification_date': values['verification_date'],
@@ -33,7 +38,7 @@ def current_identity_verification(profile):
 
 
 @transaction.atomic(using='default')
-def save_identity_verification(profile, *, values, actor, reason):
+def save_identity_verification(profile, *, values, actor, reason, learner_id=None, year=None):
     if set(values) != {'verified', 'verification_date', 'details'}:
         raise Phase4bError('fields', 'Provide ID verified, verification date and details', 400)
     verified, date_text, details = (values['verified'], values['verification_date'], values['details'])
@@ -57,10 +62,18 @@ def save_identity_verification(profile, *, values, actor, reason):
     if not actor:
         raise Phase4bError('actor', 'An authenticated administrator is required', 403)
 
-    # One durable learner/provider row serializes writes from every collection year.
-    assignment = IlrLearnerProviderAssignment.objects.select_for_update().get(learner_id=profile.learner_id)
-    if assignment.provider_id != profile.provider_id:
-        raise Phase4bError('provider', 'Learner provider assignment has changed', 409)
+    if profile is None:
+        episode = IlrLearnerEpisode.objects.select_for_update().get(
+            learner_id=learner_id, collection_year=year, status='draft')
+        before = episode_identity(learner_id)
+        after = {'verified': verified, 'verification_date': date_text, 'details': details.strip()}
+        if any(before[key] != after[key] for key in after):
+            IlrLearnerEvent.objects.create(episode=episode, event_type=EVENT_TYPE, actor=actor,
+                reason=reason.strip(), episode_revision=episode.revision, before=before, after=after)
+        return episode_identity(learner_id)
+
+    # The existing provider/learner advisory lock serializes decisions across years.
+    _lock(profile.learner_id, profile.provider_id)
     before = current_identity_verification(profile)
     after = {'verified': verified, 'verification_date': date_text, 'details': details.strip()}
     if all(before[key] == after[key] for key in after):

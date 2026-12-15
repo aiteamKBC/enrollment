@@ -5,7 +5,7 @@ import { AuthContext } from '@/hooks/useAuth.helpers';
 import { useWizard } from '../WizardContext.helpers';
 import { StepHeading } from './fields';
 import { btnPrimary, btnSecondary } from '../../components/ui';
-import { completedContractUrl, contractInvitationAction, fetchContractOnboarding,
+import { completedContractUrl, contractInvitationAction, fetchContractOnboarding, peekContractOnboarding,
   type ContractOnboardingStatus } from '@/api/contractOnboarding';
 
 type Lifecycle = NonNullable<ContractOnboardingStatus['lifecycleStatus']>;
@@ -82,7 +82,7 @@ export default function ContractOfServices() {
   const isStaff = ['admin', 'staff'].includes(auth?.auth.account?.role ?? '');
   const setSectionRef = useRef(setSection);
   useEffect(() => { setSectionRef.current = setSection; }, [setSection]);
-  const [status, setStatus] = useState<ContractOnboardingStatus | null>(null);
+  const [status, setStatus] = useState<ContractOnboardingStatus | null>(() => peekContractOnboarding(userId) ?? null);
   const [loading, setLoading] = useState(true);
   const requestNumber = useRef(0);
   const [link, setLink] = useState('');

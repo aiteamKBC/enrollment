@@ -1,4 +1,5 @@
 import { contractRequest } from '@/features/contracts/httpClient';
+import { createCachedResource } from './cachedRequest';
 
 export type ContractOnboardingState = 'not_required' | 'organisation_missing' | 'organisation_incomplete'
   | 'representative_missing' | 'learner_incomplete' | 'programme_missing' | 'cohort_incomplete'
@@ -49,14 +50,17 @@ export interface ContractOnboardingStatus {
 
 const base = (learnerId: string) => `/learner/apprenticeship/${encodeURIComponent(learnerId)}`;
 
+const statuses = createCachedResource<ContractOnboardingStatus>('wizard-contract-status', learnerId =>
+  contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`), 0);
+export const peekContractOnboarding = (learnerId: string) => statuses.peek(learnerId, 5 * 60_000);
 export function fetchContractOnboarding(learnerId: string): Promise<ContractOnboardingStatus> {
-  return contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`);
+  return statuses.read(learnerId);
 }
 
 export function contractInvitationAction(learnerId: string, action: 'send' | 'resend' | 'copy'): Promise<ContractOnboardingStatus> {
   return contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/invitation/`, {
     method: 'POST', body: JSON.stringify({ action }),
-  });
+  }).then(status => { statuses.prime(learnerId, status); return status; });
 }
 
 export function completedContractUrl(learnerId: string): string {

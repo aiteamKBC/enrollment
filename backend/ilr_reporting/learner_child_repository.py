@@ -53,7 +53,7 @@ def _date(value, field, required=False):
 
 
 def _context(aim):
-    return {'year': aim.episode.collection_year, 'start_date': aim.start_date.isoformat(),
+    return {'year': aim.episode.collection_year, 'start_date': aim.start_date.isoformat() if aim.start_date else None,
             'funding_model': aim.funding_model, 'programme_type': aim.programme_type,
             'aim_type': aim.aim_type, 'completion_status': aim.completion_status or None}
 
@@ -70,19 +70,20 @@ def _prepared(kind, fields, aim):
     evidence = fields.get('evidence', '')
     if not isinstance(evidence, str) or len(evidence) > 4000:
         _fail('invalid_evidence', 'Evidence must be text of at most 4000 characters', 400)
+    entry = getattr(aim.episode, 'source_placement', {}).get('administrative_entry')
     values = {'evidence': evidence.strip()}
     if kind == 'financial':
         financial_type, code = str(fields.get('type') or ''), str(fields.get('code') or '')
         _code('financial_type', financial_type, aim)
         _code('financial_code', code, aim, financial_type=financial_type)
         values.update(financial_type=financial_type, financial_code=code,
-                      record_date=_date(fields.get('date'), 'Financial record date', True),
-                      amount=_whole(fields.get('amount'), 'Financial amount'))
+                      record_date=_date(fields.get('date'), 'Financial record date', not entry),
+                      amount=None if entry and fields.get('amount') in ('', None) else _whole(fields.get('amount'), 'Financial amount'))
         if aim.aim_type != '1' or (aim.funding_model, aim.programme_type) != ('36', '25'):
             _fail('not_applicable', 'Financial records belong on the FM36 standard programme aim')
-        if financial_type == 'RIP' and not 5 <= values['amount'] <= 18000:
+        if financial_type == 'RIP' and values['amount'] is not None and not 5 <= values['amount'] <= 18000:
             _fail('invalid_rip', 'RIP1 must be between £5 and £18,000')
-        if not evidence.strip():
+        if not entry and not evidence.strip():
             if financial_type == 'PMR':
                 _fail('payment_evidence_required', 'A payment record needs receipt or transaction evidence')
             if financial_type == 'RIP':
@@ -96,10 +97,10 @@ def _prepared(kind, fields, aim):
             _fail('not_applicable', 'This phase supports HRS1, HRS3 and HRS4 on funded standards')
         if aim.aim_type != '1' or (aim.funding_model, aim.programme_type) != ('36', '25'):
             _fail('not_applicable', 'Apprenticeship hours belong on the programme aim')
-        if code == '3' and not evidence.strip():
+        if code == '3' and not entry and not evidence.strip():
             _fail('actual_hours_evidence_required', 'HRS3 needs actual delivered-hours evidence and practical-period completion context')
         values.update(hours_type=hours_type, hours_code=code,
-                      amount=_whole(fields.get('amount'), 'Hours amount'))
+                      amount=None if entry and fields.get('amount') in ('', None) else _whole(fields.get('amount'), 'Hours amount'))
     elif kind == 'fam':
         fam_type, code = str(fields.get('type') or ''), str(fields.get('code') or '')
         if fam_type not in {'SOF', 'ACT', 'RES', 'EEF', 'LSF', 'LDM'}:
@@ -108,8 +109,8 @@ def _prepared(kind, fields, aim):
         _code('fam_code', code, aim, fam_type=fam_type)
         if fam_type == 'ACT' and not (aim.aim_type == '1' or aim.english_maths_component):
             _fail('not_applicable', 'ACT applies to the programme aim or an English/maths component')
-        date_from = _date(fields.get('date_from'), 'Date from', fam_type in {'ACT', 'LSF'})
-        date_to = _date(fields.get('date_to'), 'Date to', fam_type == 'LSF')
+        date_from = _date(fields.get('date_from'), 'Date from', not entry and fam_type in {'ACT', 'LSF'})
+        date_to = _date(fields.get('date_to'), 'Date to', not entry and fam_type == 'LSF')
         if date_from and date_to and date_to < date_from:
             _fail('date_order', 'Date to cannot precede date from')
         values.update(fam_type=fam_type, fam_code=code, date_from=date_from, date_to=date_to)
@@ -117,7 +118,7 @@ def _prepared(kind, fields, aim):
         occurrence = str(fields.get('occurrence') or '')
         _code('provider_monitoring_occurrence', occurrence, aim)
         value = fields.get('value')
-        if not isinstance(value, str) or not value.strip() or len(value) > 20:
+        if not isinstance(value, str) or (not entry and not value.strip()) or len(value) > 20:
             _fail('invalid_value', 'Provider monitoring must contain 1–20 characters')
         values.update(occurrence=occurrence, value=value.strip())
     return values
@@ -174,7 +175,8 @@ def mutate_child(learner_id: int, episode_id: uuid.UUID, aim_id: uuid.UUID, kind
         _fail('protected_child', 'Confirmed and reported child records are read-only')
     before = aim_data(aim)
     values = {} if operation == 'delete' else _prepared(kind, fields, aim)
-    _validated_record(aim, kind, record_id, values, operation)
+    if not episode.source_placement.get('administrative_entry'):
+        _validated_record(aim, kind, record_id, values, operation)
     if operation == 'delete':
         row.delete()
     elif operation == 'add':

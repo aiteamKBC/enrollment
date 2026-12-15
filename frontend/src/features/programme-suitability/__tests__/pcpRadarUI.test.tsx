@@ -15,7 +15,8 @@ vi.mock('@/api/curriculum', () => ({ peekKsbProfile: () => ({ results: mock.prof
 
 function Harness({ modules = pcpModules(), saved = {}, readOnly = false }: { modules?: ReturnType<typeof pcpModules>; saved?: Record<string, KsbAssessment>; readOnly?: boolean }) {
   const [radar, setRadar] = useState<SkillsRadarState>({ standardId: 'standard:st0845-v1-1', assessments: saved });
-  mock.context = { board: { programme: { name: 'Project Controls Professional Level 6' } }, draft: { skillsRadar: radar,
+  mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
+    board: { programme: { name: 'Project Controls Professional Level 6' } }, draft: { skillsRadar: radar,
     programmeModules: { programme: 'PCP_L6', pathway: 'chartered' } }, suitability: { state: confirmedPcp }, modules: { data: modules, error: '' }, readOnly,
     setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
   return <SkillsRadar />;

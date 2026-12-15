@@ -30,6 +30,7 @@ import { archivePreview, importPreviewKsbs, savePreview, type PreviewCatalogue }
 import { validateDraft, validateModuleKsbs, type CatalogValues } from './catalogValidation';
 import type { KsbFields } from './ksbCsv';
 import { useCatalogueResource } from './useCatalogueResource';
+import { ProgrammeIlrSettings } from './ProgrammeIlrSettings';
 import { catalogueSearch, curriculumTabs, sections, useCatalogueNavigation, type CatalogView, type SectionId } from './catalogNavigation';
 
 const surface = 'rounded-xl border border-background-200 bg-background-50';
@@ -526,13 +527,14 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                   className={`border-b-2 px-1.5 py-2 text-sm font-medium ${focus} ${section === key ? 'border-primary-600 text-primary-700' : 'border-transparent text-foreground-600 hover:text-primary-700'}`}
                   onClick={() => navigateProgramme(programme.id, key)}>{label}</button>)}
               </nav>
-              <label className="inline-flex items-center gap-2 pb-3 text-sm">
+              {section !== 'ilr-settings' && <label className="inline-flex items-center gap-2 pb-3 text-sm">
                 <input type="checkbox" checked={showArchived} className="accent-primary-600" onChange={event => setShowArchived(event.target.checked)} />
                 Show archived delivery and curriculum records
-              </label>
+              </label>}
             </div>}
-            {!preview && !cohort && !template && programme.source_system === 'lms' && <CatalogLmsPanel
+            {!preview && !cohort && !template && section !== 'ilr-settings' && programme.source_system === 'lms' && <CatalogLmsPanel
               programme={programme} onImported={id => { refresh(); navigateProgramme(id); }} onUpdated={refresh} />}
+            {!cohort && !template && section === 'ilr-settings' && <ProgrammeIlrSettings key={programmeId} programmeId={programmeId} />}
             {!cohort && !template && section === 'overview' && <ProgrammeOverview detail={detail} preview={preview}
               detailsCard={<ProgrammeDetails key={programme.id} programme={programme} onDirtyChange={navigation.setDirty} onBusyChange={setBusy}
                 onSaved={saved => {

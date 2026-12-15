@@ -14,7 +14,7 @@ vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => 
     { slug: state.next, label: 'Future step', builtin: true, items: state.next === 'cv-job' ? [{ key: 'cv.highestQualification', builtin: true }] : [] },
     { slug: 'next-steps', label: 'Finish step', builtin: true, items: [] },
   ];
-  return { userId: '41', isCommercial: false,
+  return { userId: '41', isCommercial: false, stepLeaveMessage: () => null, board: { programme: { name: '', cohort: '' } },
     draft: { cvJob: { experienceText: '', highestQualification: state.qualification },
       programmeSuitability: { required: state.enabled && !state.legacy, status: state.status, selectionConfirmed: state.confirmed, selectedProgramme: state.programme },
       programmeModulesCompletion: { required: state.modulesRequired, complete: state.modulesComplete } },

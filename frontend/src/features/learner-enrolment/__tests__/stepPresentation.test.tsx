@@ -53,7 +53,8 @@ it.each([textFor(undefined, 'block.beforeYouBegin.body'), '## Published heading\
 function radar(staff = false) {
   const setSection = vi.fn();
   const draft = { skillsRadar: { assessments: { k1: { ksbId: 'k1', level: 'never', note: 'Stored note', evidenceFiles: ['stored.pdf'] }, s1: { ksbId: 's1', level: null } } } } as unknown as WizardDraft;
-  const value = { draft, setSection, readOnly: staff, board: { programme: { name: 'Existing Programme' } } } as unknown as WizardContextValue;
+  const value = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
+    draft, setSection, readOnly: staff, board: { programme: { name: 'Existing Programme' } } } as unknown as WizardContextValue;
   return { view: <WizardContext.Provider value={value}>{wrap('skills-radar', <SkillsRadar />, !staff)}</WizardContext.Provider>, draft, setSection };
 }
 

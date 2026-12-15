@@ -1,4 +1,4 @@
-import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import { invalidateWizardLearningReads, prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 import {invalidateLearnerReads,subscribeLearnerReadInvalidation,withCallerSignal} from '@/api/learnerRead';
 import {createCachedResource} from '@/api/cachedRequest';
 import type { CalendarData, PreferenceDraft, RecurringPreferences, RecurringPreview, MeetingReservation, MeetingAvailability } from './types';
@@ -16,7 +16,7 @@ async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Pr
   if (!response.ok) throw Object.assign(new Error(data.error || 'The learning calendar request failed. Please retry.'), { status: response.status });
   return data as T;
 }
-const reads=createCachedResource<unknown>('personal-calendar-reads',key=>request(key),0);
+const reads=createCachedResource<unknown>('personal-calendar-reads',key=>request(key));
 subscribeLearnerReadInvalidation(()=>reads.invalidate());
 const availabilityReads=createCachedResource<MeetingAvailability>('personal-calendar-availability',key=>request(key),60_000,4);
 subscribeLearnerReadInvalidation(()=>availabilityReads.invalidate());
@@ -26,16 +26,33 @@ export async function getMeetingAvailability(kind:string,id:string,contextKey:st
  return Date.parse(value.expiresAt)>Date.now()?value:availabilityReads.read(target,{revalidate:true});
 }
 const url = (kind: string, id: string) => `${base}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/personal-learning-calendar/?projection=recurring`;
-export const getCalendar = (kind: string, id: string, signal?: AbortSignal) => withCallerSignal(reads.read(url(kind,id)) as Promise<CalendarData>,signal);
-export const reconcileCalendar = (kind: string, id: string, data: CalendarData) => request<CalendarData>(url(kind, id), {
+export const peekCalendar = (kind: string, id: string) => reads.peek(url(kind, id), 5 * 60_000) as CalendarData | undefined;
+export const getCalendar = (kind: string, id: string, signal?: AbortSignal, revalidate = false) =>
+  withCallerSignal(reads.read(url(kind,id), { revalidate }) as Promise<CalendarData>,signal);
+export const reconcileCalendar = async (kind: string, id: string, data: CalendarData) => {
+  const result = await request<CalendarData>(url(kind, id), {
   action: 'reconcile', revision: data.revision, contextKey: data.contextKey,
 });
-export const acknowledgeCalendarUpdate = (kind: string, id: string, data: CalendarData) => request<CalendarData>(url(kind, id), {
+  reads.prime(url(kind, id), result);
+  invalidateWizardLearningReads(kind as 'apprenticeship' | 'commercial', id);
+  return result;
+};
+export const acknowledgeCalendarUpdate = async (kind: string, id: string, data: CalendarData) => {
+  const result = await request<CalendarData>(url(kind, id), {
   action: 'acknowledge_update', revision: data.revision, contextKey: data.contextKey,
 });
-export const savePreferences = (kind: string, id: string, draft: PreferenceDraft, revision: number, contextKey: string, availabilityToken?:string) => request<CalendarData>(url(kind, id), {
+  reads.prime(url(kind, id), result);
+  invalidateWizardLearningReads(kind as 'apprenticeship' | 'commercial', id);
+  return result;
+};
+export const savePreferences = async (kind: string, id: string, draft: PreferenceDraft, revision: number, contextKey: string, availabilityToken?:string) => {
+  const result = await request<CalendarData>(url(kind, id), {
   ...(draft.recurring ? { action: 'save_recurring', recurring: draft.recurring } : { action: 'save', ...draft }), revision, contextKey,...(availabilityToken?{availabilityToken}:{}),
 });
+  reads.prime(url(kind, id), result);
+  invalidateWizardLearningReads(kind as 'apprenticeship' | 'commercial', id);
+  return result;
+};
 export const previewRecurring = (kind: string, id: string, recurring: RecurringPreferences, revision: number, contextKey: string, availabilityToken?:string) => request<RecurringPreview>(url(kind, id), {
   action: 'preview_recurring', recurring, revision, contextKey,...(availabilityToken?{availabilityToken}:{}),
 });
@@ -52,5 +69,5 @@ export async function reserveMeetings(kind:string,id:string,recurring:RecurringP
   const result=await request<{reservation:MeetingReservation;calendar:CalendarData}>(reservationUrl(kind,id),{
     recurring,revision:data.revision,contextKey:data.contextKey,requestId,reservationId:data.reservation?.id??null,
   });
-  invalidateLearnerReads();window.dispatchEvent(new CustomEvent<MeetingScheduleChange>(MEETING_SCHEDULE_CHANGED,{detail:{kind,learnerId:id,...result}}));return result;
+  invalidateLearnerReads();invalidateWizardLearningReads(kind as 'apprenticeship' | 'commercial',id);window.dispatchEvent(new CustomEvent<MeetingScheduleChange>(MEETING_SCHEDULE_CHANGED,{detail:{kind,learnerId:id,...result}}));return result;
 }

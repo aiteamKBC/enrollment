@@ -3,7 +3,7 @@ import {clearAllCachedResources} from '@/api/cachedRequest';
 import {getCalendar,getMeetingReservation,getMeetingAvailability,reserveMeetings,MEETING_SCHEDULE_CHANGED,savedMeetingCalendar} from '../api';
 import type {CalendarData} from '../types';
 
-vi.mock('@/features/programme-suitability/api',()=>({prefetchAssessmentSecurity:async()=>({csrfToken:'synthetic'})}));
+vi.mock('@/features/programme-suitability/api',()=>({prefetchAssessmentSecurity:async()=>({csrfToken:'synthetic'}),invalidateWizardLearningReads:vi.fn()}));
 const fetcher=vi.fn();
 beforeEach(()=>{clearAllCachedResources();vi.stubGlobal('fetch',fetcher);fetcher.mockReset();});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
@@ -26,6 +26,7 @@ it('deduplicates simultaneous learner-scoped reads without sharing different lea
  const a=getCalendar('apprenticeship','12');const b=getCalendar('apprenticeship','12');
  expect(fetcher).toHaveBeenCalledTimes(1);
  release(reply({status:'ready'}));await Promise.all([a,b]);
+ await getCalendar('apprenticeship','12');expect(fetcher).toHaveBeenCalledTimes(1);
  fetcher.mockResolvedValue(reply({status:'ready'}));await getCalendar('apprenticeship','13');
  expect(fetcher).toHaveBeenCalledTimes(2);expect(fetcher.mock.calls[0][0]).toContain('projection=recurring');
 });

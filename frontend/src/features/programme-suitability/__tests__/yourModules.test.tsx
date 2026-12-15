@@ -6,8 +6,13 @@ import type { WizardDraft } from '@/pages/users/types';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 import { deliveryOverlap, moduleResults, nextDeliveryOptions, permittedOfferings, reconcileProposal, type Offering, type YourModulesData } from '../your-modules/model';
 
-const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any }));
-vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, acknowledgeCohortReview: mock.acknowledgeReview }));
+const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any,
+  cached: undefined as YourModulesData | undefined }));
+vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, peekCohortReview: () => undefined,
+  getYourModules: (_kind: string, learnerId: string) => mock.request(`/enrolment_api/programme-suitability/apprenticeship/${learnerId}/your-modules/`),
+  peekYourModules: () => mock.cached, hasFreshYourModules: () => Boolean(mock.cached),
+  acknowledgeCohortReview: mock.acknowledgeReview }));
+vi.mock('@/features/personal-calendar/PersonalLearningCalendar', () => ({ PersonalLearningCalendar: () => null }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.wizard }));
 import YourModules from '@/pages/users/wizard/steps/YourModules';
 
@@ -37,6 +42,7 @@ const offering = (id: string, moduleId: string, cohortId: string, start: string)
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.cached = undefined;
   mock.cohortReview.mockResolvedValue(null);
   data = { status: 'ready', version: 7, selectedProgramme: 'ME_L4', programmeId: 'programme-uuid',
     programmeName: 'Confirmed programme', homeCohort: { id: 'home', name: 'February 2027', start: '2027-01-05', end: '2028-01-20' },
@@ -65,10 +71,21 @@ beforeEach(() => {
   bound = impact.modules.map(module => ({ id: module.id, title: module.name, impact: module,
     questions: module.ksbs.map((ksb, index) => ({ id: `question-${index + 1}`, codes: [ksb.code] } as any)) }));
   mock.wizard = { userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact, radarBoundModules: bound,
+    board: { programme: { name: 'ME_L4', cohort: 'home' } }, registerStepLeaveGuard: () => () => {},
     draft: { yourModulesProposal: null }, readOnly: false,
     retryRadarImpact: vi.fn(), suitability: { state: { selectedProgramme: 'ME_L4', recommendedProgramme: 'MM_L6' } },
     setSection: vi.fn(), saveIlr: vi.fn(), saveModules: vi.fn() };
   mock.request.mockResolvedValue(data);
+});
+
+it('renders an immediate revisit from the module snapshot while the refresh is pending', () => {
+  mock.cached = data;
+  mock.request.mockImplementation(() => new Promise(() => {}));
+  mock.cohortReview.mockImplementation(() => new Promise(() => {}));
+  render(<YourModules />);
+  expect(screen.getByTestId('offering-planning-home')).toBeVisible();
+  expect(screen.queryByText('Checking current module information…')).not.toBeInTheDocument();
+  expect(mock.request).toHaveBeenCalledTimes(1);
 });
 
 it('requires an explicit review of the new cohort before Finish can continue', async () => {

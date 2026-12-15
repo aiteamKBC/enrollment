@@ -15,7 +15,7 @@ REFERENCES = ROOT / "docs" / "ilr-reference" / "2026-27"
 OUTPUT = Path(__file__).parent / "data" / "catalogue_2026_27.json"
 EXPECTED = {
     "official-schema.zip": "a19e9933b156cc3908f8f3ac224dcfb068e2ff38ce5e336b72d96638e4c77d3a",
-    "validation-rules-v5.csv": "baefb846fce345634df760cad6553bc06af7764577a97cfd853ad9a669afaf65",
+    "validation-rules-v6.csv": "e1e5181da3f7bab81de9b79939c4b10181db6a0263afb0742b75e80e0a6987d3",
     "lars-v12-csv.zip": "b0c65066f59a787ef769359fa20af62fd2608eed756c5ee6985f14b36af21b01",
     "field-pages-snapshot.zip": "4060fcf1ad23c87bfb455cee8a861bfa22dfc9c67b5ab500808ae904bf65e522",
     "child-record-pages-snapshot.zip": "e84c0cca02a64062ad79188bf6472c5e7bb7994f849c02656beb26027e2cccef",
@@ -166,7 +166,7 @@ def build() -> dict:
         for code in "ABCD"
     ]
     return {
-        "collection_year": "2026-27", "schema_release": "January", "validation_release": "v5",
+        "collection_year": "2026-27", "schema_release": "January", "validation_release": "v6",
         "lars_release": "v12", "source_checksums": checksums, "domains": domains,
     }
 

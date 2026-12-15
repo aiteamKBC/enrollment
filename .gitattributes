@@ -1,0 +1,2 @@
+# Preserve the published DfE checksum, including mixed line endings and spaces.
+docs/ilr-reference/2026-27/validation-rules-v6.csv -text whitespace=-blank-at-eol

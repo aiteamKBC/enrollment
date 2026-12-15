@@ -1,10 +1,12 @@
 """Synthetic whole-learner Phase 5 rule and release checks."""
 import copy
+import csv
 import uuid
 
 from django.test import SimpleTestCase
 
-from .phase5_validation import release_digest, validate_reporting_snapshot
+from .phase5_validation import (EXACT_RULE_IDS, OFFICIAL_RULES_SHA256, RULES_FILE,
+                                release_digest, validate_reporting_snapshot)
 
 
 def candidate():
@@ -64,7 +66,12 @@ class Phase5ValidationTests(SimpleTestCase):
             config_current=True, releases_current=True)
 
     def test_pinned_official_rule_file_and_valid_candidate(self):
-        self.assertEqual(len(release_digest()), 64)
+        self.assertEqual(release_digest(), OFFICIAL_RULES_SHA256)
+        with RULES_FILE.open(encoding='utf-8-sig', newline='') as source:
+            rules = {row['Name']: row for row in csv.DictReader(source)}
+        self.assertEqual(len(rules), 910)
+        self.assertTrue(EXACT_RULE_IDS <= rules.keys())
+        self.assertTrue(all(rules[name]['Status'] != 'Deleted' for name in EXACT_RULE_IDS))
         result = self.evaluate(candidate())
         self.assertTrue(result['ready_for_qa'], result['issues'])
         self.assertFalse(result['government_submission_ready'])

@@ -41,6 +41,8 @@ function Harness({ enabled = true, legacy = false, staff = false, hasQualificati
     setCustom: change, layout, layoutReady: true, steps: layout.steps, completed: [], markComplete: vi.fn(),
     saveIlr: vi.fn(), saveModules: vi.fn(), ilrSaving: false, ilrSavedAt: '', hydrated: true, ready: !suitability.loading,
     fileIlrDocument: vi.fn(), ilrFiling: false, inclusionCheck: { checking: false, error: null, refresh: vi.fn() },
+    getStepState: () => undefined, setStepState: vi.fn(), clearStepState: vi.fn(),
+    registerStepLeaveGuard: () => () => {}, stepLeaveMessage: () => null,
   };
   return <WizardContext.Provider value={value}><WizardTextsContext.Provider value={texts}><div data-testid="cv-fields"><CvJob /></div>{assessment && <ProgrammeSuitabilityStep />}</WizardTextsContext.Provider></WizardContext.Provider>;
 }

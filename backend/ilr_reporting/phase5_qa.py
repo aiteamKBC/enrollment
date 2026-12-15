@@ -220,11 +220,16 @@ def qa_state(profile_id, *, reads=None, summary_only=False):
         status = 'ready_for_qa'
     candidate = {'id': str(revision.id), 'number': revision.number,
                  'sha256': revision.snapshot_sha256}
+    export_gate = reads.get('export_gate') if reads is not None else None
+    if export_gate is None:
+        export_gate = diagnostic_eligibility(profile, revision, evaluated_result=current_result,
+            validated=validated, qa=qa)
+        if reads is not None:
+            reads['export_gate'] = export_gate
     if summary_only:
         return {'status': status, 'candidate': candidate,
+                'diagnostic_export_eligible': export_gate['eligible'],
                 'validation': {'counts': result['counts']} if result else None}
-    export_gate = diagnostic_eligibility(profile, revision, evaluated_result=current_result,
-        validated=validated, qa=qa)
     return {'status': status, 'candidate': candidate, 'validation': result,
             'human_qa_required': export_gate['human_qa_required'],
             'diagnostic_export_eligible': export_gate['eligible'],

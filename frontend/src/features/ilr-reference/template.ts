@@ -108,3 +108,34 @@ export async function preflightProgrammeIlrTemplate(template: Partial<ProgrammeI
   if (!response.ok) throw new Error((body && 'error' in body && body.error) || 'Could not validate this ILR template.');
   return body as TemplatePreflightResult;
 }
+
+export type ProgrammeSettings = {
+  revision: number; component: string; titles: Record<string, string>; warnings: string[];
+  mapping: { standard_code: string; organisation: string; registration: string };
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const stringField = (value: unknown) => typeof value === 'string' ? value : '';
+
+export async function programmeSettings(id: string, year: string, change?: { component: string; revision: number }, signal?: AbortSignal): Promise<ProgrammeSettings> {
+  const url = programmeTemplateUrl(id, year) + '&settings=1';
+  const data = change ? await writeProgrammeIlrTemplate<unknown>(url, 'PUT', change.revision, { component: change.component })
+    : await readLearnerJson<unknown>(url, { signal });
+  // Older servers return the template history here, also with HTTP 200.
+  // Never treat that response as a new, editable revision.
+  if (!isRecord(data) || typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision)
+      || data.revision < 0 || !('component' in data) || (data.component !== null && typeof data.component !== 'string')) {
+    throw new Error('The server did not return ILR settings for this programme. Please retry or contact your administrator.');
+  }
+  const mapping = isRecord(data.mapping) ? data.mapping : {};
+  const component = stringField(data.component);
+  const titles = isRecord(data.titles) ? data.titles : {};
+  return {
+    revision: data.revision, component,
+    mapping: { standard_code: stringField(mapping.standard_code), organisation: stringField(mapping.organisation),
+      registration: stringField(mapping.registration) },
+    titles: { ZPROG001: stringField(titles.ZPROG001), [component]: stringField(titles[component]) },
+    warnings: Array.isArray(data.warnings) ? data.warnings.filter((item): item is string => typeof item === 'string') : [],
+  };
+}

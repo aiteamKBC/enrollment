@@ -19,14 +19,15 @@ function ActionDialog({ title, onClose, children }: { title: string; onClose: ()
 }
 
 export function ReportingActions({ profile, state, diagnostic, busy, learnerId, year, history,
-  onRun, onDecision, onGenerate, onResolve, onContinueDraft }: {
-  profile: ReportingProfile; state: QaState | null; diagnostic: DiagnosticStatus | null; busy: boolean;
+  onRun, onDecision, onGenerate, onResolve, onContinueDraft, canPrepare = false, canValidateEntry = false, onPrepare }: {
+  profile: ReportingProfile | null; state: QaState | null; diagnostic: DiagnosticStatus | null; busy: boolean;
   learnerId: string; year: string; history?: ReactNode;
   onRun: () => Promise<void>;
   onDecision: (decision: 'verified' | 'rejected', reason: string) => Promise<void>;
   onGenerate: (reason: string) => Promise<DiagnosticArtifact>;
   onResolve: (issue: NonNullable<QaState['validation']>['issues'][number]) => void;
   onContinueDraft: () => void;
+  canValidateEntry?: boolean; canPrepare?: boolean; onPrepare?: () => void;
 }) {
   const [panel, setPanel] = useState<'history' | 'issues' | 'qa' | 'xml' | null>(null);
   const [reason, setReason] = useState('');
@@ -63,27 +64,31 @@ export function ReportingActions({ profile, state, diagnostic, busy, learnerId, 
         {counts && ` · ${counts.error || 0} errors · ${counts.warning || 0} warnings · ${counts.review_required || 0} require review`}</p>
       {issues.length > 0 && <button type="button" className="mt-1 text-[12px] font-semibold text-primary-700 underline" onClick={() => setPanel('issues')}>View validation findings</button>}
     </div><div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={btnSecondary} disabled={busy || !state?.candidate} onClick={() => void onRun()}>Run Validation</button>
+      {!profile?.candidate && onPrepare && <button type="button" className={btnSecondary} disabled={busy || !canPrepare} onClick={onPrepare}>
+        {profile?.open_draft ? 'Continue revision' : 'Prepare reporting revision'}</button>}
+      <button type="button" className={btnSecondary} disabled={busy || (!state?.candidate && !canValidateEntry)} onClick={() => void onRun()}>Run Validation</button>
       <button type="button" className={btnSecondary} onClick={() => setPanel('history')}>Show History</button>
       {state && <button type="button" className={btnSecondary} onClick={() => setPanel('qa')}>Human QA</button>}
-      <button type="button" className={btnPrimary} disabled={!profile.candidate} onClick={() => setPanel('xml')}>Export to XML</button>
+      <button type="button" className={btnPrimary} disabled={!diagnostic?.diagnostic_export_eligible} onClick={() => setPanel('xml')}>Export to XML</button>
     </div></div>
+    {!diagnostic?.diagnostic_export_eligible && diagnostic?.diagnostic_export_blockers?.map(message =>
+      <p key={message} className="mt-1 text-[12px] text-amber-800">{message}</p>)}
     <p className="mt-1 text-[11px] text-foreground-600">Local validation and diagnostic XML are not government acceptance or a complete provider return.</p>
   </section>
     {panel === 'history' && <ActionDialog title="Reporting history" onClose={close}>
       <div className="flex items-start justify-between gap-3"><div><h3 className="font-heading text-[17px] font-semibold">Reporting history</h3>
         <p className="mt-1 text-[12px] text-foreground-600">Sealed revisions, audit events and frozen base episode records are read only.</p></div>
         <button type="button" className={btnSecondary} onClick={close}>Close</button></div>
-      {profile.open_draft && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12px]">
+      {profile?.open_draft && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12px]">
         <strong>Correction draft revision {profile.open_draft.revision}</strong> awaits source review and sealing.
         <button type="button" className="ml-2 font-semibold text-primary-700 underline" onClick={() => { close(); onContinueDraft(); }}>Continue and save revision</button></div>}
-      <div className="mt-4 space-y-2">{profile.revisions?.length ? profile.revisions.map(item =>
+      <div className="mt-4 space-y-2">{profile?.revisions?.length ? profile.revisions.map(item =>
         <div key={item.id} className="rounded-lg border border-foreground-100 p-3 text-[12px]"><strong>Revision {item.number}</strong>
           <span className="ml-2 text-foreground-600">{new Date(item.created_at).toLocaleString('en-GB')} · {item.origin}</span>
           <p className="mt-1">{item.reason}</p><details className="mt-1 text-foreground-600"><summary className="cursor-pointer">Technical identity</summary>
             <p className="break-all">Revision ID: {item.id}</p><p className="break-all">Snapshot SHA-256: {item.sha256}</p></details></div>)
         : <p className="text-[12px]">No sealed revisions recorded.</p>}</div>
-      {profile.audit_events?.length ? <details className="mt-4 text-[12px]"><summary className="cursor-pointer font-semibold">Audit events ({profile.audit_events.length})</summary>
+      {profile?.audit_events?.length ? <details className="mt-4 text-[12px]"><summary className="cursor-pointer font-semibold">Audit events ({profile.audit_events.length})</summary>
         <ol className="mt-2 space-y-2">{profile.audit_events.map(item => <li key={item.id} className="border-b border-foreground-100 pb-2">
           <strong>{item.event_type.replaceAll('_', ' ')}</strong> · {new Date(item.occurred_at).toLocaleString('en-GB')} · {item.actor}
           <p>{item.reason}</p></li>)}</ol></details> : null}

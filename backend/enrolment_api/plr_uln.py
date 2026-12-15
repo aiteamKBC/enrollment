@@ -24,9 +24,9 @@ class UlnAssignmentError(ValueError):
     pass
 
 
-def reserve_uln(value, learner_id):
+def reserve_uln(value, learner_id, *, using=None):
     """Caller must be atomic. Share this lock across manual edits and PDF imports."""
-    connection = connections['enrolment']
+    connection = connections[using or 'enrolment']
     if not connection.in_atomic_block:
         raise RuntimeError('ULN assignment requires a transaction.')
     if connection.vendor == 'postgresql':
@@ -43,6 +43,7 @@ def reserve_uln(value, learner_id):
                            [value, learner_id, value])
             duplicate = bool(value and cursor.fetchone())
     else:
-        duplicate = bool(value and WizardPlr.objects.filter(uln=value).exclude(learner_id=learner_id).exists())
+        rows = WizardPlr.objects.using(using) if using else WizardPlr.objects
+        duplicate = bool(value and rows.filter(uln=value).exclude(learner_id=learner_id).exists())
     if duplicate:
         raise UlnAssignmentError('This ULN already belongs to another student. No changes were saved.')

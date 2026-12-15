@@ -1,20 +1,21 @@
 import { useState } from 'react';
+import { readFileSync } from 'node:fs';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AccessGate, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
 
-const state = vi.hoisted(() => ({ kind: 'apprenticeship', account: { id: 1, role: 'learner', permissions: [] as string[] }, board: vi.fn(), session: vi.fn(), welcome: vi.fn() }));
+const state = vi.hoisted(() => ({ kind: 'apprenticeship', account: { id: 1, role: 'learner', permissions: [] as string[] }, initialized: true, error: null as string | null, retry: vi.fn(), board: vi.fn(), session: vi.fn(), welcome: vi.fn() }));
 vi.mock('@/hooks/useMyLearner', () => ({ useMyLearner: () => ({ kind: state.kind, id: '41' }) }));
 vi.mock('@/api/enrolmentUsers', () => ({ fetchEnrolmentBoard: state.board }));
 vi.mock('@/api/learnerCalendar', () => ({ fetchLearnerFirstSession: state.session }));
 vi.mock('@/api/firstLoginDetails', () => ({ fetchFirstLoginDetails: state.welcome }));
-vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: state.account }, isInitialized: true }) }));
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: state.account }, isInitialized: state.initialized, initializationError: state.error, retryInitialization: state.retry }) }));
 vi.mock('@/features/personal-calendar/MeetingReservationGate', () => ({ MeetingReservationGate: () => null }));
 vi.mock('@/features/personal-calendar/ManagerScheduleGate', () => ({ ManagerScheduleGate: () => null }));
 
 beforeEach(() => {
-  vi.clearAllMocks(); state.kind = 'apprenticeship'; state.account = { id: 1, role: 'learner', permissions: [] };
+  vi.clearAllMocks(); state.kind = 'apprenticeship'; state.account = { id: 1, role: 'learner', permissions: [] }; state.initialized = true; state.error = null;
   state.board.mockResolvedValue({ programme: { status: 'Fresh user' } });
   state.session.mockResolvedValue({ access: 'open' });
 });
@@ -91,4 +92,24 @@ it('remounts protected page state when the account changes', () => {
   state.account = { id: 2, role: 'learner', permissions: [] };
   view.rerender(app());
   expect(screen.getByRole('button', { name: 'Local state 0' })).toBeInTheDocument();
+});
+
+it('shows only a neutral startup state until session authorization completes', () => {
+  state.initialized = false;
+  const app = () => <MemoryRouter><Routes><Route element={<AccessGate />}><Route path="/" element={<h1>Protected content</h1>} /></Route></Routes></MemoryRouter>;
+  const view = render(app());
+  expect(screen.getByRole('status')).toHaveTextContent('Checking your session');
+  expect(screen.getByRole('img', { name: 'Kent Business College' })).toHaveAttribute('src', '/assets/document-branding/kbc-logo.png');
+  expect(screen.queryByText('KBC')).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Protected content' })).not.toBeInTheDocument();
+  state.initialized = true;
+  view.rerender(app());
+  expect(screen.getByRole('heading', { name: 'Protected content' })).toBeInTheDocument();
+});
+
+it('uses the same official logo in the pre-React startup markup', () => {
+  const startupHtml = readFileSync('index.html', 'utf8');
+  expect(startupHtml).toContain('class="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College"');
+  expect(startupHtml).not.toContain('class="app-startup-mark"');
+  expect(startupHtml).toContain('prefers-reduced-motion: reduce');
 });

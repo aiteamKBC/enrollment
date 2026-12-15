@@ -1,8 +1,7 @@
-"""Permissioned and opt-in ILR management endpoints."""
+"""Permissioned ILR management and diagnostic batch endpoints."""
 import json
 import uuid
 
-from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, IntegrityError
 from django.http import HttpResponse, JsonResponse
@@ -11,27 +10,16 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import provider_scope
+from .provider_access import is_reporting_admin, ilr_administrator_required
 from programme_suitability.phase7_models import IlrBatch, IlrXmlArtifact
-from .learner_views import _capability
 from .phase4b_service import Phase4bError
 from .phase7_batch import batch_detail, batch_row, generate_batch, management_list, preview_batch
 from .template_views import _actor
+from .readiness import readiness_details
 
 
 def _gate(request, action='view'):
-    if not (getattr(settings, 'ILR_PHASE7_BATCH_ENABLED', False) and
-            getattr(settings, 'ILR_PHASE4B_PERSISTENCE_ENABLED', False)):
-        return JsonResponse({'error': 'ILR Management is not enabled'}, status=503)
-    user = getattr(request, 'user', None)
-    account = getattr(request, 'login_account', None)
-    privileged = getattr(user, 'is_superuser', False) or getattr(account, 'role', None) == 'admin'
-    permission = {'generate': 'generate_ilr_batch', 'download': 'download_ilr_batch',
-                  'exclude': 'manage_ilr_exclusion'}.get(action)
-    allowed = _capability(request, 'view') if action == 'view' else (
-        privileged or bool(user and user.is_authenticated and
-                           user.has_perm(f'programme_suitability.{permission}')))
-    if not allowed:
+    if not is_reporting_admin(request):
         return JsonResponse({'error': 'ILR Management permission required'}, status=403)
     return None
 
@@ -59,14 +47,29 @@ def _error(exc):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET'])
-@provider_scope('query_provider')
+@ilr_administrator_required
+def readiness(request, learner_id):
+    if denied := _gate(request):
+        return denied
+    try:
+        return JsonResponse(readiness_details(learner_id, request.GET.get('year', '2026-27')))
+    except (KeyError, ValueError, TypeError, ObjectDoesNotExist, DatabaseError, Phase4bError) as exc:
+        return _error(exc)
+
+
+@never_cache
+@enrolment_login_required
+@csrf_protect
+@require_http_methods(['GET'])
+@ilr_administrator_required
 def management(request):
     if denied := _gate(request):
         return denied
     try:
-        return JsonResponse(management_list(provider_id=uuid.UUID(request.GET['provider_id']),
+        return JsonResponse(management_list(
             year=request.GET.get('year', '2026-27'), search=request.GET.get('search', ''),
             programme=request.GET.get('programme', ''), cohort=request.GET.get('cohort', ''),
+            programme_status=request.GET.get('programme_status', ''),
             reporting_status=request.GET.get('status', ''), page=request.GET.get('page', 1)))
     except (KeyError, ValueError, TypeError, ObjectDoesNotExist, DatabaseError, Phase4bError) as exc:
         return _error(exc)
@@ -76,12 +79,18 @@ def management(request):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('body_provider')
+@ilr_administrator_required
 def preview(request):
     if denied := _gate(request):
         return denied
     try:
         body = _body(request)
+        if 'filters' in body:
+            if set(body) != {'filters', 'year', 'period', 'export_type'} or body['export_type'] != 'diagnostic_filtered' or body['filters'] is None:
+                raise Phase4bError('filters', 'Filters are available for diagnostic batches only.', 400)
+            result = management_list(year=body['year'], period=body['period'], batch_filters=body['filters'])
+            result.pop('entries')
+            return JsonResponse(result)
         return JsonResponse(preview_batch(provider_id=uuid.UUID(body['provider_id']),
             year=body['year'], period=body['period'], export_type=body['export_type'],
             entries=body.get('entries', [])))
@@ -93,13 +102,21 @@ def preview(request):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('body_provider')
+@ilr_administrator_required
 def generate(request):
     if denied := _gate(request, 'generate'):
         return denied
     try:
         body = _body(request)
-        if set(body) != {'provider_id', 'year', 'period', 'export_type', 'entries', 'reason', 'request_key'}:
+        if 'filters' in body:
+            if (set(body) != {'filters', 'year', 'period', 'export_type', 'preview_digest', 'reason', 'request_key'}
+                    or body['export_type'] != 'diagnostic_filtered' or body['filters'] is None):
+                raise Phase4bError('filters', 'Generate a reviewed filtered diagnostic batch only.', 400)
+            current = management_list(year=body['year'], period=body['period'], batch_filters=body['filters'])
+            if not current['entries'] or current['preview_digest'] != body['preview_digest']:
+                raise Phase4bError('stale_preview', 'Batch membership changed or is empty. Preview the batch again.')
+            body = {**body, 'provider_id': current['provider_id'], 'entries': current['entries']}
+        elif set(body) != {'provider_id', 'year', 'period', 'export_type', 'entries', 'reason', 'request_key'}:
             raise Phase4bError('fields', 'Provide exact batch scope, reason and request key', 400)
         batch = generate_batch(provider_id=uuid.UUID(body['provider_id']), year=body['year'],
             period=body['period'], export_type=body['export_type'], entries=body['entries'],
@@ -113,7 +130,7 @@ def generate(request):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET'])
-@provider_scope('batch')
+@ilr_administrator_required
 def detail(request, batch_id):
     if denied := _gate(request):
         return denied
@@ -127,7 +144,7 @@ def detail(request, batch_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET'])
-@provider_scope('batch')
+@ilr_administrator_required
 def download(request, batch_id):
     if denied := _gate(request, 'download'):
         return denied

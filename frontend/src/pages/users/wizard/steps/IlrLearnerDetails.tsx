@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ageFromDob, useWizard } from "../WizardContext.helpers";
-import { fetchIlrLearnerRecord, type IlrLearnerRecord } from '@/api/ilrLearnerRecord';
+import { type IlrLearnerRecord } from '@/api/ilrLearnerRecord';
+import { ilrRecordSnapshot } from '../stepSnapshots';
 import { FieldRow, YesNoRadio, inputClass } from '../../components/ui';
 import { LabeledInput, LabeledSelect, SignatureField, StepHeading } from './fields';
 import { ILR_SIGNATURE_LABEL, ilrDetailsMissing, signedIlrComplete } from '../validation';
@@ -76,20 +77,19 @@ export default function IlrLearnerDetails() {
   const isStaff = auth.account?.role === 'staff' || auth.account?.role === 'admin';
   const set = (patch: Partial<IlrLearnerDetailsState>) => setSection('ilrDetails', { ...d, ...patch });
 
-  const [record, setRecord] = useState<IlrLearnerRecord | null>(null);
+  const kind = isCommercial ? 'commercial' : 'apprenticeship';
+  const recordKey = ilrCorrectionToken ?? '';
+  const [record, setRecord] = useState<IlrLearnerRecord | null>(() =>
+    ilrRecordSnapshot.peek(kind, userId, recordKey) ?? null);
   const [recordError, setRecordError] = useState<string | null>(null);
   const [healthSearch, setHealthSearch] = useState('');
-  const recordRead = useRef<{ key: string; promise: Promise<IlrLearnerRecord> } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    const requestKey = `${isCommercial}:${userId}:${ilrCorrectionToken ?? ''}`;
-    if (recordRead.current?.key !== requestKey) recordRead.current = { key: requestKey,
-      promise: fetchIlrLearnerRecord(isCommercial ? 'commercial' : 'apprenticeship', userId) };
-    recordRead.current.promise
+    ilrRecordSnapshot.read(kind, userId, recordKey)
       .then((r) => { if (!cancelled) setRecord(r); })
       .catch((e: Error) => { if (!cancelled) setRecordError(e.message); });
     return () => { cancelled = true; };
-  }, [userId, isCommercial, ilrCorrectionToken]);
+  }, [userId, kind, recordKey]);
 
   useEffect(() => {
     if (!record?.dateOfBirth || locked || draft.personalDetails.dob === record.dateOfBirth) return;

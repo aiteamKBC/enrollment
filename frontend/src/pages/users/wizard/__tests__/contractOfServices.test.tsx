@@ -9,6 +9,7 @@ vi.mock('../WizardContext.helpers', () => ({ useWizard: () => ({
 }) }));
 vi.mock('@/api/contractOnboarding', () => ({
   fetchContractOnboarding: mock.fetch, contractInvitationAction: mock.action,
+  peekContractOnboarding: () => undefined,
   completedContractUrl: (id: string) => `/enrolment_api/contracts/learner/apprenticeship/${id}/pdf/`,
 }));
 

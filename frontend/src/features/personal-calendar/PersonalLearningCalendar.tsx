@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCalendar, reconcileCalendar, savePreferences, syncSessions, acknowledgeCalendarUpdate, previewRecurring, reserveMeetings, MEETING_SCHEDULE_CHANGED,savedMeetingCalendar } from './api';
+import { getCalendar, peekCalendar, reconcileCalendar, savePreferences, syncSessions, acknowledgeCalendarUpdate, previewRecurring, reserveMeetings, MEETING_SCHEDULE_CHANGED,savedMeetingCalendar } from './api';
 import { LearningCalendarGrid } from './LearningCalendarGrid';
 import { SupportPreferences } from './SupportPreferences';
 import { ReservationHoldsStatus } from './ReservationHoldsStatus';
@@ -43,19 +43,23 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
   kind: string; learnerId: string; refreshKey?: string; paused?: boolean; readOnly?: boolean; staff?: boolean;
 }) {
   const key = `${kind}:${learnerId}`;
-  const [loaded, setLoaded] = useState<{ key: string; data: CalendarData }>();
+  const [loaded, setLoaded] = useState<{ key: string; data: CalendarData } | undefined>(() => {
+    const snapshot = peekCalendar(kind, learnerId);
+    return snapshot ? { key, data: snapshot } : undefined;
+  });
   const data = loaded?.key === key ? loaded.data : undefined;
+  const [verifiedKey, setVerifiedKey] = useState('');
   const [error, setError] = useState('');
   const [errorIdentity, setErrorIdentity] = useState('');
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const reservationRequest = useRef(crypto.randomUUID());
-  const availability=useMeetingAvailability(kind,learnerId,data,readOnly||paused);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const availability=useMeetingAvailability(kind,learnerId,data,readOnly||paused||verifiedKey!==key);
+  const refresh = useCallback(async (signal?: AbortSignal, revalidate = false) => {
     const current = ++sequence.current;
     try {
-      const result = await getCalendar(kind, learnerId, signal);
-      if (current === sequence.current) { setLoaded({ key, data: result }); setError(''); setErrorIdentity(''); }
+      const result = await getCalendar(kind, learnerId, signal, revalidate);
+      if (current === sequence.current) { setLoaded({ key, data: result }); setVerifiedKey(key); setError(''); setErrorIdentity(''); }
     } catch (reason) {
       if (current === sequence.current && !signal?.aborted) { setError(reason instanceof Error ? reason.message : 'Could not load the learning calendar.'); setErrorIdentity(key); }
     }
@@ -64,12 +68,13 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
     if (paused) return;
     const controller = new AbortController();
     const sequenceRef = sequence;
+    setVerifiedKey('');
     void refresh(controller.signal);
     const focus = (event:Event) => {
       const saved=savedMeetingCalendar(event,kind,learnerId);
-      if(saved){++sequence.current;setLoaded({key,data:saved});setError('');setErrorIdentity('');}
+      if(saved){++sequence.current;setLoaded({key,data:saved});setVerifiedKey(key);setError('');setErrorIdentity('');}
       else if(event.type===MEETING_SCHEDULE_CHANGED&&(event as CustomEvent).detail)return;
-      else if (document.visibilityState === 'visible') void refresh(controller.signal);
+      else if (document.visibilityState === 'visible') void refresh(controller.signal, true);
     };
     window.addEventListener('focus', focus);
     window.addEventListener(MEETING_SCHEDULE_CHANGED,focus);
@@ -78,7 +83,7 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
   // Applying the academic decision belongs entirely to the existing workflow.
   // This idempotent request persists changes to our support preferences only.
   useEffect(() => {
-    if (!data?.reconciliationRequired || data.reservation?.id || readOnly || paused) return;
+    if (!data?.reconciliationRequired || data.reservation?.id || readOnly || paused || verifiedKey !== key) return;
     let active = true;
     void reconcileCalendar(kind, learnerId, data).then(result => { if (active) setLoaded({ key, data: result }); }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : 'Reload to review the updated schedule.');
@@ -86,7 +91,7 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
     return () => { active = false; };
   // Reconcile once per server revision/context; a same-revision object refresh must not repeat the write.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused, key]);
+  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused, key, verifiedKey]);
   if (!data) return error && errorIdentity === key ? <div className="plc-notice" role="status">{error}
     <button type="button" onClick={() => void refresh()}>Retry calendar</button></div> : <CalendarSkeleton />;
   return <>
@@ -98,7 +103,7 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
         finally { setBusy(false); }
       }}>Refresh actual teaching sessions</button>
     </div>}
-    <CalendarContent data={availability.data??data} availability={availability.controls} readOnly={readOnly || paused} busy={busy} error={error}
+    <CalendarContent data={availability.data??data} availability={availability.controls} readOnly={readOnly || paused || verifiedKey !== key} busy={busy} error={error}
       onPreview={async(recurring, revision, contextKey) => {
         const fresh=await availability.refresh();
         return previewRecurring(kind, learnerId, recurring, revision, contextKey,fresh?.token);

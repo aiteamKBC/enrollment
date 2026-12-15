@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { Flag, Info } from 'lucide-react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { useWizard } from "../WizardContext.helpers";
@@ -19,7 +19,7 @@ import { isApmRadar, isApmStaffReview, apmRadarProfileProgramme, resolveApmRadar
 import styles from './SkillsRadar.module.css';
 import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type ImpactModule } from '@/features/programme-suitability/skills-radar/moduleImpact';
-import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
+import { acknowledgeCohortReview, getCohortReview, peekCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 
 /**
  * Skills Radar: a sequential self-assessment questionnaire.
@@ -95,8 +95,9 @@ function codeNumber(ksb: Ksb, category: KsbCategory): number | null {
 export default function SkillsRadar() {
   const learnerPresentation = useLearnerStepPresentation();
   const compactLearnerHeader = useCompactLearnerStepHeader();
-  const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact } = useWizard();
-  const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
+  const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact,
+    getStepState, setStepState, registerStepLeaveGuard } = useWizard();
+  const [cohortReview, setCohortReview] = useState<CohortReview | null>(() => peekCohortReview(userId) ?? null);
   const [reviewError, setReviewError] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
   useEffect(() => {
@@ -122,6 +123,7 @@ export default function SkillsRadar() {
   // (curriculum.ksb_profiles), not a fixed standard; a learner must only ever
   // self-assess against their own programme's competencies.
   const programmeLookup = apm ? apmRadarProfileProgramme(suitability?.state) : me ? meRadarProfileProgramme(suitability?.state) : mm ? mmRadarProfileProgramme(suitability?.state) : radarProfileProgramme(board.programme.name || '', suitability?.state);
+  const uiKey = `skillsRadar.${programmeLookup}`;
   const programme = managed ? modules?.data?.configuration.programmes.find((p) => p.id === radarCatalogue?.data?.programmeId)?.title || board.programme.name || '' : moduleBased ? modules?.data?.configuration.programmes.find((p) => p.id === (apm ? 'APM_L4' : me ? 'ME_L4' : mm ? 'MM_L6' : 'PCP_L6'))?.title || (apm ? 'Associate Project Manager Level 4' : me ? 'Marketing Executive Level 4' : mm ? 'Marketing Manager Level 6' : 'Project Controls Professional Level 6') : board.programme.name || '';
   const selectedProgrammeId = suitability?.state?.selectedProgramme || modules?.data?.selectedProgramme;
   const programmeLevel = suitability?.state?.configuration?.programmes.find((item) => item.id === selectedProgrammeId)?.level
@@ -234,8 +236,16 @@ export default function SkillsRadar() {
   // this one must still show it as outstanding.
 
   // Keep the open question tied to its profile ID if module grouping changes.
-  const [openKsbId, setOpenKsbId] = useState<string | null>(null);
-  const [activeCategory, setActiveCategory] = useState<KsbCategory>('Knowledge');
+  const [openKsbId, setOpenKsbIdState] = useState<string | null>(() => getStepState<string | null>(`${uiKey}.open`) ?? null);
+  const setOpenKsbId = useCallback((next: string | null) => {
+    setStepState(`${uiKey}.open`, next);
+    setOpenKsbIdState(next);
+  }, [setStepState, uiKey]);
+  const [activeCategory, setActiveCategoryState] = useState<KsbCategory>(() => getStepState<KsbCategory>(`${uiKey}.category`) ?? 'Knowledge');
+  const setActiveCategory = useCallback((next: KsbCategory) => {
+    setStepState(`${uiKey}.category`, next);
+    setActiveCategoryState(next);
+  }, [setStepState, uiKey]);
   const revealedAttempt = useRef(0);
   useEffect(() => {
     if (!validationAttempt || revealedAttempt.current === validationAttempt || !showErrors || readOnly || !ksbs.length) return;
@@ -245,7 +255,7 @@ export default function SkillsRadar() {
     const first = CATEGORIES.flatMap(({ kind }) => ksbs.filter((ksb) => categoryOf(ksb) === kind))
       .find((ksb) => sr.assessments[ksb.id]?.level == null);
     if (first) setActiveCategory(categoryOf(first));
-  }, [validationAttempt, showErrors, readOnly, ksbs, sr.assessments]);
+  }, [validationAttempt, showErrors, readOnly, ksbs, sr.assessments, setActiveCategory]);
   const visibleQuestions = useMemo(() => ksbs.map((ksb, index) => ({ ksb, index }))
     .filter(({ ksb }) => categoryOf(ksb) === activeCategory)
     .sort((a, b) => {
@@ -258,7 +268,33 @@ export default function SkillsRadar() {
   const position = openKsbId == null ? -1 : ksbs.findIndex((ksb) => ksb.id === openKsbId);
   const openIndex = position < 0 ? null : position;
   const visiblePosition = openIndex == null ? -1 : visibleQuestions.findIndex(({ index }) => index === openIndex);
-  const [work, setWork] = useState<WorkingAnswer>(workingFrom());
+  const [work, setWorkState] = useState<WorkingAnswer>(() => getStepState<WorkingAnswer>(`${uiKey}.work`) ?? workingFrom());
+  const setWork = (next: SetStateAction<WorkingAnswer>) => setWorkState(current => {
+    const value = typeof next === 'function' ? next(current) : next;
+    setStepState(`${uiKey}.work`, value);
+    return value;
+  });
+  const previousUiKey = useRef(uiKey);
+  useEffect(() => {
+    if (previousUiKey.current === uiKey) return;
+    previousUiKey.current = uiKey;
+    setOpenKsbIdState(getStepState<string | null>(`${uiKey}.open`) ?? null);
+    setActiveCategoryState(getStepState<KsbCategory>(`${uiKey}.category`) ?? 'Knowledge');
+    setWorkState(getStepState<WorkingAnswer>(`${uiKey}.work`) ?? workingFrom());
+  }, [uiKey, getStepState]);
+  useEffect(() => {
+    if (openKsbId && ksbs.length && !ksbs.some(ksb => ksb.id === openKsbId)) setOpenKsbId(null);
+  }, [openKsbId, ksbs, setOpenKsbId]);
+  useEffect(() => {
+    if (!openKsbId || readOnly) return;
+    return registerStepLeaveGuard('Confirm or cancel the open Skills Radar answer before leaving.');
+  }, [openKsbId, readOnly, registerStepLeaveGuard]);
+  useEffect(() => {
+    if (!openKsbId || readOnly) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [openKsbId, readOnly]);
 
   const answeredCount = useMemo(
     () => ksbs.filter((k) => sr.assessments[k.id]?.level).length,

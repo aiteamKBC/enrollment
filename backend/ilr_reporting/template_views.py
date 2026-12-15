@@ -5,7 +5,6 @@ import json
 import re
 import uuid
 
-from django.conf import settings
 from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -13,7 +12,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import provider_scope
+from .provider_access import is_reporting_admin, ilr_administrator_required
 
 from .template_repository import TemplateNotFound, load_template, load_version, publish_template, save_draft
 from .template_workflow import TemplateConflict, TemplateInvalid
@@ -24,19 +23,7 @@ class RevisionRequired(ValueError):
 
 
 def capability(request, action: str) -> bool:
-    account = getattr(request, 'login_account', None)
-    if account is not None:
-        if action == 'publish':
-            return account.role == 'admin'
-        return account.role in {'staff', 'admin'}
-    user = getattr(request, 'user', None)
-    if not user or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    if action == 'publish':
-        return user.has_perm('programme_suitability.publish_ilr_template')
-    return user.is_staff
+    return is_reporting_admin(request)
 
 
 def _actor(request) -> str:
@@ -52,8 +39,6 @@ def _actor(request) -> str:
 def _gate(request, action: str):
     if not capability(request, action):
         return JsonResponse({'error': f'ILR template {action} permission required'}, status=403)
-    if not getattr(settings, 'ILR_TEMPLATE_PERSISTENCE_ENABLED', False):
-        return JsonResponse({'error': 'Programme ILR persistence is not enabled'}, status=503)
     return None
 
 
@@ -92,14 +77,21 @@ def _response_error(exc):
 
 @never_cache
 @enrolment_login_required
-@require_http_methods(['GET'])
-@provider_scope('programme')
+@csrf_protect
+@require_http_methods(['GET', 'PUT'])
+@ilr_administrator_required
 def programme_template(request, programme_id):
-    if denied := _gate(request, 'view'):
+    if denied := _gate(request, 'edit' if request.method == 'PUT' else 'view'):
         return denied
     try:
+        if request.method == 'PUT' and (denied := _gate(request, 'publish')):
+            return denied
+        if request.method == 'PUT' or request.GET.get('settings') == '1':
+            from .programme_settings import programme_settings
+            options = {'body': _body(request), 'revision': _revision(request), 'actor': _actor(request)} if request.method == 'PUT' else {}
+            return JsonResponse(programme_settings(programme_id, _year(request), **options))
         return JsonResponse(load_template(programme_id, _year(request)))
-    except (ValueError, TemplateNotFound) as exc:
+    except (ValueError, TemplateInvalid, TemplateConflict, TemplateNotFound, IntegrityError) as exc:
         return _response_error(exc)
 
 
@@ -107,7 +99,7 @@ def programme_template(request, programme_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['PUT'])
-@provider_scope('programme')
+@ilr_administrator_required
 def programme_template_draft(request, programme_id):
     if denied := _gate(request, 'edit'):
         return denied
@@ -125,7 +117,7 @@ def programme_template_draft(request, programme_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('programme')
+@ilr_administrator_required
 def programme_template_publish(request, programme_id):
     if denied := _gate(request, 'publish'):
         return denied
@@ -146,7 +138,7 @@ def programme_template_publish(request, programme_id):
 @never_cache
 @enrolment_login_required
 @require_http_methods(['GET'])
-@provider_scope('programme')
+@ilr_administrator_required
 def programme_template_version(request, programme_id, version_id):
     if denied := _gate(request, 'view'):
         return denied

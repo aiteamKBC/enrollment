@@ -15,6 +15,7 @@ vi.mock('@/pages/users/wizard/steps/IlrLearnerDetails', () => ({ default: () => 
 vi.mock('@/pages/users/wizard/steps/Ilr', () => ({ default: () => <div>Existing Extended ILR form</div> }));
 vi.mock('@/pages/users/components/EducationLevelDateCard', () => ({ EducationLevelDateCard: () => <div>Education level date editor</div> }));
 vi.mock('@/pages/users/components/EmploymentStatusCard', () => ({ EmploymentStatusCard: () => <div>Employment status record editor</div> }));
+vi.mock('./ReportingAdmin', () => ({ ReportingAdmin: () => null }));
 
 import { LearnerIlrProfile } from './EditIlr';
 
@@ -30,7 +31,7 @@ beforeEach(() => {
 
 describe('learner profile ILR integration', () => {
   it('opens the ILR form directly and keeps all three sections available', async () => {
-    render(<LearnerIlrProfile board={board} onDatesSaved={vi.fn()} />);
+    render(<LearnerIlrProfile board={board} />);
     expect(screen.getAllByRole('tab').map(row => row.textContent)).toEqual(['ILR', 'Admin', 'Extended ILR']);
     expect(screen.getByRole('tab', { name: /^ILR$/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Existing ILR learner details form')).toBeInTheDocument();
@@ -43,20 +44,32 @@ describe('learner profile ILR integration', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Extended ILR' }));
     expect(screen.getByText('Existing Extended ILR form')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Admin' }));
-    expect(screen.queryByText('Frozen base episode records')).not.toBeInTheDocument();
+    expect(screen.queryByText('Learner episode history')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Show History' }));
     expect(within(screen.getByRole('dialog', { name: 'Reporting history' }))
-      .getByText('Frozen base episode records')).toBeInTheDocument();
+      .getByText('Learner episode history')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('button', { name: /New episode/i })).not.toBeInTheDocument();
-    expect(screen.queryByText('Frozen base episode records')).not.toBeInTheDocument();
+    expect(screen.queryByText('Learner episode history')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show History' })).toBeInTheDocument();
   });
 
-  it('keeps staff education and employment record editors in the ILR section', () => {
-    render(<LearnerIlrProfile board={board} canEditAdmin onDatesSaved={vi.fn()} />);
-    expect(screen.getByRole('region', { name: 'Edit learner dates' })).toBeInTheDocument();
+  it('removes the duplicate staff date section while retaining the other ILR editors', () => {
+    render(<LearnerIlrProfile board={board} canEditAdmin />);
+    expect(screen.queryByRole('region', { name: 'Edit learner dates' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Start date')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('End date')).not.toBeInTheDocument();
     expect(screen.getByText('Education level date editor')).toBeInTheDocument();
     expect(screen.getByText('Employment status record editor')).toBeInTheDocument();
+  });
+
+  it('reloads the read-only Admin source after the authoritative board dates change', async () => {
+    const { rerender } = render(<LearnerIlrProfile board={board} canEditAdmin />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Admin' }));
+    await waitFor(() => expect(mocks.fetchEpisodes).toHaveBeenCalledTimes(1));
+    rerender(<LearnerIlrProfile board={{ ...board, programme: {
+      ...board.programme, learnerStartDate: '2026-10-01',
+    } }} canEditAdmin />);
+    await waitFor(() => expect(mocks.fetchEpisodes).toHaveBeenCalledTimes(2));
   });
 });

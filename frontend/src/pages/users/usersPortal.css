@@ -48,6 +48,8 @@
 .up-hero .primary-action svg:first-child,
 .up-filters .primary-action svg:first-child { color: #f1d58a; }
 .users-portal .up-metrics { gap: 18px; }
+.users-portal .kbc-skeleton { background: linear-gradient(90deg, #ece4f1 25%, #f3edf7 50%, #ece4f1 75%); background-size: 200% 100%; animation-duration: 2.2s; }
+.users-portal .up-skeleton-row { height: 38px; }
 .users-portal .up-metrics > * { position: relative; min-width: 0; min-height: 92px; padding: 10px 22px; border: 1px solid #ffffffcc; border-radius: 16px; background: linear-gradient(135deg, #fffcff, #f5ecfacc); box-shadow: 0 5px 11px #45205020; }
 .users-portal .up-metrics > :first-child { overflow: hidden; border-color: #e3bc50; box-shadow: 0 0 0 1px #f3d88370, 0 5px 11px #45205020; }
 .up-metrics > :first-child::after { content: ''; position: absolute; right: 19px; bottom: 0; width: 84px; height: 89px; opacity: .22; pointer-events: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 85 95'%3E%3Cg fill='%23cda454'%3E%3Cpath d='M12 95C29 65 53 36 73 5' fill='none' stroke='%23cda454'/%3E%3Cpath d='M24 76C1 76 10 57 10 57C26 60 26 69 24 76ZM31 66C14 51 26 38 26 38C37 48 36 58 31 66ZM41 51C23 36 38 24 38 24C47 37 45 45 41 51ZM52 36C39 19 53 10 53 10C59 22 57 30 52 36ZM62 22C54 10 70 0 70 0C73 13 67 19 62 22ZM27 76C38 57 51 66 51 66C43 79 33 78 27 76ZM39 59C48 42 62 46 62 46C58 60 47 62 39 59ZM50 43C57 26 72 31 72 31C67 43 57 46 50 43ZM61 26C67 13 79 18 79 18C75 29 67 30 61 26Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }

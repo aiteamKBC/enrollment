@@ -19,7 +19,7 @@ function Console() {
   const location = useLocation();
   return <><h1>Users console</h1><output>{location.pathname}{location.search}{location.hash}</output><button onClick={logout}>Sign out</button></>;
 }
-vi.mock('@/pages/users/page', () => ({ default: Console }));
+vi.mock('@/pages/users/page', () => ({ default: Console, UsersDirectoryContent: Console }));
 vi.mock('@/pages/users/BoardPage', () => ({ default: Console }));
 vi.mock('@/pages/users/organisations/page', () => ({
   default: () => <Link to="/users/organisations/8">Sample organisation</Link>,

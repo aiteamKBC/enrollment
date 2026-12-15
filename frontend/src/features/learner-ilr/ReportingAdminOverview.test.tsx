@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ReportingAdminOverview } from './ReportingAdminOverview';
 import type { ReportingBatchPreview, ReportingProfile } from './reportingAdminApi';
+import type { LearnerAdminPreview, LearnerEpisode } from './api';
 
 const { fetchIlrOptions, searchLarsStandards } = vi.hoisted(() => ({
   fetchIlrOptions: vi.fn(), searchLarsStandards: vi.fn(),
@@ -68,11 +69,11 @@ describe('reporting Admin overview', () => {
     render(<ReportingAdminOverview profile={profile} ukprn={25246753} batchPreview={batchPreview} identityEvidenceCount={0}
       onViewEvidence={vi.fn()} onEdit={onEdit} />);
     const identity = within(screen.getByRole('heading', { name: 'Learner reporting identity' }).closest('section') as HTMLElement);
-    expect(identity.getAllByRole('term')).toHaveLength(5);
+    expect(identity.getAllByRole('term')).toHaveLength(6);
     expect(identity.getByText('Qualification delivery location postcode')).toBeInTheDocument();
     expect(identity.getByText('SW1A 1AA')).toBeInTheDocument();
-    expect(identity.getByText('Batch inclusion')).toBeInTheDocument();
-    expect(identity.getByText('Default')).toBeInTheDocument();
+    expect(identity.getByText('Force Include in Batch')).toBeInTheDocument();
+    expect(identity.getByText('Exclude from Batch')).toBeInTheDocument();
     expect(identity.queryByText('Cohort reference')).not.toBeInTheDocument();
     expect(identity.queryByText('Collection year')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Learner funding and monitoring' })).not.toBeInTheDocument();
@@ -126,5 +127,43 @@ describe('reporting Admin overview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Component Aim/ }));
     fireEvent.click(screen.getAllByRole('tab', { name: /ACT records/ })[1]);
     expect(screen.queryByRole('button', { name: 'Add apprenticeship contract type' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['new learner', null, null, null],
+    ['incomplete onboarding', null, null, { programme_aim: { aim_type: '1', learn_aim_ref: 'ZPROG001', title: 'Programme aim' }, component_aims: [], source: 'lars_v12', preview_date: '2026-12-15' }],
+    ['unpublished template', null, null, { programme_aim: { aim_type: '1', learn_aim_ref: 'ZPROG001', title: 'Programme aim' }, component_aims: [], source: 'lars_v12', preview_date: '2026-12-15' }],
+    ['provisional placement', { version: 1, effective_from: '2026-08-01', effective_to: null,
+      preview_date: '2026-12-15', snapshot: { funding_model: '36', programme_type: '25', standard_code: '1',
+        source_of_funding: '105', programme_aim: { learn_aim_ref: 'ZPROG001' },
+        component_aims: [{ learn_aim_ref: 'Z0001946', english_maths_component: false }] } }, null, null],
+  ] as const)('keeps the approved workspace for %s', (_scenario, template, _unused, proposed_aims) => {
+    const preview = { collection_year: '2026-27', identity: { reference: 'KBC123', programme: null, cohort: null,
+      learner_start_date: null, learner_end_date: null, cohort_start_date: null, cohort_end_date: null },
+    learner_fields: { uln: null, postcode_prior: null, ethnicity: null, highest_qualification: null,
+      employment_status: null, health_condition_codes: null }, placement: null, template,
+    proposed_aims, rpl: null, reporting: null, missing: [] } as LearnerAdminPreview;
+    render(<ReportingAdminOverview profile={null} preview={preview} ukprn={null} batchPreview={null}
+      identityEvidenceCount={0} onViewEvidence={vi.fn()} onEdit={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Learner reporting identity' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Learning aims' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Aim' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Expand all' })).toBeInTheDocument();
+    if (template) expect(screen.getByRole('button', { name: /Component Aim/ })).toBeInTheDocument();
+  });
+
+  it('allows day-one editing before commencement or a reporting candidate', () => {
+    const onEdit = vi.fn();
+    const episode = { status: 'draft', learning_start_date: null, collection_year: '2026-27', id: 'episode', episode_number: 1,
+      aims: [{ id: 'base-aim', aim_type: '1', learn_aim_ref: 'ZPROG001', start_date: null,
+        funding_model: '36', fam_records: [], financial_records: [], hours_records: [],
+        provider_monitoring_records: [] }] } as LearnerEpisode;
+    render(<ReportingAdminOverview profile={null} preview={{ collection_year: '2026-27',
+      identity: { reference: 'KBC123' }, learner_fields: { uln: null }, missing: [] } as LearnerAdminPreview}
+      baseEpisodes={[episode]} ukprn={null} batchPreview={null} identityEvidenceCount={0}
+      onViewEvidence={vi.fn()} onEdit={onEdit} />);
+    expect(screen.getByText('Recorded base episode')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Aim' }));
+    expect(onEdit).toHaveBeenCalledWith('aims');
   });
 });

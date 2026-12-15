@@ -6,7 +6,7 @@ import { PersonalLearningCalendar, CalendarContent } from '../PersonalLearningCa
 import type { CalendarData, CalendarEvent } from '../types';
 import { calendarDays, parseDate, ukDate, ukTime } from '../dates';
 
-const api = vi.hoisted(() => ({ getCalendar: vi.fn(), savePreferences: vi.fn(), reconcileCalendar: vi.fn(), syncSessions: vi.fn(), acknowledgeCalendarUpdate: vi.fn(), previewRecurring: vi.fn() }));
+const api = vi.hoisted(() => ({ getCalendar: vi.fn(), peekCalendar: vi.fn(), savePreferences: vi.fn(), reconcileCalendar: vi.fn(), syncSessions: vi.fn(), acknowledgeCalendarUpdate: vi.fn(), previewRecurring: vi.fn() }));
 vi.mock('../api', async importOriginal => ({...await importOriginal<typeof import('../api')>(),...api,MEETING_SCHEDULE_CHANGED:'enrolment:meeting-schedule-changed'}));
 const event: CalendarEvent = { id: 'actual-occurrence', title: 'Real module session', type: 'teaching', status: 'provisional',
   start: '2027-02-20T09:00:00Z', end: '2027-02-20T11:00:00Z', cohortName: 'Home cohort', groupName: 'G1', organiser: { email: 'tutor@example.invalid' } };
@@ -27,8 +27,21 @@ function data(): CalendarData {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  api.peekCalendar.mockReturnValue(undefined);
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+});
+
+it('shows a retained calendar but waits for the current read before reconciliation', async () => {
+  const previous = { ...data(), reconciliationRequired: true };
+  api.peekCalendar.mockReturnValue(previous);
+  let resolveCurrent!: (value: CalendarData) => void;
+  api.getCalendar.mockReturnValue(new Promise<CalendarData>(resolve => { resolveCurrent = resolve; }));
+  render(<PersonalLearningCalendar kind="apprenticeship" learnerId="5" />);
+  expect(screen.getByText('Real module session')).toBeInTheDocument();
+  expect(api.reconcileCalendar).not.toHaveBeenCalled();
+  await act(async () => resolveCurrent(data()));
+  expect(api.reconcileCalendar).not.toHaveBeenCalled();
 });
 
 it('hides the prior learner calendar during a rapid learner switch', async () => {

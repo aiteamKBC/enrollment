@@ -42,7 +42,10 @@ def aim_reference_issues(record: dict, *, start_date: str, previously_reported: 
         try:
             lars = aim_status(reference, funding_model=funding, start_date=start_date,
                               previously_reported=previously_reported,
-                              standard_code=standard_code or None)
+                              programme_type=programme,
+                              restart=any(isinstance(row, dict) and row.get("type") == "RES"
+                                          and str(row.get("code")) == "1" for row in record.get("fam_records") or []),
+                              actual_end_date=str(record.get("actual_end_date") or ""))
             if not lars["valid"]:
                 add("learn_aim_ref", "lars_applicability", lars["reason"])
         except ValueError:

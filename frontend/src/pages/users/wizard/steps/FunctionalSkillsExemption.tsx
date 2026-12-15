@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Download, Eye, FileText, Loader2, Trash2, Upload, X } from 'lucide-react';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { deleteEvidence, fetchEvidence, getEvidenceDownloadUrl, uploadEvidence, type EvidenceRecord } from '@/api/evidence';
+import { functionalEvidenceSnapshot } from '../stepSnapshots';
 import { updateFunctionalSkillsStatus, type FunctionalSkillsStatus } from '@/api/enrolmentUsers';
 import type { LearnerKind } from '@/api/extendedIlr';
 import { formatSystemTimestamp } from '@/lib/format';
@@ -18,11 +19,12 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
   const [statusSelection, setStatusSelection] = useState<FunctionalSkillsStatus | null>(null);
   const [savingStatus, setSavingStatus] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [loadingFiles, setLoadingFiles] = useState(true);
-  const [files, setFiles] = useState<EvidenceRecord[]>([]);
+  const sectionRef = `functional-skills:${subject}`;
+  const [loadingFiles, setLoadingFiles] = useState(() => !functionalEvidenceSnapshot.peek(kind, learnerId, sectionRef));
+  const [files, setFiles] = useState<EvidenceRecord[]>(() => functionalEvidenceSnapshot.peek(kind, learnerId, sectionRef) ?? []);
+  const [verifiedEvidence, setVerifiedEvidence] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const sectionRef = `functional-skills:${subject}`;
   const draftStatus = statusSelection ?? persistedStatus;
   const statusRequiresEvidence = draftStatus === 'EXEMPT' || draftStatus === 'OPT_OUT';
   const approvedFiles = files.filter((file) => file.status === 'approved');
@@ -30,9 +32,10 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
 
   useEffect(() => {
     let active = true;
-    setLoadingFiles(true);
-    fetchEvidence(kind, learnerId, { sectionRef })
-      .then((next) => { if (active) setFiles(next); })
+    setLoadingFiles(!functionalEvidenceSnapshot.peek(kind, learnerId, sectionRef));
+    setVerifiedEvidence(false);
+    functionalEvidenceSnapshot.read(kind, learnerId, sectionRef, true)
+      .then((next) => { if (active) { setFiles(next); setVerifiedEvidence(true); } })
       .catch(() => { if (active) setError('Could not load evidence.'); })
       .finally(() => { if (active) setLoadingFiles(false); });
     return () => { active = false; };
@@ -41,7 +44,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
   const saveStatus = async () => {
     setError('');
     setSuccess('');
-    if (!hasUnsavedStatus) return;
+    if (!hasUnsavedStatus || !verifiedEvidence) return;
     if (statusRequiresEvidence && approvedFiles.length === 0) {
       setError(files.length > 0
         ? 'Evidence is still awaiting approval. Save this status after at least one file is approved.'
@@ -68,6 +71,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
     setUploading(true);
     try {
       await uploadEvidence(kind, learnerId, file, sectionRef);
+      functionalEvidenceSnapshot.invalidate(kind, learnerId, sectionRef);
       setFiles(await fetchEvidence(kind, learnerId, { sectionRef }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed.');
@@ -86,6 +90,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
     setUploading(true);
     try {
       await deleteEvidence(kind, learnerId, file.id);
+      functionalEvidenceSnapshot.invalidate(kind, learnerId, sectionRef);
       setFiles(await fetchEvidence(kind, learnerId, { sectionRef }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not delete evidence.');
@@ -154,7 +159,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
                     <Download size={14} aria-hidden="true" />
                   </button>
                   {file.canDelete !== false && (
-                    <button type="button" title="Delete evidence" aria-label={`Delete ${file.filename}`} disabled={uploading || savingStatus}
+                    <button type="button" title="Delete evidence" aria-label={`Delete ${file.filename}`} disabled={uploading || savingStatus || !verifiedEvidence}
                       className="rounded p-1 text-red-600 hover:bg-red-50 disabled:opacity-50" onClick={() => void onDelete(file)}>
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
@@ -168,7 +173,7 @@ export function FunctionalSkillsExemption({ subject, persistedStatus, learnerId,
       {hasUnsavedStatus && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => void saveStatus()} disabled={savingStatus || uploading || (statusRequiresEvidence && approvedFiles.length === 0)}>
+            onClick={() => void saveStatus()} disabled={savingStatus || uploading || !verifiedEvidence || (statusRequiresEvidence && approvedFiles.length === 0)}>
             {savingStatus ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
             Save changes
           </button>

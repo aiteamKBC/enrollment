@@ -10,6 +10,7 @@ import type { CvJobForm, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
 import { missingForStep } from '../validation';
 import { programmeField } from '../steps/cvJobText';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 const api = vi.hoisted(() => ({
   fetchCvDocuments: vi.fn(),
@@ -41,6 +42,7 @@ const CV_STEP = WIZARD_STEPS.findIndex((s) => s.slug === 'cv-job');
 const missing = (cvJob: Partial<CvJobForm>) => missingForStep(CV_STEP, { cvJob: { ...COMPLETE, ...cvJob } } as WizardDraft);
 
 beforeEach(() => {
+  clearAllCachedResources();
   vi.clearAllMocks();
   wizard.cvJob = COMPLETE;
   wizard.programme = 'Marketing Executive Level 4';

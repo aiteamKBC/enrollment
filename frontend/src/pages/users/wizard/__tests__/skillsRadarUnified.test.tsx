@@ -24,6 +24,7 @@ function Harness({ learner = true, writes, impact, impactError, retry, questions
     modules: { data: { selectedProgramme: 'PCP_L6', configuration: { programmes: [] } } }, board: { programme: { name: 'Synthetic Programme' } },
     radarCatalogue: { enabled: true, loading: false, data: { programmeId: 'PCP_L6', catalogue: {} }, grouping: { status: 'ready', modules: moduleGroups ?? groups, questions: questions ?? [k, s, k, b] } },
     setSection: (section, data) => { writes(data); update(old => ({ ...old, [section]: data })); },
+    getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
   };
   return <WizardContext.Provider value={value}><LearnerEnrolmentVisualContext.Provider value={learner}><LearnerStepContent slug="skills-radar"><SkillsRadar /></LearnerStepContent></LearnerEnrolmentVisualContext.Provider></WizardContext.Provider>;
 }

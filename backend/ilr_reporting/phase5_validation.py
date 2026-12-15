@@ -1,7 +1,7 @@
 """Server-side, partial 2026/27 FM36 whole-learner QA preflight.
 
 This is deliberately narrower than FIS/full-return validation. Rule IDs below
-are checked against the pinned v5 CSV; local evidence rules have no DfE ID.
+are checked against the pinned v6 CSV; local evidence rules have no DfE ID.
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from .reporting_revisions import ReportingRevisionError, validate_continuation
 from .rules import validate_aim
 
 
-RULES_FILE = Path(__file__).resolve().parents[2] / 'docs' / 'ilr-reference' / '2026-27' / 'validation-rules-v5.csv'
-OFFICIAL_RULES_SHA256 = 'baefb846fce345634df760cad6553bc06af7764577a97cfd853ad9a669afaf65'
+RULES_FILE = Path(__file__).resolve().parents[2] / 'docs' / 'ilr-reference' / '2026-27' / 'validation-rules-v6.csv'
+OFFICIAL_RULES_SHA256 = 'e1e5181da3f7bab81de9b79939c4b10181db6a0263afb0742b75e80e0a6987d3'
 EXACT_RULE_IDS = frozenset({
     'R_06', 'R_07', 'R_30', 'R_31', 'R_43', 'CompStatus_05', 'CompStatus_06',
     'Outcome_09', 'StdCode_01', 'AFinType_02', 'AFinType_07', 'AFinType_10',
@@ -323,7 +323,7 @@ def validate_reporting_snapshot(snapshot: dict, *, ukprn: int | None,
 
     counts = {kind: sum(row['severity'] == kind for row in issues)
               for kind in ('error', 'warning', 'review_required', 'info', 'not_applicable')}
-    return {'collection_year': '2026-27', 'rule_release': 'v5-2026-10-22',
+    return {'collection_year': '2026-27', 'rule_release': 'v6-2026-12-14',
             'rule_sha256': OFFICIAL_RULES_SHA256,
             'engine_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             'issues': issues, 'counts': counts,

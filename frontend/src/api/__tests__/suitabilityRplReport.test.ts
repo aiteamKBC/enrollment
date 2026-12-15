@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAllCachedResources } from '@/api/cachedRequest';
-import { analyseSuitabilityRplEvidence, fetchSuitabilityRplIssuedDocuments, fetchSuitabilityRplSignatures, previewSuitabilityRplReport, saveSuitabilityRplReport, signSuitabilityRplReport, SuitabilityRplRequestError } from '../suitabilityRplReport';
+import { analyseSuitabilityRplEvidence, fetchSuitabilityRplIssuedDocuments, fetchSuitabilityRplSignatures, issueSuitabilityRplReport, previewSuitabilityRplReport, saveSuitabilityRplReport, signSuitabilityRplReport, SuitabilityRplRequestError } from '../suitabilityRplReport';
+import { getYourModules } from '@/features/programme-suitability/api';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
   status,
@@ -9,6 +10,18 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 beforeEach(() => clearAllCachedResources());
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); clearAllCachedResources(); });
+
+it('invalidates the affected module snapshot after an RPL report is issued', async () => {
+  const fetcher = vi.fn(async (url: string) => url.includes('enrollment-csrf')
+    ? json({ csrfToken: 'synthetic-csrf' })
+    : url.includes('your-modules') ? json({ status: 'ready', version: 1 })
+      : json({ issued: true, issueId: 'synthetic-issue', sha256: 'abc', alreadyIssued: false, signingEnabled: true }));
+  vi.stubGlobal('fetch', fetcher);
+  await getYourModules('apprenticeship', '1601', 'same-pathway');
+  await issueSuitabilityRplReport('apprenticeship', '1601', { reportId: 'synthetic', reportVersion: 1, reportRevision: 1 });
+  await getYourModules('apprenticeship', '1601', 'same-pathway');
+  expect(fetcher.mock.calls.filter(([url]) => url.includes('your-modules'))).toHaveLength(2);
+});
 
 it('posts the advisory RPL analysis request with CSRF and returns structured recommendations', async () => {
   const fetcher = vi.fn(async (url: string, _init?: RequestInit) => url.includes('enrollment-csrf')

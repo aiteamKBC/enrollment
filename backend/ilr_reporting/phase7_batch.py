@@ -12,6 +12,8 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Subquery
 from django.utils import timezone
 
+from learner_api.aptem_status import with_aptem_status
+from learner_api.constants import DEFAULT_PROGRAMME_STATUS
 from learner_api.models import EnrolmentUser
 from programme_suitability.learner_ilr_models import IlrLearnerEpisode, IlrLearningDelivery
 from programme_suitability.models import Assessment
@@ -21,17 +23,14 @@ from programme_suitability.phase4b_models import (
     IlrLogicalAim, IlrReportingAuditEvent, IlrReportingRevision,
 )
 from programme_suitability.phase7_models import IlrBatch, IlrBatchMembership, IlrXmlArtifact
-from programme_suitability.phase8b_access_models import (
-    IlrLearnerProviderAssignment, IlrProgrammeProviderAssignment)
 
 from .phase4b_service import (
-    _aliases, _approved_config, _batch_preview_from_rows, _digest, _lock,
+    _aliases, _approved_config, _batch_preview_from_rows, _digest, _lock_learners,
     _release_pins, _source_projection, _source_projection_inputs, fail,
 )
-from .phase5_qa import _validation_digest, diagnostic_eligibility, qa_state
+from .phase5_qa import _validation_digest, qa_state
 from .phase6_xml import XmlMappingError, batch_identity_issues, serialize_batch
 from .phase7_artifacts import allocate_filename
-from .provider_access import learner_programmes_match_provider
 from .reconciliation import _approved_rpl_hours
 
 
@@ -65,7 +64,7 @@ def _profile_state(profile, *, reads=None, summary_only=False):
     return status, state, issues
 
 
-def _management_profile_reads(provider, year, profiles):
+def _management_profile_reads(year, profiles):
     """Collect live QA inputs with one read per related table, not per learner."""
     if not profiles:
         return {}
@@ -92,7 +91,7 @@ def _management_profile_reads(provider, year, profiles):
         revision_id__in=[row.id for row in revisions.values()]
     ).values_list('profile_id', 'revision_id'))
     decisions = {}
-    for decision in IlrBatchDecision.objects.filter(profile_id__in=list(revisions)).order_by(
+    for decision in IlrBatchDecision.objects.filter(profile_id__in=profile_ids).order_by(
             'profile_id', 'recorded_at', 'id'):
         decisions.setdefault(decision.profile_id, []).append(decision)
     snapshots = {row.profile_id: json.loads(row.canonical_snapshot) for row in revisions.values()}
@@ -102,12 +101,14 @@ def _management_profile_reads(provider, year, profiles):
     source_inputs = _source_projection_inputs(
         [profile.learner_id for profile in profiles.values() if profile.id in revisions])
     rpl_hours = _management_rpl_hours(profiles, snapshots, source_inputs)
-    current_config_id = None
+    current_config_ids = {}
     if revisions:
-        try:
-            current_config_id = _approved_config(provider, year, timezone.now().date()).id
-        except ValueError:
-            pass
+        for reporting_provider in {profile.provider_id: profile.provider for profile in profiles.values()}.values():
+            try:
+                current_config_ids[reporting_provider.id] = _approved_config(
+                    reporting_provider, year, timezone.now().date()).id
+            except ValueError:
+                pass
     release_fields = _release_pins(year) if revisions else {}
     reads = {}
     for profile in profiles.values():
@@ -127,7 +128,7 @@ def _management_profile_reads(provider, year, profiles):
                 'snapshot': snapshot,
                 'source_pair': _source_projection(profile.learner_id,
                     prepared=source_inputs[profile.learner_id]),
-                'config_current': revision.provider_config_id == current_config_id,
+                'config_current': revision.provider_config_id == current_config_ids.get(profile.provider_id),
                 'release_fields': release_fields,
                 'batch_intent': _batch_preview_from_rows(profile, revision,
                     profile_decisions, aims, snapshot=snapshot),
@@ -188,33 +189,60 @@ def _management_rpl_hours(profiles, snapshots, source_inputs):
     return proposals
 
 
-def management_list(*, provider_id, year, search='', programme='', cohort='',
-                    reporting_status='', page=1, page_size=20):
+def management_list(*, year, search='', programme='', cohort='',
+                    programme_status='', reporting_status='', page=1, page_size=20, batch_filters=None, period=None):
     _aliases()
     if year != '2026-27':
         fail('year', 'Only the pinned 2026/27 collection is available', 400)
-    provider = IlrProviderIdentity.objects.get(pk=provider_id)
-    assigned_ids = list(IlrLearnerProviderAssignment.objects.filter(provider=provider)
-                        .values_list('learner_id', flat=True))
-    allowed_programmes = IlrProgrammeProviderAssignment.objects.filter(
-        provider=provider).values('programme_id')
-    conflicting_ids = set(IlrLearnerEpisode.objects.filter(
-        learner_id__in=assigned_ids).exclude(
-        catalogue_programme_id__in=allowed_programmes).values_list('learner_id', flat=True))
-    assigned_ids = [learner_id for learner_id in assigned_ids if learner_id not in conflicting_ids]
-    learners = EnrolmentUser.all_learners.using('enrolment').filter(
-        learner_type='apprenticeship', id__in=assigned_ids)
-    rows = list(learners.order_by('id').values('id', 'username', 'reference_number', 'programme', 'cohort'))
+    if batch_filters is not None:
+        _check_filters(batch_filters, period)
+    approved_providers = list(IlrProviderIdentity.objects.filter(status='approved')
+                              .order_by('created_at', 'id')[:2])
+    provider = approved_providers[0] if len(approved_providers) == 1 else None
+    setup = ('provider_missing' if not approved_providers else
+             'provider_ambiguous' if provider is None else None)
+    if provider is not None:
+        try:
+            _approved_config(provider, year, timezone.now().date())
+        except ValueError:
+            setup = 'config_missing'
+    learners = with_aptem_status(EnrolmentUser.all_learners.using('enrolment').filter(
+        learner_type='apprenticeship'))
+    rows = list(learners.order_by('id').values('id', 'username', 'reference_number',
+        'programme', 'cohort', 'programme_status', '_aptem_programme_status'))
     ids = [row['id'] for row in rows]
-    profiles = {row.learner_id: row for row in IlrLearnerReportingProfile.objects.filter(
-        provider=provider, collection_year=year, learner_id__in=ids).select_related('provider', 'initial_reference')}
+    profiles = {}
+    for profile in IlrLearnerReportingProfile.objects.filter(
+            collection_year=year, learner_id__in=ids).select_related('provider', 'initial_reference'):
+        if profile.learner_id in profiles:
+            fail('provider_ambiguous', 'Learner reporting history has conflicting provider identities')
+        profiles[profile.learner_id] = profile
     episodes = {}
     for episode in IlrLearnerEpisode.objects.filter(
-            learner_id__in=list(profiles), collection_year=year).select_related(
+            learner_id__in=ids, collection_year=year).select_related(
             'catalogue_programme', 'confirmed_cohort').order_by('-learning_start_date', '-created_at'):
         episodes.setdefault(episode.learner_id, episode)
-    registry = set(IlrLearnerReference.objects.filter(learner_id__in=ids).values_list('learner_id', flat=True))
-    reads = _management_profile_reads(provider, year, profiles)
+    programme_statuses = set()
+    for row in rows:
+        aptem_status = str(row.pop('_aptem_programme_status') or '').strip()
+        local_status = str(row['programme_status'] or '').strip()
+        row['programme_status'] = ('Withdrawn' if aptem_status.casefold() == 'withdrawn'
+                                   else local_status or DEFAULT_PROGRAMME_STATUS)
+        episode = episodes.get(row['id'])
+        programme_statuses.add(row['programme_status'])
+        if episode and episode.catalogue_programme_id:
+            row['programme'] = episode.catalogue_programme.name or row['programme']
+        if episode and episode.confirmed_cohort_id:
+            row['cohort'] = episode.confirmed_cohort.name or row['cohort']
+        if row['programme']:
+            row['programme'] = row['programme'].strip()
+    if batch_filters is not None:
+        rows = [row for row in rows if _matches_placement(row, batch_filters)]
+        profiles = {r['id']: profiles[r['id']] for r in rows if r['id'] in profiles}
+        registry = set()
+    else:
+        registry = set(IlrLearnerReference.objects.filter(learner_id__in=ids).values_list('learner_id', flat=True))
+    reads = _management_profile_reads(year, profiles)
     counts = {}
     provider_summary = {'total': len(rows), 'locally_eligible': 0,
                         'validation_errors': 0, 'incomplete': 0, 'status_counts': counts}
@@ -222,33 +250,36 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
     filtered_summary = {'total': 0, 'locally_eligible': 0,
                         'validation_errors': 0, 'incomplete': 0, 'status_counts': {}}
     programmes, cohorts = set(), set()
+    matches = []
     term = search.casefold() if search else ''
     programme_term = programme.casefold() if programme else ''
+    programme_status_term = programme_status.strip().casefold() if programme_status else ''
     cohort_term = cohort.casefold() if cohort else ''
 
-    def add_summary(summary, status, validation):
+    def add_summary(summary, status, validation, ready):
         summary['total'] += 1
         summary['status_counts'][status] = summary['status_counts'].get(status, 0) + 1
-        summary['locally_eligible'] += status in {
-            'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'}
+        summary['locally_eligible'] += ready
         summary['validation_errors'] += (validation or {}).get('error', 0)
         summary['incomplete'] += status in {'reporting_not_started', 'incomplete_records'}
 
     for row in rows:
         profile = profiles.get(row['id'])
-        episode = episodes.get(row['id'])
-        if episode:
-            row['programme'] = episode.catalogue_programme.name or row['programme']
-            row['cohort'] = episode.confirmed_cohort.name or row['cohort']
+        state = {}
         if profile:
             status, state, _ = _profile_state(profile, reads=reads[profile.id], summary_only=True)
             validation = (state.get('validation') or {}).get('counts')
         else:
             status = 'reporting_not_started' if row['id'] in registry else 'historical_reconciliation_required'
             validation = None
+        row['ready'] = state.get('diagnostic_export_eligible') is True
+        if batch_filters is not None:
+            readiness = batch_filters['readiness']
+            if readiness == 'all' or row['ready'] == (readiness == 'ready'):
+                matches.append(_preview_row(row, reads.get(profile.id) if profile else None, period))
+            continue
         counts[status] = counts.get(status, 0) + 1
-        provider_summary['locally_eligible'] += status in {
-            'locally_validated', 'qa_verified', 'included_in_diagnostic_batch'}
+        provider_summary['locally_eligible'] += row['ready']
         provider_summary['validation_errors'] += (validation or {}).get('error', 0)
         provider_summary['incomplete'] += status in {'reporting_not_started', 'incomplete_records'}
         if row['programme']:
@@ -262,10 +293,14 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
             continue
         if cohort_term and cohort_term not in str(row['cohort'] or '').casefold():
             continue
+        if programme_status_term and row['programme_status'].casefold() != programme_status_term:
+            continue
         if reporting_status and status != reporting_status:
             continue
-        add_summary(filtered_summary, status, validation)
+        add_summary(filtered_summary, status, validation, row['ready'])
         filtered.append((row, profile, status, validation))
+    if batch_filters is not None:
+        return _filter_result(matches, reads, provider, setup, year, period, batch_filters)
     paginator = Paginator(filtered, min(max(int(page_size), 1), 100))
     selected = paginator.get_page(page)
     page_rows = []
@@ -280,7 +315,7 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
         page_rows.append({**row, 'profile_id': str(profile.id) if profile else None,
                           'status': status, 'validation': validation,
                           'candidate': candidate, 'issues': issues})
-    history = list(IlrBatch.objects.filter(provider=provider, collection_year=year)
+    history = list(IlrBatch.objects.filter(collection_year=year)
                    .order_by('-created_at')[:20])
     history_ids = [batch.id for batch in history]
     artifacts = {row.batch_id: row for row in IlrXmlArtifact.objects.filter(batch_id__in=history_ids)}
@@ -290,8 +325,11 @@ def management_list(*, provider_id, year, search='', programme='', cohort='',
             'pages': paginator.num_pages, 'total': paginator.count,
             'counts': provider_summary['status_counts'],
             'summary': {'provider': provider_summary, 'filtered': filtered_summary},
-            'options': {'programmes': sorted(programmes), 'cohorts': sorted(cohorts)},
-            'providers': {'id': str(provider.id), 'ukprn': provider.ukprn, 'name': provider.legal_name},
+            'options': {'programmes': sorted(programmes), 'cohorts': sorted(cohorts),
+                        'programme_statuses': sorted(programme_statuses)},
+            'providers': ({'id': str(provider.id), 'ukprn': provider.ukprn,
+                           'name': provider.legal_name} if provider else None),
+            'reporting_setup': setup,
             'history': [batch_row(row, preloaded={'artifact': artifacts.get(row.id),
                         'learner_count': member_counts.get(row.id, 0)}) for row in history],
             'full_return': {'eligible': False, 'blockers': [
@@ -354,11 +392,67 @@ def _period_issues(snapshot, period):
     return issues
 
 
-def _selection(provider, year, entries, period):
+def _check_filters(filters, period):
+    if period not in {f'R{i:02d}' for i in range(1, 15)}:
+        fail('period', 'Choose a valid return period', 400)
+    if not isinstance(filters, dict) or set(filters) != {'programmes', 'programme_statuses', 'readiness'}:
+        fail('filters', 'Provide the programme, programme status and readiness filters', 400)
+    if filters['readiness'] not in ('all', 'ready', 'not_ready'):
+        fail('filters', 'Choose a valid reporting readiness', 400)
+    for key in ('programmes', 'programme_statuses'):
+        values = filters[key]
+        if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+            fail('filters', 'Choose valid programmes and programme statuses', 400)
+
+
+def _matches_placement(row, filters):
+    return ((not filters['programmes'] or row['programme'] in filters['programmes'])
+            and (not filters['programme_statuses'] or row['programme_status'] in filters['programme_statuses']))
+
+
+def _preview_row(row, reads, period):
+    intent = (reads or {}).get('batch_intent', {})
+    latest = (reads or {}).get('latest_decision')
+    # A more specific aim or episode decision takes precedence over learner intent.
+    excluded = (any(item['decision'] == 'exclude' for item in intent['items'])
+                if intent.get('items') else bool(latest and latest.decision == 'exclude'))
+    blockers = _period_issues(reads['snapshot'], period) if row['ready'] else []
+    return {**row, 'profile_id': str(reads['profile'].pk) if reads else None,
+            'excluded': excluded, 'forced': (any(item.get('intent') == 'force' for item in intent['items'])
+                                            if intent.get('items') else bool(latest and latest.decision == 'force')),
+            'blockers': blockers}
+
+
+def _filter_result(matches, reads, provider, setup, year, period, filters):
+    selected = [row for row in matches if row['ready'] and not row['excluded'] and not row['blockers']]
+    by_id = {str(pk): data for pk, data in reads.items()}
+    for issue in batch_identity_issues([by_id[row['profile_id']]['snapshot'] for row in selected]):
+        row = selected[issue['index']]
+        if issue['message'] not in row['blockers']:
+            row['blockers'].append(issue['message'])
+    entries = []
+    for row in matches:
+        data = by_id.get(row['profile_id'])
+        if row['ready'] and (setup or data['profile'].provider_id != provider.pk):
+            row['blockers'].append('Confirm the current approved provider and reporting configuration.')
+        row['included'] = row['ready'] and not row['excluded'] and not row['blockers']
+        if row['included']:
+            revision = data['revision']
+            entries.append({'profile_id': row['profile_id'], 'candidate_id': str(revision.id),
+                            'candidate_sha256': revision.snapshot_sha256})
+    return {'learners': matches, 'entries': entries, 'provider_id': str(provider.pk) if provider else None,
+            'preview_digest': _digest([year, period, filters, entries]),
+            'counts': {'matching': len(matches), 'eligible': sum(row['ready'] and not row['blockers'] for row in matches),
+                       'not_ready': sum(not row['ready'] for row in matches),
+                       'excluded': sum(row['excluded'] for row in matches), 'included': len(entries)},
+            'reporting_setup': setup}
+
+
+def _selection(provider, year, entries, period, *, lock=False):
     if not isinstance(entries, list) or not entries or len(entries) > 500:
         fail('selection', 'Select 1 to 500 learner candidates', 400)
     parsed = []
-    seen = set()
+    expected = {}
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {'profile_id', 'candidate_id', 'candidate_sha256'}:
             fail('selection', 'Each learner needs an exact candidate ID and SHA-256', 400)
@@ -367,22 +461,26 @@ def _selection(provider, year, entries, period):
             candidate_id = uuid.UUID(str(entry['candidate_id']))
         except (ValueError, TypeError):
             fail('selection', 'Candidate and profile IDs must be UUIDs', 400)
-        if profile_id in seen:
+        if profile_id in expected:
             fail('duplicate_profile', 'A learner can appear only once in a batch', 400)
-        seen.add(profile_id)
-        profile = IlrLearnerReportingProfile.objects.select_related('provider', 'initial_reference').get(pk=profile_id)
-        if profile.provider_id != provider.id or profile.collection_year != year:
-            fail('provider_scope', 'Candidate belongs to another provider or year')
-        if not IlrLearnerProviderAssignment.objects.filter(
-                learner_id=profile.learner_id, provider=provider).exists():
-            fail('provider_scope', 'Learner has no matching provider assignment')
-        if not learner_programmes_match_provider(profile.learner_id, provider.id):
-            fail('provider_scope', 'Learner episode programme belongs to another provider')
-        revision = IlrReportingRevision.objects.filter(profile=profile).order_by('-number').first()
-        if not revision or revision.id != candidate_id or revision.snapshot_sha256 != entry['candidate_sha256']:
+        expected[profile_id] = (candidate_id, entry['candidate_sha256'])
+    query = IlrLearnerReportingProfile.objects.filter(
+        pk__in=expected.keys(), provider_id=provider.pk, collection_year=year)
+    if lock:
+        _lock_learners(query.values_list('learner_id', flat=True), provider.pk)
+        query = query.select_for_update(of=('self',)).order_by('learner_id')
+    profiles = {profile.learner_id: profile for profile in query.select_related('provider', 'initial_reference')}
+    if len(profiles) != len(expected):
+        fail('provider_scope', 'Candidate belongs to another provider or year')
+    reads = _management_profile_reads(year, profiles)
+    for profile in profiles.values():
+        data = reads[profile.id]
+        revision = data['revision']
+        if not revision or (revision.id, revision.snapshot_sha256) != expected[profile.id]:
             fail('stale_candidate', 'Reload the latest sealed candidate before previewing')
-        gate = diagnostic_eligibility(profile, revision)
-        snapshot = json.loads(revision.canonical_snapshot)
+        qa_state(profile.id, reads=data, summary_only=True)
+        gate = data['export_gate']
+        snapshot = data['snapshot']
         period_issues = _period_issues(snapshot, period)
         if period_issues:
             gate = {**gate, 'eligible': False, 'blockers': [*gate['blockers'], *period_issues]}
@@ -397,7 +495,7 @@ def preview_batch(*, provider_id, year, period, export_type, entries):
         fail('period', 'Choose the pinned collection year and a valid return period', 400)
     if export_type == 'full_provider':
         # Internal visibility is independent of the table's filters and page.
-        internal = management_list(provider_id=provider_id, year=year, page_size=100)
+        internal = management_list(year=year, page_size=100)
         known_count = sum(internal['counts'].values())
         return {'eligible': False, 'export_type': export_type,
                 'blockers': [f'{known_count} internally visible learner(s) need whole-provider obligation review.',
@@ -447,13 +545,8 @@ def generate_batch(*, provider_id, year, period, export_type, entries, reason, r
         if prior.request_sha256 != request_sha:
             fail('request_key_conflict', 'Request key belongs to another batch')
         return prior
-    parsed = _selection(provider, year, entries, period)
-    for row in parsed:
-        _lock(row['profile'].learner_id, provider.id)
-        IlrLearnerReportingProfile.objects.select_for_update().get(pk=row['profile'].id)
-    # Re-evaluate under every learner lock; a correction or source edit must not
-    # silently substitute another candidate after the review screen.
-    parsed = _selection(provider, year, entries, period)
+    # Check the exact reviewed revisions under the same learner and profile locks as corrections.
+    parsed = _selection(provider, year, entries, period, lock=True)
     if any(not row['gate']['eligible'] for row in parsed):
         fail('batch_blocked', 'Resolve candidate validation, source or QA blockers before generating')
     snapshots = [json.loads(row['revision'].canonical_snapshot) for row in parsed]
@@ -471,21 +564,25 @@ def generate_batch(*, provider_id, year, period, export_type, entries, reason, r
                                              prepared_at=generated_at, serial=serial)
     except XmlMappingError as exc:
         fail('xml_validation', f'{exc.path}: {exc}', 422)
+    sources = _source_projection_inputs([row['profile'].learner_id for row in parsed])
     for row in parsed:
-        if _source_projection(row['profile'].learner_id)[1] != row['revision'].source_digest:
+        learner_id = row['profile'].learner_id
+        if _source_projection(learner_id, prepared=sources[learner_id])[1] != row['revision'].source_digest:
             fail('source_changed', 'Learner evidence changed during batch generation')
     scope_sha = _digest([{'profile': str(row['profile'].id), 'revision': str(row['revision'].id),
                           'sha256': row['revision'].snapshot_sha256} for row in parsed])
     batch = IlrBatch.objects.create(provider=provider, collection_year=year, return_period=period,
         export_type=export_type, request_key=request_key, request_sha256=request_sha,
         scope_sha256=scope_sha, created_by=actor, reason=reason)
+    memberships = []
     for row in parsed:
         gate, revision, profile = row['gate'], row['revision'], row['profile']
-        IlrBatchMembership.objects.create(batch=batch, profile=profile, revision=revision,
+        memberships.append(IlrBatchMembership(batch=batch, profile=profile, revision=revision,
             reference=profile.initial_reference, validation_event=gate['validation_event'],
             qa_event=gate['qa_event'] if gate['qa_event'] and gate['qa_event'].event_type == 'qa_verified' else None,
             snapshot_sha256=revision.snapshot_sha256, source_digest=revision.source_digest,
-            validation_digest=_validation_digest(gate['validation']), aim_count=row['aim_count'])
+            validation_digest=_validation_digest(gate['validation']), aim_count=row['aim_count']))
+    IlrBatchMembership.objects.bulk_create(memberships)
     IlrXmlArtifact.objects.create(batch=batch, xml_bytes=xml_bytes,
         artifact_sha256=hashlib.sha256(xml_bytes).hexdigest(),
         filename=filename, xsd_sha256=xsd_sha,
