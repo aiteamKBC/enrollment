@@ -11,7 +11,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const toast = useCallback((opts: Omit<ToastItem, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const item: ToastItem = { ...opts, id, duration: opts.duration ?? 4000 };
+    const item: ToastItem = { ...opts, id, duration: opts.duration === 0 ? 0 : opts.type === 'error' ? 5000 : opts.duration ?? 4000 };
     setToasts(prev => [...prev, item]);
     if (item.duration && item.duration > 0) {
       setTimeout(() => dismiss(id), item.duration);

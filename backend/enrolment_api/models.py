@@ -94,6 +94,11 @@ class _LearnerScoped(models.Model):
 
 
 class WizardPersonalDetails(_LearnerScoped):
+    """Legacy mapping for retirement/rehearsal fixtures only; no runtime writes.
+
+    Historical rows are explicitly archived before separately approved removal.
+    Current identity is on Created_users and paperwork drafts on Extended_ILR.
+    """
     first_name = models.TextField(db_column="First_name", null=True, blank=True)
     last_name = models.TextField(db_column="Last_name", null=True, blank=True)
     email = models.TextField(db_column="Email", null=True, blank=True)

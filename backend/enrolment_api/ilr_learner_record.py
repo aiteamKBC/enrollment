@@ -26,32 +26,32 @@ def _s(value):
     return str(value or "").strip()
 
 
-def learner_record(learner):
+def learner_record(learner, *, resolve_eligibility=True):
     """The record fields, as the step displays them."""
-    parts = _s(learner.username).split()
+    parts = _s(getattr(learner, 'username', None)).split()
     # The record holds one display name. Family name is its last word, matching
     # how the rest of the wizard splits it (WizardContext.makeInitialDraft).
-    given, family = (" ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (_s(learner.username), "")
-    if getattr(learner, 'pk', None) and getattr(learner, 'learner_type', '') != 'commercial':
+    given, family = (" ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (_s(getattr(learner, 'username', None)), "")
+    if resolve_eligibility and getattr(learner, 'pk', None) and getattr(learner, 'learner_type', '') != 'commercial':
         from .eligibility_link import verified_application
         source = verified_application(learner.pk)
-        if source and _s(learner.username) == ' '.join(filter(None, (source['first_name'], source['surname']))):
+        if source and _s(getattr(learner, 'username', None)) == ' '.join(filter(None, (source['first_name'], source['surname']))):
             given, family = source['first_name'], source['surname']
     return {
         "title": _s(getattr(learner, "title", None)),
         "country": _s(getattr(learner, "country", None)),
         "familyName": family,
         "givenNames": given,
-        "dateOfBirth": _s(learner.date_of_birth),
-        "currentPostcode": _s(learner.current_postcode),
-        "addressLine1": _s(learner.address_line_1) or _s(learner.address),
-        "addressLine2": _s(learner.address_line_2),
-        "addressLine3": _s(learner.address_line_3),
-        "addressLine4": _s(learner.address_line_4),
-        "telephone": _s(learner.phone_number),
-        "email": _s(learner.email),
-        "nationalInsuranceNumber": _s(learner.national_insurance_number),
-        "legalSex": _s(learner.legal_sex),
+        "dateOfBirth": _s(getattr(learner, 'date_of_birth', None)),
+        "currentPostcode": _s(getattr(learner, 'current_postcode', None)),
+        "addressLine1": _s(getattr(learner, 'address_line_1', None)) or _s(getattr(learner, 'address', None)),
+        "addressLine2": _s(getattr(learner, 'address_line_2', None)),
+        "addressLine3": _s(getattr(learner, 'address_line_3', None)),
+        "addressLine4": _s(getattr(learner, 'address_line_4', None)),
+        "telephone": _s(getattr(learner, 'phone_number', None)),
+        "email": _s(getattr(learner, 'email', None)),
+        "nationalInsuranceNumber": _s(getattr(learner, 'national_insurance_number', None)),
+        "legalSex": _s(getattr(learner, 'legal_sex', None)),
     }
 
 
@@ -67,13 +67,6 @@ def ilr_learner_record(request, kind, learner_id):
         return JsonResponse({"error": "The learner record could not be loaded."}, status=502)
     if learner is None:
         return JsonResponse({"error": "Learner not found."}, status=404)
-    account = getattr(request, 'login_account', None)
-    if kind == 'apprenticeship' and account is not None and account.role == 'learner':
-        from .ilr_finalisation import signed_snapshot
-        try:
-            snapshot = signed_snapshot(int(learner_id))
-        except DatabaseError:
-            return JsonResponse({'error': 'The signed ILR record could not be loaded.'}, status=503)
-        if snapshot and not snapshot.get('correctionPending') and snapshot.get('learnerRecord'):
-            return JsonResponse(snapshot['learnerRecord'])
+    # Staff corrections are visible to both roles. The signed snapshot remains
+    # historical evidence and is never rewritten to update this current view.
     return JsonResponse(learner_record(learner))

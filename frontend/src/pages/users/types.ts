@@ -480,6 +480,9 @@ export type RagLevel =
   | 'sometimes';
 
 export interface Ksb {
+  catalogueKsbId?: string;
+  standard?: string;
+  standardVersion?: string;
   id: string; // e.g. "PCP-K1"
   theme: string;
   kind: CompetenceKind;

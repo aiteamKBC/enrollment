@@ -1,0 +1,39 @@
+# Contract invitation delivery and independent secure link retrieval
+
+Verified locally on 14 December 2026. No real invitation/OTP email was sent and no shared contract, invitation, learner, signature or academic record was modified by this work.
+
+## Established cause
+
+Learner 1631 already has contract `1d243f26-7dd1-4291-ab5b-fa2bf4d0fa46` and invitation `4c14fc22-1bb1-4c64-9a9d-a09f8d590f52`. The invitation was persisted at 22:05:55 UK, with expiry 21 December 2026 at 22:05:54 UK. It remains active, unused and unverified. One delivery attempt and one failed outcome are recorded; `sent=false` and `provider_confirmed_submission=false`. Its exact recipient still matches the verified source and its contract remains bound to Published Version 1, hash `8b8c92c517c705bc1d58c8961dd20432144a70251db151f3c023577b7c02ff9f`.
+
+`CONTRACT_EMAIL_DELIVERY_ENABLED` was absent. `invitation_workflow._mail` therefore returned `False` before calling the configured Azure mail transport. Mail credentials were present and Azure mail was enabled, but the contract-specific opt-in gate independently prevented submission. This was a handled negative delivery result, not a thrown exception. The previous code did not record its suppression reason. There is no retained original HTTP capture/exception traceback to invent; read-only persisted evidence and an isolated call through the actual handler reproduce HTTP 200 with `deliveryStatus=retry_available` and the learner's failure message. Existing logging routes contract output to the server console, not a retained contract-specific traceback file.
+
+The old Copy path returned a secret only when creating a new invitation; it could not recover an existing random token from its SHA-256. `canCopyInvitation` then disabled Copy for that active invitation. Requiring Resend to obtain another token coupled manual sharing to email delivery and would rotate a valid existing invitation.
+
+The generic `FRONTEND_URL` also pointed to `http://localhost:3000`, while the current Vite app uses port 3001. A contract-specific `CONTRACT_FRONTEND_URL` now controls invitation links without changing login/password-reset URLs or other applications. A public HTTPS URL must be the actual accessible Enrolment host; localhost is suitable only for tests on the same computer.
+
+## Correction
+
+- Copy securely retrieves a stable signed capability for the same invitation, independent of email. It binds the invitation ID, contract, scope, registered recipient, stored token generation and expiry using Django's signing key and a dedicated salt. No plaintext token is stored, recovered from hashes or written into audit logs. GET status responses contain no secret link.
+- Existing random links remain compatible. Both original and signed forms require the same live invitation, active scope, unchanged verified recipient and OTP. Successful OTP rotates the generation, invalidating both old forms; revoked, consumed, expired or already verified links cannot be reopened through Copy. Configured signing-key fallbacks are supported.
+- Ordinary Send/retry reuses the existing active invitation and expiry. Explicit authorised Resend retains its existing rotation workflow. Contract locks and persisted delivery claims prevent concurrent duplicate sends. Successful provider submission is idempotent; interrupted/unconfirmed submission is flagged and is not blindly retried. Existing attempt limits remain effective even though retries no longer create new invitation rows.
+- Public URL configuration is validated before invitation creation or delivery claims. Non-HTTPS external URLs, credentials in URLs, malformed ports, query strings and fragments are rejected.
+- Delivery failures now persist an allowlisted reason, HTTP status/provider error code when available, and exception class/sanitized frame locations where applicable. Credentials, OTPs, link tokens, provider response bodies and exception message strings are excluded.
+- Learner Copy remains usable after a handled mail failure, after reload and after a send-request error. Unknown delivery is not labelled sent and cannot trigger a blind resend. Existing page layout, representative details, signing flow and progress prerequisites remain unchanged.
+
+## Verification
+
+- **147 backend contract tests passed**, including nine persisted invitation regressions for legacy links, stable identity/expiry, failure/retry/idempotency, OTP consumption, capability binding, expiry/revocation, URL safety, rate limits and sanitized diagnostics.
+- **60 frontend tests passed** across learner/staff Contract of Services and the employer journey. Added coverage includes independent Copy after failure/reload, Copy following a send-request error, and safe unconfirmed-delivery presentation.
+- Disposable local PostgreSQL used the existing schema, real invitation handler and real invitation/audit persistence, with fictional identity projections and mocked mail. Two concurrent Send requests produced one provider call and one invitation. Duplicate Send produced no additional provider call. Copy preserved identity, token generation, expiry and published-version binding; OTP, permissions and publication checks remained enforced. The disposable database was removed.
+- The actual learner component and API client were exercised in Chrome with every API request intercepted. Copy after email failure and reload reached the mocked Copy endpoint and the browser clipboard; no real API/email requests occurred. Screenshots and sanitized evidence are in `private/contract-readiness-review/invitation-repair/`.
+- Production build passed. The previously documented unrelated Personal Calendar TypeScript issues were not changed.
+- Read-only shared-database verification still showed the original single invitation, single attempt, zero confirmed submissions and unchanged contract revision, timestamps and version binding. No actual Copy/Send action was performed against learner 1631.
+
+## Configuration and manual retry
+
+On 14 December 2026 the user explicitly confirmed local testing at `http://localhost:3001`. The ignored local `backend/.env` now sets `CONTRACT_FRONTEND_URL=http://localhost:3001` and `CONTRACT_EMAIL_DELIVERY_ENABLED=1`, using the existing Azure mail configuration. Previous environment content, the generic `FRONTEND_URL`, credentials and deployment defaults were preserved. The API on port 8000 reloaded, and a bounded inspection of only these two allowlisted values confirmed both in the actual running process. The frontend on port 3001 required no restart.
+
+Read-only application checks verified development mode, configured Azure transport, no isolated-mail suppression, and the original learner 1631 invitation selected for reuse. Its secure Copy capability validates and uses the correct base URL without changing its token generation or expiry. A before/after read-only database comparison confirmed exactly one invitation, the original single delivery attempt, zero confirmed submissions and unchanged contract/version metadata. No actual Send/Copy API action, email or OTP was executed. Eleven focused isolated delivery/OTP regressions passed; the earlier complete test and PostgreSQL/browser evidence remains retained.
+
+Send to employer, Copy link and the subsequent OTP request are ready for the user's manual test. OTP uses the same enabled transport. Real provider submission and recipient receipt have not been retested automatically. Future deployments must explicitly configure their own `CONTRACT_FRONTEND_URL` with the actual public HTTPS origin and opt in to email delivery; no production defaults were changed. Legal wording, publication logic, master-data corrections, immutable issued PDFs, signatures, Manager provisioning and Initial Assessment prerequisites are unchanged. No migration is required.

@@ -1,4 +1,5 @@
 import { VerbatimLegalText } from '../VerbatimLegalText';
+import { LegalReviewSummary, type LegalReviewDecision } from './LegalReviewSummary';
 
 type Part = { number: number; heading: string; body: string };
 type Declaration = { key: string; text: string; required: boolean };
@@ -75,11 +76,12 @@ export function LegalTemplatePreview({ content, label }: { content: Record<strin
   const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
   const sourceStatements = content.sourceStatements && typeof content.sourceStatements === 'object'
     ? content.sourceStatements as Record<string, string> : {};
+  const decision = content.legalReviewDecision as LegalReviewDecision | undefined;
   return <div className="cos-admin-legal-preview">
     <h3>{label}</h3>
     <p>Document version: {String(content.termsVersion || 'Not assigned')}</p>
     {Array.isArray(content.builderSections) && (content.builderSections as BuilderSection[]).filter(row => row.body.trim()).map(row => <details key={row.key} className="cos-admin-preview-part"><summary>{row.heading}</summary><VerbatimLegalText text={row.body} className="cos-admin-preview-body" /></details>)}
-    {missing.length ? <p><strong>Unapproved and incomplete:</strong> {missing.join('; ')}</p> : null}
+    {decision ? <LegalReviewSummary findings={decision.findings} decision={decision} /> : missing.length ? <p><strong>Unapproved and incomplete:</strong> {missing.join('; ')}</p> : null}
     {numbers.map(number => {
       const part = parts.find(item => item.number === number);
       return <details key={number} className="cos-admin-preview-part">

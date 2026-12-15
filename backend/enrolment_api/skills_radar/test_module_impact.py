@@ -82,6 +82,12 @@ class ModuleImpactTests(TestCase):
 
     def test_registered_http_route_returns_module_impact(self):
         module, _ = self.delivery('Social Media', '1060.00')
+        from learner_api.models import EnrolmentUser
+        EnrolmentUser.objects.create(id=917, username='Synthetic learner', programme=self.programme.name,
+                                    cohort=self.cohort.name, learner_type='apprenticeship')
+        config = self.assessment.modules_configuration
+        config['programmes'][0]['modules'] = config['programmes'][0]['modules'][:1]
+        Assessment.objects.filter(pk=self.assessment.pk).update(modules_configuration=config)
         path = '/enrolment_api/skills-radar/apprenticeship/917/module-impact/'
         with override_settings(ROOT_URLCONF='enrollment_service.urls'):
             match = resolve(path)
@@ -89,11 +95,12 @@ class ModuleImpactTests(TestCase):
         request = RequestFactory().get(path)
         request.user = SimpleNamespace(is_authenticated=True, is_staff=True)
         request.login_account = None
-        with patch('enrolment_api.extended_ilr.KINDS') as kinds:
+        with patch('enrolment_api.extended_ilr.KINDS') as kinds, override_settings(ENROLMENT_PROGRAMME_SOURCE='catalogue'):
             kinds.get.return_value.objects.filter.return_value.exists.return_value = True
             response = match.func(request, **match.kwargs)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'"social-media"', response.content)
+        self.assertEqual(json.loads(response.content)['status'], 'ready', response.content)
+        self.assertEqual(json.loads(response.content)['coverageScope'], 'cohort')
         self.assertEqual(json.loads(response.content)['modules'][0]['catalogueModuleId'], str(module.id))
         self.assertEqual({key: json.loads(response.content)[key] for key in
                           ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')},

@@ -15,7 +15,7 @@ Tables (all keyed on the learner by (Learner_kind, Learner_id) — the console's
 directory spans enrolment."Enrolment_Users" and enrolment."Commercial_users", so
 no single foreign key can address both):
 
-    Wizard_Personal_Details   one row per learner; includes the learner's signature
+    Personal details and signature drafts use the existing Extended_ILR row.
     Wizard_Ilr_Learner_Details one row per learner: the ILR learner details,
                               health, education, employment and declaration
     Wizard_Skills_Radar       one row per learner (the chosen standard)
@@ -37,38 +37,6 @@ CONN = "enrolment"
 
 # (table, create SQL, [(column, ddl), ...], [index SQL, ...])
 TABLES = [
-    (
-        "Wizard_Personal_Details",
-        '''
-        CREATE TABLE IF NOT EXISTS enrolment."Wizard_Personal_Details" (
-            id             bigserial PRIMARY KEY,
-            "Learner_kind" varchar(32) NOT NULL,
-            "Learner_id"   bigint      NOT NULL,
-            "First_name"   text,
-            "Last_name"    text,
-            "Email"        text,
-            "Phone"        text,
-            "Address"      text,
-            "Date_of_birth" date,
-            "Age"          integer,
-            "Sex"          text,
-            -- PNG data URL: drawn in the browser or uploaded. Text, not bytea, so
-            -- it round-trips to the client exactly as the <img>/PDF needs it.
-            "Signature"      text,
-            "Signature_date" date,
-            "Created_at"   timestamptz NOT NULL DEFAULT now(),
-            "Updated_at"   timestamptz NOT NULL DEFAULT now()
-        )
-        ''',
-        [
-            ('"Signature"', "text"),
-            ('"Signature_date"', "date"),
-        ],
-        [
-            'CREATE UNIQUE INDEX IF NOT EXISTS wizard_personal_details_learner_uniq '
-            'ON enrolment."Wizard_Personal_Details" ("Learner_kind", "Learner_id")',
-        ],
-    ),
     (
         "Wizard_Skills_Radar",
         '''

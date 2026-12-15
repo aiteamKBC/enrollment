@@ -149,7 +149,10 @@ def _curriculum_signature(group, *, using='default', include_dates=False):
         return None
     deliveries = CatalogDelivery.objects.using(using).filter(
         group=group, archived_at__isnull=True, module__archived_at__isnull=True,
-    ).select_related('module', 'module_revision')
+    ).select_related('module_revision').only(
+        'id','module_id','module_revision_id','start_date','end_date_override',
+        'module_revision__id','module_revision__name','module_revision__weeks','module_revision__ksbs',
+        'module_revision__weekly_topics','module_revision__source_curriculum')
     modules = {}
     for delivery in deliveries:
         revision = delivery.module_revision

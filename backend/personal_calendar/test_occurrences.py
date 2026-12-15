@@ -34,6 +34,7 @@ def fixture(code='ME_L4', learner_id=5001):
         delivery=CatalogDelivery.objects.create(group=group,module=module,module_revision=revision,start_date=start,end_date_override=end)
         deliveries.append(_delivery(delivery))
     academic={'status':'provisional','programmeId':str(programme.pk),'confirmedProgrammeId':code,'programmeName':programme.name,
+        'meetingBasis':{'screeningReady':True,'hasPotentialPriorLearning':False,'proposalComplete':True},
         'period':{'start':'2027-02-01','end':'2028-01-31'},'homeCohort':{'id':str(cohort.pk),'name':cohort.name,'start':'2027-02-01','end':'2028-01-31'},
         'deliveries':deliveries,'originalDeliveries':deepcopy(deliveries),'contingentDeliveries':[], 'coach':{},'templates':{},'issues':[],'fingerprint':code}
     return learner,academic

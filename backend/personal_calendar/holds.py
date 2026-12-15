@@ -34,7 +34,8 @@ def prepare(row, rows):
             raise reservations.ReservationError('A responsible staff mailbox must be resolved for every temporary hold.')
         identity = str(uuid5(row.pk, str(occurrence.pk)))
         operations.append({'identity':identity,'reservationId':str(row.pk),'version':row.version,
-            'occurrenceId':str(occurrence.pk),'staffUuid':owner['staffUuid'],'mailbox':owner['email'].casefold(),
+            'occurrenceId':str(occurrence.pk),'meetingType':occurrence.preference_key,
+            'staffUuid':owner['staffUuid'],'mailbox':owner['email'].casefold(),
             'start':occurrence.start_at.astimezone(utc.utc).isoformat(),'end':occurrence.end_at.astimezone(utc.utc).isoformat(),
             'eventId':'','stage':'discover','attempts':0,'nextAttemptAt':row.created_at.isoformat(),'error':''})
     if not operations:
@@ -185,6 +186,14 @@ def process_claim(row, cleanup, client, *, max_rounds=5):
                 and (not op['stage'].startswith('teams_') or invitations_enabled())][:20]
             if not jobs:
                 break
+            # Older pending operations predate meeting-type-specific subjects.
+            # Resolve their type from this reservation's saved schedule only;
+            # existing external events are never renamed by the hold worker.
+            untyped=[op for op in jobs if op['stage'] in ('create','final_create') and not op.get('meetingType')]
+            if untyped:
+                types={value['occurrenceId']:value['requirement']['type']
+                    for value in reservations.frozen_preferences(current).values()}
+                for op in untyped:op['meetingType']=types[op['occurrenceId']]
             for op in jobs:
                 if op['stage'] in ('create','final_create'):op['creationUncertain']=True
                 if op['stage']=='teams_enable':op['teamsEnableUncertain']=True

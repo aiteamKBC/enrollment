@@ -22,7 +22,7 @@ beforeEach(() => {
     ], offerings: [
       offer('late-social', 'social', 'later', '2027-07-01', '2027-08-31'),
       offer('home-technology', 'technology', 'home', '2027-07-01', '2027-09-30'),
-      offer('early-social', 'social', 'early', '2027-11-01', '2028-01-31'),
+      offer('early-social', 'social', 'early', '2027-11-01', '2027-12-31'),
       offer('home-social', 'social', 'home', '2027-04-01', '2027-06-30'),
       offer('home-planning', 'planning', 'home', '2027-01-01', '2027-03-31'),
       offer('alternative-technology', 'technology', 'later', '2027-09-01', '2027-11-01'),
@@ -94,15 +94,16 @@ it('retains future-date and home-window limits for alternatives of unflagged mod
   expect(ids).toContain('alternative-technology');
 });
 
-it('retains each block name, real dates and window annotation without showing groups', () => {
+it('retains real block dates without groups and excludes alternatives ending outside the window', () => {
+  data.offerings!.push(offer('out-of-window', 'social', 'early', '2027-11-01', '2028-01-31'));
   show();
   const block = screen.getByTestId('offering-early-social');
   expect(within(block).getByRole('heading', { name: 'Social Media' })).toBeVisible();
   expect(within(block).getByText('01 Nov 2027')).toHaveAttribute('dateTime', '2027-11-01');
-  expect(within(block).getByText('31 Jan 2028')).toHaveAttribute('dateTime', '2028-01-31');
+  expect(within(block).getByText('31 Dec 2027')).toHaveAttribute('dateTime', '2027-12-31');
   expect(within(block).queryByText('Group early-social')).not.toBeInTheDocument();
   expect(block).toHaveAccessibleName(/Social Media, October 2026/);
-  expect(block).toHaveTextContent('Extends beyond the home-cohort window');
+  expect(screen.queryByTestId('offering-out-of-window')).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Scrollable cohort timeline' })).toHaveAttribute('tabIndex', '0');
 });
 
@@ -141,7 +142,7 @@ it('positions bars proportionally using inclusive end dates and shows actual mon
   expect(packed.blocks[0].width).toBeCloseTo((day('2027-04-01') - day('2027-01-01')) / axis.span * axis.width);
   expect(packed.blocks[1].start).toBeCloseTo(packed.blocks[0].width);
   expect(axis.months[0].label).toBe('Jan 2027');
-  expect(axis.months.at(-1)!.label).toBe('Jan 2028');
+  expect(axis.months.at(-1)!.label).toBe('Dec 2027');
 });
 
 it('does not create empty cohort rows or invent groups', () => {

@@ -1,6 +1,6 @@
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { AssessmentChanges, AssessmentState, Configuration, Pathway, ProgrammeId, Responses, Result } from './types';
-import { createCachedResource } from '@/api/cachedRequest';
+import { createCachedResource, invalidateCachedResource } from '@/api/cachedRequest';
 import { invalidateWizardCacheById } from '@/api/extendedIlr';
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 import { fieldValidationError } from '@/api/fieldValidation';
@@ -76,6 +76,9 @@ export async function saveAssessment(kind: LearnerKind, learnerId: string, state
     selectedProgramme: state.selectedProgramme, ...changes });
   assessments.invalidate();
   if ((changes.action === 'select' || changes.action === 'continue') && saved.selectionStatus === 'SELECTION_CONFIRMED') {
+    invalidateCachedResource('skills-radar-module-impact', `${kind}/${learnerId}`);
+    invalidateCachedResource('skills-radar-catalogue', `${kind}/${learnerId}`);
+    invalidateCachedResource('programme-modules', `${kind}/${learnerId}`);
     invalidateWizardCacheById(learnerId);
     invalidateLearnerDetailCache();
   }

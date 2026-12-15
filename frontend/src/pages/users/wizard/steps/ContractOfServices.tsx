@@ -6,6 +6,7 @@ import { StepHeading } from './fields';
 import { btnPrimary, btnSecondary } from '../../components/ui';
 import { completedContractUrl, contractInvitationAction, fetchContractOnboarding,
   type ContractOnboardingStatus } from '@/api/contractOnboarding';
+import { LearnerContractOfServices } from './LearnerContractOfServices';
 
 type Lifecycle = NonNullable<ContractOnboardingStatus['lifecycleStatus']>;
 type ReadinessItem = NonNullable<ContractOnboardingStatus['readiness']>[number];
@@ -49,7 +50,7 @@ const nextSteps: Record<Lifecycle, string> = {
 };
 const invitationLabels: Record<string, string> = {
   not_issued: 'Not issued', created: 'Created', queued: 'Queued', sent: 'Sent',
-  failed: 'Failed', retry_available: 'Retry available', opened: 'Opened',
+  failed: 'Failed', retry_available: 'Retry available', unconfirmed: 'Delivery not confirmed', opened: 'Opened',
   verified: 'Verified', expired: 'Expired', revoked: 'Revoked',
 };
 const readinessLabels: Record<string, string> = {
@@ -84,48 +85,116 @@ export default function ContractOfServices() {
   const [status, setStatus] = useState<ContractOnboardingStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const requestNumber = useRef(0);
+  const statusRequest = useRef<{ userId: string; promise: Promise<ContractOnboardingStatus> } | null>(null);
+  const completedSection = useRef<boolean | null>(null);
   const [link, setLink] = useState('');
+  const linkInvitation = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
-  const refresh = useCallback(async () => {
-    if (isCommercial) return;
+  const receive = useCallback((next: ContractOnboardingStatus) => {
+    setStatus(next);
+    const complete = !next.required || next.complete;
+    if (completedSection.current !== complete) {
+      completedSection.current = complete;
+      setSectionRef.current('contractOfServices', { complete });
+    }
+    const linkUsable = next.canInvite && !['expired', 'revoked', 'verified'].includes(next.invitationDelivery?.invitation ?? '') &&
+      !!next.invitationExpiresAt && Date.parse(next.invitationExpiresAt) > Date.now();
+    if (linkUsable && next.shareLink && next.invitationId) {
+      setLink(next.shareLink); linkInvitation.current = next.invitationId;
+    } else if (!linkUsable || !next.invitationId || next.invitationId !== linkInvitation.current) {
+      setLink(''); linkInvitation.current = null; setCopied(false);
+    }
+  }, []);
+  const refresh = useCallback(async (quiet = false) => {
+    if (isCommercial || inFlight.current) return;
     const request = ++requestNumber.current;
-    setLoading(true);
-    setError('');
+    if (!quiet) { setLoading(true); setError(''); }
     try {
-      const next = await fetchContractOnboarding(userId);
+      // React StrictMode's setup/cleanup/setup reuses only the same in-flight
+      // request. No completed status is cached, including across learner changes.
+      if (statusRequest.current?.userId !== userId) {
+        const pending = { userId, promise: fetchContractOnboarding(userId) };
+        statusRequest.current = pending;
+        void pending.promise.finally(() => {
+          if (statusRequest.current === pending) statusRequest.current = null;
+        }).catch(() => undefined);
+      }
+      const next = await statusRequest.current.promise;
       if (request !== requestNumber.current) return;
-      setStatus(next);
-      setSectionRef.current('contractOfServices', { complete: !next.required || next.complete });
+      receive(next);
     } catch {
       if (request !== requestNumber.current) return;
-      setSectionRef.current('contractOfServices', { complete: false,
-        error: 'Contract details could not be refreshed.' });
-      setError('Contract details could not be refreshed. Please try again.');
+      if (!quiet) {
+        completedSection.current = null;
+        setSectionRef.current('contractOfServices', { complete: false,
+          error: 'Contract details could not be refreshed.' });
+        setError('Contract details could not be refreshed. Please try again.');
+      }
     } finally {
       if (request === requestNumber.current) setLoading(false);
     }
-  }, [isCommercial, userId]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  }, [isCommercial, userId, receive]);
+  useEffect(() => {
+    setStatus(null); setLink(''); linkInvitation.current = null; setCopied(false);
+    completedSection.current = null;
+    inFlight.current = false; setBusy(false); setSending(false);
+    void refresh();
+    return () => { requestNumber.current += 1; };
+  }, [refresh]);
+  const pendingJob = status?.deliveryJob && ['queued', 'running'].includes(status.deliveryJob.state)
+    ? status.deliveryJob.id : null;
+  useEffect(() => {
+    if (!pendingJob) return;
+    // Bounded progress reads for this explicit delivery only. No idle polling,
+    // page reload, readiness loop or continuous timer after completion/unmount.
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let attempt = 0;
+    const delays = [1000, 2000, 4000, 8000, 15000];
+    const schedule = () => {
+      if (stopped || attempt >= delays.length) return;
+      timer = setTimeout(() => {
+        attempt += 1;
+        void refresh(true).finally(schedule);
+      }, delays[attempt]);
+    };
+    schedule();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [pendingJob, refresh]);
   const act = async (action: 'send' | 'resend' | 'copy') => {
+    if (inFlight.current || loading || (error && action !== 'copy') || !status?.canInvite) return;
+    inFlight.current = true;
+    const request = ++requestNumber.current;
     setBusy(true);
+    setSending(action !== 'copy'); setCopied(false);
     setError('');
     try {
       const next = await contractInvitationAction(userId, action);
-      setStatus(next);
-      setSection('contractOfServices', { complete: !next.required || next.complete });
-      if (next.shareLink) {
-        setLink(next.shareLink);
-        if (action === 'copy') await navigator.clipboard.writeText(next.shareLink);
+      if (request !== requestNumber.current) return;
+      receive(next);
+      if (action === 'copy') {
+        if (!next.shareLink || !next.invitationId || !next.canInvite || !next.invitationExpiresAt ||
+            !(Date.parse(next.invitationExpiresAt) > Date.now()) || ['expired', 'revoked', 'verified'].includes(next.invitationDelivery?.invitation ?? '')) throw new Error('No retrievable link');
+        try { await navigator.clipboard.writeText(next.shareLink); if (request === requestNumber.current) setCopied(true); }
+        catch { setError('The browser could not copy the link. Refresh status and try Copy link again.'); }
       }
     } catch {
-      setError('The invitation could not be updated. Refresh Contract Details and try again.');
-    } finally { setBusy(false); }
+      if (request === requestNumber.current) setError('The invitation could not be confirmed. Refresh status before trying again, or contact your enrolment team.');
+    } finally {
+      if (request === requestNumber.current) { inFlight.current = false; setBusy(false); setSending(false); }
+    }
   };
   const copy = async () => {
-    if (!link) return void act('copy');
-    try { await navigator.clipboard.writeText(link); setError(''); }
-    catch { setError('The browser could not copy the link. Please use Resend Invitation.'); }
+    if (inFlight.current || loading || !status?.canInvite) return;
+    if (!link || linkInvitation.current !== status.invitationId || !status.invitationExpiresAt || Date.parse(status.invitationExpiresAt) <= Date.now()) return void act('copy');
+    inFlight.current = true; setBusy(true);
+    try { await navigator.clipboard.writeText(link); setError(''); setCopied(true); }
+    catch { setError('The browser could not copy the link. Refresh status and try Copy link again.'); }
+    finally { inFlight.current = false; setBusy(false); }
   };
   const lifecycle = status?.lifecycleStatus ?? 'setup_incomplete';
   const invitation = status?.invitationDelivery;
@@ -135,6 +204,12 @@ export default function ContractOfServices() {
   const adminAssessmentException = status?.assessmentLaunchAllowed &&
     (status?.prerequisiteReason === 'admin_assessment_exception' || status?.assessmentStatus === 'available_admin_exception');
   const invitationDisabled = busy || loading || Boolean(error) || !status?.canInvite;
+
+  if (!isStaff) return <LearnerContractOfServices userId={userId} status={status} loading={loading} busy={busy}
+    sending={sending} error={error} copied={copied}
+    canCopy={Boolean(status?.canInvite && (status.canCopyInvitation || link && linkInvitation.current === status.invitationId))}
+    onSend={() => { if (invitation?.delivery !== 'sent' && invitation?.delivery !== 'queued') void act('send'); }}
+    onCopy={() => void copy()} onRefresh={() => void refresh()} />;
 
   return <div className="max-w-3xl space-y-5">
     <StepHeading title="Contract of Services" />

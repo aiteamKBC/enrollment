@@ -61,7 +61,7 @@ export function LabeledInput({
         inputMode={type === 'tel' ? 'tel' : type === 'email' ? 'email' : undefined}
         autoComplete={type === 'email' ? 'email' : type === 'tel' ? 'tel' : undefined}
         maxLength={maxLength}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => { if (!readOnly) onChange(e.target.value); }}
         onBlur={() => setTouched(true)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
@@ -87,6 +87,7 @@ export function LabeledSelect({
   missingKey,
   ariaLabel,
   displayOption,
+  readOnly = false,
   layout,
 }: {
   label: string;
@@ -99,16 +100,19 @@ export function LabeledSelect({
   ariaLabel?: string;
   /** Render a friendly option without changing the stored value. */
   displayOption?: (value: string) => string;
+  readOnly?: boolean;
   layout?: 'standard' | 'short' | 'wide' | 'long';
 }) {
   const errorId = useId();
-  const missing = useMissing(missingKey);
+  const outstanding = useMissing(missingKey);
+  const missing = readOnly ? null : outstanding;
   return (
     <FieldRow label={label} required={required} layout={layout}>
       <select
         aria-label={ariaLabel ?? label}
+        disabled={readOnly}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => { if (!readOnly) onChange(e.target.value); }}
         aria-invalid={missing ? true : undefined}
         aria-describedby={missing ? errorId : undefined}
         className={`${inputClass} cursor-pointer${missing ? invalidClass : ''}`}
@@ -180,6 +184,7 @@ export function SignatureField({
   missingKey,
   readOnly = false,
   beforeSign,
+  showTemplates = false,
 }: {
   label?: string;
   value?: string;
@@ -201,8 +206,10 @@ export function SignatureField({
   missingKey?: string;
   readOnly?: boolean;
   beforeSign?: () => Promise<void>;
+  showTemplates?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [signatureMode, setSignatureMode] = useState<'draw' | 'templates'>('draw');
   const unsigned = Boolean(useMissing(missingKey)) && !value;
   const boxClass = `w-full max-w-md h-24 border-2 border-dashed rounded-lg flex flex-col items-center justify-center transition-smooth cursor-pointer hover:border-primary-300 hover:text-primary-500 ${
     unsigned ? 'border-red-500 text-red-500' : 'border-foreground-200 text-foreground-400'
@@ -232,14 +239,24 @@ export function SignatureField({
   return (
     <div className="py-2.5">
       <p className="text-[12px] text-foreground-500 font-medium mb-2">{label}</p>
+      {showTemplates && !readOnly && !editing && <button type="button" className="mb-3 rounded-lg border border-primary-300 px-3 py-2 text-sm font-medium text-primary-700"
+        onClick={() => { setSignatureMode('templates'); setEditing(true); }}>Signature Templates</button>}
 
       {readOnly ? (value ? <div className="flex items-center gap-3 flex-wrap">{isImage
         ? <img src={value} alt={label} className="h-16 max-w-[280px] object-contain px-3 py-2 border border-foreground-200 rounded-lg bg-white" />
         : <span className="px-4 py-6 border border-foreground-200 rounded-lg text-[13px] italic text-foreground-700 bg-background-50">{value}</span>}</div>
         : <p className="text-[12px] text-foreground-500">Not signed</p>) : editing ? (
         <SignaturePad
+          templatesEnabled={showTemplates}
+          initialMode={signatureMode}
           signatoryName={signatoryName}
-          onCommit={(url) => { onChange(url); setEditing(false); }}
+          onCommit={async (url) => {
+            if (signatureMode === 'templates') {
+              if (outstanding.length) throw new Error('Please complete the required answers before signing: ' + outstanding.join(', '));
+              if (beforeSign) await beforeSign();
+            }
+            onChange(url); setEditing(false); setSignatureMode('draw');
+          }}
           onCancel={() => setEditing(false)}
         />
       ) : value ? (

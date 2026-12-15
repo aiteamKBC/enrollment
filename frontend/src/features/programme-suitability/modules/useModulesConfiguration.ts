@@ -3,11 +3,11 @@ import type { LearnerKind } from '@/api/extendedIlr';
 import { getModules } from './api';
 import type { ModulesState, ModuleSelectionCommit } from './configuration';
 
-export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed: boolean, publicationVersion?: number | null, refreshOnReturn = true) {
+export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed: boolean, publicationVersion?: number | null, refreshOnReturn = true, confirmedProgramme?: string) {
   const [snapshot, setSnapshot] = useState<{ key: string; data: ModulesState } | null>(null);
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
-  const key = JSON.stringify([kind, id, publicationVersion]);
+  const key = JSON.stringify([kind, id, publicationVersion, confirmedProgramme]);
   const initialRead = useRef<{ key: string; promise: Promise<ModulesState> } | null>(null);
   useEffect(() => {
     if (!confirmed) { initialRead.current = null; return; }
@@ -35,7 +35,8 @@ export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed
   }, [kind, id, key, confirmed, attempt, refreshOnReturn]);
   return { data: snapshot?.key === key ? snapshot.data : null, error, retry: () => retry((n) => n + 1),
     acceptSaved: (result: ModuleSelectionCommit) => setSnapshot((previous) => previous?.key === key && (previous.data.selectionRevision ?? 0) <= result.selectionRevision ? { key,
-      data: { ...previous.data, savedSelection: result.selection, selectionRevision: result.selectionRevision, selectionComplete: result.selectionComplete } } : previous) };
+      data: { ...previous.data, savedSelection: result.selection, selectionRevision: result.selectionRevision,
+        selectionComplete: result.selectionComplete, curriculumCoverage: undefined, curriculumContext: undefined } } : previous) };
 }
 
 export type ModulesController = ReturnType<typeof useModulesConfiguration>;

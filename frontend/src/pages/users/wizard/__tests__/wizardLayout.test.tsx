@@ -192,7 +192,7 @@ describe('validation against a layout', () => {
       const learner = layoutForLearner(resolveLayout(published), true);
       const learnerIlr = learner.steps.find(step => step.slug === 'ilr-details')!;
       const missing = missingForLayoutStep(learnerIlr, draft, learner);
-      expect(missing.includes('National Insurance number')).toBe(required);
+      expect(missing.includes('National Insurance number')).toBe(false);
       expect(missing.includes('Postcode prior to enrolment')).toBe(required);
     }
   });

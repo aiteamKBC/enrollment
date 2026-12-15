@@ -1,7 +1,19 @@
 import { competenceScore, MAX_COMPETENCE_SCORE } from '@/mocks/enrolment-console';
 import type { KsbAssessment } from '@/pages/users/types';
 import type { Ksb } from '@/pages/users/types';
-import type { RadarModule } from './allocation';
+import type { PcpRadar, RadarModule } from './allocation';
+import { selectionFingerprint, type ModulesState } from '../modules/configuration';
+
+/** Invalidate a response when the authoritative academic selection changes,
+ * including same-programme cohort changes and refreshed pinned revisions. */
+export function impactResolutionKey(programme: string | undefined, state: ModulesState | null | undefined): string {
+  const definition = state?.configuration.programmes.find(p => p.id === programme);
+  return JSON.stringify([programme, state?.selectedProgramme, state?.configurationVersion,
+    state?.selectionRevision, state?.curriculumContext?.programmeId,
+    state?.curriculumContext?.cohortId ?? state?.homeCohort?.cohortId ?? definition?.catalogueCohortId ?? state?.assignedCohortName,
+    state?.curriculumContext?.modules.map(m => [m.moduleId, m.revisionId]).sort(),
+    selectionFingerprint(state?.savedSelection ?? undefined)]);
+}
 
 export interface ImpactKsb {
   id: string; code: string; description: string; kind: string; standard: string; standardVersion: string;
@@ -10,10 +22,12 @@ export interface ImpactKsb {
 export interface ImpactModule {
   id: string; name: string; status: 'ready' | 'unavailable'; reason?: string;
   catalogueModuleId?: string; revisionId?: string; revisionNumber?: number; ksbs: ImpactKsb[];
+  catalogueModuleIds?: string[]; revisionIds?: string[];
 }
 export interface ModuleImpact {
   status: 'ready' | 'unavailable'; reason?: string; programmeId?: string;
   cohortId?: string; groupId?: string; modules: ImpactModule[]; savedLevels?: Record<string, string>;
+  coverageScope?: 'cohort'; message?: string; catalogueProgrammeId?: string; configurationVersion?: number | null;
   minimumQualifyingRating?: number; maximumQualifyingRating?: number; minimumHighRatedHardKsbs?: number;
 }
 
@@ -90,6 +104,16 @@ export function matchesQuestionStandard(questions: { id: string }[], declared: s
 }
 
 export type BoundModule = RadarModule & { impact?: ImpactModule };
+/** Legacy profile questions remain the approved catalogue. Reference module
+ * grouping errors cannot veto verified local curriculum, or prune questions.
+ * The existing PCP selection gate and managed snapshot pins are preserved. */
+export function retainProfileQuestions(grouping: PcpRadar | null | undefined, profile: Ksb[] | null,
+  impact: ModuleImpact | null, programmeId: string | undefined): PcpRadar | null | undefined {
+  if (!grouping || !profile || grouping.status === 'waiting') return grouping;
+  const verified = impact?.coverageScope === 'cohort' && impact.programmeId === programmeId && impact.status === 'ready';
+  if (grouping.status !== 'ready' && !verified) return grouping;
+  return { ...grouping, status: 'ready', message: verified ? '' : grouping.message, questions: profile };
+}
 /** Keep every published question even when local revision coverage is narrower. */
 export function assessmentQuestionIds(questions: Ksb[], modules: BoundModule[]): string[] {
   return [...new Set([
@@ -107,14 +131,30 @@ export function bindImpactModules(modules: RadarModule[], questions: Ksb[], impa
     else byCode.set(code, question);
   }
   for (const code of ambiguous) byCode.delete(code);
-  const local = new Map((impact && impact.programmeId === programmeId ? impact.modules : []).map((item) => [item.id, item]));
-  return modules.map((module) => {
+  const matching = impact && impact.programmeId === programmeId;
+  const local = new Map((matching ? impact.modules : []).map((item) => [item.id, item]));
+  // The cohort response is Suitability's verified selection, not a mapping of
+  // legacy display slugs guessed from names. Old responses retain their IDs.
+  const selected = impact?.coverageScope === 'cohort'
+    ? matching && impact.status === 'ready'
+      ? impact.modules.map(record => ({ id: record.id, title: record.name, questions: [] as Ksb[] }))
+      : modules.map(module => ({ ...module, questions: [] as Ksb[] }))
+    : modules;
+  return selected.map((module) => {
     const record = local.get(module.id);
     if (!record || record.status !== 'ready') return { ...module, impact: record };
     const mapped = record.ksbs.map((item) => byCode.get(item.code));
     if (mapped.some((item) => !item) || new Set(mapped.map((item) => item!.id)).size !== mapped.length)
       return { ...module, impact: { ...record, status: 'unavailable', reason: 'question_version_mismatch' } };
-    if (!matchesQuestionStandard(mapped as Ksb[], standardId, record.ksbs))
+    const identityConflict = record.ksbs.some((ksb, index) => {
+      const question = mapped[index]!;
+      return (question.catalogueKsbId && question.catalogueKsbId !== ksb.id)
+        || (question.standard && (question.standard.toLowerCase() !== ksb.standard.toLowerCase()
+          || question.standardVersion !== ksb.standardVersion));
+    });
+    if (identityConflict) return { ...module, impact: { ...record, status: 'unavailable', reason: 'question_identity_mismatch' } };
+    const verifiedIds = record.ksbs.length > 0 && record.ksbs.every((ksb, index) => mapped[index]!.catalogueKsbId === ksb.id);
+    if (!verifiedIds && !matchesQuestionStandard(questions, standardId, record.ksbs))
       return { ...module, impact: { ...record, status: 'unavailable', reason: 'question_standard_mismatch' } };
     return { ...module, questions: mapped as Ksb[], impact: record };
   });

@@ -18,7 +18,7 @@ import { isMeRadar, meRadarProfileProgramme, resolveMeRadar } from '@/features/p
 import { isApmRadar, isApmStaffReview, apmRadarProfileProgramme, resolveApmRadar } from '@/features/programme-suitability/skills-radar/associateProjectManager';
 import styles from './SkillsRadar.module.css';
 import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
-import { bindImpactModules, screenModule, screeningRuleFromImpact, type ImpactModule } from '@/features/programme-suitability/skills-radar/moduleImpact';
+import { bindImpactModules, retainProfileQuestions, screenModule, screeningRuleFromImpact, type ImpactModule } from '@/features/programme-suitability/skills-radar/moduleImpact';
 import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 
 /**
@@ -95,7 +95,7 @@ function codeNumber(ksb: Ksb, category: KsbCategory): number | null {
 export default function SkillsRadar() {
   const learnerPresentation = useLearnerStepPresentation();
   const compactLearnerHeader = useCompactLearnerStepHeader();
-  const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, retryRadarImpact } = useWizard();
+  const { userId, draft, setSection, saveIlr, readOnly, board, suitability, modules, radarCatalogue, radarImpact, radarImpactError, radarImpactLoading, retryRadarImpact } = useWizard();
   const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
   const [reviewError, setReviewError] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -111,6 +111,7 @@ export default function SkillsRadar() {
   const me = isMeRadar(suitability?.state);
   const apm = isApmRadar(suitability?.state) || isApmStaffReview(readOnly, board.programme.name || '', suitability?.state);
   const moduleBased = managed || pcp || mm || me || apm;
+  const coverageProgramme = suitability?.state?.selectedProgramme || modules?.data?.selectedProgramme;
   const impact = radarImpact ?? null;
   const impactError = radarImpactError ?? '';
   const t = useText();
@@ -172,8 +173,11 @@ export default function SkillsRadar() {
     return () => { cancelled = true; };
   }, [programmeLookup, managed]);
 
-  const grouping = useMemo(() => managed ? radarCatalogue?.grouping : pcp ? resolvePcpRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : mm ? resolveMmRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : me ? resolveMeRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : apm ? resolveApmRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : null,
+  const referenceGrouping = useMemo(() => managed ? radarCatalogue?.grouping : pcp ? resolvePcpRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : mm ? resolveMmRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : me ? resolveMeRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : apm ? resolveApmRadar(loading || loadedProgramme !== programmeLookup ? null : profileKsbs, modules?.data, loadError || modules?.error) : null,
     [managed, radarCatalogue?.grouping, pcp, mm, me, apm, loading, loadedProgramme, programmeLookup, profileKsbs, modules?.data, modules?.error, loadError]);
+  const grouping = useMemo(() => managed ? referenceGrouping : retainProfileQuestions(referenceGrouping,
+    !loading && !loadError && loadedProgramme === programmeLookup ? profileKsbs : null, impact, coverageProgramme),
+    [managed, referenceGrouping, loading, loadError, loadedProgramme, programmeLookup, profileKsbs, impact, coverageProgramme]);
   const answerIdByCode = useMemo(() => {
     const lookup = new Map<string, string>();
     const duplicates = new Set<string>();
@@ -185,8 +189,10 @@ export default function SkillsRadar() {
     return lookup;
   }, [grouping, profileKsbs]);
   const mappedModules = useMemo(() => bindImpactModules(grouping?.modules ?? [], grouping?.questions ?? [],
-    impact, modules?.data?.selectedProgramme, sr.standardId ?? ''),
-  [grouping, impact, modules?.data?.selectedProgramme, sr.standardId]);
+    impact, coverageProgramme, sr.standardId ?? ''),
+  [grouping, impact, coverageProgramme, sr.standardId]);
+  const verifiedCoverage = impact?.programmeId === coverageProgramme && impact?.status === 'ready'
+    && mappedModules.every(module => module.impact?.status === 'ready');
   const savedAssessments = useMemo(() => Object.fromEntries(Object.entries(impact?.savedLevels ?? {}).map(([id, level]) =>
     [id, { ksbId: id, level: level as KsbAssessment['level'], evidenceFiles: [], actionPlan: null }])), [impact?.savedLevels]);
   const screeningRule = useMemo(() => screeningRuleFromImpact(impact), [impact]);
@@ -209,7 +215,7 @@ export default function SkillsRadar() {
   const coverageById = useMemo(() => {
     const byId = new Map<string, string[]>();
     for (const module of mappedModules) {
-      if (impact && module.impact?.status !== 'ready') continue;
+      if (module.impact?.status !== 'ready') continue;
       for (const question of module.questions) {
         const modules = byId.get(question.id) ?? [];
         if (!modules.includes(module.title)) modules.push(module.title);
@@ -218,7 +224,7 @@ export default function SkillsRadar() {
     }
     return byId;
   }, [mappedModules, impact]);
-  const coverageByCode = useMemo(() => new Map(mappedModules.filter((module) => !impact || module.impact?.status === 'ready')
+  const coverageByCode = useMemo(() => new Map(mappedModules.filter((module) => module.impact?.status === 'ready')
     .flatMap((module) => module.questions.flatMap((question) => question.codes.map((code) => [code, module.title] as const)))), [mappedModules, impact]);
   const moduleCoverage = useMemo(() => mappedModules.map((module) => {
     const screening = screeningByModule.get(module.id) ?? null;
@@ -310,7 +316,8 @@ export default function SkillsRadar() {
     const meta = competenceMeta(level);
     const score = competenceScore(level);
     const linkedModules = coverageById.get(ksb.id) ?? ksb.codes.flatMap((code) => coverageByCode.has(code) ? [coverageByCode.get(code)!] : []);
-    const coverageLabel = linkedModules.length ? null : impact ? 'No verified module mapping' : grouping?.status === 'ready' ? 'Mapping unavailable' : 'Not available';
+    const coverageLabel = linkedModules.length ? null : radarImpactLoading ? 'Loading module coverage…'
+      : verifiedCoverage ? 'Not covered by your selected modules' : 'Mapping unavailable';
     // After a refused Next, every competency still to rate is marked.
     const unrated = showErrors && !readOnly && !level;
     return (
@@ -404,13 +411,17 @@ export default function SkillsRadar() {
         </div>
       )}
 
+      {impact?.coverageScope === 'cohort' && !verifiedCoverage && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+        {impact.status === 'unavailable' && impact.programmeId === coverageProgramme && impact.message
+          ? impact.message : 'Module coverage cannot be verified for your current programme and cohort. Please contact the enrolment team.'} Your KSB answers are preserved.
+      </p>}
+      {impactError && <div role="alert" className={styles.impactError}>
+        <span>We couldn’t load module results right now. Your answers are still saved.</span>
+        <button type="button" onClick={retryRadarImpact}>Retry</button>
+      </div>}
       {moduleCoverage.length > 0 && <section aria-labelledby="module-results-heading" className={styles.moduleCoverage}>
         <h3 id="module-results-heading" className={styles.moduleTitle}>Your prior knowledge by module</h3>
         <p className={styles.moduleIntro}>Your answers may indicate prior learning for an assessor to review. This is not an RPL decision.</p>
-        {impactError && <div role="alert" className={styles.impactError}>
-          <span>We couldn’t load module results right now. Your answers are still saved.</span>
-          <button type="button" onClick={retryRadarImpact}>Retry</button>
-        </div>}
         <div className={styles.moduleGrid}>{orderedModuleCoverage.map((module) => {
           const status = impactError ? 'unavailable' : module.screening?.status ?? 'unavailable';
           return <article key={module.id} className={`${styles.moduleCard} ${status === 'unavailable' ? styles.moduleCardUnavailable : ''}`}>
@@ -418,7 +429,7 @@ export default function SkillsRadar() {
               <h4 className={styles.moduleName}>{module.title}</h4>
             </div>
             <p className={`${styles.moduleStatus} ${status === 'potential' ? styles.moduleStatusPotential : ''}`}>
-              {status === 'potential' ? 'Potential Prior Learning' : status === 'none' ? 'No indication yet' : 'Not available yet'}
+              {radarImpactLoading ? 'Loading…' : status === 'potential' ? 'Potential Prior Learning' : status === 'none' ? 'No indication yet' : 'Not available yet'}
             </p>
           </article>;
         })}</div>

@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AuthContext } from '@/hooks/useAuth.helpers';
 import { request } from '@/features/programme-suitability/api';
-import { requiredModule, nextDeliveryOptions, reconcileProposal, type YourModulesData, type YourModulesProposal } from '@/features/programme-suitability/your-modules/model';
+import { requiredModule, nextDeliveryOptions, proposalEligibility, PROPOSAL_POLICY, reconcileProposal, type YourModulesData, type YourModulesProposal } from '@/features/programme-suitability/your-modules/model';
+import { createCachedResource } from '@/api/cachedRequest';
+import { SCREENING_RULE_CHANGED } from '@/features/programme-suitability/skills-radar/catalogue/screeningRefresh';
 import { ModuleTimeline } from '@/features/programme-suitability/your-modules/ModuleTimeline';
 import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
 import { useWizard } from '../WizardContext.helpers';
@@ -9,14 +12,42 @@ import { useMissing } from '../stepErrors.helpers';
 import { FieldError } from '../stepErrors';
 import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 
+const proposalReads = createCachedResource<YourModulesData>('your-modules-proposal', key => {
+  const [kind, id] = JSON.parse(key) as string[];
+  return request(`/enrolment_api/programme-suitability/${kind}/${id}/your-modules/`);
+}, 0);
+
 export default function YourModules() {
+  const account = useContext(AuthContext)?.auth.account;
+  const staff = account?.role === 'admin' || account?.role === 'staff';
   const compactLearnerHeader = useCompactLearnerStepHeader();
-  const { userId, isCommercial, retryRadarImpact, suitability, draft, setSection, readOnly, saveIlr } = useWizard();
+  const { userId, isCommercial, retryRadarImpact, suitability, modules: programmeModules, radarImpact,
+    ilrSavedAt, draft, setSection, readOnly, saveIlr } = useWizard();
   const [state, setState] = useState<{ data?: YourModulesData; error?: string }>({});
   const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
   const [reviewError, setReviewError] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const radarLevels = Object.fromEntries(Object.entries(draft?.skillsRadar?.assessments ?? {})
+    .filter(([, answer]) => typeof answer.level === 'string').map(([id, answer]) => [id, answer.level]));
+  const radarSignature = JSON.stringify(Object.entries(radarLevels).sort(([a], [b]) => a.localeCompare(b)));
+  const lastSavedRadar = useRef({ at: ilrSavedAt, signature: JSON.stringify(
+    Object.entries(radarImpact?.savedLevels ?? radarLevels).sort(([a], [b]) => a.localeCompare(b))) });
+  const [savedRadarKey, setSavedRadarKey] = useState('initial');
+  useEffect(() => {
+    if (lastSavedRadar.current.at === ilrSavedAt) return;
+    const changed = lastSavedRadar.current.signature !== radarSignature;
+    lastSavedRadar.current = { at: ilrSavedAt, signature: radarSignature };
+    if (changed) setSavedRadarKey(radarSignature);
+  }, [ilrSavedAt, radarSignature]);
+  const curriculumKey = JSON.stringify([programmeModules?.data?.configurationVersion,
+    programmeModules?.data?.selectionRevision, programmeModules?.data?.assignedCohortName,
+    radarImpact?.cohortId, radarImpact?.modules.map(item => [item.catalogueModuleId, item.revisionId])]);
+  useEffect(() => {
+    const refresh = () => setRetry(value => value + 1);
+    window.addEventListener(SCREENING_RULE_CHANGED, refresh);
+    return () => window.removeEventListener(SCREENING_RULE_CHANGED, refresh);
+  }, []);
   const [pendingSave, setPendingSave] = useState<string | null>(null);
   const [savingSelection, setSavingSelection] = useState(false);
   const [selectionSaveError, setSelectionSaveError] = useState('');
@@ -47,6 +78,8 @@ export default function YourModules() {
   const proposal = useMemo(() => data?.status === 'ready' && context && selectionRequired
     ? data.submittedProposal ?? reconcileProposal(data, context, draft?.yourModulesProposal ?? undefined) : null,
   [data, context, selectionRequired, draft?.yourModulesProposal]);
+  const eligibility = useMemo(() => data && context?.proposalPolicy === PROPOSAL_POLICY
+    ? proposalEligibility(data, context, proposal?.selections ?? []) : undefined, [data, context, proposal]);
   useEffect(() => {
     if (readOnly || submitted || !context) return;
     if (Boolean(draft?.yourModulesSelectionRequired) !== selectionRequired)
@@ -62,11 +95,12 @@ export default function YourModules() {
   useEffect(() => {
     let cancelled = false;
     setState({});
-    request<YourModulesData>(`/enrolment_api/programme-suitability/${isCommercial ? 'commercial' : 'apprenticeship'}/${userId}/your-modules/`)
+    proposalReads.read(JSON.stringify([isCommercial ? 'commercial' : 'apprenticeship', userId,
+      suitability?.state?.selectedProgramme, curriculumKey, savedRadarKey, retry]))
       .then(data => { if (!cancelled) setState({ data }); })
       .catch((error: Error) => { if (!cancelled) setState({ error: error.message }); });
     return () => { cancelled = true; };
-  }, [userId, isCommercial, retry, suitability?.state?.selectedProgramme]);
+  }, [userId, isCommercial, retry, suitability?.state?.selectedProgramme, curriculumKey, savedRadarKey]);
   useEffect(() => {
     if (isCommercial) return;
     let active = true;
@@ -84,9 +118,11 @@ export default function YourModules() {
   const excluded = modules.filter(module => context?.excludedModuleIds.includes(module.id));
   const remaining = modules.filter(module => !context?.excludedModuleIds.includes(module.id));
   const results = new Map(modules.map(module => [module.id, context?.screening[module.id] ?? 'unavailable'] as const));
-  const hasSelection = Boolean(excluded.length && context?.selectionKnown && context.scheduleReady && proposal);
+  const hasSelection = Boolean(excluded.length && context?.selectionKnown && proposal);
   const chosen = proposal?.selections ?? [];
-  const choices = hasSelection ? nextDeliveryOptions(data, context!, chosen) : [];
+  const choices = hasSelection ? eligibility
+    ? (data.offerings ?? []).filter(item => eligibility.get(item.id)?.available && !chosen.some(choice => choice.moduleId === requiredModule(item)))
+    : nextDeliveryOptions(data, context!, chosen) : [];
   const selectable = new Set([...choices.map(item => item.id), ...chosen.map(item => item.deliveryId)]);
   const update = (items: YourModulesProposal['selections']) => {
     if (!context || readOnly || submitted) return;
@@ -123,7 +159,7 @@ export default function YourModules() {
       <p className="mt-1 text-sm">Your Skills Radar answers indicate prior learning in {excluded.length === 1 ? 'this module' : 'these modules'}, so {excluded.length === 1 ? 'it is' : 'they are'} omitted from this proposed order. This is provisional. The modules remain in your formal Training Plan until RPL is approved.</p>
     </div>}
     {context && (!context.selectionKnown || !context.scheduleReady) && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm" role="alert">
-      {context.selectionKnown ? 'The original module schedule cannot be verified. Please contact admissions.' : 'Your saved Skills Radar results or module choices cannot yet be verified. Please retry or contact admissions.'}
+      {context.selectionKnown && context.screeningReady !== false ? 'The proposal cannot currently be completed with the available deliveries and study-gap limits. Please contact admissions.' : 'Your saved Skills Radar results or module choices cannot yet be verified. Please retry or contact admissions.'}
       <div>{retryButton}</div>
     </div>}
     {modules.some(module => results.get(module.id) === 'unavailable') && <p className="mt-3 text-sm text-amber-900" role="status">Some Skills Radar results are unavailable. An unavailable result is not a negative assessment.</p>}
@@ -141,8 +177,16 @@ export default function YourModules() {
       <div tabIndex={missingSelection ? -1 : undefined} aria-invalid={missingSelection ? true : undefined} aria-describedby={missingSelection ? 'module-selection-error' : undefined} className={missingSelection ? 'rounded-xl border border-red-500 p-2' : undefined}>
       <ModuleTimeline data={data} modules={remaining} results={results}
         proposalMode={hasSelection} fixedModuleIds={new Set(context?.fixedModuleIds ?? [])}
+        eligibility={eligibility}
         selectedDeliveryIds={new Set(chosen.map(item => item.deliveryId))}
         selectableDeliveryIds={selectable}
+        selectionStatus={hasSelection && !submitted && !readOnly && context!.selectableModuleIds.length > 0 ? <div className="mt-3 text-sm">
+          <p>Select one delivery for each remaining module. Select it again to clear your choice.</p>
+          <p className="mt-2 font-medium" role="status">{chosen.length} of {context!.selectableModuleIds.length} remaining modules selected</p>
+          {(pendingSave || savingSelection) && <p role="status">Saving timeline selection…</p>}
+          {selectionSaveError && <p role="alert">{selectionSaveError} <button type="button" className="underline" onClick={() => setPendingSave(JSON.stringify(proposal))}>Retry saving</button></p>}
+          {!proposal!.complete && !choices.length && <p className="mt-2 text-amber-900" role="alert">No suitable delivery is available for the next module. Change an earlier choice or contact admissions.</p>}
+        </div> : undefined}
         onSelectOffering={hasSelection && !readOnly && !submitted ? offering => {
           const index = chosen.findIndex(item => item.deliveryId === offering.id);
           if (index >= 0) update(chosen.filter((_, position) => position !== index));
@@ -151,16 +195,8 @@ export default function YourModules() {
         } : undefined} />
       {missingSelection && <FieldError id="module-selection-error" message="Choose and save one delivery for each remaining module." />}
       </div>
-      {hasSelection && !submitted && <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4 text-sm">
-        <strong>One delivery option per module</strong>
-        <p>Select deliveries on the timeline in your preferred learning order. Select a checked delivery again to clear it. Other options for that module are locked while it is selected.</p>
-        <p className="mt-3 font-medium" role="status">{chosen.length} of {context!.selectableModuleIds.length} remaining modules selected</p>
-        {(pendingSave || savingSelection) && <p role="status">Saving timeline selection…</p>}
-        {selectionSaveError && <p role="alert">{selectionSaveError} <button type="button" className="underline" onClick={() => setPendingSave(JSON.stringify(proposal))}>Retry saving</button></p>}
-        {!proposal!.complete && !choices.length && <p className="mt-2 text-amber-900" role="alert">No suitable delivery is available for the next module. Change an earlier choice or contact admissions.</p>}
-      </div>}
     </>}
     <PersonalLearningCalendar kind={isCommercial ? 'commercial' : 'apprenticeship'} learnerId={userId}
-      refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly} />
+      refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly} staff={staff} />
   </section>;
 }

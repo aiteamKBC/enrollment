@@ -5,6 +5,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { LabeledInput } from '../steps/fields';
 
 const fetchExtendedIlr = vi.fn();
 vi.mock('@/api/extendedIlr', () => ({
@@ -13,6 +15,10 @@ vi.mock('@/api/extendedIlr', () => ({
   peekExtendedIlr: () => undefined,
 }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
+vi.mock('@/api/ilrLearnerRecord', () => ({ fetchIlrLearnerRecord: vi.fn(async () => ({
+  givenNames: 'Test', familyName: 'Learner', email: '', telephone: '', dateOfBirth: '',
+  addressLine1: '', addressLine2: '', addressLine3: '', addressLine4: '', currentPostcode: '', legalSex: '',
+})) }));
 vi.mock('@/api/curriculum', () => ({
   fetchKsbProfile: vi.fn().mockResolvedValue({ results: [] }),
   peekKsbProfile: () => undefined,
@@ -33,7 +39,7 @@ const BOARD = {
 function renderPersonalDetails(mode: 'learner' | 'staff', onNavigateStep = vi.fn()) {
   render(
     <ToastProvider>
-      <WizardProvider userId="20" board={BOARD} isCommercial>
+      <WizardProvider userId="20" board={BOARD} isCommercial readOnlyLearnerSteps={mode === 'staff'}>
         <WizardShell currentIndex={2} mode={mode} onNavigateStep={onNavigateStep} onFinish={vi.fn()} />
       </WizardProvider>
     </ToastProvider>
@@ -63,15 +69,16 @@ describe('missing answers after Next', () => {
     expect(screen.queryByText('Please enter address.')).not.toBeInTheDocument();
   });
 
-  it('marks every unanswered box red with what to enter, once Next is pressed', async () => {
+  it('blocks missing staff details while highlighting the editable learner signature', async () => {
     const onNavigateStep = renderPersonalDetails('learner');
     await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    expect(box('Address')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByText('Please enter address.')).toBeInTheDocument();
-    expect(screen.getByText('Please select sex.')).toBeInTheDocument();
+    expect(box('Address')).toHaveAttribute('readonly');
+    expect(box('Sex')).toBeDisabled();
+    expect(screen.queryByText('Please enter address.')).not.toBeInTheDocument();
+    expect(screen.getByText(/Contact them to complete or correct any missing information/)).toBeInTheDocument();
     expect(screen.getByText('Please sign here.')).toBeInTheDocument();
     expect(onNavigateStep).not.toHaveBeenCalled();
   });
@@ -89,27 +96,36 @@ describe('missing answers after Next', () => {
     expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
   });
 
-  it('clears a box’s red as soon as it is filled in', async () => {
+  it('does not let typing replace a missing staff-managed value', async () => {
     renderPersonalDetails('learner');
     await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     await userEvent.type(box('Address'), '1 High Street');
 
+    expect(box('Address')).toHaveValue('');
     expect(box('Address')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByText('Please enter address.')).not.toBeInTheDocument();
     // The rest stay marked.
-    expect(screen.getByText('Please select sex.')).toBeInTheDocument();
+    expect(screen.getByText('Please sign here.')).toBeInTheDocument();
   });
 
   it('says what is wrong with a filled but badly formatted box', async () => {
-    renderPersonalDetails('learner');
-    await waitFor(() => expect(fetchExtendedIlr).toHaveBeenCalled());
+    // The common editable control still validates format; learner identity
+    // controls themselves are now read-only and covered above.
+    function EditableEmail() {
+      const [email, setEmail] = useState('');
+      return <><LabeledInput label="Email" type="email" value={email} onChange={setEmail} /><button>Next</button></>;
+    }
+    render(<EditableEmail />);
     await userEvent.type(box('Email'), 'w');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(box('Email')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('Enter a valid email address, e.g. name@example.com')).toBeInTheDocument();
+    await userEvent.clear(box('Email'));
+    await userEvent.type(box('Email'), 'valid@example.test');
+    expect(box('Email')).not.toHaveAttribute('aria-invalid');
   });
 
   it('never marks the staff view, which is not gated', async () => {

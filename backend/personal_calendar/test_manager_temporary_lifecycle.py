@@ -76,7 +76,8 @@ class TemporaryLifecycleTests(TransactionTestCase):
         self.assertEqual({op['eventId'] for op in active},set(self.graph.events))
         for op in active:
             event=self.graph.events[op['eventId']]
-            self.assertEqual(event['subject'],'Temporary enrolment meeting reservation')
+            self.assertEqual(event['subject'],{'coaching':'Temporary — Monthly Coaching Meeting',
+                'progress':'Temporary — Progress Review'}[op['meetingType']])
             self.assertEqual(event['transactionId'],op['identity'])
             self.assertEqual(event['attendees'],[])
             self.assertIs(event['isOnlineMeeting'],False)
@@ -237,4 +238,37 @@ class TemporaryLifecycleTests(TransactionTestCase):
         self.assertTrue(holds.diagnostic(row)['cleanupPending'])
         with patch('django.utils.timezone.now',return_value=NOW+timedelta(minutes=2)):self.finish()
         self.assert_temporary(row,old);self.assert_unaffected(row,old)
+        self.assert_verified_temporary_holds(row)
+
+    def test_11_week_preference_partial_preview_and_one_review_override_preserve_original_hold(self):
+        from datetime import date,datetime
+        from .graph_availability import Provider,Client,instant
+        from .test_graph_availability import config,Transport
+        from .policy import UK
+        row=self.row();old=self.snapshot(row)
+        saved=reservations.frozen_preferences(row)
+        keys=sorted(key for key in saved if key.startswith('progress:'))
+        target=keys[0];replacement=(date.fromisoformat(saved[target]['date'])+timedelta(days=7)).isoformat()
+        busy=datetime.fromisoformat(replacement+'T13:00').replace(tzinfo=UK)
+        class BusyReview(Transport):
+            def __call__(self,url,**kwargs):
+                response=super().__call__(url,**kwargs)
+                if not url.endswith('/token') and instant(kwargs['json']['startTime'])<=busy<instant(kwargs['json']['endTime']):
+                    for value in response.json()['value']:
+                        value['scheduleItems'].append({'status':'busy','start':{'dateTime':busy.isoformat(),'timeZone':'UTC'},
+                            'end':{'dateTime':(busy+timedelta(hours=1)).isoformat(),'timeZone':'UTC'}})
+                return response
+        raw={'progress':{'key':'week:2:4','time':'13:00','exceptions':{}}}
+        with patch('personal_calendar.holds.own_availability',side_effect=lambda data,kind,learner,provider:provider):
+            proposed,observation=manager.preview('apprenticeship',self.learner.pk,self.account,raw,provider=Provider(Client(config(),BusyReview())))
+        self.assertEqual(observation['status'],'ready');self.assertFalse(proposed['complete'])
+        self.assertIn(target,{issue['id'] for issue in proposed['issues']})
+        self.assert_temporary(row,old);self.assert_unaffected(row,old)
+        proposal=self.proposal(row)
+        overrides={key:{field:saved[key][field] for field in ('date','time')} for key in keys}
+        overrides[target]={'date':replacement,'time':'14:00'}
+        proposal['recurring']={'progress':{'key':'week:1:4','time':'13:00','exceptions':overrides}}
+        self.assertEqual(self.stage(row,proposal)['state'],'pending');self.finish()
+        self.assert_temporary(row,old);self.assert_unaffected(row,old)
+        self.assertEqual(len([op for op in row.hold_operations if op.get('replacement')]),1)
         self.assert_verified_temporary_holds(row)

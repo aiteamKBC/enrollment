@@ -284,6 +284,29 @@ class PublishingTests(SimpleTestCase):
 
 
 class AssessmentApiTests(TestCase):
+    def test_consolidated_submission_is_atomic_and_needs_no_individual_answer_saves(self):
+        invalid = self.request({'revision': 0, 'configurationVersion': 3, 'pathway': 'marketing',
+                                'responses': {}, 'action': 'submit', 'confirm': True})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(Assessment.objects.count(), 0)
+        responses = answers(self.config)
+        payload = {'revision': 0, 'configurationVersion': 3, 'pathway': 'marketing',
+                   'responses': responses, 'action': 'submit', 'confirm': True, 'selectedProgramme': ''}
+        submitted = self.request(payload)
+        self.assertEqual(submitted.status_code, 200, submitted.content)
+        row = Assessment.objects.get()
+        self.assertEqual(row.responses, responses)
+        self.assertIsNotNone(row.confirmed_at)
+        self.assertIsNone(row.selection_confirmed_at)
+        original = copy.deepcopy(row.result)
+        revision, history = row.revision, copy.deepcopy(row.history)
+        duplicate = self.request(payload)
+        self.assertEqual(duplicate.status_code, 200)
+        row.refresh_from_db()
+        self.assertEqual(Assessment.objects.count(), 1)
+        self.assertEqual(row.result, original)
+        self.assertEqual((row.revision, row.history), (revision, history))
+
     def setUp(self):
         self.factory = RequestFactory()
         self.config = defaults()

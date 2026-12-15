@@ -5,6 +5,8 @@ import type { RadarCatalogue } from './types';
 
 export const catalogueQuestions = (catalogue: RadarCatalogue): Ksb[] => catalogue.records.map((r) => ({
   id: r.id, codes: [r.code], title: r.description, kind: r.kind, theme: r.kind,
+  ...(r.catalogueKsbId ? { catalogueKsbId: r.catalogueKsbId } : {}),
+  ...(r.standard ? { standard: r.standard, standardVersion: r.standardVersion } : {}),
 }));
 
 function leaves(items: ProgrammeModule[]): ProgrammeModule[] {
@@ -14,15 +16,18 @@ function leaves(items: ProgrammeModule[]): ProgrammeModule[] {
 /** Catalogue size and ownership come from the applicable published snapshot. */
 export function resolveCatalogueRadar(catalogue: RadarCatalogue | null, state: ModulesState | null | undefined, error = ''): PcpRadar {
   const empty = { modules: [], questions: [] };
-  if (error) return { ...empty, status: 'error', message: error };
-  if (!catalogue || !state) return { ...empty, status: 'loading', message: 'Loading saved Skills Radar catalogue and modules…' };
+  if (!catalogue) return { ...empty, status: error ? 'error' : 'loading', message: error || 'Loading saved Skills Radar catalogue and modules…' };
   try {
-    if (state.selectedProgramme !== catalogue.programmeId) throw new Error('The saved Skills Radar catalogue does not match the learner’s selected programme.');
     const questions = catalogueQuestions(catalogue);
     if (new Set(questions.map((q) => q.id)).size !== questions.length) throw new Error('The Skills Radar catalogue contains duplicate identifiers.');
+    if (state && state.selectedProgramme !== catalogue.programmeId)
+      throw new Error('The Skills Radar catalogue does not match the learner\'s confirmed programme.');
+    if (catalogue.programmeId === 'PCP_L6' && (!state?.selectionComplete || !state.savedSelection))
+      return { ...empty, status: 'waiting', message: 'Complete and save your PCP module selection in Programme Suitability & Modules before answering Skills Radar.' };
+    if (error || !state)
+      return { status: 'ready', modules: [], questions, message: error || 'Module mapping is not available yet.' };
     if (catalogue.programmeId === 'PCP_L6') {
       if (!questions.length) throw new Error('The Skills Radar catalogue is empty.');
-      if (!state.selectionComplete || !state.savedSelection) return { ...empty, status: 'waiting', message: 'Complete and save your PCP module selection in Programme Suitability & Modules before answering Skills Radar.' };
       if (catalogue.source === 'programme_structure') {
         const definition = state.configuration.programmes.find(p => p.id === 'PCP_L6');
         const path = definition?.pathways.find(p => p.id === state.savedSelection!.pathway && p.active);
@@ -41,7 +46,7 @@ export function resolveCatalogueRadar(catalogue: RadarCatalogue | null, state: M
       const modules = allocatePcpQuestions(questions, state, { ksbs: catalogue.records.map((r) => ({
         code: r.code, type: r.kind, full_description: r.description, original_owner_group_by_pathway: r.owners,
       })) }, true);
-      return { status: 'ready', message: '', modules, questions: modules.flatMap((m) => m.questions) };
+      return { status: 'ready', message: '', modules, questions };
     }
     const definition = state.configuration.programmes.find((p) => p.id === catalogue.programmeId);
     if (!definition) throw new Error('Published programme modules are unavailable.');
@@ -53,10 +58,9 @@ export function resolveCatalogueRadar(catalogue: RadarCatalogue | null, state: M
     catalogue.records.forEach((r, index) => {
       const keys = Array.isArray(r.moduleKeys) && r.moduleKeys.length ? r.moduleKeys : (r.moduleKey ? [r.moduleKey] : []);
       const targets = modules.filter((m) => keys.includes(m.id));
-      if (!targets.length) throw new Error(`KSB ${r.code} references an unavailable module.`);
       targets.forEach((module) => module.questions.push(questions[index]));
     });
-    return { status: 'ready', message: '', modules, questions: modules.flatMap((m) => m.questions) };
+    return { status: 'ready', message: '', modules, questions };
   } catch (failure) {
     return { ...empty, status: 'error', message: failure instanceof Error ? failure.message : 'Invalid Skills Radar catalogue.' };
   }

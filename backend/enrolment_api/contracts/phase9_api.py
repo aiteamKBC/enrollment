@@ -16,6 +16,7 @@ from .models import Contract, ContractCorrection, ContractEvent, ContractInvitat
 from .status_presentation import dimensions, readiness
 from .template import approved_terms
 from .prefill import prepare_prefill
+from .request_reads import once
 
 DB = 'enrolment'
 
@@ -38,6 +39,7 @@ def _actor(request, learner_id):
     return base.admin_account(request)
 
 
+@once
 def _version():
     test_id = os.environ.get('CONTRACT_PHASE9_TEST_TEMPLATE_ID') if base.isolated_database() else None
     query = TemplateVersion.objects.using(DB).filter(
@@ -101,8 +103,12 @@ def _state(contract, invitation, pending):
     return mapping.get(contract.status, 'employer_completing')
 
 
-def _missing_information(answers):
-    """Report master data needed to address and scope an invitation."""
+def _missing_information(answers, *, schedule_ready=None):
+    """Report data needed to address and scope an invitation.
+
+    Employee count and recorded levy status are employer-completable answers,
+    still required by issuance_missing before a PDF can be issued for signing.
+    """
     organisation = answers.get('organisation') or {}
     representative = answers.get('representative') or {}
     learner = answers.get('learner') or {}
@@ -115,9 +121,7 @@ def _missing_information(answers):
     except ValidationError:
         email = None
     if any(organisation.get(key) is None or organisation.get(key) == '' for key in
-           ('name', 'address_1', 'city', 'postcode', 'size', 'levy_status')) or (
-            organisation.get('size') is not None and
-            (type(organisation['size']) is not int or organisation['size'] < 1)):
+           ('name', 'address_1', 'city', 'postcode')):
         missing.append('organisation_incomplete')
     if not representative.get('name') or not email:
         missing.append('representative_missing')
@@ -133,6 +137,7 @@ def _missing_information(answers):
         missing.append('programme_missing')
     elif any(not programme.get(key) for key in
              ('title', 'level', 'planned_start_date', 'planned_end_date', 'duration_months', 'total_cost')) or not (
+                 schedule_ready if schedule_ready is not None else
                  isinstance(programme.get('schedule'), dict) and programme['schedule'].get('modules')):
         missing.append('cohort_incomplete')
     return missing
@@ -154,11 +159,8 @@ def _missing_messages(missing, answers):
     for key in missing:
         if key == 'organisation_incomplete':
             labels = {'name': 'name', 'address_1': 'address line 1', 'city': 'city',
-                      'postcode': 'postcode', 'size': 'organisation size',
-                      'levy_status': 'levy status'}
+                      'postcode': 'postcode'}
             fields = [label for field, label in labels.items() if not organisation.get(field)]
-            if not fields:
-                fields = ['valid organisation size']
             messages.append(f"Complete the organisation's {', '.join(fields)} in Organisations.")
         elif key == 'representative_missing':
             fields = [label for field, label in (('name', 'name'), ('email', 'work email'))
@@ -203,7 +205,7 @@ def _status(learner_id, *, share_link=None):
     learner = EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
     common = {'required': True, 'complete': bool(allowed and completed_scope),
               'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': allowed,
-              'prerequisiteReason': reason, 'canInvite': False}
+              'prerequisiteReason': reason, 'canInvite': False, 'canCopyInvitation': False}
     if not learner.organisation_id:
         return _present_status({**common, 'state': 'organisation_missing',
                 'missingInformation': ['organisation_missing'],
@@ -307,9 +309,9 @@ def _status(learner_id, *, share_link=None):
         'programmeName': answers.get('programme', {}).get('title') or PROGRAMMES.get(scope.programme_ref),
         'programmeRef': scope.programme_ref,
         'invitationStatus': invitation_workflow.invitation_status(invitation) if invitation else 'none',
+        'invitationId': str(invitation.pk) if invitation else None,
         'invitationExpiresAt': invitation.expires_at.isoformat() if invitation else None,
-        'deliveryStatus': 'suppressed_in_isolated_development' if invitation and not delivery else
-                          ('sent' if delivery and delivery.details.get('sent') else 'retry_available' if delivery else None),
+        'deliveryStatus': invitation_workflow.delivery_state(delivery, delivery_attempt) if invitation else None,
         'correctionPending': pending,
         'providerApprovalPending': contract.status == 'awaiting_provider_signature',
         'employerSignedPdfAvailable': employer_pdf_available,
@@ -318,6 +320,11 @@ def _status(learner_id, *, share_link=None):
     }
     if share_link:
         result['shareLink'] = share_link
+    # Copy is independent of transport; only an authorised POST returns a link.
+    # A signed capability is bound to the existing invitation generation, not
+    # recovered from its stored random-token hash.
+    result['canCopyInvitation'] = bool(result['canInvite'] and (not invitation or
+        invitation_workflow.invitation_status(invitation) not in {'verified', 'used'}))
     return _present_status(result, answers=answers if contract.current_issue_id else prefill_answers,
                            contract=contract, invitation=invitation, delivery=delivery,
                            delivery_attempt=delivery_attempt,
@@ -355,7 +362,20 @@ def learner_contract(request, kind, learner_id):
         return problem
     if kind != 'apprenticeship' or _actor(request, learner_id) is None:
         return base.error('Not found.', 404)
-    return base.response(_status(learner_id))
+    result = None
+    if request.login_account.role == 'learner' and base.standard_database():
+        from .overview import status as overview_status
+        result = overview_status(learner_id)
+    return base.response(_visible_status(request, result if result is not None else _status(learner_id)))
+
+
+def _visible_status(request, status):
+    # Staff retain the detailed readiness report; learner responses contain no
+    # master-data diagnostics, legal configuration messages or admin actions.
+    if request.login_account.role == 'learner':
+        return {key: value for key, value in status.items()
+                if key not in {'readiness', 'missingInformation', 'message', 'legalAvailable'}}
+    return status
 
 
 @base.guarded()
@@ -370,6 +390,32 @@ def learner_invitation(request, kind, learner_id):
     action = data.get('action')
     if action not in {'send', 'resend', 'copy'}:
         raise ValueError('Unknown invitation action.')
+    from . import delivery_jobs, overview
+    if base.standard_database() and (delivery_jobs.enabled() or action == 'copy'):
+        data = overview.snapshot(learner_id)
+        current = overview.render(data, allow_changed=action != 'copy')
+        if current is not None:
+            if not current.get('canInvite'):
+                raise ContractConflict('The contract is not ready for an invitation.')
+            if action != 'copy':
+                job = delivery_jobs.enqueue({**data, 'deliveryStatus': current['deliveryStatus'],
+                    'invitationStatus': current['invitationStatus']},
+                    learner_id=learner_id, actor_account_id=actor.pk, resend=action == 'resend')
+                if job:
+                    current['deliveryJob'] = job
+                    current['deliveryStatus'] = current['invitationDelivery']['delivery'] = 'queued'
+                return base.response(_visible_status(request, current), 202 if job else 200)
+            # Copy uses fresh source identity plus full legal checks, independently
+            # of provider latency and without regenerating an active invitation.
+            if _version() is None:
+                raise ContractConflict('Approved complete terms are required before invitation.')
+            issued = invitation_workflow.create_or_retrieve(data['contract_id'],
+                learner_id=learner_id, actor_account_id=actor.pk)
+            current = overview.status(learner_id)
+            if current is None:
+                current = _status(learner_id)
+            current['shareLink'] = issued['share_link']
+            return base.response(_visible_status(request, current))
     requirement = prerequisite.requirement_for(learner_id)
     if requirement is None or not requirement.required:
         raise ContractConflict('A contract is not required for this learner.')
@@ -382,23 +428,30 @@ def learner_invitation(request, kind, learner_id):
         contract, scope = _current_contract(learner_id)
         if not contract or not scope:
             raise ContractConflict('Approved complete terms are required before invitation.')
-        if action == 'send':
-            issued = invitation_workflow.create_or_retrieve(
-                contract.pk, learner_id=learner_id, actor_account_id=actor.pk)
-        elif action == 'resend':
-            issued = invitation_workflow.regenerate(
-                contract.pk, learner_id=learner_id, actor_account_id=actor.pk)
-        else:
+        if (contract.current_issue_id is not None or contract.status not in {'draft', 'invited'} or
+                ContractCorrection.objects.using(DB).filter(contract=contract, status__in=['pending', 'approved', 'stale']).exists()):
+            raise ContractConflict('The contract is not ready for an invitation.')
+        if action == 'copy':
             issued = invitation_workflow.create_or_retrieve(
                 contract.pk, learner_id=learner_id, actor_account_id=actor.pk)
             if not issued['share_link']:
-                raise ContractConflict('The existing link cannot be retrieved. Use Resend Invitation to create a new link.')
-        if action != 'copy':
-            ContractEvent.objects.using(DB).create(contract=contract, scope=scope,
-                event_type='invitation_delivery', actor_account_id=actor.pk,
-                details={'invitation_id': issued['invitation_id'], 'sent': False,
-                         'reason': 'suppressed_in_isolated_development'})
-    return base.response(_status(learner_id, share_link=issued['share_link']))
+                raise ContractConflict('The invitation link is unavailable. Refresh status before trying again.')
+    if action != 'copy':
+        if delivery_jobs.enabled():
+            data = {'contract_id': contract.pk, 'revision': contract.revision,
+                    'updated_at': contract.updated_at, 'deliveryStatus': 'created'}
+            job = delivery_jobs.enqueue(data, learner_id=learner_id, actor_account_id=actor.pk,
+                resend=action == 'resend')
+            result = _status(learner_id)
+            if job:
+                result['deliveryJob'] = job
+                result['deliveryStatus'] = result['invitationDelivery']['delivery'] = 'queued'
+            return base.response(_visible_status(request, result), 202 if job else 200)
+        # Reuse the authorised, rate-limited and duplicate-safe delivery service.
+        # It releases its transaction before contacting the email provider.
+        issued = invitation_workflow.send(contract.pk, learner_id=learner_id,
+            actor_account_id=actor.pk, resend=action == 'resend')
+    return base.response(_visible_status(request, _status(learner_id, share_link=issued.get('share_link'))))
 
 
 @base.guarded()

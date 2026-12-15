@@ -327,6 +327,29 @@ class Phase4Tests(SimpleTestCase):
         self.assertNotIn('organisation.address_2', result.draft_source['fields'])
         self.assertEqual(organisation.contact.contact_phone, '200')
 
+    def test_missing_organisation_size_and_levy_are_draft_only_until_staff_correction(self):
+        learner, organisation, _, _ = self.records()
+        organisation.approx_no_of_employees = None
+        organisation.levy_status = None
+        prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
+        contract = SimpleNamespace(status='invited', revision=1, current_issue_id=None,
+            draft_answers=prepared['answers'], draft_source=prepared['source'], save=Mock())
+        objects = Mock()
+        objects.using.return_value.select_for_update.return_value.get.return_value = contract
+        with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
+             patch.object(services.Contract, 'objects', objects):
+            saved = services.save_draft('fictional', {'organisation': {'size': 12, 'levy_status': 'Non Levy'}},
+                                        expected_revision=1)
+            self.assertEqual(saved.draft_answers['organisation']['size'], 12)
+            self.assertEqual(saved.draft_answers['organisation']['levy_status'], 'Non Levy')
+            self.assertNotIn('option', saved.draft_answers.get('funding', {}))
+            self.assertIsNone(organisation.approx_no_of_employees)
+            self.assertIsNone(organisation.levy_status)
+            # A later verified master value is still protected by the correction workflow.
+            contract.draft_source['fields']['organisation.size'] = {'value': 20, 'source_entity': 'organisation'}
+            with self.assertRaises(ContractConflict):
+                services.save_draft('fictional', {'organisation': {'size': 22}}, expected_revision=2)
+
     def test_section_confirmation_is_single_revisioned_action(self):
         learner, organisation, _, _ = self.records()
         prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)

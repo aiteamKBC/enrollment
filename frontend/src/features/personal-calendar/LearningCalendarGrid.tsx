@@ -24,7 +24,10 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
     return result;
   }, [start, end]);
   const visibleCursor = isoDate(cursor) < start ? parseDate(start) : isoDate(cursor) > end ? parseDate(end) : cursor;
-  const days = calendarDays(visibleCursor, view);
+  const fullDays = calendarDays(visibleCursor, view);
+  // Keep complete Monday–Sunday rows, without empty weeks after this month.
+  const lastInMonth = fullDays.findLastIndex(day => day.getUTCMonth() === visibleCursor.getUTCMonth());
+  const days = view === 'month' ? fullDays.slice(0, Math.ceil((lastInMonth + 1) / 7) * 7) : fullDays;
   function move(direction: number) {
     const next = view === 'week' ? addDays(visibleCursor, direction * 7)
       : new Date(Date.UTC(visibleCursor.getUTCFullYear(), visibleCursor.getUTCMonth() + direction, 1, 12));
@@ -43,15 +46,12 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
         {(['month', 'week'] as const).map(mode => <button type="button" key={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{mode === 'month' ? 'Month' : 'Week'}</button>)}
       </div>
     </header>
-    <div className="plc-filters">{(Object.keys(labels) as ActivityType[]).map(type => <label key={type} className={`plc-legend plc-${type}`}>
-      <input type="checkbox" checked={filters[type]} onChange={event => setFilters(current => ({ ...current, [type]: event.target.checked }))} />{labels[type]}
-    </label>)}</div>
     <div className="plc-grid-scroll"><div className={`plc-grid plc-${view}`} role="grid" aria-label={`${monthLabel(visibleCursor)} ${view} calendar`}>
-      {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => <div role="columnheader" className="plc-weekday" key={day}>{day}</div>)}
+      {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(day => <div role="columnheader" className="plc-weekday" key={day}><abbr title={day}>{day.slice(0,3)}</abbr></div>)}
       {days.map(day => {
         const date = isoDate(day);
         const entries = events.filter(event => filters[event.type] && eventDate(event) <= date && eventEndDate(event) >= date).sort((a, b) => (a.start || a.date || '').localeCompare(b.start || b.date || ''));
-        return <div role="gridcell" aria-label={longDate(date)} className={`plc-day ${day.getUTCMonth() !== visibleCursor.getUTCMonth() ? 'plc-other-month' : ''}`} key={date}>
+        return <div role="gridcell" aria-label={longDate(date)} className={`plc-day ${[0,6].includes(day.getUTCDay()) ? 'plc-weekend' : ''} ${day.getUTCMonth() !== visibleCursor.getUTCMonth() ? 'plc-other-month' : ''}`} key={date}>
           <time dateTime={date}>{view === 'week' ? longDate(date) : day.getUTCDate()}</time>
           <div className="plc-day-events">{entries.map(event => <button type="button" key={event.id} className={`plc-event plc-${event.type}`} onClick={() => {
             setSelected(event); dialog.current?.showModal();
@@ -63,7 +63,10 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
         </div>;
       })}
     </div></div>
-    {!events.length && <p className="plc-notice">No actual teaching sessions or saved meeting preferences are available yet. Missing sessions are never generated from a weekday pattern.</p>}
+    <div className="plc-filters">{(Object.keys(labels) as ActivityType[]).map(type => <label key={type} className={`plc-legend plc-${type}`}>
+      <input type="checkbox" checked={filters[type]} onChange={event => setFilters(current => ({ ...current, [type]: event.target.checked }))} />{labels[type]}
+    </label>)}</div>
+    {!events.length && <p className="plc-notice">Your calendar has no sessions or saved meetings to show yet.</p>}
     <dialog ref={dialog} className="plc-event-dialog" onClose={() => setSelected(undefined)}>
       {selected && <><h3>{selected.title}</h3><dl>
         <dt>Date</dt><dd>{longDate(eventDate(selected))}</dd><dt>UK time</dt><dd>{eventTime(selected)}</dd>

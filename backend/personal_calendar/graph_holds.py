@@ -14,6 +14,10 @@ from .integration_diagnostics import metadata as response_metadata
 PROPERTY = 'String {6b3d5b6c-5477-4bcf-b341-f5be1d1869d4} Name EnrolmentTemporaryHold'
 FIELDS = 'id,start,end,attendees,isOnlineMeeting,onlineMeeting,showAs'
 FINAL_FIELDS = FIELDS+',subject,isCancelled,isAllDay,recurrence,type'
+TEMPORARY_SUBJECTS = {
+    'coaching': 'Temporary — Monthly Coaching Meeting',
+    'progress': 'Temporary — Progress Review',
+}
 
 
 def path(op):
@@ -61,7 +65,7 @@ def request(op, stage):
         expand = "singleValueExtendedProperties($filter=id eq '%s')" % PROPERTY
         return {'method': 'GET', 'url': base+'?$filter='+quote(query, safe='')+'&$expand='+quote(expand, safe='')+'&$select='+FIELDS+'&$top=2', 'headers': headers}
     if stage == 'create':
-        body = {'subject': 'Temporary enrolment meeting reservation', 'showAs': 'busy',
+        body = {'subject': TEMPORARY_SUBJECTS[op['meetingType']], 'showAs': 'busy',
                 'attendees': [], 'isOnlineMeeting': False, 'isReminderOn': False,
                 'transactionId': op['identity'], 'singleValueExtendedProperties': [{'id':PROPERTY,'value':op['identity']}],
                 'start': {'dateTime':op['start'], 'timeZone':'UTC'}, 'end': {'dateTime':op['end'],'timeZone':'UTC'}}

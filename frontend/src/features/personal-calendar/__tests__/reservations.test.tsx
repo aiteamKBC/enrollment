@@ -45,10 +45,10 @@ it('requires rebooking inside a nondismissible popup without navigating or losin
  const location=window.location.href;render(<Harness/>);
  await screen.findByText('Your meeting reservation has expired');fireEvent.keyDown(document,{key:'Escape'});
  expect(screen.getByRole('dialog')).toBeVisible();expect(screen.queryByRole('button',{name:/Close/})).toBeNull();
- await waitFor(()=>expect(screen.getByRole('button',{name:'Calculate recurring schedule'})).toBeEnabled());
- fireEvent.click(screen.getByRole('button',{name:'Calculate recurring schedule'}));
  await waitFor(()=>expect(screen.getByRole('button',{name:'Confirm new meeting schedule'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Confirm new meeting schedule'}));
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Confirm reservation (48 hours)'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Confirm reservation (48 hours)'}));
  await screen.findByText('Same enrolment location restored');expect(screen.queryByRole('dialog')).toBeNull();
  expect(window.location.href).toBe(location);expect(screen.getByLabelText('Existing work')).toHaveValue('Keep my evidence');
  expect(api.reserveMeetings).toHaveBeenCalledTimes(1);expect(api.previewRecurring).toHaveBeenCalledWith('apprenticeship','8801',data.recurringPreferences,2,'source',undefined);
@@ -56,10 +56,10 @@ it('requires rebooking inside a nondismissible popup without navigating or losin
 it('retains the popup and entered choices when the backend refuses the complete schedule',async()=>{
  const complete=vi.fn();api.reserveMeetings.mockRejectedValue(new Error('A selected meeting conflicts with a teaching session.'));
  render(<RebookingPopup kind="apprenticeship" learnerId="8801" onComplete={complete}/>);
- await waitFor(()=>expect(screen.getByRole('button',{name:'Calculate recurring schedule'})).toBeEnabled());
- fireEvent.click(screen.getByRole('button',{name:'Calculate recurring schedule'}));
  await waitFor(()=>expect(screen.getByRole('button',{name:'Confirm new meeting schedule'})).toBeEnabled());
  fireEvent.click(screen.getByRole('button',{name:'Confirm new meeting schedule'}));
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Confirm reservation (48 hours)'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Confirm reservation (48 hours)'}));
  await screen.findByText('A selected meeting conflicts with a teaching session.');
  expect(screen.getByRole('dialog')).toBeVisible();expect(complete).not.toHaveBeenCalled();
  expect(screen.getByLabelText('Preferred recurring weekday pattern')).toHaveValue('last:4');

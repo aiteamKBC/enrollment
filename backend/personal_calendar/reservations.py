@@ -59,7 +59,7 @@ def current(kind, learner_id, using='default', *, summary_only=False):
         calendars=LearningCalendar.objects.using(using).filter(learner_kind=kind,learner_id=learner_id).values('pk')
         query=MeetingReservation.objects.using(using).select_for_update(no_key=True).filter(calendar_id__in=calendars,learner_id=learner_id)
         if summary_only:
-            fields=['id','status','version','expires_at','confirmed_at','expired_at','reason']
+            fields=['id','request_id','created_at','status','version','expires_at','confirmed_at','expired_at','reason']
             from .holds import enabled as holds_enabled
             if holds_enabled():fields+=['hold_operations','hold_state','hold_next_attempt_at']
             query=query.only(*fields)
@@ -69,6 +69,7 @@ def current(kind, learner_id, using='default', *, summary_only=False):
 
 def summary(row):
     value = {'enabled':enabled(),'id':str(row.pk) if row else None,'status':effective(row) if row else 'draft',
+        'requestId':str(row.request_id) if row else None,'createdAt':row.created_at.isoformat() if row else None,
         'version':row.version if row else None,'expiresAt':row.expires_at.isoformat() if row else None,
         'confirmedAt':row.confirmed_at.isoformat() if row and row.confirmed_at else None,
         'rebookingRequired':bool(row and effective(row) in ('expired','requires_rescheduling')),
@@ -89,6 +90,19 @@ def summary(row):
         invitation=invitation_diagnostic(row)
         if invitation['operations']:value['outlookInvitations']=invitation
     return value
+
+
+def observe(kind, learner_id):
+    """Read an uncertain outcome without locks, expiry writes, Graph or academics.
+
+    effective()/summary() still report the original deadline as expired. The
+    existing expiry/signature worker retains all durable transition safeguards.
+    """
+    fields=['id','request_id','created_at','status','version','expires_at','confirmed_at','expired_at','reason']
+    from . import holds
+    if holds.enabled():fields+=['hold_operations','hold_state','hold_next_attempt_at']
+    calendars=LearningCalendar.objects.filter(learner_kind=kind,learner_id=learner_id).values('pk')
+    return MeetingReservation.objects.filter(calendar_id__in=calendars,learner_id=learner_id).only(*fields).order_by('-version').first()
 
 
 def frozen_preferences(row):
@@ -203,11 +217,18 @@ def protect_slots(calendar, bindings, preferences, resolver, now):
             raise ReservationError('A responsible resource has an overlapping reserved or confirmed meeting.')
 
 
-def reserve(kind, learner_id, body, actor, *, resolver=None, provider=None):
+class ScheduleNeedsChanges(ValueError):
+    """A fresh, read-only calculation; no partial reservation was created."""
+    def __init__(self, preview, availability):
+        super().__init__('Review the highlighted appointments and choose another date or time.')
+        self.preview, self.availability = preview, availability
+
+
+def reserve(kind, learner_id, body, actor, *, resolver=None, provider=None, response_context=None):
     if not enabled(): raise ReservationError('Temporary meeting reservations are not enabled.')
     require_same_database()
     if not occurrences.enabled(): raise ReservationError('Persisted occurrence storage is required.')
-    if not isinstance(body,dict) or set(body)-{'requestId','reservationId','recurring','revision','contextKey'}:
+    if not isinstance(body,dict) or set(body)-{'requestId','reservationId','recurring','revision','contextKey','preferences'}:
         raise ReservationError('Provide only reservation fields.')
     try: request_id=UUID(str(body.get('requestId')))
     except (ValueError,TypeError): raise ReservationError('A stable reservation request ID is required.')
@@ -223,19 +244,28 @@ def reserve(kind, learner_id, body, actor, *, resolver=None, provider=None):
             retry=MeetingReservation.objects.select_for_update(no_key=True).filter(
                 calendar_id__in=calendars,learner_id=learner_id,request_id=request_id).first()
             if retry:
-                if not same_recurrence(retry,body.get('recurring')):
+                if not same_recurrence(retry,body.get('recurring'),body.get('preferences')):
                     raise ReservationError('This request ID was already used for a different schedule.')
                 return summary(expire_locked(retry,timezone.now()))
             active=MeetingReservation.objects.select_for_update(no_key=True).filter(
                 calendar_id__in=calendars,learner_id=learner_id,status__in=ACTIVE).order_by('-version').first()
             if active and effective(active) in ACTIVE:
-                if same_recurrence(active,body.get('recurring')):return summary(active)
+                if same_recurrence(active,body.get('recurring'),body.get('preferences')):return summary(active)
                 raise ReservationError('The current reservation is already active. Its expiry cannot be extended by saving again.')
         from .on_demand import fetch
         prepared=service.build(kind,learner_id)
+        specs=body.get('recurring')
+        if not isinstance(specs,dict) or not all(isinstance(specs.get(k),dict) and specs[k].get('key') and specs[k].get('time') for k in ('coaching','progress')):
+            raise ReservationError('Both recurring MCM and Progress Review preferences are required. Incomplete choices remain drafts.')
+        if body.get('contextKey') != prepared.get('contextKey') or body.get('revision') != prepared.get('revision'):
+            raise service.CalendarConflict('The meeting schedule changed. Reload before reserving.')
         available=fetch(prepared,kind,learner_id,actor,provider=provider)
-        if available['status']!='ready':
-            raise ReservationError('Fresh staff calendar availability could not be verified.')
+        from .on_demand import restore
+        plan=service.preview(prepared,body.get('recurring'),available=restore(available['token'],prepared,kind,learner_id,actor),
+                             selections=body.get('preferences'))
+        if not plan['complete'] or available['status']!='ready':
+            plan['complete']=False
+            raise ScheduleNeedsChanges(plan,available)
         availability_token=available['token']
     with transaction.atomic():
         # This existing learner row also serializes the first calendar creation.
@@ -246,10 +276,10 @@ def reserve(kind, learner_id, body, actor, *, resolver=None, provider=None):
         if calendar:
             retry=MeetingReservation.objects.filter(calendar=calendar,learner_id=learner_id,request_id=request_id).first()
             if retry:
-                if not same_recurrence(retry,body.get('recurring')):raise ReservationError('This request ID was already used for a different schedule.')
+                if not same_recurrence(retry,body.get('recurring'),body.get('preferences')):raise ReservationError('This request ID was already used for a different schedule.')
                 return summary(retry)
         if previous and effective(previous) in ACTIVE:
-            if same_recurrence(previous,body.get('recurring')):
+            if same_recurrence(previous,body.get('recurring'),body.get('preferences')):
                 return summary(previous)
             raise ReservationError('The current reservation is already active. Its expiry cannot be extended by saving again.')
         if previous and str(previous.pk) != body.get('reservationId'):
@@ -267,9 +297,12 @@ def reserve(kind, learner_id, body, actor, *, resolver=None, provider=None):
             raise ReservationError('Both recurring MCM and Progress Review preferences are required. Incomplete choices remain drafts.')
         token=_reserving.set(True)
         try:
-            result=service.save(kind,learner_id,{'action':'save_recurring','recurring':specs,'revision':body.get('revision'),'contextKey':body.get('contextKey')},actor,prepared=current_data,build_response=False,
-                availability_token=availability_token,availability_actor=actor)
+            result=service.save(kind,learner_id,{'action':'save_recurring','recurring':specs,'revision':body.get('revision'),'contextKey':body.get('contextKey'),
+                **({'preferences':body['preferences']} if 'preferences' in body else {})},actor,prepared=current_data,build_response=False,
+                availability_token=availability_token,availability_actor=actor,response_context=response_context)
         finally: _reserving.reset(token)
+        if response_context is not None:
+            response_context['academic']=result['academic']
         # The public payload still describes the previous expired lease until
         # replacement commits. Validate the persisted rows below, not that UI flag.
         calendar=LearningCalendar.objects.select_for_update(no_key=True).get(learner_kind=kind,learner_id=learner_id)
@@ -312,10 +345,17 @@ def guard_write(kind,learner_id):
         raise ReservationError('Use the complete meeting reservation workflow to change this schedule.')
 
 
-def same_recurrence(row,raw):
+def same_recurrence(row,raw,preferences=None):
     from .recurring import normalize
     snapshot=revision_data(row,'academic_snapshot')
-    return normalize(raw,snapshot['schedulingRules']['category'])==snapshot.get('_recurringPreferences')
+    if normalize(raw,snapshot['schedulingRules']['category'])!=snapshot.get('_recurringPreferences'):
+        return False
+    if preferences is not None:
+        saved=revision_data(row,'preferences')
+        if not isinstance(preferences,dict) or any(not isinstance(value,dict) or set(value)!={'date','time'}
+            or value!={field:saved.get(key,{}).get(field) for field in ('date','time')} for key,value in preferences.items()):
+            return False
+    return True
 
 
 def decorate(data,kind,learner_id,*,reservation=_UNSET):

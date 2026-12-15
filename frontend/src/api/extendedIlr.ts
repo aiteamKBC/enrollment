@@ -184,7 +184,7 @@ export async function saveExtendedIlr(
   learnerId: string,
   answers: IlrForm | undefined,
   draft?: Partial<WizardDraftRest>,
-  versioning: { mergeDraft?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
+  versioning: { mergeDraft?: boolean; validateExtendedIlr?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
 ): Promise<ExtendedIlrResponse> {
   const key = `${kind}/${learnerId}`;
   const body = {

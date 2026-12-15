@@ -36,7 +36,7 @@ class Setup:
         project=self.academic['confirmedProgrammeId'] in ('PCP_L6','APM_L4')
         return {'revision':data['revision'],'contextKey':data['contextKey'],'requestId':str(uuid4()),
             'reservationId':(data.get('reservation') or {}).get('id'),
-            'recurring':{'coaching':{'key':'last:4' if project else '25','time':'11:00','exceptions':{}},
+            'recurring':{'coaching':{'key':'last:4' if project else 'weekday:3:2027-02-25','time':'11:00','exceptions':{}},
                          'progress':{'key':'4' if project else '1','time':'13:00','exceptions':{}}}}
 
     def hold(self,body=None,resolver=None):
@@ -214,7 +214,7 @@ class ReservationTests(Setup,TestCase):
     def test_exact_48_hours_across_uk_daylight_saving(self):
         from .policy import UK
         self.clock.return_value=datetime(2027,3,27,10,tzinfo=UK)
-        body=self.body();body['recurring']['coaching']['key']='28'
+        body=self.body();body['recurring']['coaching']['key']='weekday:1:2027-03-30'
         row=self.hold(body)
         self.assertEqual((row.expires_at.astimezone(utc.utc)-row.created_at.astimezone(utc.utc)).total_seconds(),172800)
         self.assertEqual(row.created_at.astimezone(UK).hour,10);self.assertEqual(row.expires_at.astimezone(UK).hour,11)
@@ -294,7 +294,7 @@ class ReservationConcurrencyTests(Setup,TransactionTestCase):
             for learner_id in academics:
                 data=service.build('apprenticeship',learner_id)
                 bodies[learner_id]={'requestId':str(uuid4()),'revision':data['revision'],'contextKey':data['contextKey'],
-                    'recurring':{'coaching':{'key':'25','time':'11:00'},'progress':{'key':'1','time':'13:00'}}}
+                    'recurring':{'coaching':{'key':'weekday:3:2027-02-25','time':'11:00'},'progress':{'key':'1','time':'13:00'}}}
             barrier=Barrier(2)
             def attempt(learner_id):
                 connections.close_all();barrier.wait(timeout=15)

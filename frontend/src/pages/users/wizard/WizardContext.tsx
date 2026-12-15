@@ -14,6 +14,7 @@ import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
 import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
+import type { IlrLearnerRecord } from '@/api/ilrLearnerRecord';
 import { ilrDocumentBlob, ilrDocumentFilename } from './steps/ilrDocument';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
@@ -35,7 +36,7 @@ import { useCatalogue } from '@/features/programme-suitability/skills-radar/cata
 import { catalogueQuestions } from '@/features/programme-suitability/skills-radar/catalogue/runtime';
 import { getModuleImpact } from '@/features/programme-suitability/skills-radar/catalogue/api';
 import { SCREENING_RULE_CHANGED } from '@/features/programme-suitability/skills-radar/catalogue/screeningRefresh';
-import { assessmentQuestionIds, bindImpactModules, type ModuleImpact } from '@/features/programme-suitability/skills-radar/moduleImpact';
+import { assessmentQuestionIds, bindImpactModules, impactResolutionKey, retainProfileQuestions, type ModuleImpact } from '@/features/programme-suitability/skills-radar/moduleImpact';
 
 function emptyIlr(firstNames: string, surname: string): IlrForm {
   return {
@@ -167,6 +168,10 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   // Merged per-section over the seeded blanks so a step added after this row was
   // saved still gets its defaults instead of coming back undefined.
   if (res.answers) next.ilr = mergeFields(source.ilr, res.answers);
+  const residency = res.prefill?.answers?.eligibility?.residentPrev3Years;
+  if (typeof residency === 'boolean' && next.ilr.eligibility.residentPrev3Years == null) {
+    next.ilr = { ...next.ilr, eligibility: { ...next.ilr.eligibility, residentPrev3Years: residency } };
+  }
   // Recomputed rather than trusted: a row saved last year carries an age that is
   // now a year out of date, and rows written before age was derived may hold a
   // hand-typed value that never matched the DOB.
@@ -350,7 +355,7 @@ export function WizardProvider({
     steps.some(step => step.slug === 'programme-suitability'));
   const suitability = useSuitability(kindForSeed, userId, loadSuitability, publishedVersion,
     ['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()) || layout.programmeSuitability?.enabled === false);
-  const modules = useModulesConfiguration(kindForSeed, userId, suitability.selectionConfirmed, publishedVersion, false);
+  const modules = useModulesConfiguration(kindForSeed, userId, suitability.selectionConfirmed, publishedVersion, false, suitability.state?.selectedProgramme);
   const apmStaffReview = isApmStaffReview(readOnlyLearnerSteps, board.programme.name || '', suitability.state);
   // Unconfirmed staff reviews cannot use the learner modules endpoint (which
   // requires confirmation and may pin a snapshot). Read published metadata only.
@@ -483,16 +488,22 @@ export function WizardProvider({
     selectedProgramme: suitability.state?.selectedProgramme || 'APM_L4', savedSelection: null,
   } : null), [radarModulesData, layout.programmeModules, publishedVersion, suitability.state?.selectedProgramme]);
   const [catalogueRetry, setCatalogueRetry] = useState(0);
-  const radarCatalogue = useCatalogue(Boolean(layout.skillsRadarCatalogues) && hydrated, kind, userId, programmeName,
-    catalogueModules, radarModulesError, !layoutSettled || (Boolean(layout.skillsRadarCatalogues) && !hydrated), catalogueRetry);
+  const waitingForProgramme = suitability.enabled && suitability.loading;
+  const radarCatalogue = useCatalogue(Boolean(layout.skillsRadarCatalogues) && hydrated && !waitingForProgramme, kind, userId,
+    suitability.state?.selectedProgramme || programmeName, catalogueModules, radarModulesError,
+    !layoutSettled || (Boolean(layout.skillsRadarCatalogues) && (!hydrated || waitingForProgramme)), catalogueRetry);
   const managedRadar = radarCatalogue.enabled && !(radarCatalogue.data && !radarCatalogue.data.catalogue);
-  const radarGrouping = useMemo(() => managedRadar ? radarCatalogue.grouping : pcpRadar ? resolvePcpRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
+  const referenceRadarGrouping = useMemo(() => managedRadar ? radarCatalogue.grouping : pcpRadar ? resolvePcpRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
     modules.data, radarProfile.programme === programmeName ? radarProfile.error || modules.error : modules.error) : mmRadar ? resolveMmRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
     modules.data, radarProfile.programme === programmeName ? radarProfile.error || modules.error : modules.error) : meRadar ? resolveMeRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
     modules.data, radarProfile.programme === programmeName ? radarProfile.error || modules.error : modules.error) : apmRadar ? resolveApmRadar(radarProfile.programme === programmeName ? radarProfile.ksbs : null,
     radarModulesData, radarProfile.programme === programmeName ? radarProfile.error || radarModulesError : radarModulesError) : null,
     [managedRadar, radarCatalogue.grouping, pcpRadar, mmRadar, meRadar, apmRadar, radarProfile, programmeName, modules.data, modules.error, radarModulesData, radarModulesError]);
-  const impactEnabled = hydrated && (managedRadar || moduleRadar) && /^\d+$/.test(userId);
+  const impactNeeded = hydrated && (managedRadar || moduleRadar) && /^\d+$/.test(userId);
+  const moduleResolutionSettled = Boolean(radarModulesData || radarModulesError);
+  const embeddedImpact = radarModulesData?.selectedProgramme === suitability.state?.selectedProgramme
+    ? radarModulesData?.curriculumCoverage : undefined;
+  const impactEnabled = impactNeeded && moduleResolutionSettled && !embeddedImpact;
   const [impactRetry, setImpactRetry] = useState(0);
   useEffect(() => {
     if (!impactEnabled) return;
@@ -505,7 +516,7 @@ export function WizardProvider({
   // Readiness belongs to the learner/programme, not a refresh attempt. Keep
   // the last loaded result while this step refreshes; an initial read or a
   // different learner/programme must still settle before the wizard is ready.
-  const impactKey = `${kind}:${userId}:${programmeName}`;
+  const impactKey = `${kind}:${userId}:${programmeName}:${impactResolutionKey(suitability.state?.selectedProgramme, radarModulesData)}`;
   const [impactResult, setImpactResult] = useState<{ key: string; data: ModuleImpact | null; error: string }>({ key: '', data: null, error: '' });
   const impactRead = useRef<{ key: string; promise: Promise<ModuleImpact> } | null>(null);
   useEffect(() => {
@@ -518,9 +529,13 @@ export function WizardProvider({
       .catch((error: Error) => { if (!cancelled) setImpactResult({ key: impactKey, data: null, error: error.message }); });
     return () => { cancelled = true; };
   }, [impactEnabled, kind, userId, impactKey, impactRetry]);
-  const impactSettled = !impactEnabled || impactResult.key === impactKey;
-  const radarImpact = impactEnabled && impactSettled ? impactResult.data : null;
+  const impactSettled = !impactNeeded || Boolean(embeddedImpact) || moduleResolutionSettled && impactResult.key === impactKey;
+  const radarImpact = embeddedImpact || (impactEnabled && impactSettled ? impactResult.data : null);
   const radarImpactError = impactEnabled && impactSettled ? impactResult.error : '';
+  const radarGrouping = useMemo(() => managedRadar ? referenceRadarGrouping : retainProfileQuestions(referenceRadarGrouping,
+    radarProfile.programme === programmeName && !radarProfile.error ? radarProfile.ksbs : null,
+    radarImpact, suitability.state?.selectedProgramme || modules.data?.selectedProgramme),
+    [managedRadar, referenceRadarGrouping, radarProfile, programmeName, radarImpact, suitability.state?.selectedProgramme, modules.data?.selectedProgramme]);
   const learningRefreshRef = useRef(() => {});
   learningRefreshRef.current = () => {
     // Configuration reads already in flight can finish on the first entry.
@@ -531,11 +546,11 @@ export function WizardProvider({
   const refreshLearningStep = useCallback(() => learningRefreshRef.current(), []);
   const effectiveRadarIds = useMemo(() => {
     if (radarGrouping?.status !== 'ready' || !impactSettled) return undefined;
-    const selectedProgramme = (apmStaffReview ? radarModulesData : modules.data)?.selectedProgramme;
+    const selectedProgramme = suitability.state?.selectedProgramme || (apmStaffReview ? radarModulesData : modules.data)?.selectedProgramme;
     const bound = bindImpactModules(radarGrouping.modules, radarGrouping.questions, radarImpact,
       selectedProgramme, draft.skillsRadar.standardId ?? '');
     return assessmentQuestionIds(radarGrouping.questions, bound);
-  }, [radarGrouping, impactSettled, radarImpact, apmStaffReview, radarModulesData, modules.data, draft.skillsRadar.standardId]);
+  }, [radarGrouping, impactSettled, radarImpact, apmStaffReview, radarModulesData, modules.data, draft.skillsRadar.standardId, suitability.state?.selectedProgramme]);
   useEffect(() => {
     if (!managedRadar || radarCatalogue.loading || !impactSettled || radarGrouping?.status === 'loading') return;
     const catalogue = radarCatalogue.data?.catalogue;
@@ -689,9 +704,27 @@ export function WizardProvider({
     return operation;
   }, [hydrated, isCommercial, readOnlyLearnerSteps, kind, userId]);
 
+  const applyLearnerRecord = useCallback((record: IlrLearnerRecord) => {
+    const fields: Partial<WizardDraft['personalDetails']> = {
+      firstName: record.givenNames, lastName: record.familyName, email: record.email,
+      dob: record.dateOfBirth, age: ageFromDob(record.dateOfBirth), phone: record.telephone,
+      sex: record.legalSex,
+      address: [record.addressLine1, record.addressLine2, record.addressLine3, record.addressLine4].filter(Boolean).join('\n'),
+      currentPostcode: record.currentPostcode, addressLine1: record.addressLine1, addressLine2: record.addressLine2,
+      addressLine3: record.addressLine3, addressLine4: record.addressLine4,
+      ...(record.title !== undefined ? { title: record.title } : {}),
+      ...(record.country !== undefined ? { country: record.country } : {}),
+    };
+    // This is a read refresh, not a learner edit or a new signing action.
+    setDraft(previous => Object.entries(fields).some(([key, value]) => previous.personalDetails[key as keyof typeof fields] !== value)
+      ? { ...previous, personalDetails: { ...previous.personalDetails, ...fields } } : previous);
+  }, []);
+
   const value = useMemo<WizardContextValue>(
     () => ({
       userId,
+      applyLearnerRecord,
+      identityReadOnly: !readOnlyLearnerSteps,
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
@@ -706,8 +739,9 @@ export function WizardProvider({
       radarCatalogue,
       radarImpact,
       radarBoundModules: radarGrouping?.status === 'ready' ? bindImpactModules(radarGrouping.modules, radarGrouping.questions,
-        radarImpact, modules.data?.selectedProgramme, draft.skillsRadar.standardId ?? '') : [],
+        radarImpact, suitability.state?.selectedProgramme || modules.data?.selectedProgramme, draft.skillsRadar.standardId ?? '') : [],
       radarImpactError,
+      radarImpactLoading: impactNeeded && !impactSettled,
       retryRadarImpact: () => setImpactRetry((value) => value + 1),
       refreshLearningStep,
       importPlrPdf: (file, enteredUln, signal) => {
@@ -820,7 +854,7 @@ export function WizardProvider({
           }
           // Nothing has changed since the last write — moving off a step the
           // learner didn't touch costs no request and shows no spinner.
-          const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.submitted);
+          const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.validateExtendedIlr || options.submitted);
           if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current &&
               samePersistedWizardDraft(saving, lastSavedDraft.current, lockedIlr)) return;
           // Captured before the await: the learner can keep typing while the
@@ -832,6 +866,10 @@ export function WizardProvider({
             // existing wizard persistence and projection workflow.
             const { ilr, ...savedRest } = saving;
             const rest: Partial<typeof savedRest> = { ...savedRest };
+            if (rest.ilrDetails?.additionalSupportDetails && (rest.ilrDetails.longTermDisability !== true ||
+                rest.ilrDetails.healthConditionCodes?.some(code => ['98', '99'].includes(code)))) {
+              rest.ilrDetails = { ...rest.ilrDetails, additionalSupportDetails: '' };
+            }
             if (saving.plr.loadError) delete rest.plr;
             else if (rest.plr) rest.plr = { ...rest.plr, records: rest.plr.records.filter((record) => record.recordType !== 'Imported') };
             // Read from the Safeguarding database on every open; never stored.
@@ -858,7 +896,7 @@ export function WizardProvider({
             // Other steps must not resend the unchanged Extended ILR document,
             // signature image and attachments on every Next. Omission preserves
             // the existing server answers and their signing flags.
-            const answers = lastSavedDraft.current && sameIlrAnswers(ilr, lastSavedDraft.current.ilr) ? undefined : ilr;
+            const answers = !options.validateExtendedIlr && !options.submitted && lastSavedDraft.current && sameIlrAnswers(ilr, lastSavedDraft.current.ilr) ? undefined : ilr;
             // Normal learner Next sends changed sections, not every untouched
             // PLR/Radar/profile projection. Signature/checkpoint/admin saves
             // retain their full existing validation path.
@@ -883,6 +921,7 @@ export function WizardProvider({
               layoutToken: publishedLayoutToken,
               skillsRadarCheckpoint: Boolean(options.skillsRadarCheckpoint),
               submitted: Boolean(options.submitted),
+              ...(options.validateExtendedIlr ? { validateExtendedIlr: true } : {}),
               finalizeIlr: Boolean(options.finalizeIlr),
               ...(ilrState.current.token ? { ilrCorrectionToken: ilrState.current.token } : {}),
               ...(ulnUpdate ? { ulnUpdate } : {}),
@@ -959,7 +998,7 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, startIlrCorrection, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
+    [applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, startIlrCorrection, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
   );
   moduleWriter.current = value.saveModules;
 

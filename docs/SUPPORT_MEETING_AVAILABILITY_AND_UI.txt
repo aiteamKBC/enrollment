@@ -1,0 +1,224 @@
+Support meeting availability, original home-coach ownership and learner UI
+Verified 13 December 2026
+
+UPDATE 14 December: the subsequently approved Marketing window and per-month
+exceptions are implemented in MARKETING_MCM_WINDOW_AND_EXCEPTIONS.txt. That change
+supersedes the same-calendar-day MCM limitation below; the historical findings
+and ownership/UI evidence in this report are preserved.
+
+RESULT AND REMAINING BUSINESS CONSTRAINT
+
+The missing-owner defect and the frontend readiness defect are corrected. The
+approved simplified learner presentation is implemented. No real learner/staff
+records, allocation settings, curriculum, migrations or feature flags were changed.
+
+IMPORTANT: the actual MM February 2027 example still cannot offer a complete
+recurring MCM pattern under the existing same-calendar-day rule. This is a separate
+verified constraint, not a failed Graph connection or a reason to bypass validation.
+PR weekday choices are available. No scheduling rule or working-hours setting was
+changed to manufacture an MCM option. A business/configuration decision is needed
+before that learner can reserve the complete schedule.
+
+READ-ONLY ACTUAL-DATA FINDINGS
+
+Enrolment target: frosty-hall-78301843 / production / br-wild-rain-aqcd99bk /
+neondb. Existing verified direct endpoint and supplied DATABASE_URL were used.
+Both Django database aliases had transaction_read_only=on; external HTTP was
+blocked during the database inspection. No LMS connection was used.
+
+Diagnostic example 1631, not a learner-specific implementation:
+- Confirmed programme MM_L6; home cohort February 2027:
+  1fbadff2-38d4-4c0a-8d15-46aec76afcf9.
+- Sole active home group G1: 20c0bf97-e3eb-486e-ba95-d9b0540c6cec.
+- Local Skills Coach Gamal Ahmed, staff UUID
+  8caee757-ee36-464b-b0c9-7c685f583e9c, assignment revision 1.
+- No final allocation, LearnerProfile group, or legacy Created_users group label.
+- Roster not verified; accept_new_learners=false; allocation_enabled=false.
+- Before correction, all 23 requirements reported group_unresolved. The ownership
+  scope contained zero mailboxes, so Graph was never called. These 23 repeated
+  ownership diagnostics were presented as an availability issue count.
+- Teaching-session coverage and the saved Step 9 selection were valid, including
+  an alternative delivery. The calendar had 17 MCM and 6 PR requirements.
+- After correction, all requirements resolve the sole HOME group coach. One
+  mailbox, no ownership problems, teaching coverage complete. No allocation was
+  created and none of the roster/capacity/admissions controls was changed.
+
+Date-only eligibility for that 17-month MCM horizon permits days 25, 26, 27, 28.
+Days 22-24 do not lie in the final seven days of every 30/31-day month, and days
+29-31 cannot cover all shorter months. Programme end remains 30 June 2028.
+
+Actual production getSchedule reader, constrained to the resolved coach only:
+- Full required horizon: ready, zero issues; 17 month-scoped getSchedule calls,
+  one token acquisition, 16 token reuses, zero retries; 3,630 ms availability phase.
+- PR weekdays offered: Monday-Friday. MCM recurring days offered: none.
+- One additional targeted read-only metadata request established working hours:
+  Monday-Friday, 08:00-17:00, GMT Standard Time (Europe/London).
+- Each candidate calendar day falls outside this working week in some months:
+  day 25: 25 April 2027 (Sunday), among others;
+  day 26: 26 June 2027 (Saturday), among others;
+  day 27: 27 February 2027 (Saturday), among others;
+  day 28: 28 February 2027 (Sunday), among others.
+  Time-only exceptions cannot solve a date outside the staff working week.
+- No mailbox content, event titles, credentials or access tokens were retained.
+  Zero Outlook event writes, Teams operations or invitations occurred.
+
+This is neither proof of a busy calendar for every date nor an API failure. Some
+dates/times are available, but no single recurring calendar day covers the complete
+MCM schedule under the preserved rule. The learner now receives a specific action
+to contact the enrolment team; PR controls remain usable. Changing the recurring
+day rule or the genuine staff working-hours configuration is outside this change.
+
+A second actual-data example, ME learner 1601, has an explicit home-group profile
+but no local Skills Coach, plus a stale/incomplete proposal and protected ownership
+review. These are genuine unresolved configuration/workflow states. No data was
+corrected or inferred for this learner.
+
+OWNERSHIP AND CACHE CORRECTIONS
+
+backend/personal_calendar/ownership.py
+- Existing allocated/profile/legacy-label placement takes precedence.
+- Only when those identities and the legacy label are absent, exactly one active
+  group in the verified original home cohort may identify the support owner.
+- Multiple groups, conflicting or stale explicit identity, inactive curriculum,
+  missing/ineligible staff remain unresolved. A Tutor/global/default coach is
+  never substituted. This resolves support ownership, not academic allocation.
+- Selected alternative cohorts do not participate in Marketing group selection.
+  Actual selected/pinned deliveries still control teaching dates and PR windows.
+- APM/PCP date-specific MCM Tutor and exact-review-delivery PR Tutor rules are
+  unchanged. Existing protected ownership reconciliation remains unchanged.
+
+backend/personal_calendar/service.py
+- Exposes supportOwnership from the SAME verified owner snapshot already used
+  for conflicts, reservation resources and downstream hold/finalisation workflows.
+- The existing context fingerprint already includes staff UUID/revision/eligibility.
+  No duplicate mapping storage or migration was added.
+
+backend/personal_calendar/views.py
+- Rejects a supplied stale availability context before making a Graph request.
+
+frontend/src/features/personal-calendar/useMeetingAvailability.ts
+- attention_required is no longer treated as ready simply because a response
+  contains a context/token. Invalid choices remain disabled.
+- Stale-context responses/409s reload the base schedule once; slots from a new
+  ownership fingerprint cannot be attached to an old schedule.
+- Existing deduplication, interaction freshness checks and no-polling design remain.
+
+StaffAssignmentControl.tsx and api/staffDirectoryEvents.ts
+- Successful assignment or staff-account eligibility changes invalidate the
+  existing in-memory availability resource. Mounted calendars reload on those
+  existing-style local events; cross-administrator changes are observed on focus
+  or subsequent stale availability checks. No background service was introduced.
+- Rebooking uses the same stale-context reload callback.
+
+LEARNER PRESENTATION
+
+PersonalLearningCalendar.tsx, SupportPreferences.tsx, LearningCalendarGrid.tsx,
+personalCalendar.css, types.ts, YourModules.tsx and ModuleTimeline.tsx:
+- Keeps PPL notification/table/timeline order. Selection instruction, progress,
+  save failure/retry and incomplete-choice action are inside the Timeline header.
+- Calendar retains actual events, month/week controls, accessible filtering and
+  details, London time, and purple/blue/gold activity colours. Month view uses
+  complete week rows without additional empty weeks.
+- Displays the resolved Marketing coach name, never an assumed alternative-cohort
+  coach. APM/PCP retain the module-Tutor presentation.
+- MCM/PR cards show actual requirement counts, central duration, recurring controls,
+  concise rules and attendees. Detailed dates and explicit time exceptions remain
+  available in expandable sections, opened during calculation/review.
+- Technical proposal/issue panels and counters are removed from learner display;
+  authorised staff presentation retains scheduling diagnostics. Domain corrective
+  actions, expiry/rebooking, saved/temporary/confirmed statuses remain visible.
+- Required schedule acknowledgement remains an explicit checkbox invoking the
+  existing revision-checked acknowledge action. Nothing is acknowledged on load.
+- Failed/unverified availability shows one concise message and Retry; cards stay
+  visible with disabled controls. Raw Graph errors are not displayed to learners.
+- A successfully checked calendar with no complete pattern has a distinct message.
+- Existing Calculate, Save/Reserve and wizard navigation remain actual working
+  actions. No decorative Save & Next or automatic reservation action was added.
+
+VERIFICATION
+
+- 132 backend scheduling, Graph-reader, calendar and Your Modules regressions pass.
+- 29 isolated PostgreSQL ownership/on-demand tests pass (28 initial combined tests
+  plus the added 17-month constraint scenario, with the updated 8-test support suite
+  separately rerun). Covers ME/MM home/mixed/all-alternative deliveries, different
+  coaches, missing/ambiguous/invalid placement, missing/inactive staff, assignment
+  changes and protected commitments, plus existing APM/PCP ownership and conflicts.
+- 115 PostgreSQL reservation/Manager lifecycle/finalisation/Teams regressions pass
+  across the run and targeted rerun. Two initially errored because the isolated
+  integrated fixture did not create Wizard_Ksb_Assessments, newly read by shared
+  Step 9 screening. Added that existing unmanaged model to the TEST fixture only;
+  both exact tests then pass, including real academic approval, issuance/reissue,
+  both signatures, original deadline and mocked final Outlook/Teams processing.
+  No academic gate or production table/schema was changed to bypass the error.
+- 140 frontend regressions pass, including Step 9, calendar, availability, staff
+  selectors, reservation/rebooking, Manager review and hold states.
+- TypeScript and production build pass.
+- Actual React/Vite browser verification passes on desktop/mobile using isolated
+  synthetic PostgreSQL-derived calendar data and mocked availability transport.
+  Includes initial load, fresh dropdowns, unavailable/retry and no-pattern states;
+  no horizontal mobile page overflow or browser errors.
+- Step 9 browser rehearsal still saves/reloads selections through the real proposal
+  validator and isolated PostgreSQL. Initial module read=1; selection-triggered
+  catalogue reads=0; 3 saves. 160 alternatives/8 requirements calculated in 44.2 ms.
+
+PERFORMANCE AND LIMITS
+
+Actual Neon base calendar observations: before 44 SQL / 8,129 ms; after 46 SQL /
+10,464 ms. The two added queries verify the now-resolved coach and active sign-in
+eligibility. These are individual remote observations, not a controlled speed
+benchmark. No latency improvement is claimed: academic calendar construction is
+still slow and remains a limitation. It was not replaced with cross-request data
+caching or a different academic calculation.
+
+Browser availability: one initial request, zero additional requests when opening
+fresh dropdowns; Retry makes one new request. Two-minute real idle observation
+produces zero periodic requests. No per-requirement/per-selector API fan-out.
+The 17 actual Graph requests are month-scoped reads inside one availability check,
+not 23 separate learner actions. No subscriptions, webhooks or polling were added.
+
+Evidence, ignored/private, never staged:
+private/support-meetings/before.png
+private/support-meetings/after-ready.png
+private/support-meetings/after-unavailable.png
+private/support-meetings/after-no-recurring-pattern.png
+private/support-meetings/after-mobile.png
+private/support-meetings/after-browser-results.json
+private/support-meetings/actual-readonly-availability.json
+private/support-meetings/actual-working-hours.json
+
+Screenshots are actual components with synthetic test identities/data; they are
+not screenshots of an authenticated real learner or real Outlook bookings.
+The separate actual-database/Graph observations above are read-only evidence.
+
+Local API was restarted with the corrected code; authenticated endpoints still
+reject anonymous requests (401). No scheduler was started. Existing .env gates
+were preserved. No live migrations, real staff assignments, academic changes,
+LMS operations, deployment, commit, push or merge were performed.
+
+FILES CHANGED FOR THIS REQUEST
+
+backend/personal_calendar/ownership.py
+backend/personal_calendar/service.py
+backend/personal_calendar/views.py
+backend/personal_calendar/test_support_ownership.py (new)
+backend/personal_calendar/test_integrated_acceptance.py (test dependency only)
+frontend/src/api/staffDirectoryEvents.ts
+frontend/src/features/personal-calendar/LearningCalendarGrid.tsx
+frontend/src/features/personal-calendar/MeetingReservationGate.tsx
+frontend/src/features/personal-calendar/PersonalLearningCalendar.tsx
+frontend/src/features/personal-calendar/SupportPreferences.tsx
+frontend/src/features/personal-calendar/personalCalendar.css
+frontend/src/features/personal-calendar/types.ts
+frontend/src/features/personal-calendar/useMeetingAvailability.ts
+frontend/src/features/personal-calendar/__tests__/apiEfficiency.test.ts
+frontend/src/features/personal-calendar/__tests__/availability.test.tsx
+frontend/src/features/personal-calendar/__tests__/calendar.test.tsx
+frontend/src/features/programme-suitability/your-modules/ModuleTimeline.tsx
+frontend/src/pages/users/wizard/steps/YourModules.tsx
+frontend/src/pages/users/programme-structure/StaffAssignmentControl.tsx
+tools/verify_support_meetings_browser.mjs (new, isolated verification only)
+docs/SUPPORT_MEETING_AVAILABILITY_AND_UI.txt (this report)
+
+The existing unrelated uncommitted identity/ILR, CV, Radar and Step 9 implementation
+was preserved. The two already-modified Step 9 UI files only received the scoped
+Timeline instruction/progress placement and staff-diagnostics binding changes.

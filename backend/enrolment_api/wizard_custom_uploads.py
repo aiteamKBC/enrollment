@@ -78,6 +78,12 @@ def _decode(value):
 
 
 def _read(cursor, table, column, kind, learner_id, lock=False):
+    if table == 'Wizard_Personal_Details':
+        cursor.execute('SELECT "Wizard_draft"->\'_personalUploads\'->%s FROM enrolment."Extended_ILR" '
+                       'WHERE "Learner_kind" = %s AND "Learner_id" = %s' + (' FOR UPDATE' if lock else ''),
+                       [column, kind, learner_id])
+        row = cursor.fetchone()
+        return _decode(row[0] if row else [])
     cursor.execute(
         f"SELECT {_q(column, COLUMN_RE)} FROM enrolment.{_q(table, TABLE_RE)} "
         'WHERE "Learner_kind" = %s AND "Learner_id" = %s' + (" FOR UPDATE" if lock else ""),
@@ -88,6 +94,18 @@ def _read(cursor, table, column, kind, learner_id, lock=False):
 
 
 def _write(cursor, table, column, kind, learner_id, items):
+    if table == 'Wizard_Personal_Details':
+        # Keep upload-only data separate from ordinary drafts, which cannot
+        # replace or forge it. jsonb_set updates this column's files atomically.
+        cursor.execute('''INSERT INTO enrolment."Extended_ILR"
+            ("Learner_kind","Learner_id","Wizard_draft","Learner_signed","Provider_signed","Completed","Eligibility_evidence","Created_at","Updated_at")
+            VALUES (%s,%s,jsonb_build_object('_personalUploads',jsonb_build_object(%s::text,%s::jsonb)),false,false,false,'[]'::jsonb,now(),now())
+            ON CONFLICT ("Learner_kind","Learner_id") DO UPDATE SET
+            "Wizard_draft" = jsonb_set(coalesce(enrolment."Extended_ILR"."Wizard_draft",'{}'::jsonb),
+                '{_personalUploads}', coalesce(enrolment."Extended_ILR"."Wizard_draft"->'_personalUploads','{}'::jsonb)
+                    || jsonb_build_object(%s::text,%s::jsonb)), "Updated_at"=now()''',
+                       [kind, learner_id, column, json.dumps(items), column, json.dumps(items)])
+        return
     qc = _q(column, COLUMN_RE)
     cursor.execute(
         f'INSERT INTO enrolment.{_q(table, TABLE_RE)} ("Learner_kind", "Learner_id", {qc}) VALUES (%s, %s, %s::jsonb) '

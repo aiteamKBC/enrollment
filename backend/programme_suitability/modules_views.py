@@ -3,6 +3,7 @@ from time import perf_counter
 
 from django.db import DatabaseError
 from django.conf import settings
+from django.db.models.fields.json import KeyTransform
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_protect
 
@@ -43,7 +44,10 @@ def learner_modules(request, kind, learner_id):
         if enrolment_catalogue.enabled():
             if request.method != 'GET':
                 return JsonResponse({'error': 'Catalogue modules are read-only. Group and module allocation is paused.'}, status=409)
-            row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).first()
+            row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).annotate(
+                programme_definitions=KeyTransform('programmes', 'configuration')).only(
+                    'learner_id', 'learner_kind', 'selected_programme', 'confirmed_at', 'selection_confirmed_at',
+                    'modules_configuration', 'modules_configuration_version', 'modules_selection', 'modules_revision', 'review').first()
             if not row or not row.confirmed_at or not row.selection_confirmed_at or not row.selected_programme:
                 return JsonResponse({'error': 'Confirm your programme before loading its modules.'}, status=409)
             from .pathway_catalogue import pcp
@@ -68,6 +72,12 @@ def learner_modules(request, kind, learner_id):
                           'pathwayBindings': True}
             else:
                 result = enrolment_catalogue.programme_modules(row)
+            if 'curriculumCoverage' not in result:
+                from enrolment_api.skills_radar.curriculum_impact import learner_module_impact
+                from enrolment_api.skills_radar.screening import read_setting
+                rule = read_setting()
+                result['curriculumCoverage'] = {**learner_module_impact(kind, learner_id, assessment=row),
+                    **{key: rule[key] for key in ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')}}
             response = JsonResponse(result)
             response['Cache-Control'] = 'private, no-store'
             return response

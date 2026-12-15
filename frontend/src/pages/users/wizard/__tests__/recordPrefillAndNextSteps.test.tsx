@@ -40,6 +40,7 @@ import { WizardShell } from '../WizardShell';
 import { DEFAULT_LAYOUT, visibleSteps } from '../layout/resolve';
 import { missingForStep } from '../validation';
 import type { EnrolmentBoard } from '../../types';
+import { POLICY_DOCS_KBC } from '@/mocks/enrolment-console';
 
 const SIGNATURE = 'data:image/png;base64,SAVED';
 
@@ -66,7 +67,7 @@ function Probe() {
 }
 
 function renderWizard(b: EnrolmentBoard, { isCommercial = false, currentIndex = 2, mode = 'learner' as 'learner' | 'staff' } = {}) {
-  render(
+  return render(
     <ToastProvider>
       <WizardProvider userId="20" board={b} isCommercial={isCommercial} readOnlyLearnerSteps={mode === 'staff'}>
         <WizardShell currentIndex={currentIndex} mode={mode} onNavigateStep={vi.fn()} onFinish={vi.fn()} />
@@ -86,6 +87,88 @@ beforeEach(() => {
   fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
   saveExtendedIlr.mockResolvedValue({ meta: { updatedAt: '2026-09-27T00:00:00Z' } });
   fetchKsbProfile.mockResolvedValue({ results: [] });
+});
+
+describe('consolidated policy acknowledgement persistence', () => {
+  it('keeps learner Next blocked until all policies are acknowledged, then waits for one successful save', async () => {
+    const layout = { ...DEFAULT_LAYOUT, steps: DEFAULT_LAYOUT.steps.map(step => ({ ...step, hidden: !['policies', 'next-steps'].includes(step.slug) })) };
+    const onNavigate = vi.fn();
+    let finishSave!: (value: unknown) => void;
+    saveExtendedIlr.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+    render(<ToastProvider><WizardProvider userId="20" board={board()} layout={layout} isCommercial>
+      <WizardShell currentIndex={0} mode="learner" onNavigateStep={onNavigate} onFinish={vi.fn()} />
+      <Probe />
+    </WizardProvider></ToastProvider>);
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Read and Confirm All' }));
+    expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(1));
+    expect(saveExtendedIlr.mock.calls[0][3].policies.acknowledged).toEqual(Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])));
+    expect(onNavigate).not.toHaveBeenCalled();
+    await act(async () => { finishSave({ meta: { updatedAt: 'saved' } }); });
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledExactlyOnceWith(1));
+  });
+
+  it.each(['Marketing Executive Level 4', 'Marketing Manager Level 6', 'Associate Project Manager Level 4', 'Project Controls Professional Level 6'])(
+    'saves and restores bulk and individual choices through the existing wizard save for %s', async programme => {
+      const learner = board();
+      learner.programme.name = programme;
+      const options = { currentIndex: visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'policies'), mode: 'staff' as const };
+      const original = { [POLICY_DOCS_KBC[0].id]: true, 'historical-policy': true };
+      fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { policies: { acknowledged: original } }, meta: { updatedAt: 'saved' } });
+      const view = renderWizard(learner, options);
+      await waitFor(() => expect(latest?.ready).toBe(true));
+      expect(saveExtendedIlr).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Read and Confirm All' }));
+      const expected = { ...original, ...Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])) };
+      expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+      expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true);
+      // No per-document writes: save the whole map using the existing action.
+      expect(saveExtendedIlr).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /Save progress/ }));
+      await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(1));
+      expect(saveExtendedIlr.mock.calls[0][3].policies).toEqual({ acknowledged: expected });
+      await waitFor(() => expect(latest!.ilrSaving).toBe(false));
+      view.unmount();
+
+      fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { policies: { acknowledged: expected } }, meta: { updatedAt: 'saved-again' } });
+      renderWizard(learner, options);
+      await waitFor(() => expect(latest?.ready).toBe(true));
+      expect(screen.getByRole('button', { name: 'Read and Confirm All' })).toBeDisabled();
+      expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
+      expect(screen.getByText('14 of 15 acknowledged')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Read and Confirm All' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /Save progress/ }));
+      await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(2));
+      expect(saveExtendedIlr.mock.calls[1][3].policies).toEqual({ acknowledged: { ...expected, [POLICY_DOCS_KBC[0].id]: false } });
+      await waitFor(() => expect(latest!.ilrSaving).toBe(false));
+    });
+});
+
+describe('verified eligibility residency prefill', () => {
+  it.each([true, false])('restores and saves the existing eligibility answer %s over a legacy null', async resident => {
+    fetchExtendedIlr.mockResolvedValue({ answers: { eligibility: { residentPrev3Years: null } }, draft: null,
+      prefill: { applicationId: 'synthetic', draft: {}, answers: { eligibility: { residentPrev3Years: resident } }, employerRepresentative: {} },
+      meta: { updatedAt: 'saved' } });
+    renderWizard(board(), { currentIndex: 0 });
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    expect(latest!.draft.ilr.eligibility.residentPrev3Years).toBe(resident);
+    await act(async () => { await latest!.saveIlr({ validateExtendedIlr: true }); });
+    expect(saveExtendedIlr.mock.calls[0][2].eligibility.residentPrev3Years).toBe(resident);
+    expect(fetchExtendedIlr).toHaveBeenCalledTimes(1);
+  });
+  it('does not invent an eligibility answer when no source answer exists', async () => {
+    renderWizard(board(), { currentIndex: 0 });
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    expect(latest!.draft.ilr.eligibility.residentPrev3Years).toBeNull();
+  });
 });
 
 describe('saved module proposal and unrelated Next performance', () => {
@@ -117,7 +200,7 @@ describe('saved module proposal and unrelated Next performance', () => {
   it('invalidates the old proposal when academic answers change', async () => {
     await openSavedProposal();
     act(() => latest!.setSection('skillsRadar', { ...latest!.draft.skillsRadar,
-      assessments: { K1: { id: 'K1', ksbId: 'K1', level: 'expert', note: '' } } }));
+      assessments: { K1: { ksbId: 'K1', level: 'expert', note: '', evidenceFiles: [], actionPlan: null } } }));
     await act(async () => { await latest!.saveIlr(); });
     expect(saveExtendedIlr.mock.calls[0][3].yourModulesProposal).toBeNull();
     expect(latest!.draft.yourModulesProposal).toBeNull();

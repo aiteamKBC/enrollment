@@ -1,0 +1,242 @@
+Dynamic support learning periods and meeting counts
+Verified 14 December 2026
+
+Implemented for ME_L4, MM_L6, APM_L4 and PCP_L6. No new migration,
+table, feature gate, background process or cross-request cache is required.
+
+Established cause
+-----------------
+The calendar already used selected/fixed deliveries to determine the coaching
+start, but always used academic.period.end (the home cohort training end) as
+the coaching end. Thus a shortened proposal could still require coaching in
+months after its final delivery. PRs already followed delivery identities and
+dates; their active boundaries now use the same verified period calculation.
+
+Authoritative calculation
+-------------------------
+personal_calendar/academic.py reuses the existing Your Modules screening state
+and proposal validator. Its meetingBasis records screening availability, the
+presence of PPL and verified proposal completion. It verifies that every
+remaining requirement has exactly one projected delivery. It does not infer
+omissions from missing selections or resolve screening a second time.
+
+personal_calendar/learning_period.py is a pure, request-local calculation:
+
+* Verified no-PPL: use academic.period, already supplied by Your Modules from
+  the home cohort start and effective_training_end_date, excluding EPA.
+* Verified PPL with a validated complete proposal: minimum start and maximum
+  end across the remaining actual fixed and selected deliveries. Omitted
+  modules and unselected offerings cannot contribute dates.
+* Missing screening or an incomplete/stale proposal: no final support period,
+  no new requirements, no availability retrieval and no saving/reservation.
+  Saved preferences are retained without automatic supersession while blocked.
+* An applied, verified academic plan supersedes the provisional delivery set.
+  PPL/reduced plans use their actual authoritative remaining delivery dates;
+  verified no-PPL retains home training dates. An explicit approved empty plan
+  remains an empty calendar, rather than an invented period or missing choices.
+
+The original cohort, academic.period, official dates, assignments, reductions,
+module dates, EPA and Training Plan academic content are not changed.
+
+For a PPL delivery-based period, remaining_days is the number of calendar days
+from the actual end to its month end. For 0..10 inclusive, MCM may continue to
+that month end, capped by the original effective training end. For >10 there
+is no extension. No extra month is introduced. The learning end remains the
+actual delivery end; PR dates never use the MCM extension.
+
+The service computes supportPeriod once and supplies it to requirements.
+The same requirements determine counts, slots, recurring previews, individual
+date editors, signed availability context and backend save/reserve validation.
+coachingPeriod remains the existing MCM boundary contract. The additive
+supportPeriod separates academic learning dates from MCM scheduling dates in
+the response and existing JSON snapshots; no duplicated mapping table exists.
+
+Programme rules and structural eligibility
+-----------------------------------------
+Marketing: 20th to month end, Monday-Friday, existing anchored weekday
+recurrence, original home-group Skills Coach.
+APM/PCP: Wednesday-Friday, final seven days or following month's first seven
+days, original coaching-month identity and exact actual-delivery Tutor.
+All meetings remain 50 minutes, Europe/London, with existing conflict checks.
+
+A boundary month with no permitted weekday inside the allowed period has no
+applicable MCM requirement. Staff availability is not used to remove months:
+a structurally eligible month with busy/missing staff remains required and
+cannot be reserved until resolved. Past missed windows retain existing review
+handling; this change does not erase historical obligations.
+
+PRs retain separate PR1/PR2 identities: days 1-14 of actual delivery months 2
+and 4, bounded by that module and the applicable learning period. Week 1/2,
+weekday/time and individual edits are unchanged. Contingent reviews retain
+their omitted module's original academic boundaries, so a shortened active
+proposal does not destroy their reassessment/rejected-RPL evidence. Existing
+short-module review-window exceptions still require academic/staff review.
+
+Recalculation and commitments
+-----------------------------
+Your Modules already passes its saved proposal as the calendar refreshKey and
+pauses refresh until the save completes. The new boundaries participate in the
+academic/context fingerprint, invalidating stale availability after a change.
+The current reconciliation, notifications and occurrence persistence are reused.
+Unaffected dates/times and UUIDs survive. The prior reconciliation ordering is
+corrected so a past unconfirmed record is retained as historical before testing
+whether it lies outside the newly shortened coaching period.
+
+Confirmed records and external event identities remain protected. Existing
+active reservations use guard_write and the complete-reservation workflow.
+An identical save returns the existing lease idempotently; a changed preference
+cannot replace it or restart its original 48-hour deadline. No reservation,
+signature, academic approval, Manager, Outlook or Teams semantics were changed.
+
+Learner interface
+-----------------
+The existing KBC interface now shows the applicable learning period above the
+support meeting section. PPL proposals are labelled 'Your proposed learning
+period' / 'Based on your selected modules'. A separate short sentence explains
+the MCM end only when it differs. Counts continue to come from requirements,
+not frontend duration arithmetic. Incomplete proposals show an instruction to
+complete and save Your Modules, without misleading counts or booking controls.
+Existing day/time controls, individual edits and availability messages remain.
+
+Actual catalogue verification (read-only)
+----------------------------------------
+Enrolment Corner: frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb.
+Both Django connections were verified neondb, transaction_read_only=on.
+No LMS connection or Graph request was made.
+
+Programme PROG-MM-L6: d57b1830-65fa-47c5-911e-de620863c5a6.
+Feb 2027 cohort: 1fbadff2-38d4-4c0a-8d15-46aec76afcf9.
+Original training: 01 February 2027 - 30 June 2028.
+
+Verified delivery                         Start         End
+Marketing Strategy&Planning / home        03 Feb 2027   09 Jun 2027
+Customer Journey Optimisation / home     16 Jun 2027   12 Oct 2027
+Commercial Intelligence / omitted home   13 Oct 2027   26 Jan 2028
+AI In Marketing / October 2026 G1         27 Sep 2027   23 Jan 2028
+
+The alternative AI delivery is f0e421ca-192f-4ebf-a1d4-6eeb76f85b33,
+pinned revision 3b9ec875-cc05-4842-8273-aa14d2df3171. The calculation uses
+catalogue delivery/module identities; these names are explanatory labels.
+
+Scenario                             Old MCM/PR     Correct MCM/PR
+Verified no-PPL home schedule         17 / 8         17 / 8
+Complete stated PPL proposal          17 / 6         12 / 6
+
+The stated PPL example resolves to:
+learning: 03 February 2027 - 23 January 2028;
+remaining days: 8; MCM end: 31 January 2028;
+12 active MCM, 6 active PR, 2 contingent PR.
+This was verified both from the retrieved catalogue records and through the
+current read-only service resolution of diagnostic learner 1631, without writes.
+Dates, IDs and counts above are evidence only, not production special cases.
+
+Tests
+-----
+136 distinct backend tests verified: the 134-test calendar/recurrence/Graph
+reader run passed, followed by the affected 29 boundary/rules tests after the
+two extra boundary/approved-empty cases and their corresponding changes.
+Includes all four programme codes, one/multiple omissions, multiple cohort
+identities, no shortening, approved/rejected PPL, 0/7/8/10/11-day thresholds,
+February/leap years, home cap, structural empty windows, busy staff, explicit
+out-of-bound requests, contingent reviews, protected history and blocked saves.
+
+115 distinct PostgreSQL cases passed across targeted runs:
+71 existing occurrence/availability/ownership/reservation/temporary lifecycle
+cases; 39 Manager review cases; 3 routed integrated acceptance cases; 2 new
+dynamic-period persistence cases. The new cases exercise all four programmes,
+actual staff UUID/FKs, stable occurrence UUIDs, unaffected appointments, protected
+confirmed rows, and an active lease with unchanged original 48-hour expiry.
+The routed integrated cases retain Manager replacement, expiry/cleanup/rebooking,
+Training Plan issue/reissue and two-signature confirmation with mocked Graph.
+
+101 frontend tests passed across the personal-calendar folder. TypeScript
+passed. Production build passed in 11.20 seconds (existing plugin timing advisory).
+No unrelated academic code was changed to make tests pass. Synthetic fixtures
+and old assertions were updated for the approved home/proposed boundary rules.
+
+Actual Chrome desktop/mobile verification
+-----------------------------------------
+All four programmes passed using real React components, actual calendar API
+handlers, the existing EnrolmentRouter and disposable loopback PostgreSQL.
+Only the academic input boundary and Graph transport use synthetic evidence.
+All external HTTP is prohibited. This is not real Outlook acceptance.
+
+Each browser exercised home 17/8, PPL 12/6, a changed delivery extending the
+proposal to 14/6, and an incomplete proposal. The PPL proposal produced a
+complete 18-appointment preview using the existing controls. Desktop 1600px
+and mobile 390px passed without horizontal overflow or browser errors.
+APM/PCP synthetic PPL ends 28 January, giving eligible final-module Tutor dates;
+Marketing uses the stated 23 January example. The synthetic project no-PPL
+schedule deliberately contains a final training month after its last delivery:
+the 17th requirement remains, with unresolved Tutor ownership and unbookable
+availability. No default Tutor is invented to mask that gap.
+
+Per browser, four scenario loads produced four calendar GETs, three availability
+GETs, three automatic reconcile POSTs and one explicit recurring preview POST.
+The incomplete scenario produced zero availability requests. No event writes
+or real learner reservations were made. Fixture databases were dropped.
+
+Screenshots/evidence (ignored private directory):
+private/dynamic-support-periods/<programme>/01-home-period-desktop.png
+private/dynamic-support-periods/<programme>/02-proposed-period-desktop.png
+private/dynamic-support-periods/<programme>/03-proposed-period-mobile.png
+private/dynamic-support-periods/<programme>/04-incomplete-proposal.png
+private/dynamic-support-periods/{ME_L4,APM_L4,PCP_L6}/05-support-period-overview.png
+Each folder includes browser-results.json with handler metrics.
+catalogue-verification.json, example-calculation.json and performance-readonly.json
+retain sanitized read-only evidence. Do not include private artifacts in a commit.
+
+Performance and limitations
+---------------------------
+Actual Enrolment read-only service build: 46 queries, 10,604ms total,
+10,196ms measured SQL, 12 MCM / 6 PR. The previous same-source baseline had
+46 queries, with variable latency previously documented in the PR report.
+There are no additional SQL reads or per-month/per-review queries for periods.
+The existing academic/Neon latency is not solved by this scheduling correction;
+no cause for its variability is claimed here.
+
+Isolated Chrome handler measurements across all four programmes:
+Marketing base/availability/preview: 26 / 26 / 28 SQL queries.
+Project base/availability/preview:   21 / 21 / 23 SQL queries.
+Base handlers: 50-360ms; availability: 302-590ms; preview: 197-319ms.
+These are local synthetic figures, not Neon latency predictions.
+Mocked Marketing getSchedule month reads: 17 home, 12 shortened, 14 changed.
+Project reads: 16 home (one month has no valid owner), 12 shortened, 14 changed.
+Each fetch acquires one token and reuses it; no live Graph reads were performed.
+
+An MCM extension does not manufacture an active Tutor delivery. Project dates
+after the final module end remain unbookable if exact-delivery ownership cannot
+resolve; overlaps, gaps, inactive staff or staff calendar failures still need
+resolution. Their required meetings are not silently removed. No ownership rule
+was broadened to make a count or test pass.
+
+The local API was safely restarted with no active requests, same runserver
+127.0.0.1:8000 --noreload command and existing flags; listener PID 53016.
+No actual learner endpoint or live reservation worker was invoked for testing.
+
+Changed files for this task (prior uncommitted work preserved)
+------------------------------------------------------------
+backend/personal_calendar/learning_period.py (new)
+backend/personal_calendar/academic.py
+backend/personal_calendar/requirements.py
+backend/personal_calendar/service.py
+backend/personal_calendar/on_demand.py
+backend/personal_calendar/scheduling.py
+backend/personal_calendar/notifications.py
+frontend/src/features/personal-calendar/SupportPreferences.tsx
+frontend/src/features/personal-calendar/types.ts
+frontend/src/features/personal-calendar/useMeetingAvailability.ts
+backend/personal_calendar/test_learning_period.py (new)
+backend/personal_calendar/test_learning_period_persistence.py (new)
+backend/personal_calendar/tests.py
+backend/personal_calendar/test_recurring.py
+backend/personal_calendar/test_occurrences.py
+backend/personal_calendar/test_marketing_weekdays.py
+frontend/src/features/personal-calendar/__tests__/learningPeriod.test.tsx (new)
+tools/marketing_mcm_browser_fixture.py
+tools/verify_dynamic_support_periods_browser.mjs (new)
+docs/DYNAMIC_SUPPORT_MEETING_PERIODS.txt (new)
+
+No .env edits, live database writes/migrations, academic assignments, curriculum
+changes, LMS access, Graph operations, Outlook/Teams events, invitations,
+deployment, commit, push or merge occurred.

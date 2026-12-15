@@ -2,6 +2,7 @@
 import hashlib
 import json
 import base64
+import os
 from copy import deepcopy
 from django.db import connections, transaction
 from django.utils import timezone
@@ -16,6 +17,7 @@ from .catalogue import BY_PATH
 from .form_layout import custom_fields, validate_layout, DISPLAY_KINDS
 from .domain import ContractConflict, completion_valid, is_sensitive, issuance_missing, merge_answers, transition, validated_answers
 from .template import approved_terms, issued_binding_matches
+from .request_reads import once, bound_version
 from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
                      ContractScope, ContractSignature, EmployerMembership, ManagerAssignment)
 
@@ -24,19 +26,31 @@ SECTION_GROUPS = {'employer': {'representative', 'organisation'}, 'learner': {'l
                   'programme': {'programme', 'funding'}}
 
 
-def _section_for_group(group):
+def source_provenance(metadata):
+    if metadata and metadata.get('source_entity')=='approved_correction' and metadata.get('correction_status')=='applied':
+        return metadata.get('original_source') or metadata
+    return metadata or {}
+
+
+def _section_for_group(group, contract=None):
+    if contract and group in {'organisation','representative','learner'} and _contract_layout(contract)[0]['key']=='agreement':
+        return 'agreement'
     return next((section for section, groups in SECTION_GROUPS.items() if group in groups), None)
 
 
 def _contract_layout(contract):
     """Read the bound version; synthetic, unissued contracts use the original layout."""
-    from .form_layout import default_layout
     version_id = getattr(contract, 'template_version_id', None)
+    return _layout_for_version(version_id)
+
+
+@once
+def _layout_for_version(version_id):
+    from .form_layout import default_layout
     if version_id is None:
         return default_layout()
     from enrolment_api.document_templates.models import TemplateVersion
-    version = TemplateVersion.objects.using(DB).get(pk=version_id,
-        document_key='contract-of-services')
+    version = bound_version(version_id)
     return validate_layout(version.content.get('formLayout'))
 
 
@@ -59,11 +73,24 @@ def _sourced_master_value(contract, group, key):
     return bool(metadata and metadata.get('value') is not None and metadata.get('value') != '')
 
 
+def _database_identity(config):
+    keys = ('ENGINE', 'HOST', 'PORT', 'NAME')
+    identity = {key: str(config.get(key) or '') for key in keys}
+    if identity['ENGINE'] == 'django.db.backends.postgresql':
+        options = config.get('OPTIONS') or {}
+        # Match Django/libpq precedence without opening another connection.
+        port = config.get('PORT') or options.get('port')
+        if not port and not (options.get('service') or os.environ.get('PGSERVICE')):
+            port = os.environ.get('PGPORT') or '5432'
+        # A service may supply its own port; fail closed rather than assume 5432.
+        identity['PORT'] = str(port or '')
+    return identity
+
+
 def assert_single_database():
     """The records touched by provisioning must share one physical database."""
     a, b = connections['default'].settings_dict, connections[DB].settings_dict
-    keys = ('ENGINE', 'HOST', 'PORT', 'NAME')
-    if any(str(a.get(key) or '') != str(b.get(key) or '') for key in keys):
+    if _database_identity(a) != _database_identity(b):
         raise ContractConflict('Contract provisioning requires default and enrolment on the same database.')
 
 
@@ -152,7 +179,7 @@ def refresh_unissued_draft(contract_id, prepared):
         if not changed_groups:
             return contract
         for group in changed_groups:
-            section = _section_for_group(group)
+            section = _section_for_group(group,contract)
             if section:
                 source.setdefault('section_confirmations', {}).pop(section, None)
         for key in ('learner', 'organisation', 'representative', 'programme', 'existing_manager', 'conflicts'):
@@ -226,6 +253,9 @@ def save_draft(contract_id, patch, *, expected_revision):
                         from django.core.exceptions import ValidationError
                         try: validate_email(value)
                         except ValidationError as exc: raise ContractConflict('Invalid custom email.') from exc
+                    if value not in (None,'') and kind=='phone':
+                        from .input_rules import validate_input
+                        validate_input('learner.phone',value)
                     continue
                 if group == 'funding' and key in {'option', 'transfer_subsidy'}:
                     setting = selected_options.get(f'funding.{key}')
@@ -247,6 +277,8 @@ def save_draft(contract_id, patch, *, expected_revision):
                         and _sourced_master_value(contract, group, key)
                         and value != contract.draft_answers.get(group, {}).get(key)):
                     raise ContractConflict(f'{group}.{key} requires an approved correction.')
+        from .input_rules import validate_patch
+        validate_patch(patch)
         changed_sections = {path_sections.get(f'{group}.{key}') for group, fields in patch.items()
                             for key, value in fields.items()
             if (group, key) != ('representative', 'authority_declared')
@@ -284,10 +316,7 @@ def save_representative_progress(contract_id, progress, *, expected_revision):
         cleaned[path] = {'proposed': value['proposed'], 'reason': value['reason']}
     with transaction.atomic(using=DB):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
-        from enrolment_api.document_templates.models import TemplateVersion
-        version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
-            document_key='contract-of-services')
-        last_step = sum(row.get('visible', True) for row in validate_layout(version.content.get('formLayout')))
+        last_step = sum(row.get('visible', True) for row in _contract_layout(contract))
         if max_reached > last_step:
             raise ValueError('Progress exceeds this contract version.')
         if contract.current_issue_id or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue'}:
@@ -370,6 +399,8 @@ def mark_ready_to_issue(contract_id, *, expected_revision, invitation_id):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
         if contract.revision != expected_revision or contract.status not in {'draft', 'invited'}:
             raise ContractConflict('Contract draft changed or is not issuable.')
+        from .input_rules import validate_patch
+        validate_patch(contract.draft_answers)
         invitation = ContractInvitation.objects.using(DB).get(pk=invitation_id, contract=contract)
         verified = bool(invitation.email_verified_at and not invitation.revoked_at and
                         not invitation.used_at and invitation.expires_at > timezone.now() and
@@ -499,9 +530,10 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
             raise ContractConflict('Representative contact belongs to another organisation.')
         path = f'{target_kind}.{field_key}'
         metadata = (contract.draft_source.get('fields') or {}).get(path)
+        provenance = source_provenance(metadata)
         if target_kind == 'representative' and str(target_id).startswith('contact:') and (
-            not metadata or metadata.get('source_entity') != 'organisation_contact'
-            or str(target_id) != f'contact:{metadata.get("source_record_id")}'
+            not metadata or provenance.get('source_entity') != 'organisation_contact'
+            or str(target_id) != f'contact:{provenance.get("source_record_id")}'
         ):
             raise ContractConflict('Representative contact was not used for this field.')
         definition = BY_PATH.get(path)
@@ -511,6 +543,8 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
             proposed_value = int(proposed_value)
         if definition and path not in {'programme.schedule', 'programme.schedule_version'}:
             validated_answers({target_kind: {field_key: proposed_value}})
+            from .input_rules import validate_input
+            validate_input(path,proposed_value)
         if path in BY_PATH and (not metadata or metadata.get('value') is None or metadata.get('value') == ''):
             raise ContractConflict('There is no prefilled master value to correct; enter missing information in the draft.')
         if path in BY_PATH and json.dumps(metadata['value'], sort_keys=True, default=str) != json.dumps(original_value, sort_keys=True, default=str):
@@ -536,7 +570,7 @@ def request_correction(contract_id, scope_id, *, target_kind, target_id, field_k
                      'source_record_id': metadata.get('source_record_id') if metadata else None})
         if correction.sensitive and contract.status != 'correction_pending':
             contract.status = transition(contract.status, 'correction_pending')
-        section = _section_for_group(target_kind)
+        section = _section_for_group(target_kind,contract)
         if section:
             contract.draft_source.setdefault('section_confirmations', {}).pop(section, None)
         representative_progress = contract.draft_source.setdefault(
@@ -596,6 +630,7 @@ def _current_master_value(correction):
         # inventing master columns or writing to them.
         contract = Contract.objects.using(DB).get(pk=correction.contract_id)
         source = (contract.draft_source.get('fields') or {}).get(f'{correction.target_kind}.{correction.field_key}')
+        source = source_provenance(source)
         if not source or not correction.scope_id:
             raise ContractConflict('This correction needs a linked source record.')
         from .prefill import prepare_prefill
@@ -725,7 +760,7 @@ def confirm_correction_applied(correction_id, *, approver_account_id):
             if contract.status not in {'draft', 'invited', 'correction_pending'}:
                 raise ContractConflict('A signed or issued contract cannot be corrected.')
             contract.draft_answers.setdefault(correction.target_kind, {})[correction.field_key] = correction.proposed_value
-            section = _section_for_group(correction.target_kind)
+            section = _section_for_group(correction.target_kind,contract)
             if section:
                 contract.draft_source.setdefault('section_confirmations', {}).pop(section, None)
             prior = contract.draft_source.setdefault('fields', {}).get(path, {})
@@ -948,9 +983,11 @@ def review_manager_change(contract_id, *, approver_account_id, expected_revision
 def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_email,
                               invitation_id, signature_data, consent_version, signer_name,
                               accepted_terms=False, authority_declared=False,
-                              ip_address=None, user_agent=None):
+                              ip_address=None, user_agent=None, signature_method='drawn'):
     """Accept a previously issued exact PDF; provisioning is idempotent and atomic."""
     assert_single_database()
+    if signature_method not in {'drawn', 'uploaded'}:
+        raise ContractConflict('A drawn or uploaded signature is required.')
     if (not accepted_terms or not authority_declared or not isinstance(signature_data, str)
             or not signature_data.startswith('data:image/png;base64,')
             or len(signature_data) > 380000 or len(artifact_sha256) != 64):
@@ -981,7 +1018,7 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
                 status__in=['pending', 'approved', 'stale']).exists():
             raise ContractConflict('A correction is unresolved.')
         answers = contract.draft_answers
-        if issuance_missing(answers, False, verified_email=True):
+        if issuance_missing(answers, False, verified_email=True, form_layout=_contract_layout(contract)):
             raise ContractConflict('Contract answers are incomplete.')
         if _manager_change_required(contract) and not _manager_change_reviewed(contract):
             raise ContractConflict('Existing Line Manager change requires staff review.')
@@ -1011,10 +1048,8 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
         artifact = RenderHistory.objects.using(DB).filter(issue=issue, payload__sha256=artifact_sha256).first()
         if not artifact or hashlib.sha256(base64.b64decode(artifact.payload['pdf'])).hexdigest() != artifact_sha256:
             raise ContractConflict('Issued PDF checksum mismatch.')
-        from .phase8 import review_exists
-        if not review_exists(contract, party='employer_representative', issue_id=issue_id,
-                             sha256=artifact_sha256, invitation_id=invitation_id):
-            raise ContractConflict('The exact issued PDF must be reviewed before signing.')
+        # Employer acceptance binds the exact immutable issue and checksum above.
+        # Opening/reviewing the viewer is optional; never invent review evidence.
         representative = _contract_contact(rep, contract.organisation_id, REPRESENTATIVE)
         person = _contract_contact(
             rep if manager.get('same_as_representative') else manager, contract.organisation_id, MANAGER,
@@ -1047,7 +1082,7 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
             signer_party='employer_representative',
             contact_id=representative.pk,
             account_id=account.pk if person.pk == representative.pk else None,
-            signer_name=signer_name, verified_email=normalize_email(signer_email), signature_method='drawn',
+            signer_name=signer_name, verified_email=normalize_email(signer_email), signature_method=signature_method,
             signature_data=signature_data, authority_declared=True, consent_version=consent_version,
             pdf_sha256=artifact_sha256, signed_at=timezone.now(),
             ip_address=ip_address, user_agent=(user_agent or '')[:500])

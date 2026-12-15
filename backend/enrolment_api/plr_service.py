@@ -108,12 +108,8 @@ def _normal(value):
 
 
 def validate_identity(report, learner, reviewed=False):
-    from .models import WizardPersonalDetails
-    personal = WizardPersonalDetails.objects.filter(learner_id=learner.pk).first()
-    name = ' '.join(filter(None, [personal.first_name, personal.last_name])) if personal else ''
-    name = name or getattr(learner, 'username', '') or ''
-    dob = getattr(personal, 'date_of_birth', None) if personal else None
-    dob = dob or getattr(learner, 'date_of_birth', None)
+    name = getattr(learner, 'username', '') or ''
+    dob = getattr(learner, 'date_of_birth', None)
     try:
         dob = date_value(str(dob)) if dob else None
     except PlrError:

@@ -47,6 +47,10 @@ class FinalisationValidationTests(SimpleTestCase):
     def test_complete_and_explicitly_confirmed(self):
         self.check({'personalDetails': PERSONAL, 'ilrDetails': DETAILS})
 
+    def test_support_details_are_optional_for_a_disclosed_condition(self):
+        self.check({'personalDetails': PERSONAL, 'ilrDetails': {**DETAILS, 'longTermDisability': True,
+                   'healthConditionCodes': ['12'], 'primaryHealthConditionCode': '12', 'additionalSupportDetails': ''}})
+
     def test_missing_date_of_birth_blocks_signing_until_entered(self):
         self.learner.date_of_birth = ''
         with self.assertRaisesMessage(ValueError, 'Date of birth'):
@@ -73,8 +77,6 @@ class FinalisationValidationTests(SimpleTestCase):
             ({'employmentStatus': 'Not in paid employment, looking for work and available to start work',
               'workingHoursPerWeek': '', 'lengthOfUnemployment': 'Learner has been unemployed for less than 6 months',
               'volunteers': None}, 'Do you volunteer?'),
-            ({'longTermDisability': True, 'healthConditionCodes': ['93'],
-              'primaryHealthConditionCode': '93', 'additionalSupportDetails': ''}, 'Additional support details'),
         ]
         for changes, label in cases:
             with self.subTest(label=label), self.assertRaisesMessage(ValueError, label):
@@ -147,8 +149,8 @@ class FinalisationValidationTests(SimpleTestCase):
 
     def test_submitted_historical_wizard_signature_requires_review_not_auto_finalisation(self):
         learner = SimpleNamespace(onboarding_status='Submitted')
-        with patch('enrolment_api.ilr_finalisation.WizardPersonalDetails.objects.filter') as rows:
-            rows.return_value.exclude.return_value.exists.return_value = True
+        with patch('enrolment_api.ilr_finalisation.ExtendedIlr.objects.filter') as rows:
+            rows.return_value.values_list.return_value.first.return_value = 'historical-signature'
             self.assertTrue(legacy_review_required(learner, 41))
         learner.onboarding_status = 'In progress'
         self.assertFalse(legacy_review_required(learner, 41))
@@ -156,6 +158,11 @@ class FinalisationValidationTests(SimpleTestCase):
 
 class FinalisationEndpointTests(SimpleTestCase):
     def setUp(self):
+        # This suite isolates the signing state machine. Canonical identity and
+        # stale-tab behaviour are exercised against real PostgreSQL separately.
+        identity = patch.object(extended_ilr, 'current_personal', side_effect=lambda learner, personal=None: dict(personal or {}))
+        identity.start()
+        self.addCleanup(identity.stop)
         stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
         stale_draft.start()
         self.addCleanup(stale_draft.stop)
@@ -245,7 +252,7 @@ class FinalisationEndpointTests(SimpleTestCase):
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username='Synthetic Learner')
         learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(username='Synthetic Learner')
-        changed = {**PERSONAL, 'title': 'Dr'}
+        changed = {**PERSONAL, 'signatureDeclaration': {'text': 'Forged declaration', 'confirmedAt': '2026-11-04T12:00:00Z'}}
         with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
                 patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
                 patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \

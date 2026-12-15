@@ -16,7 +16,7 @@ from django.db import connection, connections, transaction
 from django.test import TransactionTestCase, override_settings, SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 
-from . import holds, reservations, graph_holds, graph_availability
+from . import holds, reservations, graph_holds, graph_availability, occurrences
 from .models import MeetingReservation, LearningCalendar
 from . import test_on_demand as fixtures
 from .test_reservations import Setup
@@ -110,11 +110,29 @@ class HoldTests(TransactionTestCase):
             self.assertEqual(holds.run(client=graph,limit=1),1)
             row.refresh_from_db();self.assertEqual(row.hold_state,'ready')
             self.assertEqual(row.expires_at,deadline);self.assertEqual(len(row.hold_operations),16)
+            types={str(item.pk):item.preference_key for item in occurrences.rows(row.calendar)}
             for op in row.hold_operations:
                 event=graph.events[op['eventId']]
+                self.assertEqual(op['meetingType'],types[op['occurrenceId']])
+                self.assertEqual(event['subject'],{'coaching':'Temporary — Monthly Coaching Meeting',
+                    'progress':'Temporary — Progress Review'}[types[op['occurrenceId']]])
                 self.assertEqual(event['attendees'],[]);self.assertFalse(event['isOnlineMeeting'])
                 self.assertEqual(event['showAs'],'busy');self.assertEqual(event['transactionId'],op['identity'])
             before=len(graph.calls);self.assertEqual(holds.run(client=graph),0);self.assertEqual(len(graph.calls),before)
+
+    def test_older_pending_operations_resolve_actual_type_without_changing_identities_or_deadline(self):
+        row=self.row();deadline=row.expires_at
+        for op in row.hold_operations:op.pop('meetingType')
+        identities=[op['identity'] for op in row.hold_operations]
+        row.save(update_fields=['hold_operations'])
+        graph=FakeGraph();holds.run(client=graph,limit=1);row.refresh_from_db()
+        self.assertEqual(row.hold_state,'ready');self.assertEqual(row.expires_at,deadline)
+        self.assertEqual([op['identity'] for op in row.hold_operations],identities)
+        types={str(item.pk):item.preference_key for item in occurrences.rows(row.calendar)}
+        for op in row.hold_operations:
+            self.assertEqual(op['meetingType'],types[op['occurrenceId']])
+            self.assertEqual(graph.events[op['eventId']]['subject'],{'coaching':'Temporary — Monthly Coaching Meeting',
+                'progress':'Temporary — Progress Review'}[op['meetingType']])
 
     def test_duplicate_save_returns_same_operations_without_more_graph(self):
         body=self.body();first=self.reserve(body)
@@ -385,7 +403,7 @@ class HoldTransportTests(SimpleTestCase):
             return response({'responses':[{'id':r['id'],'status':429 if r['id']=='1' else 201,
                 'headers':{'Retry-After':'90'},'body':{'id':'event-'+r['id']}} for r in reversed(kwargs['json']['requests'])]})
         writer=graph_holds.HoldClient(client=client,transport=batch)
-        op={'identity':str(uuid4()),'mailbox':'synthetic@example.invalid','start':'2027-01-01T11:00:00+00:00','end':'2027-01-01T11:50:00+00:00'}
+        op={'identity':str(uuid4()),'meetingType':'coaching','mailbox':'synthetic@example.invalid','start':'2027-01-01T11:00:00+00:00','end':'2027-01-01T11:50:00+00:00'}
         result=writer.batch([(op,'create')]*20)
         self.assertEqual(len(calls[0]),20);self.assertEqual(result[1]['status'],429);self.assertEqual(result[0]['body']['id'],'event-0')
         writer.batch([(op,'create')]);self.assertEqual(client.metrics['tokenRequests'],1);self.assertEqual(client.metrics['tokenReuses'],1)
@@ -410,7 +428,7 @@ class HoldTransportTests(SimpleTestCase):
             self.assertEqual(24*60//minutes,invocations)
         with self.assertRaises(ValueError):module.proposal(2)
     def test_event_payload_and_identity_validation(self):
-        op={'identity':str(uuid4()),'mailbox':'synthetic@example.invalid','start':'2027-01-01T11:00:00+00:00','end':'2027-01-01T11:50:00+00:00','eventId':'own'}
+        op={'identity':str(uuid4()),'meetingType':'coaching','mailbox':'synthetic@example.invalid','start':'2027-01-01T11:00:00+00:00','end':'2027-01-01T11:50:00+00:00','eventId':'own'}
         event=graph_holds.request(op,'create')['body'];event.update(id='own',**{'@odata.etag':'etag'})
         self.assertTrue(graph_holds.valid_event(event,op));event['attendees']=[{}]
         self.assertFalse(graph_holds.valid_event(event,op))

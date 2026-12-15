@@ -39,11 +39,50 @@ class ProductionBatchPayloadTests(SimpleTestCase):
         client=SimpleNamespace(config={'base':'https://graph.microsoft.com/v1.0'},token=lambda:'synthetic')
         self.writer=graph_holds.HoldClient(client=client,transport=session.post)
         identity=str(uuid4())
-        self.op={'identity':identity,'mailbox':'organizer@example.invalid','eventId':'exact+/immutable=id',
+        self.op={'identity':identity,'meetingType':'coaching','mailbox':'organizer@example.invalid','eventId':'exact+/immutable=id',
             'start':'2030-02-01T11:00:00+00:00','end':'2030-02-01T11:50:00+00:00',
             'etag':'W/"exact-etag"','finalSubject':'Synthetic signed meeting',
             'finalStamp':'a'*64,'finalTransactionId':str(uuid5(UUID(identity),'final:'+'a'*64)),
             'attendees':['learner@example.invalid','manager@example.invalid']}
+
+    def test_serialized_temporary_subjects_use_actual_meeting_type_for_every_programme(self):
+        subjects={'coaching':'Temporary — Monthly Coaching Meeting','progress':'Temporary — Progress Review'}
+        for programme in ('ME_L4','MM_L6','APM_L4','PCP_L6'):
+            for meeting_type,subject in subjects.items():
+                with self.subTest(programme=programme,meeting_type=meeting_type):
+                    op={**self.op,'programmeId':programme,'meetingType':meeting_type,'learnerName':'Private synthetic name'}
+                    before=deepcopy(op)
+                    self.writer.batch([(op,'create')])
+                    sent=self.adapter.payloads[-1]['requests'][0]
+                    self.assertEqual(sent['body'],{
+                        'subject':subject,'showAs':'busy','attendees':[],
+                        'isOnlineMeeting':False,'isReminderOn':False,
+                        'transactionId':op['identity'],
+                        'singleValueExtendedProperties':[{'id':graph_holds.PROPERTY,'value':op['identity']}],
+                        'start':{'dateTime':op['start'],'timeZone':'UTC'},
+                        'end':{'dateTime':op['end'],'timeZone':'UTC'},
+                    })
+                    self.assertEqual(sent['headers']['Content-Type'],'application/json')
+                    self.assertEqual(sent['headers']['Prefer'],'IdType="ImmutableId"')
+                    self.assertEqual(op,before)
+
+    def test_final_subjects_still_replace_temporary_titles_on_the_same_event(self):
+        for meeting_type,title in (('coaching','Monthly Coaching Meeting'),('progress','Progress Review')):
+            op={**self.op,'meetingType':meeting_type,'finalSubject':title+' | Learner 5001'}
+            self.writer.batch([(op,'final_promote'),(op,'final_create')])
+            promoted,recreated=self.adapter.payloads[-1]['requests']
+            self.assertEqual(promoted['headers']['If-Match'],op['etag'])
+            self.assertEqual(promoted['url'],graph_holds.path(op)+'/exact%2B%2Fimmutable%3Did')
+            for sent in (promoted,recreated):
+                self.assertEqual(sent['body']['subject'],op['finalSubject'])
+                self.assertNotIn('Temporary',sent['body']['subject'])
+                self.assertEqual(sent['body']['showAs'],'busy')
+
+    def test_unknown_meeting_type_is_never_guessed_or_transmitted(self):
+        for meeting_type in ('',None,'unrelated'):
+            with self.subTest(meeting_type=meeting_type),self.assertRaises(KeyError):
+                self.writer.batch([({**self.op,'meetingType':meeting_type},'create')])
+        self.assertEqual(self.adapter.payloads,[])
 
     def test_all_production_stages_preserve_requests_in_serialized_batch(self):
         stages=('discover','create','verify','delete_verify','delete','own_availability',

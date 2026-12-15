@@ -1,0 +1,238 @@
+MCM AND PROGRESS REVIEW SCHEDULING PERFORMANCE
+Verified 14 December 2026 (Europe/London)
+
+Scope: ME_L4, MM_L6, APM_L4 and PCP_L6. Preserve the existing academic,
+ownership, recurring, reservation, signature, expiry and integration workflows.
+The repository already contained substantial uncommitted work; it is preserved.
+
+CONFIRMED CAUSES
+
+1. A 200 ms React effect recalculated the complete schedule after each valid
+   global preference change. Five established selector changes generated five
+   preview_recurring POSTs. Marketing's initial choice setup generated four
+   additional previews; project programme setup generated one.
+2. Every preview rebuilt the authoritative academic schedule and ownership.
+   The calculating flag disabled the entire support-preference fieldset.
+3. Graph was NOT called again by each preview while the signed availability
+   snapshot remained fresh. Repeated SQL/academic loading and global disabling
+   were the demonstrated interaction bottlenecks, not five new Graph calls.
+4. Ownership queries selected unnecessary source payloads and joined columns.
+   Learner placement, profile and cohort information was read again within the
+   same build. Curriculum comparison also loaded unused catalogue module data.
+5. A successful save/reservation response resolved the academic schedule again
+   after the locked save had already completed its final freshness checks.
+
+IMPLEMENTED REQUEST FLOW
+
+* Preference and individual appointment edits change local draft state only.
+  They do not preview, save, regenerate cards, reload academics or query Graph.
+* Existing verified availability is reused within its original 60-second expiry
+  and exact learner/academic/staff context. Existing concurrent-request
+  deduplication and compatible mailbox batching are retained. No polling or
+  new persistent availability cache was introduced.
+* A fresh partial availability result retains independently verified choices.
+  A failed section does not disable verified choices in the other section.
+  Background errors may retain still-fresh results until their ORIGINAL expiry;
+  context changes/409 invalidate them. Failed/expired results are not free slots.
+* Reserve performs the existing backend preview and opens all appointment
+  review cards. There is no standalone Calculate button for the learner.
+* An incomplete preview highlights affected appointments without reserving
+  anything. Individual edits preserve other valid appointments and remain local.
+* A complete preview requires explicit confirmation before reserving, preserving
+  the learner's opportunity to inspect/edit every generated appointment and the
+  existing schedule-change acknowledgement. The deadline does not start here.
+* Confirm reservation always fetches fresh external availability on the server,
+  independently of any earlier frontend token. A newly unavailable appointment
+  returns HTTP 409 schedule_needs_changes with fresh availability and review
+  cards, preserving the draft and creating no partial reservation.
+* The existing atomic resource locks, ownership locks, in-transaction academic
+  checks, post-write academic/ownership checks, idempotent request identity and
+  protected historical/confirmed records remain. The original 48-hour deadline
+  starts at successful complete reservation only. Duplicate clicks send one POST.
+* Manager-only replacement retains its established preview/rescheduling flow.
+
+REQUEST-SCOPED DATABASE IMPROVEMENTS
+
+* Read Assessment once per academic.resolve, passing it to existing consumers.
+  The actual before/after diagnostic observed ONE Assessment query in each.
+* Reuse already-read learner placement, selected cohort and profile information
+  within one service.build. No academic data is cached between requests.
+* Limit alternative-delivery SQL to home-cohort rows or dates that can pass the
+  existing study-period/not-started eligibility checks. The later full end-date,
+  equivalence, revision, overlap, pathway and academic checks remain unchanged.
+* Limit ownership delivery projection from 113 to 21 columns and group projection
+  from 74 to 16. Preserve parent archive/status verification and staff UUID checks.
+* Limit curriculum signature reads to the pinned revision fields actually used;
+  retain full KSB, weekly topic and source-curriculum equivalence comparisons.
+* Reuse the just-verified academic input for the successful response. An isolated
+  routed reservation test confirms three academic resolutions remain: preflight,
+  locked validation and post-write verification; the fourth response resolution
+  is eliminated. Idempotent-return paths without that verified input resolve anew.
+
+MEASUREMENTS: ACTUAL CHROME + REACT + HTTP HANDLERS + LOCAL POSTGRESQL
+
+These browser measurements use the running Vite frontend, production calendar
+components/API handlers and the actual EnrolmentRouter with disposable local
+PostgreSQL. Academic input and Graph transport are synthetic fixture boundaries.
+They are NOT a real Outlook or live-learner acceptance test.
+
+Programme   Initial page ms       Five selector interaction latencies ms
+            before -> after      before                  after
+ME_L4       1271 -> 1756          646,699,659,610,718      38,35,38,36,43
+MM_L6       1479 -> 1794          640,632,703,671,675      39,37,38,44,42
+APM_L4      1095 -> 1081          492,509,538,558,524      32,49,57,32,30
+PCP_L6      1018 -> 1126          568,559,521,583,561      31,30,32,29,34
+
+Five selector changes, each programme:
+  API preview POSTs:                 5 -> 0
+  Academic reloads caused by edits:  5 -> 0
+  SQL, Marketing programmes:        140 -> 0 (28 per old preview)
+  SQL, project programmes:          115 -> 0 (23 per old preview)
+  Graph availability reads:           0 -> 0 (already reused while fresh)
+  Global fieldset disabling:        yes -> no
+
+Initial browser reads remain one calendar GET plus one availability GET.
+No initial-load speedup is established by these local measurements. Initial
+timings vary, and the fixture deliberately bypasses real academic retrieval.
+
+Explicit complete-calculation and confirmation, after changes:
+Programme  Full preview HTTP ms / handler SQL   Confirm-to-visible-reservation ms
+ME_L4      264 / 28                            1537
+MM_L6      310 / 28                            1593
+APM_L4     196 / 23                            1213
+PCP_L6     217 / 23                            1235
+
+Full preview handler processing: 185-301 ms. Partial-preview click-to-result:
+286-422 ms. Before changes, automatic preview handlers took 178-330 ms locally,
+but paid that cost repeatedly and globally blocked the form. Confirmation handler
+queries were 157 for Marketing and 138 for project fixtures, including existing
+locked persistence, ownership and conflict checks. No live reservation write was
+performed or benchmarked; these times are not a Neon reservation latency promise.
+
+Each after-browser scenario deliberately exercised:
+  1 calendar GET; 1 availability GET; 2 explicit preview POSTs (partial then fixed);
+  1 reservation POST, even with two synchronous confirmation clicks.
+  12 mocked calendar-month availability reads initially; 12 fresh reads at actual
+  confirmation. No Graph reads during selection/individual editing/preview while
+  the snapshot was fresh. These are getSchedule request counts for the fixture's
+  horizon/ownership, not a fixed count for every learner. Token requests: 1 per
+  provider fetch, reused across its 12 reads. No live Graph requests or writes.
+
+MEASUREMENTS: REAL ENROLMENT DATABASE, STRICTLY READ-ONLY
+
+Same diagnostic MM_L6 learner, authoritative adapter and programme configuration:
+  service.build wall time: 34,700 -> 16,552 ms
+  SQL count:              46 -> 42
+  measured SQL time:      32,445.87 -> 16,136.42 ms
+  Assessment reads:       1 -> 1 (9 columns, one row)
+  requirements:           unchanged, 12 MCM + 6 PR
+  learning period:        unchanged, 3 February 2027 - 23 January 2028
+  MCM final limit:        unchanged, 31 January 2028
+  external HTTP/Graph:    blocked
+  database writes:        0; both aliases asserted transaction_read_only=on
+
+The query/projection reduction is established. The wall-time difference is a
+single before/after observation, also affected by network/Neon state and payload
+transfer; it must not be attributed entirely to these changes or treated as a
+guaranteed speedup. The previously reported 10.6 seconds was not reproduced as a
+stable baseline in this environment.
+
+The remaining initial-load bottleneck is real: 42 sequential reads plus large
+pinned-curriculum/layout JSON and network costs. After-profile examples: current
+published layout 3536 ms; teaching revision metadata 2142 ms; eligible deliveries
+1812 ms. Two identical-query executions remain (group retrieval in curriculum
+validation/resolution; schema readiness checks for sessions/staff assignments).
+No checks were removed merely to reach a query-count target. Initial calendar and
+availability requests still independently validate current academic/staff context.
+
+REGRESSION AND BROWSER EVIDENCE
+
+* Backend: 159 tests passed, including calendar, learning periods, recurring,
+  Graph availability and Your Modules/proposal/schedule regressions.
+* PostgreSQL: 111 distinct cases verified across the initial 70-case run and
+  focused 43-case run. The initial run exposed two outdated test stubs returning
+  an unsigned/absent availability token; those tests now use a valid isolated
+  signed snapshot and both passed on rerun. No freshness check was weakened.
+* The final 43-case PostgreSQL run passed: new partial/fresh-confirmation tests,
+  corrected ownership cases and 39 Manager review tests. Manager temporary hold,
+  ownership, dynamic period, reservation and integrated regression cases were
+  also exercised in the initial run. Retained logs distinguish both runs.
+* Frontend calendar suite: 110 tests passed. Includes all five selectors across
+  all four programmes, partial horizons, bounded background-refresh failures,
+  duplicate submission, individual edits, rebooking and Manager replacement.
+* TypeScript: passed. Production build: passed; existing plugin-timing advisory.
+* Actual Chrome sequences passed for all four programmes, desktop and 390px
+  mobile; no horizontal page overflow or browser JS errors.
+* Each isolated browser scenario preserved 16 unaffected selections while fixing
+  two conflicts, produced no partial lease, then saved 18 separate 50-minute
+  occurrences with one 48-hour reservation starting only after confirmation.
+* A backend routed PostgreSQL test made a previously free slot busy immediately
+  before confirmation: structured 409 and no calendar/reservation writes. A new
+  explicit valid choice succeeded using fresh availability and existing locks.
+
+CHANGED FILES FOR THIS OPTIMISATION (OTHER EXISTING CHANGES PRESERVED)
+
+Backend:
+  backend/personal_calendar/{academic,service,ownership,reservations,views}.py
+  backend/programme_suitability/{your_modules,allocation_service}.py
+Frontend:
+  frontend/src/features/personal-calendar/SupportPreferences.tsx
+  frontend/src/features/personal-calendar/useMeetingAvailability.ts
+  frontend/src/features/personal-calendar/api.ts
+  frontend/src/features/personal-calendar/PersonalLearningCalendar.tsx
+  frontend/src/features/personal-calendar/MeetingReservationGate.tsx
+Tests:
+  backend/personal_calendar/test_ownership.py
+  backend/personal_calendar/test_reserve_performance.py
+  frontend/src/features/personal-calendar/__tests__/{availability,calendar,
+    marketingMonthly,reviewPreferences,reservations,selectionPerformance}.test.tsx
+Diagnostics:
+  tools/measure_support_performance.py
+  tools/measure_support_selection_browser.mjs
+  tools/marketing_mcm_browser_fixture.py (isolated state/measurement output only)
+
+RETAINED ARTIFACTS (IGNORED PRIVATE/CACHE DIRECTORIES)
+
+  private/support-scheduling-performance/{before,after}/{programme}/results.json
+  private/support-scheduling-performance/{before,after}-read-only.json
+  private/support-scheduling-performance/comparison.json
+  private/support-scheduling-performance/after/{programme}/partial-schedule.png
+  private/support-scheduling-performance/after/{programme}/review-before-confirmation.png
+  private/support-scheduling-performance/after/{programme}/review-mobile.png
+  private/support-scheduling-performance/after/{programme}/reserved-schedule.png
+  private/support-scheduling-performance/final-ui/MM_L6/ (final wording capture)
+  .cache/support-performance-backend.log
+  .cache/support-performance-pg.log (initial run and outdated mock failures)
+  .cache/support-performance-pg-focused.log (43 passed)
+  .cache/support-performance-frontend-final.{json,log} (110 passed)
+  .cache/support-performance-ts-final.log
+  .cache/support-performance-build-final.log
+
+REPRODUCTION
+
+Read-only profiler, from repository root (never prints SQL values or credentials):
+  backend/.venv/Scripts/python.exe -B tools/measure_support_performance.py --learner-id <diagnostic-id> --phase after
+
+Frontend, from frontend/:
+  npx vitest run src/features/personal-calendar/__tests__
+  npx tsc --noEmit
+  npm run build
+
+Browser: start the existing local PostgreSQL fixture with
+CALENDAR_BROWSER_PROGRAMME=<code>, CALENDAR_BROWSER_DYNAMIC_PERIOD=1 and
+CALENDAR_BROWSER_REVIEW_TEST=1. Run tools/measure_support_selection_browser.mjs
+with SUPPORT_PERF_PHASE=after and SUPPORT_PERF_RESERVE_TEST=1. It uses only
+loopback 3001/8892, aborts non-local browser requests, and stops/drops its disposable
+database in teardown. Before measurements require the retained pre-change code;
+do not label a run of the current code as the original baseline.
+
+SAFETY / REMAINING LIMITS
+
+No actual learner preferences/records, staff assignments, curriculum or LMS data
+were modified. No live events, invitations, Teams operations, migrations, flags,
+scheduler, deployment, dependency changes, commit or push. .env unchanged.
+All database mutation/reservation tests used disposable loopback PostgreSQL.
+Live Outlook/network latency and production-scale concurrency were not retested.
+The slow first authoritative load remains as quantified above; preference edits
+no longer pay that cost repeatedly. A deliberately stale/context-invalid snapshot
+still requires a real refresh, and final reservation still performs fresh checks.

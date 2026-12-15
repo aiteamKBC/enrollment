@@ -79,8 +79,10 @@ class SeparationTests(SimpleTestCase):
                 patch.object(extended_ilr, "_payload", side_effect=lambda saved: {"meta": {}, "draft": saved.wizard_draft}):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(json.loads(response.content)["draft"]["personalDetails"], personal)
-        project.assert_called_once_with("apprenticeship", 41, draft)
+        returned = json.loads(response.content)["draft"]["personalDetails"]
+        self.assertEqual(returned["signature"], personal["signature"])
+        self.assertEqual(returned["signatureDeclaration"], personal["signatureDeclaration"])
+        project.assert_called_once_with("apprenticeship", 41, draft, personal_stored=True)
         self.assertEqual(draft["ilrDetails"]["signature"], ILR_DETAILS["signature"])
         self.assertEqual(draft["ilrDetails"]["signatureDate"], ILR_DETAILS["signatureDate"])
 
@@ -114,7 +116,7 @@ class SeparationTests(SimpleTestCase):
         # The step still reaches its own table.
         project.assert_called_once_with("apprenticeship", 41, {"personalDetails": PERSONAL, "ilrDetails": {
             key: value for key, value in ILR_DETAILS.items() if key != "dateLevelAppliesFrom"
-        }})
+        }}, personal_stored=True)
 
     def test_reading_hands_the_ilr_step_back_from_its_own_table(self):
         with patch.object(extended_ilr, "_read_extended_ilr_row", return_value={"draft": {"personalDetails": PERSONAL}}), \
@@ -139,57 +141,44 @@ class ProjectionTests(SimpleTestCase):
         plr.start()
         self.addCleanup(plr.stop)
 
-    def test_old_personal_details_projection_still_returns_signature_and_original_date(self):
-        from datetime import date
-        original = SimpleNamespace(first_name="Test", last_name="Learner", email="test@example.invalid", phone="123",
-                                   address="Historical address", date_of_birth=date(1991, 6, 12), age=35, sex="Female",
-                                   signature="data:image/png;base64,PAPERWORK", signature_date=date(2020, 4, 3))
+    def test_personal_answers_return_signature_and_original_date_from_the_retained_draft(self):
+        original = {"firstName": "Test", "lastName": "Learner", "address": "Historical address",
+                    "signature": "data:image/png;base64,PAPERWORK", "signatureDate": "2020-04-03"}
         with ExitStack() as stack:
-            for model in (wizard_steps.WizardPersonalDetails, wizard_steps.WizardIlrLearnerDetails, wizard_steps.WizardSkillsRadar,
+            stack.enter_context(patch('enrolment_api.personal_details.personal_answers', return_value=original))
+            for model in (wizard_steps.WizardIlrLearnerDetails, wizard_steps.WizardSkillsRadar,
                           wizard_steps.WizardKsbAssessment, wizard_steps.WizardPlr, wizard_steps.WizardPlrRecord,
                           wizard_steps.WizardCvJob, wizard_steps.WizardPolicyAck):
                 query = stack.enter_context(patch.object(model.objects, "filter"))
-                query.return_value.first.return_value = original if model is wizard_steps.WizardPersonalDetails else None
+                query.return_value.first.return_value = None
             draft = wizard_steps.read_projection("apprenticeship", 41)
-        self.assertEqual(draft["personalDetails"]["signature"], original.signature)
-        self.assertEqual(draft["personalDetails"]["signatureDate"], "2020-04-03")
-        self.assertEqual(draft["personalDetails"]["address"], original.address)
+        self.assertEqual(draft["personalDetails"], original)
 
-    def test_relocated_paperwork_signature_keeps_its_original_storage_separate_from_certification(self):
-        from copy import deepcopy
+    def test_paperwork_signature_keeps_its_original_date_separate_from_certification(self):
         personal = {**PERSONAL, "email": "historic@example.invalid", "address": "Historical address",
                     "signature": "data:image/png;base64,PAPERWORK", "signatureDate": "2020-04-03"}
         draft = {"personalDetails": personal, "ilrDetails": ILR_DETAILS}
-        before = deepcopy(draft)
-        with patch.object(wizard_steps.WizardPersonalDetails.objects, "update_or_create") as pd, \
-                patch.object(wizard_steps.WizardIlrLearnerDetails.objects, "update_or_create") as ilr:
+        with patch('enrolment_api.personal_details.save_personal_answers') as pd, \
+                patch.object(wizard_steps, "_project_row") as ilr:
             wizard_steps.project_draft("apprenticeship", 41, draft)
-        self.assertEqual(draft, before)
-        self.assertEqual(pd.call_args.kwargs["defaults"]["signature"], personal["signature"])
-        self.assertEqual(str(pd.call_args.kwargs["defaults"]["signature_date"]), "2020-04-03")
-        self.assertEqual(pd.call_args.kwargs["defaults"]["address"], "Historical address")
+        pd.assert_called_once_with('apprenticeship', 41, personal)
         self.assertEqual(ilr.call_args.kwargs["defaults"]["declaration_signature"], ILR_DETAILS["signature"])
         self.assertEqual(wizard_steps.without_ilr_details(draft), {"personalDetails": personal})
 
-    def test_ilr_only_save_cannot_remove_old_personal_details_or_signatures(self):
-        with patch.object(wizard_steps.WizardPersonalDetails.objects, "update_or_create") as personal, \
-                patch.object(wizard_steps.WizardIlrLearnerDetails.objects, "update_or_create"):
+    def test_ilr_only_save_cannot_remove_personal_answers_or_signatures(self):
+        with patch('enrolment_api.personal_details.save_personal_answers') as personal, \
+                patch.object(wizard_steps, "_project_row"):
             wizard_steps.project_draft("apprenticeship", 41, {"ilrDetails": ILR_DETAILS})
         personal.assert_not_called()
 
-    def test_explicit_signature_clear_uses_the_existing_columns_without_wiping_identity(self):
-        with patch.object(wizard_steps.WizardPersonalDetails.objects, "update_or_create") as personal:
-            wizard_steps.project_draft("apprenticeship", 41, {"personalDetails": {
-                **PERSONAL, "email": "historic@example.invalid", "signature": "", "signatureDate": "",
-            }})
-        defaults = personal.call_args.kwargs["defaults"]
-        self.assertIsNone(defaults["signature"])
-        self.assertIsNone(defaults["signature_date"])
-        self.assertEqual(defaults["first_name"], PERSONAL["firstName"])
-        self.assertEqual(defaults["email"], "historic@example.invalid")
+    def test_explicit_signature_clear_preserves_identity_in_the_draft(self):
+        draft = {**PERSONAL, "email": "historic@example.invalid", "signature": "", "signatureDate": ""}
+        with patch('enrolment_api.personal_details.save_personal_answers') as personal:
+            wizard_steps.project_draft("apprenticeship", 41, {"personalDetails": draft})
+        personal.assert_called_once_with('apprenticeship', 41, draft)
 
     def test_writes_every_answer_to_its_own_table(self):
-        with patch.object(wizard_steps.WizardIlrLearnerDetails.objects, "update_or_create") as upsert:
+        with patch.object(wizard_steps, "_project_row") as upsert:
             wizard_steps.project_draft("apprenticeship", 41, {"ilrDetails": ILR_DETAILS})
 
         kwargs = upsert.call_args.kwargs
@@ -220,8 +209,8 @@ class ProjectionTests(SimpleTestCase):
         })
 
     def test_a_save_without_the_ilr_step_does_not_touch_its_table(self):
-        with patch.object(wizard_steps.WizardIlrLearnerDetails.objects, "update_or_create") as upsert, \
-                patch.object(wizard_steps.WizardPersonalDetails.objects, "update_or_create"):
+        with patch.object(wizard_steps, "_project_row") as upsert, \
+                patch('enrolment_api.personal_details.save_personal_answers'):
             wizard_steps.project_draft("apprenticeship", 41, {"personalDetails": PERSONAL})
 
         upsert.assert_not_called()

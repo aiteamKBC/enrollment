@@ -93,14 +93,14 @@ const COMPLETE_EXTENDED_ILR: IlrForm = {
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
     employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
-    residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: '', evidenceFiles: [],
+    residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: null, evidenceDescription: 'Synthetic identification evidence', evidenceFiles: [],
   },
   employer: {
     organisationName: 'Employer Ltd', postcode: 'CT1 1AA', address: '1 Office Park', city: 'Canterbury',
     lineManagerName: 'Line Manager', lineManagerEmail: 'manager@example.com', lineManagerPhone: '07123456781',
   },
   otherTraining: { attended12m: false, completedWhen: '' },
-  circumstances: { caringResponsibilities: 'None', other: '', careLeaver: false },
+  circumstances: { caringResponsibilities: 'None', other: 'None', careLeaver: false },
   understanding: { programmeUnderstanding: 'Marketing', careerProgression: 'Manager' },
   additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', ehcp: 'No', otherNames: '' },
   additional: { aged16to18: false, aged19to24: false },
@@ -219,7 +219,7 @@ describe('learner step gating', () => {
     await waitFor(() => expect(controls.ready).toBe(true));
     expect(beginIlrCorrection).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Complete / correct ILR and sign again' })).not.toBeInTheDocument();
-    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).queryByText('Complete')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('tab', { name: 'ILR' })).queryByText('Complete')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(navigate).not.toHaveBeenCalled();
     expect(saveExtendedIlr).not.toHaveBeenCalled();
@@ -236,14 +236,14 @@ describe('learner step gating', () => {
     expect(saveExtendedIlr).not.toHaveBeenCalled();
     await act(async () => controls.setSection('personalDetails', { ...COMPLETE_PERSONAL_DETAILS,
       signatureDeclaration: { text: signatureDeclaration(), confirmedAt: '2026-12-12T15:00:00Z' } }));
-    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).queryByText('Complete')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('tab', { name: 'ILR' })).queryByText('Complete')).not.toBeInTheDocument();
     saveExtendedIlr.mockResolvedValueOnce({ meta: { updatedAt: 'newly-signed', ilrFinalisedAt: '2026-12-12T15:00:01Z' } });
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(3));
     expect(saveExtendedIlr).toHaveBeenCalledWith('apprenticeship', '20', expect.anything(),
       expect.objectContaining({ ilrDetails: expect.objectContaining({ yearsAtAddress: 3 }) }),
       expect.objectContaining({ finalizeIlr: true, ilrCorrectionToken: 'correction-token' }));
-    expect(within(screen.getByRole('tab', { name: 'ILR', exact: true })).getByText('Complete')).toBeInTheDocument();
+    expect(within(screen.getByRole('tab', { name: 'ILR' })).getByText('Complete')).toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Re-sign' })).not.toBeInTheDocument();
     const before = controls.draft.personalDetails;
@@ -313,7 +313,31 @@ describe('learner step gating', () => {
     expect(saveExtendedIlr).not.toHaveBeenCalled();
   });
 
-  it('blocks ILR Next on missing Title, then saves and proceeds once it is selected', async () => {
+  it('refreshes staff-corrected identity without revising a completed signed ILR', async () => {
+    let controls!: ReturnType<typeof useWizard>;
+    function Probe() { controls = useWizard(); return null; }
+    fetchExtendedIlr.mockResolvedValue({ answers: COMPLETE_EXTENDED_ILR,
+      draft: { personalDetails: COMPLETE_PERSONAL_DETAILS, ilrDetails: COMPLETE_ILR_DETAILS,
+        completedContentSteps: { introduction: true, 'before-you-begin': true } },
+      meta: { updatedAt: 'saved', ilrFinalisedAt: '2026-11-03T10:00:00Z' } });
+    renderShell('learner', vi.fn(), <Probe />);
+    await waitFor(() => expect(controls.ready).toBe(true));
+    const signature = controls.draft.personalDetails.signature;
+    await act(async () => controls.applyLearnerRecord?.({
+      familyName: 'Corrected', givenNames: 'Current Learner', dateOfBirth: '1992-07-13', title: 'Ms',
+      country: 'United Kingdom', currentPostcode: 'CT1 1AA', addressLine1: '2 Corrected Street',
+      addressLine2: '', addressLine3: 'Canterbury', addressLine4: '', telephone: '07987654321',
+      email: 'current@example.test', nationalInsuranceNumber: '', legalSex: 'Female',
+    }));
+    expect(controls.draft.personalDetails.firstName).toBe('Current Learner');
+    expect(controls.draft.personalDetails.dob).toBe('1992-07-13');
+    expect(controls.draft.personalDetails.signature).toBe(signature);
+    expect(controls.ilrFinalisedAt).toBe('2026-11-03T10:00:00Z');
+    expect(beginIlrCorrection).not.toHaveBeenCalled();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+  });
+
+  it('blocks ILR Next when staff must correct a missing Title', async () => {
     fetchExtendedIlr.mockResolvedValue({ answers: null,
       draft: { personalDetails: { ...COMPLETE_PERSONAL_DETAILS, title: '' }, ilrDetails: COMPLETE_ILR_DETAILS },
       meta: { updatedAt: 'saved' } });
@@ -321,11 +345,10 @@ describe('learner step gating', () => {
     const title = await screen.findByRole('combobox', { name: 'Title' });
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(navigate).not.toHaveBeenCalled();
-    expect(title).toHaveAttribute('aria-invalid', 'true');
-    await userEvent.selectOptions(title, 'Ms');
-    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(3));
-    expect(saveExtendedIlr).toHaveBeenCalled();
+      expect(title).not.toHaveAttribute('aria-invalid');
+    expect(title).toBeDisabled();
+      expect(screen.getByText(/Please complete this step before continuing/i)).toBeInTheDocument();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
   });
 
   it('blocks the tab-bar arrow on an unfinished step', async () => {

@@ -44,6 +44,8 @@ export interface HomeCohort {
 export interface ModulesState { configuration: ModulesConfiguration; configurationVersion: number | null; selectedProgramme: ProgrammeId; pathwayBindings?: boolean;
   source?: 'programme_catalogue'; catalogueProgramme?: ProgrammeModules;
   assignedCohortName?: string | null;
+  curriculumContext?: { programmeId: string; cohortId: string; modules: { moduleId: string; revisionId: string }[] };
+  curriculumCoverage?: import('../skills-radar/moduleImpact').ModuleImpact;
   selectionComplete?: boolean; savedSelection?: ProgrammeModuleSelection | null; selectionRevision?: number; homeCohort?: HomeCohort }
 
 export interface ModuleSelectionCommit { selection: ProgrammeModuleSelection; selectionComplete: boolean; selectionRevision: number }

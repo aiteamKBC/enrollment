@@ -27,7 +27,8 @@ def schedule_notification(saved, snapshot, required, summary, today):
 
     teaching_changed = digest(sessions(previous)) != digest(sessions(snapshot))
     rules_changed = previous.get('schedulingRules') != snapshot.get('schedulingRules')
-    if changes or teaching_changed or rules_changed:
+    period_changed = previous.get('supportPeriod') != snapshot.get('supportPeriod')
+    if changes or teaching_changed or rules_changed or period_changed:
         # Pre-upgrade snapshots did not store the canonical confirmed ID. Equal
         # catalogue programme identities establish that the programme is still
         # the same; never infer it from its display name or recommendation.

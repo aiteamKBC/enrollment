@@ -1,0 +1,386 @@
+UNIVERSAL SHARED RESOLUTION FOLLOW-UP — 13 December 2026
+
+This section supersedes the initial implementation description below. All
+previous implementation and evidence are retained; no learner-specific fix or
+shared database correction was made.
+
+Established causes
+
+The Vite frontend on :3001 proxies the Enrolment API to :8000. Its Python
+process started at 17:30:20 with --noreload; the corrected view was saved at
+18:10 and the curriculum reader at 18:31. That process could not load those
+changes automatically. The other Python server on :8001 does not serve the
+Enrolment module-impact URL. The correct local :8000 API was restarted with
+the final code. No deployment or feature-flag changes were made.
+
+There were also shared logic and integration gaps:
+  * Suitability's programme_for and Your Modules' placement reader repeated
+    programme resolution differently. Imported/legacy programme identifiers
+    could resolve in one reader and fail in the other.
+  * A mixture of valid module IDs and legacy slugs could wrongly be interpreted
+    as an incomplete explicit pin for a non-selectable programme.
+  * The wizard loaded academic modules and coverage independently, and its
+    refresh identity did not include programme/cohort/pin/pathway context.
+  * The original browser preview used a supplied impact context rather than
+    exercising the real WizardProvider's HTTP loading chain.
+
+Final shared implementation
+
+backend/programme_suitability/academic_curriculum.py owns the existing verified
+cohort coverage resolver. Both Programme Suitability and the module-impact API
+call it. It reuses programme_for, learner_data placement_only, saved academic
+configuration/publication fallback and existing PCP selection validation.
+
+Successful Suitability module GETs now include curriculumContext and
+curriculumCoverage. The wizard consumes this exact response for Skills Radar;
+there is no second mapping request or independently selected group. A legacy
+server response can still use the existing standalone impact endpoint.
+
+Non-PCP programmes use the actual verified cohort module set when no explicit
+revision binding exists, including mixed legacy slugs/IDs. Explicit published
+bindings remain pins. PCP keeps its selected pathway and verified bindings.
+No name/fuzzy matching or new programme-ID mapping table was introduced.
+
+Group mappings must still agree on relevant KSB UUIDs and screening metadata.
+Missing/partial group curricula are reported rather than silently unioned or
+copied from an arbitrary group. Group-specific scheduling readers, assignments,
+formal RPL and calendars retain their existing implementations.
+
+Frontend module reads refresh when the confirmed programme changes. Coverage
+keys include cohort/revision/selection context; accepting a saved module choice
+drops old embedded coverage. Simultaneous modules, catalogue and impact reads
+share pending requests only (zero result TTL, no polling). Successful programme
+changes invalidate all three resources. The verified programme-change regression
+replaces ME coverage with MM coverage without showing the prior module.
+
+Published catalogue KSB UUID and standard metadata are retained in frontend
+questions. Exact local KSB identities are checked directly; a different UUID
+with the same code is rejected. Standard/profile validation remains for older
+catalogues without local UUIDs. Questions, ratings and immutable pins are not
+renamed or rewritten. Pending coverage is labelled as loading, not unavailable.
+
+The module GET reads a narrowed Assessment projection. Legacy choices and saved
+ratings use scoped JSON/field projections rather than loading unrelated answers,
+notes, evidence or the entire legacy draft for screening.
+
+Actual HTTP/browser verification
+
+Used the running Vite server and real WizardProvider/SkillsRadar, not a supplied
+business-data context. GET requests went through the current Django application,
+actual settings and database router to the verified Enrolment Neon database.
+The loopback verification wrapper used an in-memory staff identity, stripped
+cookies, allowed GETs only, blocked external HTTP and enforced PostgreSQL
+read-only transactions plus a SQL write guard. No real login/account was created.
+This verifies real application HTTP data and rendering, not access to the user's
+already-open private browser tab. Unrelated Contracts/Inclusion reads were
+blocked by the diagnostic allowlist; no claim of complete enrolment acceptance.
+The temporary verification HTTP server was stopped after verification.
+
+Displayed results:
+  1601 ME: 33 questions, 3 actual modules. K1 shows Marketing Impact and Planning,
+       Social Media and Marketing Technology (MarTech). K2 shows the first two.
+  1631 MM: 42 questions, 4 actual modules. K1 shows Strategy + Customer Journey;
+       K2 Strategy + AI; B1 Strategy + Commercial Intelligence. B2 remains
+       genuinely uncovered. The backend also confirms S15 remains uncovered.
+       Unanswered, valid module screenings show No indication yet.
+  1605 MM: all 42 questions remain; the authoritative modules GET itself returns
+       400 because no permanent cohort is saved. Coverage explicitly reports
+       catalogue_placement_unavailable. Displayed programme names alone did not
+       constitute a resolved cohort/module assignment.
+  1609 PCP: all 71 questions/saved answers remain; the saved route's modules
+       cannot be linked to verified cohort revision bindings. The UI reports
+       module_binding_unavailable. A list of available cohort modules does not
+       establish the selected route's module relationships.
+  No confirmed APM learner currently exists in the nine confirmed source
+       assessments. Its real October 2026 cohort projection resolves 4 modules,
+       34 mapped KSBs; the approved catalogue remains 62 questions. APM's full
+       shared frontend and new-learner resolution are tested in isolation.
+
+Browser artifacts (ignored local files):
+  .cache/radar-running-browser-results.json
+  .cache/radar-running-1631-knowledge.png
+  .cache/radar-running-1631-behaviours.png
+  .cache/radar-running-1601-knowledge.png
+  .cache/radar-readonly-http-v3.log
+
+All applicable cohort data was inspected read-only: 24 actual cohorts and 38
+cohort/pathway scenarios using their real pinned records. Synthetic in-memory
+placement descriptors exercised each cohort; no learner or assignment was
+created in the shared database.
+
+Current published-data matrix:
+  ME: Feb 2027 ready, 30/33 covered; May/July 2025 have no pinned deliveries;
+      Feb/Jun/October 2026 have incomplete/differing group curricula.
+  MM: Feb 2027 ready, 40/42 covered; both May 2025 records have no deliveries;
+      Oct 2025 and Feb/Jun/October 2026 have inconsistent group curricula.
+  APM: October 2026 ready, 34/62 covered; Oct 2025, Feb/Jun 2026 have no
+       pinned deliveries.
+  PCP: Oct 2024 has no pinned deliveries. For May/Oct 2025, Feb/Jun/October 2026
+       and Feb 2027, the current published route definitions lack sufficient
+       verified module/revision bindings for all three paths. Existing pinned
+       learner versions are not upgraded or replaced. All three explicitly
+       bound route scenarios, including legacy saved choices, pass on isolated
+       PostgreSQL. No route-to-module relationship was inferred from titles.
+
+These are cohort/publication exceptions, not a need for individual SQL repairs.
+They remain explicit until corrected through the approved academic placement or
+curriculum publication workflow. No such changes were authorized or performed.
+The existing PCP_L6 catalogue record is named Project Controls Professional
+Level 6; no alternative programme identity was invented from a display name.
+
+Performance evidence
+
+Browser: one modules GET + one catalogue GET + zero standalone impact GETs for
+the valid ME/MM examples and the PCP response carrying its explicit exception.
+Missing-cohort example: one failed modules GET plus one diagnostic impact GET.
+Previously observed simultaneous duplicate modules/catalogue requests are
+deduplicated; the final browser run has one of each. No periodic refresh added.
+
+Core reader SQL remains 10 queries with 1 group and 10 with 13 equivalent groups.
+Actual read-only HTTP measurements in this environment:
+  ME shared modules/coverage: 15 queries, 4.12 seconds.
+  MM shared modules/coverage: 18 queries, 5.02 seconds.
+  Missing cohort modules: 7 queries, 2.89 seconds; impact diagnostic 8, 2.96 s.
+  Unbound historical PCP fallback: 27 queries, 8.72 seconds. This retains the
+    legacy module-display reader while reporting the missing verified mapping.
+The prior successful independent reads measured 22 + 16 queries for modules and
+impact. The unified MM request replaces those two reads with one. These are
+environment-specific observations, not a production-scale load benchmark.
+
+Final regression results
+
+  20 PostgreSQL/router regressions passed, including shared Suitability/Radar
+     response equality, mixed legacy IDs, no scheduling-group lookup, all four
+     programmes, 13 equivalent groups, conflicting groups, publication fallback,
+     explicit pins, all three PCP routes and legacy stored choices.
+  91 existing backend regressions passed; 10 proposal tests passed earlier in
+     this task and their executable reader remains unchanged.
+  128 frontend tests passed; one pre-existing CV-envelope test still fails.
+     Includes all four embedded-curriculum cases, approved programme transition,
+     same-code/wrong-UUID rejection and request deduplication.
+  TypeScript application check and production build passed (11.55 s build).
+  git diff --check passed, with the existing models.py line-ending warning.
+
+The pre-existing CV and screening-permission failures documented below remain
+visible. An additional legacy ModuleDraftPersistenceTests attempt is blocked by
+its unmocked PLR/ULN database access in SimpleTestCase, before the shared
+curriculum reader is reached; its legacy fixture was not broadened or silenced.
+
+No shared database writes, migrations, curriculum edits, learner corrections,
+Graph calls, LMS calls, feature activation, deployment, commits, pushes or merges
+were performed by the verification scripts. Existing uncommitted work and all
+academic, signing, scheduling and reservation rules were retained.
+
+INITIAL IMPLEMENTATION EVIDENCE (retained historical checkpoint)
+
+Skills Radar curriculum coverage correction
+Verified: 13 December 2026
+Branch: optimization1; starting HEAD b0db1f52. Existing uncommitted work retained.
+
+IMPLEMENTED BEHAVIOUR
+
+Skills Radar's module-impact GET now uses
+backend/enrolment_api/skills_radar/curriculum_impact.py.
+
+1. Reuse programme_suitability.your_modules.learner_data with its new optional
+   placement_only mode. The programme is the confirmed assessment selection;
+   the home cohort is the existing, verified saved placement. No learner Group
+   is required. Missing or ambiguous placement remains unavailable.
+2. Reuse enrolment_catalogue.academic_configuration, extracted from the existing
+   Suitability reader: a saved academic configuration wins; a null configuration
+   can use the legitimate current published fallback. GET never stores a pin.
+   PCP alone uses the existing cohort-pathway publication projection, saved
+   choices and selection_complete validation. Other programmes are unaffected
+   by unconfigured PCP cohorts in the same global publication.
+3. Read the applicable cohort's local, non-archived, non-cancelled groups and
+   deliveries in batches. Read only the pinned revisions' KSB JSON and required
+   identity fields, not weekly topics or source_curriculum payloads.
+4. Explicit module/revision bindings and stable module/external IDs take
+   precedence. Legacy non-PCP catalogue routes resolve to the actual cohort
+   module set displayed by Suitability, not guessed aliases of reference slugs.
+   PCP subsets require verified IDs or explicit bindings. An unbound or stale
+   historical PCP choice is reported unavailable rather than silently repinned.
+5. Verify imported module provenance against the existing CatalogSourceLink
+   project/branch identity. Resolve active KSB definitions for this programme,
+   including their standard/version. Never infer equivalence from names.
+6. Compare each academic module's KSB UUID set and all mapping-weight/count
+   metadata across groups. Numeric weight formatting may differ (40 vs 40.00).
+   Equivalent groups contribute once; different coverage, weights, missing
+   relevant modules or ambiguous module identity fail closed with an explicit
+   curriculum inconsistency. Dates, Tutors and Coaches do not select coverage.
+   Distinct local module UUIDs require explicit equivalence bindings or a
+   verified common source identity, not equal display titles or equal KSB sets.
+7. Return coverageScope=cohort, stable module and revision IDs, equivalent ID
+   sets and existing saved ratings. No new mapping storage or migration.
+
+The existing group-scoped module_impact.py reader is retained for allocation
+and Your Modules proposal consumers. Its executable logic is unchanged. This
+separation prevents a Skills Radar coverage correction from changing group
+selection, scheduling, academic assignments or formal RPL decisions.
+
+FRONTEND AND QUESTION CATALOGUES
+
+The published/pinned question catalogue remains independent of coverage. No
+new catalogue versions or answers are written by the coverage reader.
+
+catalogue/runtime.ts retains every approved question even when a reference
+module key is missing. PCP still requires its saved pathway/module selection.
+Legacy profile questions remain complete; verified local curriculum can resolve
+coverage independently of obsolete reference grouping. Managed snapshots keep
+their existing catalogue-version rules.
+
+moduleImpact.ts binds the cohort response's actual module IDs to questions by
+unambiguous KSB code plus the applicable standard/version. Display labels do
+not establish relationships. Missing/question-version conflicts remain invalid.
+
+Covered by Modules shows every genuinely mapped module, including Hard, Soft
+and Possible classifications. Reference groups alone never produce chips.
+
+Ready curriculum with no relation: "Not covered by your selected modules".
+Unresolved/invalid curriculum: "Mapping unavailable", with the diagnostic
+placement/consistency message. HTTP failures retain an explicit Retry even if
+no module cards can be displayed. Questions and saved answers are retained.
+
+Prior knowledge uses the existing screenModule implementation unchanged:
+configured rating bounds and minimum DISTINCT Hard-mapped KSB count. This is
+not a weighted average and cannot change authoritative RPL/module assignments.
+The verified current setting is inclusive ratings 5-9, minimum 2 distinct Hard
+KSBs. Unanswered KSBs do not qualify. Missing screening metadata is unavailable;
+valid mappings without sufficient qualifying ratings show "No indication yet".
+
+Programme selection is taken from confirmed Suitability first. Prior-programme
+responses are suppressed while the new programme loads. Successful programme
+confirmation invalidates pending impact reads. The existing programme-change
+workflow also clears caches and reloads the wizard. Existing answer archival,
+invalidation and version-pinning workflows are unchanged.
+
+The existing shared GET resource deduplicates simultaneous impact requests
+with a zero result TTL. Later reads revalidate; there is no polling. A focused
+test sends 20 simultaneous getModuleImpact calls through the actual API wrapper
+and observes one request invocation; subsequent visits fetch again. This is an
+isolated transport-count test, not a claim of 20 production browser requests.
+
+ACTUAL READ-ONLY ENROLMENT DIAGNOSTICS
+
+Target verified: frosty-hall-78301843 / br-wild-rain-aqcd99bk / neondb.
+Direct connection used default_transaction_read_only=on; both ORM aliases were
+verified read-only. HTTP transport was blocked. No LMS or Graph requests.
+
+Marketing Manager Level 6:
+programme d57b1830-65fa-47c5-911e-de620863c5a6
+Feb 2027 cohort 1fbadff2-38d4-4c0a-8d15-46aec76afcf9
+
+Module                            Local module UUID / pinned revision UUID
+Marketing Strategy&Planning        e03062c1-ad10-418a-816d-82c4dccb85a8
+                                  1e25693f-3051-403b-b2e1-8b43b4283036 (v1)
+Customer Journey Optimisation     022f3b1b-b66b-4234-a7c2-4671cf9ecfaf
+                                  731bd7d2-8a9b-44bd-b428-aec53859c039 (v1)
+Commercial Intelligence           23c606d8-82ba-494f-990d-5004edb4bb90
+                                  92faf96c-a59b-4289-be20-bb4f0c0bbc58 (v1)
+AI In Marketing                   786a48a6-5ec4-496a-8b8b-a2ce30b9a93f
+                                  fafca0c2-d4c4-477d-b688-a001dea5aa11 (v1)
+
+K1 d97f16a7-4a57-44e3-9cbe-7cb3c6e5ee6d:
+  Strategy: Hard count 36, weight 1440.00.
+  Customer Journey: Hard count 17, weight 680.00.
+K2 6ba638da-4895-4f5b-a46b-ba726cfa9b62:
+  Strategy: Hard count 8, weight 320.00.
+  AI: Hard count 11, weight 440.00.
+B1 55ea10cd-8c16-4553-b2cf-ccb18be5f2fb:
+  Strategy: Hard count 4, weight 160.00.
+  Commercial Intelligence: Soft count 1, weight 20.00.
+
+Learner 1631:
+  Before: module_selection_unavailable because modules_configuration was null.
+  After: ready, legitimate published fallback version 29, four actual modules.
+  All 42 approved questions remain (14 Knowledge, 19 Skills, 9 Behaviours).
+  Pinned module KSB counts: 26, 21, 30, 26; union 40 distinct questions.
+  B2 and S15 have NO relation in these pins. Their questions remain present;
+  no mapping has been invented or written.
+
+Learner 1605:
+  Saved academic configuration version 7 remains intact. The permanent cohort
+  is not saved, so coverage remains unavailable with that exact explanation.
+  No cohort, module or curriculum relationship was fabricated or repaired.
+
+PERFORMANCE
+
+In-process GET-body measurements, including database reads, excluding browser,
+authentication middleware and network transfer to the browser:
+  Old 1631 GET: 3 queries, 385 ms, returned no mapping (not equivalent work).
+  New 1631 GET: 16 queries, 2918-3044 ms, four verified modules/103 relations,
+                60351-byte response. The approved catalogue is a separate read.
+  New 1605 GET: 7 queries, 999 ms, safely stops at missing placement.
+
+The corrected complete read does more work than the former early empty result;
+these measurements do not establish a latency improvement. Remaining remote
+database round trips are visible. No arbitrary query-count target or persistent
+curriculum cache was introduced.
+
+Isolated PostgreSQL core reader: 10 SELECTs with one group, and 10 with thirteen
+equivalent groups. No per-KSB or per-group SQL growth, no multiplied weights.
+GET write protection and the actual HTTP projection are covered by tests.
+
+VERIFICATION
+
+Passed:
+  16 actual PostgreSQL/router tests on a disposable loopback-only database.
+  91 existing backend catalogue/impact/Your Modules regressions.
+  10 existing database-free Your Modules proposal regressions.
+  4 existing screening-setting tests; one separate pre-existing failure below.
+  119 frontend tests, including all four programme allocation suites, actual
+      component coverage/rendering, complete catalogues, API request sharing,
+      screening summary and catalogue integration; one pre-existing failure.
+  npm run type-check (tsconfig.app.json).
+  npm run build; Vite build completed in 10.66 seconds.
+  git diff --check (only the existing models.py line-ending warning).
+
+PostgreSQL coverage includes no assigned Group; matching/conflicting groups;
+missing published pin fallback; an unrelated PCP registry; missing/ambiguous
+cohort; display-label differences; multiple modules per KSB; exact historical
+revision pins; real programme/cohort/module/standard transitions; ME/MM/APM
+identities; PCP selected-route bindings and cohort registry projection;
+unmapped questions; provenance/archived KSB rejection; explicit cross-group
+module equivalence; unchanged source draft/signature history; SELECT-only GET.
+
+Browser: actual SkillsRadar component rendered the read-only MM curriculum with
+a synthetic learner and synthetic ratings. Verified 42 questions, four cards,
+K1/K2/B1 chips, B2/S15 unmapped labels, one expected screening indication and no
+page errors. All API calls were intercepted; no shared records were changed.
+Screenshots: .cache/radar-knowledge.png and .cache/radar-behaviours.png.
+Browser evidence: .cache/radar-browser-results.json (ignored local artifacts).
+
+Pre-existing failures reproduced with pre-task source snapshots, without
+overwriting workspace files:
+  Frontend catalogueIntegration.test.tsx:261 expects saved.cvJob in a partial
+  Skills Radar save envelope; saved.cvJob is undefined. Current source and
+  pre-task WizardContext/SkillsRadar/API snapshots fail identically.
+  Backend test_screening.py:76 supplies an authenticated non-staff user and
+  expects 403; the existing outer enrolment access guard returns 404 first.
+  The pre-task views.py snapshot produces the same result. No permission or
+  CV-save logic was changed to make either test pass.
+
+The broader legacy cohort/calendar SQLite runner also cannot create an existing
+schema-qualified document FK (near '.': syntax error) during setup. Those
+suites did not execute in that runner. The relevant new cohort coverage/pathway
+projection is exercised on real isolated PostgreSQL instead; the existing
+group-specific Your Modules/proposal regressions above pass.
+
+REPRODUCTION
+
+From repository root:
+  backend/.venv/Scripts/python.exe -B tools/verify_radar_coverage.py
+  backend/.venv/Scripts/python.exe -B tools/run_backend_checks.py programme_suitability.test_your_modules_proposal
+
+From backend (isolated SQLite only):
+  .venv/Scripts/python.exe -B -m django test enrolment_api.skills_radar.test_module_impact.ModuleImpactTests enrolment_api.skills_radar.test_catalogue programme_suitability.test_enrolment_catalogue.CatalogueEnrolmentTests programme_suitability.test_your_modules.YourModulesTests --settings=enrolment_api.skills_radar.test_settings --noinput
+
+From frontend:
+  npx vitest run src/features/programme-suitability/__tests__/moduleImpact.test.ts src/features/programme-suitability/__tests__/moduleImpactRequests.test.ts src/features/programme-suitability/__tests__/catalogueRuntime.test.ts src/features/programme-suitability/__tests__/catalogueIntegration.test.tsx src/features/programme-suitability/__tests__/meRadarAllocation.test.ts src/features/programme-suitability/__tests__/mmRadarAllocation.test.ts src/features/programme-suitability/__tests__/apmRadarAllocation.test.ts src/features/programme-suitability/__tests__/pcpRadarAllocation.test.ts src/pages/users/__tests__/skillsRadarScreening.test.tsx src/pages/users/wizard/__tests__/skillsRadarUnified.test.tsx
+  npm run type-check
+  npm run build
+
+No migrations, new tables, .env/feature-flag changes, curriculum changes,
+learner writes, assignment changes, signed-document changes, Graph calls,
+LMS calls, deployment, commit, push or merge were performed. A running backend
+started with --noreload must be restarted separately to load the new code.

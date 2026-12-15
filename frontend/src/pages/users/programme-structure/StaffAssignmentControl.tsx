@@ -3,6 +3,7 @@ import { LoaderCircle } from 'lucide-react';
 import { SelectMenu } from '@/components/feature/SelectField';
 import { catalogRequest, programmePath } from './catalogApi';
 import { useAssignmentStaff } from './useAssignmentStaff';
+import { notifyStaffAssignmentChanged } from '@/api/staffDirectoryEvents';
 
 export type AssignmentPerson = { id: string; name: string; email: string; staffId: number | null; eligible: boolean; issue: string };
 export type StaffAssignment = { selected: AssignmentPerson | null; revision: number; recordUnavailable: boolean; legacyStaffId: string | null };
@@ -34,6 +35,7 @@ export function StaffAssignmentControl({ programmeId, recordId, resource, canEdi
     saving.current = true; setBusy(true); setMessage(''); setError('');
     try {
       const result = await catalogRequest<StaffAssignment>(path, { method: 'PATCH', data: { staff_id: value || null, revision: saved.revision } });
+      notifyStaffAssignmentChanged();
       setSaved(result); setMessage('Saved');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Assignment was not saved.'); }
     finally { saving.current = false; setBusy(false); }

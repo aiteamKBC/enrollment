@@ -35,7 +35,7 @@ export type Correction = {
   id: string;
   field: string;
   original: unknown;
-  proposed: string;
+  proposed: string | number;
   reason: string;
   status: 'pending' | 'approved' | 'rejected' | 'stale' | 'applied';
   source?: Pick<FieldSource, 'source_entity' | 'source_field' | 'source_record_id'>;
@@ -43,6 +43,7 @@ export type Correction = {
 
 export type LegalTemplate = {
   status: 'approved' | 'incomplete' | 'unapproved';
+  templateHash?: string;
   version: string | null;
   sections: { number: number; heading: string; body: string }[];
   declarations?: { key: 'authority' | 'employer' | 'terms' | 'logo' | 'marketing'; text: string; required: boolean }[];
@@ -56,7 +57,10 @@ export type LegalTemplate = {
 export type ContractDraft = {
   id: string;
   revision: number;
+  fieldRules?: { levyStatuses: string[]; inlineCorrections: string[] };
   status?: string;
+  outstanding?: string[];
+  signedDocument?: { issueId: string; sha256: string; termsVersion: string; kind: 'employer_signed_pdf' | 'completed_signed_pdf' };
   document?: { issueId: string; sha256: string; issuedAt: string; termsVersion: string };
   answers: ContractAnswers;
   fields: Record<string, FieldSource>;
@@ -69,6 +73,7 @@ export type ContractDraft = {
 };
 
 export class ContractAccessError extends Error {
+  blockers?: string[];
   code: 'invalid' | 'expired' | 'revoked' | 'consumed' | 'session_expired' | 'revision_conflict' | 'rate_limited';
   constructor(code: ContractAccessError['code'], message: string) {
     super(message);
@@ -77,6 +82,7 @@ export class ContractAccessError extends Error {
 }
 
 export interface ContractApi {
+  prepareForSigning?(expectedRevision:number): Promise<ContractDraft>;
   endSession?(): Promise<void>;
   expireSession?(): void;
   requestOtp(invitationId: string, linkToken: string): Promise<void>;
@@ -84,7 +90,8 @@ export interface ContractApi {
   requestResumeOtp(invitationId: string): Promise<void>;
   verifyResumeOtp(invitationId: string, code: string): Promise<void>;
   loadDraft(): Promise<ContractDraft>;
-  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress): Promise<ContractDraft>;
+  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number): Promise<ContractDraft>;
   confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft>;
   requestCorrection(field: string, proposed: string, reason: string): Promise<Correction>;
+  requestCorrections?(changes: { field: string; proposed: string; reason: string }[], expectedRevision: number): Promise<ContractDraft>;
 }

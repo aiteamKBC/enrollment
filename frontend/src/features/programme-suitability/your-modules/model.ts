@@ -27,6 +27,8 @@ export interface YourModulesData {
 export type Result = 'potential' | 'none' | 'unavailable';
 
 export interface ProposalContext {
+  proposalPolicy?: string;
+  screeningReady?: boolean;
   contextKey: string;
   screening: Record<string, Result>;
   excludedModuleIds: string[];
@@ -60,6 +62,11 @@ export function deliveryOverlap(first: Offering, second: Offering) {
 
 export function nextDeliveryOptions(data: YourModulesData, context: ProposalContext,
   selections: ProposedModuleChoice[]): Offering[] {
+  if (context.proposalPolicy === PROPOSAL_POLICY) {
+    const eligibility = proposalEligibility(data, context, selections);
+    const used = new Set(selections.map(item => item.moduleId));
+    return (data.offerings ?? []).filter(item => !used.has(requiredModule(item) ?? '') && eligibility.get(item.id)?.available);
+  }
   const used = new Set(selections.map(item => item.moduleId));
   const byId = new Map((data.offerings ?? []).map(item => [item.id, item]));
   const fixed = (data.offerings ?? []).filter(item => item.home && context.fixedModuleIds.includes(item.moduleId));
@@ -80,6 +87,17 @@ export function nextDeliveryOptions(data: YourModulesData, context: ProposalCont
 export function reconcileProposal(data: YourModulesData, context: ProposalContext,
   previous?: YourModulesProposal): YourModulesProposal {
   const selections: ProposedModuleChoice[] = [];
+  if (context.proposalPolicy === PROPOSAL_POLICY) {
+    const engine = scheduleEngine(data, context);
+    if (previous?.contextKey === context.contextKey) for (const choice of previous.selections) {
+      const chosen = engine.selected([...selections, choice]);
+      if (chosen && engine.possible(chosen)) selections.push(choice);
+    }
+    selections.sort((a, b) => engine.offers.get(a.deliveryId)!.start.localeCompare(engine.offers.get(b.deliveryId)!.start) ||
+      engine.offers.get(a.deliveryId)!.end.localeCompare(engine.offers.get(b.deliveryId)!.end) || a.moduleId.localeCompare(b.moduleId));
+    return { contextKey: context.contextKey, selections, complete: context.scheduleReady && context.selectionKnown &&
+      selections.length === context.selectableModuleIds.length && engine.possible(engine.selected(selections) ?? []) };
+  }
   if (previous?.contextKey === context.contextKey) for (const choice of previous.selections) {
     if (!nextDeliveryOptions(data, context, selections).some(option =>
       option.id === choice.deliveryId && requiredModule(option) === choice.moduleId)) break;
@@ -126,10 +144,115 @@ export function moduleResults(data: YourModulesData, impact: ModuleImpact | null
 export function permittedOfferings(data: YourModulesData, moduleId: string, allowAlternatives: boolean): Offering[] {
   const home = data.homeCohort;
   if (!home) return [];
+  const historical = data.submittedProposal && data.proposalContext?.proposalPolicy !== PROPOSAL_POLICY;
   return (data.offerings ?? []).filter(offering => offering.moduleId === moduleId &&
     offering.programmeId === data.programmeId && (offering.cohortId === home.id ||
       (allowAlternatives && offering.start >= home.start && offering.start <= home.end &&
+        (historical || offering.start <= offering.end && offering.end <= home.end) &&
         offering.start >= (data.evaluatedOn ?? londonToday()))));
+}
+
+export const PROPOSAL_POLICY = 'provisional-alternatives-gap-v3';
+export interface DeliveryEligibility {
+  available: boolean;
+  reason?: 'duplicate' | 'overlap' | 'gap' | 'unavailable';
+  days?: number;
+}
+
+/** Uncovered dates are inclusive; the following delivery starts after the gap. */
+export function studyGap(previousEnd: string, followingStart: string) {
+  const first = new Date(`${previousEnd}T00:00:00Z`);
+  first.setUTCDate(first.getUTCDate() + 1);
+  const target = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(first.getUTCDate(), last));
+  const following = Date.parse(`${followingStart}T00:00:00Z`);
+  const days = (following - first.getTime()) / 86400000;
+  return { days: Math.max(0, days), allowed: days <= 0 || following < target.getTime() };
+}
+
+export function scheduleGaps(schedule: Offering[]) {
+  const ordered = [...schedule].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
+  const result: { days: number; previousEnd: string; followingStart: string }[] = [];
+  let end = ordered[0]?.end;
+  for (const item of ordered.slice(1)) {
+    const interval = studyGap(end, item.start);
+    if (!interval.allowed) result.push({ days: interval.days, previousEnd: end, followingStart: item.start });
+    if (item.end > end) end = item.end;
+  }
+  return result;
+}
+
+/** Exact completion search, request/render-local memoization, no API calls. */
+function scheduleEngine(data: YourModulesData, context: ProposalContext) {
+  const fixed = (data.offerings ?? []).filter(o => o.home && context.fixedModuleIds.includes(o.moduleId));
+  const offers = new Map((data.offerings ?? []).map(o => [o.id, o]));
+  const ids = [...context.selectableModuleIds].sort();
+  const home = data.homeCohort;
+  const lower = fixed.reduce((value, o) => o.start > value ? o.start : value, '');
+  const domains = new Map(ids.map(mid => [mid, (data.offerings ?? []).filter(o =>
+    requiredModule(o) === mid && !o.home && (o.programmeId ?? data.programmeId) === data.programmeId && home &&
+    o.start >= home.start && o.start <= o.end && o.end <= home.end && o.start >= lower && o.start >= (data.evaluatedOn ?? londonToday()))]));
+  const memo = new Map<string, boolean>();
+  const compatible = (o: Offering, placed: Offering[]) => placed.every(other => deliveryOverlap(o, other)?.allowed !== false);
+  const selected = (selections: ProposedModuleChoice[]) => {
+    const chosen: Offering[] = [], used = new Set<string>();
+    for (const item of selections) {
+      const candidate = offers.get(item.deliveryId);
+      if (used.has(item.moduleId) || !candidate || !domains.get(item.moduleId)?.includes(candidate)) return null;
+      used.add(item.moduleId); chosen.push(candidate);
+    }
+    return chosen;
+  };
+  const possible = (chosen: Offering[]): boolean => {
+    const key = JSON.stringify(chosen.map(o => o.id).sort());
+    if (memo.has(key)) return memo.get(key)!;
+    const placed = [...fixed, ...chosen];
+    if (placed.some((o, i) => !compatible(o, placed.slice(0, i)))) { memo.set(key, false); return false; }
+    const used = new Set(chosen.map(requiredModule));
+    const remaining = ids.filter(mid => !used.has(mid)).map(mid => ({ mid, items: domains.get(mid)!.filter(o => compatible(o, placed)) }));
+    const bad = scheduleGaps(placed);
+    if (!remaining.length) { memo.set(key, !bad.length); return !bad.length; }
+    if (remaining.some(domain => !domain.items.length)) { memo.set(key, false); return false; }
+    // Optimistic bridges only prune impossible schedules. Exact search below
+    // still enforces one delivery per required module and every overlap limit.
+    const bridges = remaining.flatMap(domain => domain.items).sort((a, b) => a.start.localeCompare(b.start));
+    for (const interval of bad) {
+      let end = interval.previousEnd;
+      for (const item of bridges) {
+        if (item.start >= interval.followingStart) break;
+        if (item.end > end && studyGap(end, item.start).allowed) end = item.end;
+      }
+      if (!studyGap(end, interval.followingStart).allowed) { memo.set(key, false); return false; }
+    }
+    remaining.sort((a, b) => a.items.length - b.items.length || a.mid.localeCompare(b.mid));
+    const answer = remaining[0].items.some(o => possible([...chosen, o]));
+    memo.set(key, answer); return answer;
+  };
+  return { fixed, offers, domains, compatible, selected, possible };
+}
+
+export function proposalEligibility(data: YourModulesData, context: ProposalContext,
+  selections: ProposedModuleChoice[]): Map<string, DeliveryEligibility> {
+  const result = new Map<string, DeliveryEligibility>();
+  const engine = scheduleEngine(data, context);
+  const chosen = engine.selected(selections);
+  const used = new Set(selections.map(item => item.moduleId));
+  for (const item of data.offerings ?? []) {
+    if (selections.some(choice => choice.deliveryId === item.id)) { result.set(item.id, { available: true }); continue; }
+    if (context.screeningReady === false) { result.set(item.id, { available: false, reason: 'unavailable' }); continue; }
+    const mid = requiredModule(item);
+    if (mid && used.has(mid)) { result.set(item.id, { available: false, reason: 'duplicate' }); continue; }
+    if (!mid || !chosen || !engine.domains.get(mid)?.includes(item)) { result.set(item.id, { available: false, reason: 'unavailable' }); continue; }
+    const placed = [...engine.fixed, ...chosen];
+    const excessive = placed.map(other => deliveryOverlap(item, other)).find(overlap => overlap && !overlap.allowed);
+    if (excessive) { result.set(item.id, { available: false, reason: 'overlap', days: excessive.days }); continue; }
+    const available = engine.possible([...chosen, item]);
+    const gaps = available ? [] : scheduleGaps([...placed, item]);
+    result.set(item.id, { available, ...(!available ? { reason: gaps.length ? 'gap' as const : 'unavailable' as const,
+      ...(gaps.length ? { days: Math.max(...gaps.map(gap => gap.days)) } : {}) } : {}) });
+  }
+  return result;
 }
 
 export function londonToday() {

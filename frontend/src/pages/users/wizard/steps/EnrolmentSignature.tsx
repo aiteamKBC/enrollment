@@ -19,7 +19,7 @@ export default function EnrolmentSignature() {
   } });
   return <section aria-label="Enrolment paperwork signature" className="pt-2 border-t border-foreground-100 mt-2">
     {!isCommercial && <p className="text-[13px] text-foreground-800">{PAPERWORK_SIGNATURE_DECLARATION}</p>}
-    <SignatureField label={t('pd.signature.label')} missingKey="Your signature"
+    <SignatureField label={t('pd.signature.label')} missingKey="Your signature" showTemplates={!isCommercial}
       readOnly={locked && (ilrSaving || signedIlrComplete(draft, layout, ilrFinalisedAt))}
       beforeSign={!isCommercial && locked ? prepareIlrSignature : undefined}
       missingBeforeSign={!isCommercial && pd.title === '' ? ['Title'] : []}

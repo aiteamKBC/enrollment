@@ -87,6 +87,37 @@ def admin_issue(request, contract_id):
 
 @base.guarded()
 @phase8_only
+def external_issue(request):
+    """Prepare one immutable PDF for the verified representative, without signing."""
+    if problem := base.method(request, 'POST'):
+        return problem
+    data = base.body(request)
+    if set(data) != {'revision'} or type(data['revision']) is not int or data['revision'] < 1:
+        raise ValueError('Provide the current contract revision.')
+    try:
+        with transaction.atomic(using=DB):
+            contract, invitation = invitations._verified_context(base._external_token(request), lock=True)
+            if contract.current_issue_id:
+                # A lost response/repeated request must return the same verified
+                # artifact; never create another issue or record a PDF review.
+                if contract.status != 'awaiting_employer_signature':
+                    raise ContractConflict('This agreement is not awaiting employer signature.')
+                phase8.issued_artifact(contract)
+                return base.response(base._draft(contract))
+            phase8.issue_contract(contract.pk, expected_revision=data['revision'],
+                invitation_id=invitation.pk, actor_account_id=None, actor_email=invitation.recipient_email)
+            contract.refresh_from_db(using=DB)
+            return base.response(base._draft(contract),201)
+    except ContractConflict as exc:
+        prefix='Contract is not ready: '
+        if str(exc).startswith(prefix):
+            return base.response({'error':'Complete the outstanding requirements before the agreement can be issued.',
+                'blockers':list(dict.fromkeys(str(exc)[len(prefix):].split(', ')))},409)
+        raise
+
+
+@base.guarded()
+@phase8_only
 def external_pdf(request):
     if problem := base.method(request, 'GET'):
         return problem
@@ -98,6 +129,20 @@ def external_pdf(request):
     return _pdf_response(raw, filename=f'contract-{issue.pk}.pdf', sha256=digest,
                          issue_id=issue.pk, terms_version=issue.template_snapshot['termsVersion'],
                          binary_transport=request.headers.get('Accept') == 'application/octet-stream')
+
+
+@base.guarded()
+@phase8_only
+def external_signed_pdf(request):
+    if problem := base.method(request, 'GET'):
+        return problem
+    contract, _invitation = invitations._verified_context(base._external_token(request), read_signed=True)
+    raw, digest = (phase8.signed_artifact(contract) if contract.status == 'completed'
+                   else phase8.employer_signed_artifact(contract))
+    issue = IssuedTemplate.objects.using(DB).get(pk=contract.current_issue_id)
+    return _pdf_response(raw, filename=f'contract-{issue.pk}-signed.pdf', sha256=digest,
+        issue_id=issue.pk, terms_version=issue.template_snapshot['termsVersion'],
+        binary_transport=request.headers.get('Accept') == 'application/octet-stream')
 
 
 @base.guarded()
@@ -126,7 +171,8 @@ def external_sign(request):
             consent_version=data.get('termsVersion'), signer_name=data.get('signerName') or '',
             accepted_terms=data.get('acceptedTerms') is True,
             authority_declared=data.get('authorityDeclared') is True,
-            ip_address=request.META.get('REMOTE_ADDR'), user_agent=request.META.get('HTTP_USER_AGENT'))
+            ip_address=request.META.get('REMOTE_ADDR'), user_agent=request.META.get('HTTP_USER_AGENT'),
+            signature_method=data.get('signatureMethod', 'drawn'))
         employer_pdf_hash = phase8.employer_signed_artifact(contract)[1]
         result = {'signed': True, 'signatureId': str(signature.pk), 'issueId': str(signature.issue_id),
                   'employerSignedPdfSha256': employer_pdf_hash}
@@ -135,6 +181,8 @@ def external_sign(request):
             result['status'] = 'completed'
         else:
             result['status'] = 'awaiting_provider_signature'
+    contract.refresh_from_db(using=DB)
+    result['draft'] = base._draft(contract)
     return base.response(result, 201)
 
 

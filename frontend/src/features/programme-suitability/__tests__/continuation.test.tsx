@@ -64,7 +64,7 @@ it.each(['IN_PROGRESS', 'NOT_STARTED', 'SUBMITTED'])('keeps unconfirmed assessme
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it.each(['cv-job', 'policies'])('advances to the dynamic next step %s only after the result Continue action', async (next) => {
+it.each(['cv-job', 'policies'])('stays after Confirm and advances to the dynamic next step %s with Next', async (next) => {
   state.next = next; const navigate = vi.fn();
   const go = () => navigate(state.next);
   const { rerender } = render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={go} onFinish={vi.fn()} />);
@@ -74,6 +74,8 @@ it.each(['cv-job', 'policies'])('advances to the dynamic next step %s only after
   expect(navigate).not.toHaveBeenCalled();
   state.token = 1; state.confirmed = true;
   rerender(<WizardShell currentIndex={0} mode="learner" onNavigateStep={go} onFinish={vi.fn()} />);
+  expect(navigate).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(next));
   expect(navigate).toHaveBeenCalledTimes(1);
 });
@@ -83,6 +85,8 @@ it('advances after confirmation independently of CV validation, then validates C
   const { rerender } = render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
   state.status = 'SUBMITTED'; state.confirmed = true; state.token = 1;
   rerender(<WizardShell currentIndex={0} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
+  expect(navigate).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(1));
   navigate.mockClear();
   rerender(<WizardShell currentIndex={1} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);

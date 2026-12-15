@@ -1,0 +1,164 @@
+Marketing Monthly Coaching Meetings: corrected window and explicit monthly edits
+Completed 14 December 2026
+
+RESULT
+
+ME_L4 and MM_L6 now use the 20th through the last calendar day of each month,
+inclusive, intersected with the existing learner/coaching study-period bounds
+and future eligible times. The global preference remains a calendar day and time.
+One unavailable or nonexistent preferred date does not disable the entire pattern.
+Each affected month requires the learner to choose its alternative date/time.
+
+Individual editing is also available when the original appointment is available:
+time only, date only, or both. Global edits recalculate the unconfirmed MCM schedule;
+individual edits retain other valid appointments. Confirmed/historical meetings
+and an active reservation are protected. A complete verified schedule is required
+before reservation; the strict original 48-hour deadline is never renewed by edits.
+
+ROOT CAUSE
+
+1. requirements.py generated Marketing dates using final_day minus six days. This
+   was the wrong window. recurring.choices also started at 22 instead of 20.
+2. recurring_options required all months to have slots for the same calendar day.
+   A weekend, short month or busy date therefore disabled that whole day option.
+3. Existing exception JSON and UI only supported another time on the same recurring
+   day. No individual date editor existed, and exceptions were shown only on error.
+4. The joint recurrence solver could choose dates again on each preview. It had no
+   explicit retained-selection input for preserving an unsaved preview while one
+   appointment was edited.
+
+These mechanisms, rather than missing Skills Coach ownership or presumed calendar
+busyness, caused the remaining Marketing scheduling limitation documented on
+13 December. This correction supersedes that report's same-day MCM limitation.
+
+IMPLEMENTATION
+
+backend/personal_calendar/policy.py, requirements.py and recurring.py
+- Central MARKETING_MCM_FIRST_DAY=20, used for date windows and day choices.
+- Marketing rule version is 5, invalidating stale availability context. Project
+  version 4, project weekdays/windows and all PR scheduling rules remain unchanged.
+- Marketing day/time preferences remain selectable even with zero coverage in some
+  months. They are starting preferences, never an assertion of bookable availability.
+- Reuses the existing exceptions field. Legacy strings remain valid time-only
+  exceptions. Marketing MCM additionally accepts {date}, {time}, or {date,time}.
+  Date objects are rejected for PR, APM and PCP. No title/learner/cohort inference.
+- A nonexistent day (e.g. 31 February) is never clamped, shifted or booked. Preview
+  returns the affected requirement and its available per-date alternatives.
+- Valid other months remain in the partial preview. A month with no available date
+  remains explicitly incomplete; required meetings are not skipped.
+- Legacy monthlyDays projection has the same Marketing semantics, avoiding a second
+  contradictory whole-pattern disabled flag.
+
+on_demand.py, views.py, service.py and reservations.py
+- The existing verified availability observation returns compact Marketing MCM
+  appointmentOptions: requirement -> date -> times. No per-appointment API request,
+  extra mapping storage or calendar polling was added.
+- Preview/save/reserve accept explicit retained date/time selections through the
+  existing preferences payload. They are scoped to current learner requirements,
+  must match the selected recurring preference or explicit monthly exception, and
+  are revalidated against the actual available slots and all existing conflicts.
+- Retained choices are fixed candidates, not hints for silently selecting another
+  date. If an observation becomes unavailable, that appointment requires action.
+- Final reservation again obtains fresh availability, then uses the existing
+  atomic ownership/resource locks, overlap checks, revision/context checks and
+  occurrence persistence. A failed month rolls the whole reservation back.
+- Idempotency compares explicit selections as well as the recurrence. Reusing an
+  active reservation/request ID with changed choices cannot return a misleading
+  success or extend the deadline. Unchanged retries retain the existing reservation.
+- Original home-group Skills Coach ownership is reused unchanged. UUIDs, learner
+  FKs, history, reservations, document commitments, Outlook identities and Teams
+  workflows remain in their existing storage and services. No migration is needed.
+
+frontend/src/features/personal-calendar/
+- types.ts/api.ts carry the compatible exception values, compact verified options
+  and explicit retained selections. useMeetingAvailability overlays only the fresh,
+  matching-context verified options.
+- SupportPreferences preserves the simplified cards and calendar-day selectors.
+  Expand monthly dates and use Change [month] meeting to edit either/both fields,
+  even for an available appointment. Only supplied available dates/times are offered;
+  another appointment's known interval is excluded from the editor's choices.
+- Changing a date retains the selected time; changing a time retains its date.
+  An unavailable existing choice is shown for correction, never replaced silently.
+- Global changes clear that MCM schedule's overrides and recalculate it explicitly.
+  Valid PR selections are retained. Individual changes retain every other valid
+  appointment, including the prior unsaved preview.
+- The monthly details stay open throughout date/time editing. Empty provisional
+  rows correctly inherit the preferred time until the learner changes it.
+- Calculate validates the proposal; Save/Reserve stays disabled until complete.
+  The exact preview choices are revalidated on save/reserve. Active-hold MCM controls
+  and confirmed/historical edits are disabled. Rebooking uses the same implementation.
+- A month without available choices has a working Retry meeting times action.
+  Raw Graph errors and internal counters remain outside the learner presentation.
+- PersonalLearningCalendar and MeetingReservationGate pass the retained choices
+  through the existing workflows. Your Modules and Timeline logic was not changed.
+
+Example in existing JSON storage (synthetic requirement):
+coaching: key="25", time="11:00", exceptions={
+  "coaching:2027-02": {"date":"2027-02-22", "time":"13:00"}
+}
+The requirement remains February's MCM. No new occurrence or calendar event identity
+is generated merely because its date/time changes.
+
+TEST RESULTS
+
+- 143 backend tests pass: 142 combined calendar/recurrence/Graph-reader/Your Modules
+  regressions plus the final focused whole-month-no-availability case. Covers the
+  20th boundary, month ends, leap years, study-period clipping, nonexistent preferred
+  dates, busy times, all three individual edit modes, global recalculation, retained
+  choices, invalid/foreign dates, protected records and unchanged PR/project rules.
+- 55 isolated PostgreSQL tests pass, including new persistence/reservation tests,
+  existing ownership/on-demand tests, reservation lifecycle and Manager temporary
+  lifecycle. Both Marketing programmes are exercised with stable staff UUIDs/FKs.
+- One additional integrated PostgreSQL workflow passes with a rich Marketing MCM
+  date/time exception: real academic approval, Manager approval/rescheduling,
+  Training Plan issue/reissue, one-signature temporary state, both required
+  signatures at the original deadline, and mocked final Outlook/Teams/attendee work.
+- 148 frontend tests pass, including monthly editing, active-hold/confirmed protection,
+  retry, calendar, availability, rebooking, Manager UI, staff controls and Step 9.
+- TypeScript and production build pass. git diff --check passes.
+
+ACTUAL BROWSER VERIFICATION
+
+tools/marketing_mcm_browser_fixture.py and verify_marketing_mcm_browser.mjs run
+the actual React/Vite component, production calendar views/validation/persistence,
+actual Enrolment database router, and disposable loopback PostgreSQL. Synthetic
+academic records and a mocked Graph transport supply a real busy February slot
+and weekday-only staff hours. Login is bypassed only inside this loopback fixture;
+this is functional acceptance, not a claim of new authentication/live Outlook tests.
+
+Observed sequence:
+- Preferred day 25 / 11:00 produced explicit February and April exceptions.
+  March and May plus both PRs retained their original valid selections.
+- Learner selected February 22 at the preferred time, and April 26 at 13:00.
+- Already-available March meeting changed time only, date only, then both. Every
+  other date/time was compared and stayed unchanged; March's GMT/BST change used
+  the backend's London interval handling.
+- Global time-only, day-only and combined changes recalculated MCMs. PR dates/times
+  stayed unchanged. A May-only alternative completed the final schedule.
+- Actual isolated reservation persisted four MCM and two PR rows, all 50 minutes,
+  with the same six UUIDs. Active-hold controls then became protected.
+- Desktop/mobile verification passed, no page overflow or browser errors.
+- One initial calendar GET and one availability GET; ten user-triggered previews
+  and one atomic reservation POST. No availability request per individual editor.
+- Mock Graph: four month-scoped read calls for initial availability, four for the
+  mandatory final reservation recheck. Zero live Graph requests/event writes.
+
+Evidence (ignored/private; synthetic data only):
+private/marketing-mcm/01-individual-month-exceptions.png
+private/marketing-mcm/02-available-meeting-edited.png
+private/marketing-mcm/03-global-recalculation-and-one-month-override.png
+private/marketing-mcm/04-reserved-in-isolated-postgres.png
+private/marketing-mcm/05-mobile.png
+private/marketing-mcm/browser-results.json
+
+SAFETY AND LIMITATIONS
+
+No actual learner/staff data, live database schema, migration, LMS, Outlook event,
+Teams invitation, deployment, commit, push or merge was changed/executed. The
+fixture's reservation flag applies only to its disposable local database. Existing
+application .env flags were not changed and no scheduler was started.
+
+The local development API was restarted with the corrected code. No authenticated
+real-learner request or save was exercised. Real staff availability is always checked
+again by the normal on-demand/atomic reservation workflow when a learner uses it.
+Production calendar latency has not been rebenchmarked or claimed to improve.

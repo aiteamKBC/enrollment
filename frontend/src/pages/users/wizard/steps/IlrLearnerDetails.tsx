@@ -16,7 +16,7 @@ import { RichText } from '../layout/RichText';
 import type { IlrLearnerDetails as IlrLearnerDetailsState } from '../../types';
 import EnrolmentSignature from './EnrolmentSignature';
 import { LEARNER_TITLE_OPTIONS } from '@/lib/learnerTitles';
-import { HEALTH_CONDITIONS, NONDISCLOSURE_CODES, OTHER_HEALTH_CODES, healthLabel } from '../ilrHealthOptions';
+import { HEALTH_CONDITIONS, NONDISCLOSURE_CODES, healthLabel } from '../ilrHealthOptions';
 import {
   BENEFIT_CLAIM_BASIS_OPTIONS,
   EMPLOYMENT_STATUS_OPTIONS,
@@ -37,8 +37,8 @@ import {
  * health, education and employment questions, and its privacy declaration.
  *
  * Separate from the Extended ILR step and stored separately
- * (enrolment."Wizard_Ilr_Learner_Details"). DOB is read-only when the learner
- * record holds it. A missing DOB can be entered here and saved to that record.
+ * (enrolment."Wizard_Ilr_Learner_Details"). Current identity/contact fields
+ * belong to the staff-managed learner record, including missing values.
  */
 
 function Section({ title, children, paired = false }: { title: string; children: ReactNode; paired?: boolean }) {
@@ -66,7 +66,7 @@ function displayDate(value: string): string {
 
 export default function IlrLearnerDetails() {
   const { auth, isAdmin } = useAuth();
-  const { userId, isCommercial, draft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly, ilrCorrectionToken, ilrCorrectionError, readOnly } = useWizard();
+  const { userId, isCommercial, draft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly, ilrCorrectionToken, ilrCorrectionError, readOnly, applyLearnerRecord } = useWizard();
   const locked = Boolean((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnly);
   const completedReadOnly = !isCommercial && !readOnly && signedIlrComplete(draft, layout, ilrFinalisedAt);
   const title = useStepTitle('ilr-details', 'ILR');
@@ -77,6 +77,12 @@ export default function IlrLearnerDetails() {
   const set = (patch: Partial<IlrLearnerDetailsState>) => setSection('ilrDetails', { ...d, ...patch });
 
   const [record, setRecord] = useState<IlrLearnerRecord | null>(null);
+  const identity = !isStaff && record ? {
+    ...draft.personalDetails, title: record.title ?? draft.personalDetails.title, country: record.country ?? draft.personalDetails.country,
+    currentPostcode: record.currentPostcode, phone: record.telephone,
+    addressLine1: record.addressLine1, addressLine2: record.addressLine2,
+    addressLine3: record.addressLine3, addressLine4: record.addressLine4,
+  } : draft.personalDetails;
   const [recordError, setRecordError] = useState<string | null>(null);
   const [healthSearch, setHealthSearch] = useState('');
   const recordRead = useRef<{ key: string; promise: Promise<IlrLearnerRecord> } | null>(null);
@@ -86,10 +92,10 @@ export default function IlrLearnerDetails() {
     if (recordRead.current?.key !== requestKey) recordRead.current = { key: requestKey,
       promise: fetchIlrLearnerRecord(isCommercial ? 'commercial' : 'apprenticeship', userId) };
     recordRead.current.promise
-      .then((r) => { if (!cancelled) setRecord(r); })
+      .then((r) => { if (!cancelled) { setRecord(r); if (!isStaff) applyLearnerRecord?.(r); } })
       .catch((e: Error) => { if (!cancelled) setRecordError(e.message); });
     return () => { cancelled = true; };
-  }, [userId, isCommercial, ilrCorrectionToken]);
+  }, [userId, isCommercial, ilrCorrectionToken, isStaff, applyLearnerRecord]);
 
   useEffect(() => {
     if (!record?.dateOfBirth || locked || draft.personalDetails.dob === record.dateOfBirth) return;
@@ -113,7 +119,7 @@ export default function IlrLearnerDetails() {
   useEffect(() => {
     const fill: Partial<IlrLearnerDetailsState> = {};
     if (record?.currentPostcode && !d.postcodePriorToEnrolment) fill.postcodePriorToEnrolment = record.currentPostcode;
-    if (record?.nationalInsuranceNumber && !d.niNumber) fill.niNumber = record.nationalInsuranceNumber;
+    if (record?.nationalInsuranceNumber && !d.niNumber && d.niApplied !== true) fill.niNumber = record.nationalInsuranceNumber;
     if (d.sinceBirth === true && ageYears !== null && d.yearsAtAddress !== ageYears) fill.yearsAtAddress = ageYears;
     if (!locked && Object.keys(fill).length) set(fill);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,7 +150,7 @@ export default function IlrLearnerDetails() {
   const claimsBenefit = Boolean(d.stateBenefits) && d.stateBenefits !== NO_BENEFITS;
   const selectedHealthCodes = d.healthConditionCodes ?? [];
   const nondisclosure = selectedHealthCodes.some(code => NONDISCLOSURE_CODES.has(code));
-  const needsSupportDetail = selectedHealthCodes.some(code => OTHER_HEALTH_CODES.has(code));
+  const needsSupportDetail = !nondisclosure;
   const toggleHealthCode = (code: string) => {
     const selected = selectedHealthCodes.includes(code);
     const next = selected ? selectedHealthCodes.filter(value => value !== code)
@@ -153,7 +159,7 @@ export default function IlrLearnerDetails() {
     set({
       healthConditionCodes: next,
       primaryHealthConditionCode: next.includes(d.primaryHealthConditionCode ?? '') ? d.primaryHealthConditionCode : '',
-      additionalSupportDetails: next.some(value => OTHER_HEALTH_CODES.has(value)) ? d.additionalSupportDetails ?? '' : '',
+      additionalSupportDetails: !next.some(value => NONDISCLOSURE_CODES.has(value)) ? d.additionalSupportDetails ?? '' : '',
     });
   };
   const changeEmploymentStatus = (status: string) => set({
@@ -187,7 +193,8 @@ export default function IlrLearnerDetails() {
         {!isCommercial && <LabeledSelect
           label={t('ild.title.label')}
           ariaLabel={t('ild.title.label')}
-          value={draft.personalDetails.title ?? ''}
+          value={identity.title ?? ''}
+          readOnly={!isStaff}
           options={draft.personalDetails.title && !LEARNER_TITLE_OPTIONS.includes(draft.personalDetails.title)
             ? [draft.personalDetails.title, ...LEARNER_TITLE_OPTIONS] : LEARNER_TITLE_OPTIONS}
           required
@@ -195,17 +202,17 @@ export default function IlrLearnerDetails() {
           onChange={value => setSection('personalDetails', { ...draft.personalDetails, title: value })}
         />}
         {!isCommercial && <>
-          <LabeledSelect label="Country of residence" missingKey="Country of residence" required value={draft.personalDetails.country ?? record?.country ?? ''}
+          <LabeledSelect label="Country of residence" missingKey="Country of residence" required value={identity.country ?? ''} readOnly={!isStaff}
             options={draft.personalDetails.country && !COUNTRY_OPTIONS.includes(draft.personalDetails.country)
               ? [draft.personalDetails.country, ...COUNTRY_OPTIONS] : COUNTRY_OPTIONS}
             onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, country: value })} />
-          <LabeledInput label={t('ild.record.address1')} missingKey="Address line 1" required placeholder="Street Address" value={draft.personalDetails.addressLine1 ?? record?.addressLine1 ?? ''}
+          <LabeledInput label={t('ild.record.address1')} missingKey="Address line 1" required placeholder="Street Address" value={identity.addressLine1 ?? ''} readOnly={!isStaff}
             onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, addressLine1: value })} />
-          <LabeledInput label={t('ild.record.address2')} placeholder="Address Line 2" value={draft.personalDetails.addressLine2 ?? record?.addressLine2 ?? ''}
+          <LabeledInput label={t('ild.record.address2')} placeholder="Address Line 2" value={identity.addressLine2 ?? ''} readOnly={!isStaff}
             onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, addressLine2: value })} />
-          <LabeledInput label={t('ild.record.address3')} missingKey="Address line 3" required placeholder="Town or City" value={draft.personalDetails.addressLine3 ?? record?.addressLine3 ?? ''}
+          <LabeledInput label={t('ild.record.address3')} missingKey="Address line 3" required placeholder="Town or City" value={identity.addressLine3 ?? ''} readOnly={!isStaff}
             onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, addressLine3: value })} />
-          <LabeledInput label={t('ild.record.address4')} placeholder="County" value={draft.personalDetails.addressLine4 ?? record?.addressLine4 ?? ''}
+          <LabeledInput label={t('ild.record.address4')} placeholder="County" value={identity.addressLine4 ?? ''} readOnly={!isStaff}
             onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, addressLine4: value })} />
         </>}
       </>
@@ -213,13 +220,14 @@ export default function IlrLearnerDetails() {
     'ild.dob': () => record?.dateOfBirth
       ? <LabeledInput label={t('ild.record.dateOfBirth')} value={displayDate(record.dateOfBirth)} onChange={noop} readOnly />
       : <LabeledInput label={t('ild.record.dateOfBirth')} missingKey="Date of birth" type="date" required
-          value={draft.personalDetails.dob ?? ''} readOnly={!record || Boolean(recordError)}
+          value={draft.personalDetails.dob ?? ''} readOnly={!isStaff || !record || Boolean(recordError)}
           onChange={value => setSection('personalDetails', {
             ...draft.personalDetails, dob: value, age: ageFromDob(value),
           })} />,
     'ild.currentPostcode': () => (
       <LabeledInput label={t('ild.record.currentPostcode')} missingKey="Current postcode" required
-        value={draft.personalDetails.currentPostcode ?? record?.currentPostcode ?? ''}
+        value={identity.currentPostcode ?? ''}
+        readOnly={!isStaff}
         onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, currentPostcode: value.toUpperCase() })}
       />
     ),
@@ -259,9 +267,9 @@ export default function IlrLearnerDetails() {
       </FieldRow>
     ),
     'ild.telephone': () => <LabeledInput label={t('ild.telephone.label')} missingKey="Telephone number" required
-      value={isCommercial && record?.telephone ? record.telephone : draft.personalDetails.phone ?? record?.telephone ?? ''}
+      value={identity.phone ?? ''}
       onChange={(value) => setSection('personalDetails', { ...draft.personalDetails, phone: value })}
-      readOnly={isCommercial && (!record || Boolean(record.telephone))} />,
+      readOnly={!isStaff || (isCommercial && (!record || Boolean(record.telephone)))} />,
     'ild.postcodePrior': ({ required }) => (
       <LabeledInput
         label={t('ild.postcodePrior.label')}
@@ -274,7 +282,7 @@ export default function IlrLearnerDetails() {
     ),
     'ild.ni': ({ required }) => (
       <>
-        <FieldRow label={t('ild.ni.label')} required={required || !isCommercial}>
+        <FieldRow label={t('ild.ni.label')} required={(required || !isCommercial) && d.niApplied !== true}>
           <input
             value={d.niNumber}
             onChange={(e) => set({ niNumber: e.target.value.toUpperCase(), niApplied: e.target.value.trim() ? null : d.niApplied })}
@@ -378,10 +386,10 @@ export default function IlrLearnerDetails() {
         {primaryHealthMissing && <FieldError message="Choose one of your selected health conditions." />}
       </FieldRow>
     ),
-    'ild.additionalSupport': () => d.longTermDisability === true && !isCommercial && needsSupportDetail && (
-      <FieldRow label={t('ild.additionalSupport.label')} required>
+    'ild.additionalSupport': ({ required }) => d.longTermDisability === true && !isCommercial && needsSupportDetail && (
+      <FieldRow label="If you require any additional support in order for you to successfully complete your apprenticeship, please specify the details below." required={required}>
         <textarea value={d.additionalSupportDetails ?? ''} onChange={event => set({ additionalSupportDetails: event.target.value })}
-          aria-label={t('ild.additionalSupport.label')}
+          aria-label="If you require any additional support in order for you to successfully complete your apprenticeship, please specify the details below."
           aria-invalid={supportMissing || undefined} maxLength={4000} rows={4} className={`${inputClass} min-h-24 w-full${supportMissing ? invalidClass : ''}`} />
         {supportMissing && <FieldError message="Describe the additional support you may need." />}
         <p className="mt-1 text-[12px] text-foreground-600">Describe what would help us support your learning.</p>
@@ -562,6 +570,9 @@ export default function IlrLearnerDetails() {
   return (
     <div>
       <StepHeading title={title} subtitle={t('step.ilr-details.subtitle')} />
+      {!isStaff && <p className="mb-3 text-[13px] text-foreground-700">
+        Your personal details are maintained by the enrolment team. Administrative corrections appear here; your original signed version is preserved.
+      </p>}
       <p className="mb-4 text-[13px] text-foreground-700" role="status">
         {completedReadOnly ? 'Your ILR has been signed and saved. You can review your information, but you can no longer make changes.'
           : 'Complete all required answers, sign your ILR and select Next to save and continue.'}

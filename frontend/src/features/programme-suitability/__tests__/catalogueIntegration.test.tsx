@@ -275,3 +275,55 @@ it('failed version loads block completion, rather than silently accepting a lega
   expect(BUILTIN_ITEMS['block.skillsRadar'].missing!(latest.draft, true)).toEqual(['Could not load the saved Skills Radar version.']);
   expect(api.profile).not.toHaveBeenCalled(); expect(api.write).not.toHaveBeenCalled();
 });
+
+it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])(
+  'consumes Suitability’s exact embedded curriculum for %s without another mapping request', async pid => {
+    const catalogue = setup(pid, false);
+    const code = catalogue.records[0].code;
+    const prefix = catalogue.records[0].id.match(/^(.+)-[KSB]\d+$/)![1];
+    const version = prefix.match(/^(.+)-v(.+)$/)!;
+    api.modules.mockResolvedValue({ ...pcpModules(), selectedProgramme: pid, curriculumCoverage: {
+      status: 'ready', programmeId: pid, coverageScope: 'cohort', ...{
+        minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 2 },
+      modules: [{ id: 'stable-uuid', name: 'Verified current curriculum', status: 'ready', revisionId: 'pinned-uuid', ksbs: [{
+        id: 'ksb-uuid', code, description: 'Pinned question', kind: 'Knowledge', standard: version[1],
+        standardVersion: version[2].replaceAll('-', '.'),
+        weight: { total_weight: '40', hard_weight: '40', hard_count: 1, mapping_count: 1 },
+      }] }], savedLevels: {},
+    } });
+    render(page(true));
+    await waitFor(() => expect(latest.radarImpact?.status).toBe('ready'));
+    const row = screen.getByRole('button', { name: `View ${code}` }).closest('[role=row]')!;
+    expect(row).toHaveTextContent('Verified current curriculum');
+    expect(latest.radarCatalogue?.grouping?.questions).toHaveLength(catalogue.records.length);
+    expect(api.impact).not.toHaveBeenCalled();
+    expect(api.write).not.toHaveBeenCalled();
+  });
+
+it('refreshes the shared modules and removes previous coverage after a confirmed programme change', async () => {
+  function state(pid: ProgrammeId, name: string) {
+    const record = catalogues()[pid].records[0];
+    const version = record.id.match(/^(.+)-v(.+)-[KSB]\d+$/)!;
+    return { ...pcpModules(), selectedProgramme: pid, curriculumCoverage: {
+      status: 'ready', coverageScope: 'cohort', programmeId: pid, savedLevels: {}, modules: [{
+        id: `uuid-${pid}`, name, status: 'ready', revisionId: `pin-${pid}`, ksbs: [{ id: `ksb-${pid}`,
+          code: record.code, description: record.description, kind: record.kind, standard: version[1],
+          standardVersion: version[2].replaceAll('-', '.'),
+          weight: { total_weight: '40', hard_weight: '40', hard_count: 1, mapping_count: 1 } }],
+      }] } };
+  }
+  setup('ME_L4', false);
+  api.modules.mockResolvedValue(state('ME_L4', 'Previous verified module'));
+  render(page(true));
+  await waitFor(() => expect(latest.radarImpact?.programmeId).toBe('ME_L4'));
+  expect(screen.getAllByText('Previous verified module').length).toBeGreaterThan(0);
+  api.modules.mockResolvedValue(state('MM_L6', 'New verified module'));
+  api.radar.mockResolvedValue({ programmeId: 'MM_L6', catalogue: catalogues().MM_L6, token: 'new-token', pinned: false });
+  act(() => latest.suitability.accept(confirmedMm));
+  await waitFor(() => expect(latest.radarImpact?.programmeId).toBe('MM_L6'));
+  expect(screen.queryByText('Previous verified module')).toBeNull();
+  expect(screen.getAllByText('New verified module').length).toBeGreaterThan(0);
+  expect(api.modules).toHaveBeenCalledTimes(2);
+  expect(api.impact).not.toHaveBeenCalled();
+  expect(api.write).not.toHaveBeenCalled();
+});

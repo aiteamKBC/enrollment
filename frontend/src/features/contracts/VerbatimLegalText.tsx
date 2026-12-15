@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 
 /** Format only Markdown markers in the supplied source; never alter stored wording. */
 function inline(text: string): ReactNode[] {
@@ -23,9 +23,9 @@ function inline(text: string): ReactNode[] {
   return tokens;
 }
 
-export function VerbatimLegalText({ text, className }: { text: string; className?: string }) {
+export const VerbatimLegalText = memo(function VerbatimLegalText({ text, className }: { text: string; className?: string }) {
   return <div className={className}>{text.split(/\n{2,}/).map((block, index) => {
     const heading = /^\*\*([^*]+)\*\*$/.exec(block);
     return heading ? <h4 key={index}>{heading[1]}</h4> : <p key={index}>{inline(block)}</p>;
   })}</div>;
-}
+});

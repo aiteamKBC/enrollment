@@ -33,6 +33,9 @@ class YourModulesTests(TestCase):
         self.home_delivery = self.delivery(self.home, '2027-02-01')
         self.early_delivery = self.delivery(self.early, '2027-01-05')
         self.late_delivery = self.delivery(self.later, '2028-01-20')
+        # A delivery starting on the window's last day must also finish there.
+        self.late_delivery.end_date_override = date(2028, 1, 20)
+        self.late_delivery.save(update_fields=['end_date_override'])
         self.snapshot = capture_catalogue()
         self.layout = {'steps': [{'slug': 'your-modules', 'hidden': False,
             'items': [{'key': 'block.yourModules', 'hidden': False}]}], KEY: self.snapshot}
@@ -130,7 +133,9 @@ class YourModulesTests(TestCase):
         later = CatalogModule.objects.create(programme=self.programme, name='Later module', weeks=4)
         revision = CatalogModuleRevision.objects.create(module=later, number=1, name=later.name,
             weeks=4, ksbs=[], weekly_topics=[])
-        alternative = CatalogDelivery.objects.create(group=self.home_delivery.group, module=later,
+        CatalogDelivery.objects.create(group=self.home_delivery.group, module=later,
+            module_revision=revision, start_date='2027-07-01')
+        alternative = CatalogDelivery.objects.create(group=self.early_delivery.group, module=later,
             module_revision=revision, start_date='2027-07-01')
         radar = {'status': 'ready', 'programmeId': 'ME_L4',
                  'savedLevels': {'st0596-v1-0-K1': 'mastery', 'st0596-v1-0-K2': 'consistently'},

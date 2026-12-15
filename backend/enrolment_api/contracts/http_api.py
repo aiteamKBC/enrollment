@@ -29,6 +29,7 @@ from .models import (Contract, ContractCorrection, ContractEvent, ContractInvita
                      EmployerMembership, ManagerAssignment)
 from .template import approved_terms
 from .pdf import PROVIDER
+from .request_reads import once, scope as read_scope, bound_version
 
 DB = 'enrolment'
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ def body(request, *, max_bytes=65536):
     return value
 
 
+@once
 def isolated_database():
     """Refuse a shared or unexpected target even if someone enables the route."""
     if os.environ.get('CONTRACT_PHASE7_API_ENABLED') != '1' or not getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False):
@@ -80,6 +82,7 @@ def isolated_database():
         return False
 
 
+@once
 def standard_database():
     """Permit a reviewed installation only after explicit configuration and schema checks."""
     if (getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False)
@@ -129,6 +132,10 @@ def guarded(*, admin=False):
         @csrf_protect
         @wraps(view)
         def wrapped(request, *args, **kwargs):
+            with read_scope():
+                return checked(request, *args, **kwargs)
+
+        def checked(request, *args, **kwargs):
             if not runtime_database():
                 return error('Contract API is unavailable.', 503)
             if admin and not admin_account(request):
@@ -168,7 +175,7 @@ def _scope(contract):
         scope = scopes.order_by('-created_at').first()
     if scope is None:
         raise ContractConflict('Contract scope is unavailable.')
-    learner = EnrolmentUser.all_learners.using(DB).get(pk=scope.learner_id)
+    learner = EnrolmentUser.all_learners.using(DB).only('id', 'organisation_id', 'username', 'email').get(pk=scope.learner_id)
     if learner.organisation_id != contract.organisation_id and contract.status not in {'cancelled', 'superseded', 'completed'}:
         reviewed_change = ContractCorrection.objects.using(DB).filter(contract=contract,
             target_kind='organisation', field_key='legal_entity', status='approved').exists()
@@ -205,8 +212,7 @@ def _correction(row, contract):
 def _legal(contract):
     if not contract.template_version_id:
         return {'status': 'incomplete', 'version': None, 'sections': []}
-    version = TemplateVersion.objects.using(DB).filter(pk=contract.template_version_id,
-        document_key=templates.KEY).first()
+    version = bound_version(contract.template_version_id)
     try:
         approved = approved_terms(version)
     except ContractConflict:
@@ -217,11 +223,12 @@ def _legal(contract):
                          for part in version.content['termsParts']],
             'declarations': version.content.get('contractDeclarations', []),
             'privacyStatement': (version.content.get('sourceStatements') or {}).get('dataProcessing', ''),
-            'formLayout': templates.validate_content(version.content)['formLayout'],
+            'formLayout': services._contract_layout(contract),
+            'templateHash': approved['template_hash'],
             'signatureRequirements': version.content.get('signatureRequirements', {})}
 
 
-def _draft(contract, *, admin=False):
+def _draft(contract, *, admin=False, known_template_hash=None):
     scope, learner = _scope(contract)
     source = contract.draft_source or {}
     corrections = [_correction(row, contract) for row in ContractCorrection.objects.using(DB).filter(contract=contract).order_by('requested_at')]
@@ -240,7 +247,9 @@ def _draft(contract, *, admin=False):
         outstanding.append('legal_employer_replacement_required')
     if legal['status'] != 'approved':
         outstanding.append('approved_template_missing')
+    from .input_rules import presentation_rules
     result = {'id': str(contract.pk), 'revision': contract.revision, 'status': contract.status,
+              'fieldRules': presentation_rules(),
               'answers': contract.draft_answers, 'fields': source.get('fields') or {},
               'conflicts': source.get('conflicts') or [],
               'sectionConfirmations': {key: True for key in (source.get('section_confirmations') or {})},
@@ -255,6 +264,16 @@ def _draft(contract, *, admin=False):
             'sha256': issue.template_snapshot.get('pdfSha256'),
             'issuedAt': issue.issued_at.isoformat(),
             'termsVersion': issue.template_snapshot.get('termsVersion')}
+    if contract.current_issue_id and contract.status in {'awaiting_provider_signature', 'completed'}:
+        from enrolment_api.document_templates.models import RenderHistory
+        kind = 'completed_signed_pdf' if contract.status == 'completed' else 'employer_signed_pdf'
+        signed_hash = RenderHistory.objects.using(DB).filter(issue_id=contract.current_issue_id, payload__kind=kind).values_list('payload__sha256', flat=True).first()
+        if signed_hash:
+            result['signedDocument'] = {'issueId': str(contract.current_issue_id), 'sha256': signed_hash,
+                'termsVersion': result['document']['termsVersion'], 'kind': kind}
+    if known_template_hash and legal.get('templateHash') == known_template_hash and legal['status'] == 'approved':
+        result.pop('legal')
+        result['legalBinding'] = known_template_hash
     if admin:
         from .models import ContractSignature
         from . import prerequisite
@@ -714,11 +733,17 @@ def admin_template_publish(request):
     if problem := builder_write_gate():
         return problem
     data = body(request)
-    if data.get('legalReviewConfirmed') is not True:
+    if 'publicationConfirmed' in data and data['publicationConfirmed'] is not True:
+        raise ValueError('Explicit publication confirmation is required.')
+    if 'publicationConfirmed' not in data and data.get('legalReviewConfirmed') is not True:
         raise ValueError('Explicit legal review confirmation is required.')
+    actor = admin_account(request)
     return response({'published': templates.publish_draft(revision=data['revision'],
-        content_hash=data.get('contentHash'), approval_note=data['approvalNote'],
-        actor=admin_account(request).email)}, 201)
+        content_hash=data.get('contentHash'), approval_note=data.get('approvalNote'),
+        actor=actor.email, actor_account_id=actor.pk,
+        accept_review_findings=data.get('acceptReviewFindings') is True,
+        reviewed_parts=data.get('reviewedParts'),
+        publication_confirmed=data.get('publicationConfirmed') is True)}, 201)
 
 
 @guarded(admin=True)
@@ -775,11 +800,14 @@ def external_draft(request):
     token = _external_token(request)
     if request.method == 'PATCH':
         data = body(request)
-        context, _ = invitations._verified_context(token)
-        invitations.save_verified_draft(token, context.pk, data.get('answers'),
-            expected_revision=data.get('revision'), progress=data.get('progress'))
-    contract, _invitation = invitations._verified_context(token)
-    return response(_draft(contract))
+        # The transactional service authenticates and rechecks the scoped session
+        # under the contract/invitation locks. Do not load the same context three times.
+        contract = invitations.save_verified_draft(token, None, data.get('answers'),
+            expected_revision=data.get('revision'), progress=data.get('progress'),
+            advance_from=data.get('advanceFrom'), return_contract=True)
+    else:
+        contract, _invitation = invitations._verified_context(token, read_signed=True)
+    return response(_draft(contract, known_template_hash=data.get('knownTemplateHash') if request.method == 'PATCH' else None))
 
 
 @guarded()
@@ -808,7 +836,7 @@ def external_confirm(request):
     with transaction.atomic(using=DB):
         contract, _invitation = invitations._verified_context(token, lock=True)
         services.confirm_section(contract.pk, data.get('section'), expected_revision=data.get('revision'))
-    return response(_draft(Contract.objects.using(DB).get(pk=contract.pk)))
+    return response(_draft(Contract.objects.using(DB).get(pk=contract.pk), known_template_hash=data.get('knownTemplateHash')))
 
 
 @guarded()
@@ -817,40 +845,76 @@ def external_correction(request):
         return problem
     token = _external_token(request)
     data = body(request)
+    with transaction.atomic(using=DB):
+        contract, invitation = invitations._verified_context(token, lock=True)
+        scope, _learner = _scope(contract)
+        if 'corrections' in data:
+            from .input_rules import INLINE_CORRECTIONS
+            changes = data['corrections']
+            if (set(data) != {'corrections','revision'} or not isinstance(changes,list) or
+                    not 1 <= len(changes) <= len(INLINE_CORRECTIONS) or
+                    any(not isinstance(item,dict) or set(item) != {'field','proposed','reason'}
+                        or not isinstance(item['field'],str) or item['field'] not in INLINE_CORRECTIONS
+                        or not isinstance(item['proposed'],str) or len(item['proposed'])>2000
+                        or not isinstance(item['reason'],str) or len(item['reason'])>2000 for item in changes) or
+                    len({item['field'] for item in changes}) != len(changes)):
+                raise ValueError('Choose valid fields for this change request.')
+            if contract.current_issue_id or contract.revision != data['revision']:
+                raise ContractConflict('Contract draft changed; reload before requesting changes.')
+            visible = {item['path'] for section in services._contract_layout(contract)
+                       if section.get('visible',True) for item in section['fields'] if item['visible']}
+            for item in changes:
+                if item['field'] not in visible:
+                    raise ContractConflict('This field is not available in the contract version.')
+                definition = services.BY_PATH[item['field']]
+                if definition.required and item['proposed'] in (None,''):
+                    raise ValueError('Required information cannot be left blank.')
+                _request_external_correction(contract,scope,invitation,item)
+            contract = Contract.objects.using(DB).get(pk=contract.pk)
+            return response(_draft(contract),201)
+        row = _request_external_correction(contract,scope,invitation,data)
+    return response(_correction(row, contract), 201)
+
+
+def _request_external_correction(contract, scope, invitation, data):
+    """Shared single/batched correction path; provenance and approvals are unchanged."""
     field = str(data.get('field') or '')
     if '.' not in field:
         raise ValueError('Choose a prefilled field.')
     target_kind, field_key = field.split('.', 1)
     if target_kind not in {'organisation', 'learner', 'representative', 'programme'}:
         raise ValueError('Choose a prefilled field.')
-    with transaction.atomic(using=DB):
-        contract, invitation = invitations._verified_context(token, lock=True)
-        scope, _learner = _scope(contract)
-        source = ((contract.draft_source or {}).get('fields') or {}).get(field)
-        if field == 'organisation.legal_entity':
-            proposal = str(data.get('proposed') or '').strip()
-            if not proposal or len(proposal) > 200:
-                raise ValueError('Provide the proposed legal employer name.')
-            target_id = str(scope.learner_id)
-            original_value = contract.organisation_id
-        elif not source:
-            raise ContractConflict('The field has no prefilled source to correct.')
-        elif target_kind == 'organisation':
-            target_id = str(contract.organisation_id)
-        elif target_kind in {'learner', 'programme'}:
-            target_id = str(scope.learner_id)
+    # The caller holds the contract lock, serialising both single and batch
+    # submissions. Approved-but-unapplied/stale requests still need resolution.
+    if ContractCorrection.objects.using(DB).filter(contract=contract,
+            target_kind=target_kind,field_key=field_key,
+            status__in=['pending','approved','stale']).exists():
+        raise ContractConflict('Changes to this information are already being reviewed.')
+    source = ((contract.draft_source or {}).get('fields') or {}).get(field)
+    if field == 'organisation.legal_entity':
+        proposal = str(data.get('proposed') or '').strip()
+        if not proposal or len(proposal) > 200:
+            raise ValueError('Provide the proposed legal employer name.')
+        target_id = str(scope.learner_id)
+        original_value = contract.organisation_id
+    elif not source:
+        raise ContractConflict('The field has no prefilled source to correct.')
+    elif target_kind == 'organisation':
+        target_id = str(contract.organisation_id)
+    elif target_kind in {'learner', 'programme'}:
+        target_id = str(scope.learner_id)
+    else:
+        provenance = services.source_provenance(source)
+        entity = provenance.get('source_entity')
+        if entity == 'eligibility_application':
+            target_id = f'application:{provenance.get("source_record_id")}'
+        elif entity == 'organisation_contact':
+            target_id = f'contact:{provenance.get("source_record_id")}'
+        elif entity == 'organisation':
+            target_id = f'organisation:{contract.organisation_id}'
         else:
-            entity = source.get('source_entity')
-            if entity == 'eligibility_application':
-                target_id = f'application:{source.get("source_record_id")}'
-            elif entity == 'organisation_contact':
-                target_id = f'contact:{source.get("source_record_id")}'
-            elif entity == 'organisation':
-                target_id = f'organisation:{contract.organisation_id}'
-            else:
-                raise ContractConflict('Representative source needs staff review.')
-        row = services.request_correction(contract.pk, scope.pk, target_kind=target_kind,
-            target_id=target_id, field_key=field_key, original_value=original_value if field == 'organisation.legal_entity' else source.get('value'),
-            proposed_value=data.get('proposed'), reason=str(data.get('reason') or ''),
-            requester_email=invitation.recipient_email)
-    return response(_correction(row, contract), 201)
+            raise ContractConflict('Representative source needs staff review.')
+    return services.request_correction(contract.pk, scope.pk, target_kind=target_kind,
+        target_id=target_id, field_key=field_key, original_value=original_value if field == 'organisation.legal_entity' else source.get('value'),
+        proposed_value=data.get('proposed'), reason=str(data.get('reason') or ''),
+        requester_email=invitation.recipient_email)

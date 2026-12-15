@@ -45,9 +45,9 @@ def _delivery(item, academic_id=None):
             'tutorId': str(item.tutor_id) if item.tutor_id else None}
 
 
-def resolve(kind, learner_id, today=None):
+def resolve(kind, learner_id, today=None, *, request_reads=None):
     today = today or timezone.localdate()
-    source = EnrolmentUser.all_learners.only('id', 'group', 'coach_name', 'coach_email').filter(pk=learner_id).first()
+    source = EnrolmentUser.all_learners.only('id', 'group', 'coach_name', 'coach_email', 'programme', 'cohort').filter(pk=learner_id).first()
     if source is None:
         raise LookupError('Learner not found.')
     row = Assessment.objects.filter(learner_id=learner_id, learner_kind=kind).annotate(
@@ -59,7 +59,9 @@ def resolve(kind, learner_id, today=None):
     review = row.review or {}
     frozen = review.get('yourModulesProposal') or {}
     frozen_data = bool(review.get('learnerFinishCompleted') and frozen.get('data'))
-    data = deepcopy(frozen['data']) if frozen_data else learner_data(kind, learner_id, today=today, require_layout=False, assessment=row)
+    reads = request_reads if request_reads is not None else {}
+    reads['learner'] = {'programme':source.programme, 'cohort':source.cohort}
+    data = deepcopy(frozen['data']) if frozen_data else learner_data(kind, learner_id, today=today, require_layout=False, assessment=row, request_reads=reads)
     if data.get('status') != 'ready':
         return {'status': 'unavailable', 'issues': [{'code': 'academic_schedule_unavailable', 'message': data.get('message') or 'Academic schedule unavailable.'}], 'deliveries': [], 'originalDeliveries': []}
     state = frozen.get('state') if frozen_data else context(kind, learner_id, data, assessment=row)
@@ -69,12 +71,14 @@ def resolve(kind, learner_id, today=None):
     original = [o for o in offerings.values() if o.get('home') and o['moduleId'] in module_ids]
     excluded = set(state.get('excludedModuleIds', []))
     issues = []
+    proposal_complete = not excluded
     selected = [o for o in original if o['moduleId'] in (set(state.get('fixedModuleIds', [])) if excluded else module_ids)]
     if excluded:
         proposal = frozen.get('saved') or ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).values_list('wizard_draft__yourModulesProposal', flat=True).first()
         if proposal:
             try:
-                validate(data, state, proposal)
+                proposal = validate(data, state, proposal)
+                proposal_complete = proposal.get('complete') is True
                 selected.extend({**offerings[c['deliveryId']], 'academicModuleId': c['moduleId']} for c in proposal['selections'])
             except (ProposalError, KeyError):
                 issues.append({'code': 'proposal_pending', 'message': 'Review the existing Your Modules selections before completing this proposed calendar.'})
@@ -105,7 +109,11 @@ def resolve(kind, learner_id, today=None):
               'learnerGroup': source.group or '',
               'deliveries': project(selected), 'originalDeliveries': home_deliveries,
               'contingentDeliveries': [d for d in home_deliveries if d['academicModuleId'] in excluded],
+              'meetingBasis': {'screeningReady': state.get('screeningReady') is True,
+                               'hasPotentialPriorLearning': bool(excluded), 'proposalComplete': proposal_complete},
               'issues': issues, 'templates': _templates(data['programmeId']), 'report': None, 'reductions': []}
+    if len(result['deliveries']) != len(module_ids - excluded) or len({d['academicModuleId'] for d in result['deliveries']}) != len(result['deliveries']):
+        result['meetingBasis']['proposalComplete'] = False
     marker = review.get('trainingPlanApproval') or {}
     if marker.get('status') == 'approved':
         # The authoritative plan adapter needs the complete learner snapshot;

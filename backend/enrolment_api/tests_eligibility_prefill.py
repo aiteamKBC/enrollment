@@ -31,6 +31,15 @@ class JsonbSourceTests(SimpleTestCase):
 
 
 class PrefillTests(SimpleTestCase):
+    def test_residency_keeps_both_boolean_answers_and_does_not_default_missing(self):
+        for value in (True, False, None):
+            with self.subTest(value=value), patch.object(prefill, 'verified_application', return_value={**ROW, 'id': 41, 'resident_prev_3_years': value}):
+                result = prefill.defaults(812)
+                answers = result['answers'].get('eligibility') or {}
+                if value is None:
+                    self.assertNotIn('residentPrev3Years', answers)
+                else:
+                    self.assertIs(answers['residentPrev3Years'], value)
     def test_explicit_equivalences_exclude_programme_consent_signature_and_workplace_guessing(self):
         row={**ROW, 'id':41, 'job_title':'Analyst', 'country_of_residence':'France', 'nationality':'France',
              'representative_name':'Representative', 'representative_email':'rep@example.invalid',

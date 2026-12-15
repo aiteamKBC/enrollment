@@ -97,20 +97,21 @@ describe('ILR Learner Details step', () => {
     expect(screen.getByRole('combobox', { name: 'Date Status Applies' })).toHaveValue('02/09/2026');
     expect(screen.getByRole('combobox', { name: 'Start date with Employer' })).toHaveValue('15/01/2024');
   });
-  it('opens fields for a signed learner while preserving the original signature until an edit', async () => {
+  it('keeps staff-owned identity read-only while preserving the original learner signature', async () => {
     wizard.title = 'Ms';
     wizard.personalSignature = 'data:image/png;base64,AAAA';
     wizard.details = { ...ANSWERED };
     wizard.finalisedAt = '2026-11-04T12:00:00Z';
     render(<IlrLearnerDetails />);
     expect(await screen.findByText(/previous signed version is preserved/i)).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: /^Title/ })).toBeEnabled();
-    expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: /^Title/ })).toBeDisabled();
+    expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toHaveAttribute('readonly');
     expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Re-sign' })).toBeEnabled();
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
   it('offers the existing Title choices and saves through the existing personal-details contract', async () => {
+    authState.role = 'admin'; authState.isAdmin = true;
     wizard.title = '';
     render(<IlrLearnerDetails />);
     const select = await screen.findByRole('combobox', { name: /^Title/ });
@@ -119,6 +120,7 @@ describe('ILR Learner Details step', () => {
     expect(Array.from(select.querySelectorAll('option')).map(option => option.value)).toEqual(['', 'Mr', 'Mrs', 'Miss', 'Ms', 'Mx', 'Dr', 'Prof']);
   });
   it('shows address placeholders and stars only on lines 1 and 3', async () => {
+    authState.role = 'admin'; authState.isAdmin = true;
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, addressLine1: '', addressLine2: '', addressLine3: '', addressLine4: '' });
     render(<IlrLearnerDetails />);
     for (const placeholder of ['Street Address', 'Address Line 2', 'Town or City', 'County']) {
@@ -133,6 +135,7 @@ describe('ILR Learner Details step', () => {
     expect(wizard.setSection).toHaveBeenLastCalledWith('personalDetails', expect.objectContaining({ addressLine3: 'Canterbury' }));
   });
   it('highlights a missing Town or City answer at its own input', async () => {
+    authState.role = 'admin'; authState.isAdmin = true;
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, addressLine3: '' });
     render(<StepErrorsContext.Provider value={{ show: true, missing: ['Address line 3'] }}>
       <IlrLearnerDetails />
@@ -143,21 +146,23 @@ describe('ILR Learner Details step', () => {
     expect(screen.getByText('Please enter current address line 3.')).toBeInTheDocument();
   });
   it('retains a historical Title outside the current list', async () => {
+    authState.role = 'admin'; authState.isAdmin = true;
     wizard.title = 'Reverend';
     render(<IlrLearnerDetails />);
     expect(await screen.findByRole('combobox', { name: /^Title/ })).toHaveValue('Reverend');
   });
-  it('protects verified identity while allowing residential corrections before signing', async () => {
+  it('protects all staff-owned identity and residential fields before signing', async () => {
     render(<IlrLearnerDetails />);
 
     expect(fetchIlrLearnerRecord).toHaveBeenCalledWith('apprenticeship', '41');
-    expect(await screen.findByDisplayValue('1 Waterton')).not.toHaveAttribute('readonly');
+    expect(await screen.findByDisplayValue('1 Waterton')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('12/06/1991')).toHaveAttribute('readonly');
     expect(screen.getByDisplayValue('learner@example.test')).toHaveAttribute('readonly');
-    expect(screen.getByDisplayValue('Swanley')).not.toHaveAttribute('readonly');
+    expect(screen.getByDisplayValue('Swanley')).toHaveAttribute('readonly');
   });
 
-  it('requires and accepts a date of birth when the learner record has none', async () => {
+  it('allows an administrator to enter a missing date of birth', async () => {
+    authState.role = 'admin'; authState.isAdmin = true;
     wizard.dob = '';
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, dateOfBirth: '' });
     render(<IlrLearnerDetails />);
@@ -171,22 +176,22 @@ describe('ILR Learner Details step', () => {
     })));
   });
 
-  it('lets a signed learner fill a date of birth missing from the learner record', async () => {
+  it('keeps a missing date of birth locked for a signed learner pending administrator correction', async () => {
     wizard.dob = '';
     wizard.finalisedAt = '2026-11-04T12:00:00Z';
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, dateOfBirth: '' });
     render(<IlrLearnerDetails />);
-    expect(await screen.findByRole('combobox', { name: /Date of birth/ })).toBeEnabled();
+    expect(await screen.findByRole('combobox', { name: /Date of birth/ })).toBeDisabled();
   });
 
-  it('allows a commercial learner to enter a telephone number when the record lacks one', async () => {
+  it('keeps a missing commercial telephone number staff-managed', async () => {
     wizard.commercial = true;
     fetchIlrLearnerRecord.mockResolvedValue({ ...RECORD, telephone: '' });
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('Learner');
     const telephone = screen.getByText('Telephone number').parentElement?.querySelector('input');
     expect(telephone).toBeTruthy();
-    expect(telephone).not.toHaveAttribute('readonly');
+    expect(telephone).toHaveAttribute('readonly');
   });
 
   it('starts the prior postcode as the current one, in a single update', async () => {
@@ -404,6 +409,14 @@ describe('Apprenticeship ILR health and hours', () => {
     await screen.findByDisplayValue('1 Waterton');
   };
 
+  it('shows optional support details for an ordinary disclosed health condition and restores the saved text', async () => {
+    await show({ longTermDisability: true, healthConditionCodes: ['12'], primaryHealthConditionCode: '12', additionalSupportDetails: 'Quiet room' });
+    const support = screen.getByRole('textbox', { name: /If you require any additional support/ });
+    expect(support).toHaveValue('Quiet room');
+    expect(support).not.toBeRequired();
+    expect(support.closest('div')?.querySelector('.text-red-500')).toBeNull();
+  });
+
   it('shows all 22 coded conditions for Yes and filters them by search', async () => {
     await show({ longTermDisability: true });
     const list = document.querySelector('[aria-label="Health condition options"]') as HTMLElement;
@@ -565,7 +578,6 @@ describe('ILR Learner Details completeness', () => {
     [{ stateBenefits: '' }, 'State benefits'],
     [{ fullTimeEducation: true, expectedLeavingDate: '' }, 'Expected leaving date'],
     [{ stateBenefits: 'Universal Credit', benefitClaimBasis: '' }, 'Benefit claim basis'],
-    [{ longTermDisability: true, healthConditionCodes: ['93'], primaryHealthConditionCode: '93', additionalSupportDetails: '' }, 'Additional support details'],
   ] as const)('requires the applicable answer %s', (changes, label) => {
     expect(missingForStep(index, draftWith({ ...complete, ...(changes as Partial<Details>) }))).toContain(label);
   });

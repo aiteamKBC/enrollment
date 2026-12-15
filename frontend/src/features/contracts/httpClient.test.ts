@@ -7,6 +7,37 @@ afterEach(() => {
 });
 
 describe('isolated contract HTTP adapter', () => {
+  it('reuses only the exact immutable template binding, with fresh answers and a single navigation request', async () => {
+    document.cookie='enrollment_csrftoken=test-csrf; path=/';
+    const legal={status:'approved',version:'fixture',templateHash:'hash-a',sections:[]};
+    const fetcher=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({id:'fixture',revision:1,legal,answers:{}})})
+      .mockResolvedValueOnce({ok:true,json:async()=>({id:'fixture',revision:2,legalBinding:'hash-a',answers:{organisation:{size:24}}})})
+      .mockResolvedValueOnce({ok:true,json:async()=>({id:'fixture',revision:3,legalBinding:'other-hash',answers:{}})});
+    vi.stubGlobal('fetch',fetcher);
+    const api=new HttpContractApi(); await api.loadDraft();
+    const saved=await api.saveDraft({organisation:{size:24}},1,{lastSection:1,maxReached:1,correctionDrafts:{}},0);
+    expect(saved.legal).toEqual(legal); expect(saved.answers.organisation.size).toBe(24);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({knownTemplateHash:'hash-a',advanceFrom:0});
+    await expect(api.saveDraft({},2)).rejects.toThrow('template changed');
+  });
+  it('prepares an issue through the existing verified session and only sends the expected revision',async()=>{
+    document.cookie='enrollment_csrftoken=test-csrf; path=/';
+    const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({document:{issueId:'test'}})});
+    vi.stubGlobal('fetch',fetcher);
+    await new HttpContractApi().prepareForSigning(55);
+    expect(fetcher.mock.calls[0][0]).toBe('/enrolment_api/contracts/external/draft/issue/');
+    expect(fetcher.mock.calls[0][1]).toMatchObject({method:'POST',credentials:'same-origin'});
+    expect(fetcher.mock.calls[0][1].headers['X-CSRFToken']).toBe('test-csrf');
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({revision:55});
+  });
+
+  it('retains structured issuance blockers for actionable representative messages',async()=>{
+    document.cookie='enrollment_csrftoken=test-csrf; path=/';
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,status:409,json:async()=>({error:'Complete outstanding requirements.',blockers:['pending_corrections']})}));
+    await expect(new HttpContractApi().prepareForSigning(55)).rejects.toMatchObject({code:'revision_conflict',blockers:['pending_corrections']});
+  });
+
   it('uses CSRF and same-origin cookies without storing invitation secrets', async () => {
     sessionStorage.clear(); localStorage.clear();
     document.cookie = 'enrollment_csrftoken=test-csrf; path=/';

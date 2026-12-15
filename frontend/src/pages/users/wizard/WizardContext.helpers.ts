@@ -39,6 +39,9 @@ export function ageFromDob(iso?: string): number | undefined {
 
 
 export interface WizardContextValue {
+  /** Apply freshly read staff-owned identity without revising signed answers. */
+  applyLearnerRecord?: (record: import('@/api/ilrLearnerRecord').IlrLearnerRecord) => void;
+  identityReadOnly?: boolean;
   importPlrPdf?: (file: File, enteredUln: string, signal: AbortSignal) => Promise<import('@/api/plrPdfPreview').PlrPdfImportResult>;
   canEditUln?: boolean;
   plrCheck?: { checking: boolean; refresh: () => void };
@@ -46,6 +49,7 @@ export interface WizardContextValue {
   radarImpact?: import('@/features/programme-suitability/skills-radar/moduleImpact').ModuleImpact | null;
   radarBoundModules?: import('@/features/programme-suitability/skills-radar/moduleImpact').BoundModule[];
   radarImpactError?: string;
+  radarImpactLoading?: boolean;
   retryRadarImpact?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
@@ -83,7 +87,7 @@ export interface WizardContextValue {
    */
   readOnly: boolean;
   /** Persist the Extended ILR answers to enrolment."Extended_ILR". */
-  saveIlr: (options?: { finalizeIlr?: boolean; skillsRadarCheckpoint?: boolean; yourModulesCheckpoint?: boolean; submitted?: boolean; completedStep?: string; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
+  saveIlr: (options?: { finalizeIlr?: boolean; validateExtendedIlr?: boolean; skillsRadarCheckpoint?: boolean; yourModulesCheckpoint?: boolean; submitted?: boolean; completedStep?: string; plrRecordChange?: import('@/api/extendedIlr').PlrRecordChange }) => Promise<void>;
   ilrFinalisedAt?: string;
   ilrCorrectionToken?: string;
   ilrCorrectionError?: string;

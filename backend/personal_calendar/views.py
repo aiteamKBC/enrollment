@@ -34,6 +34,9 @@ def meeting_availability(request, kind, learner_id):
     from .graph_availability import Unavailable
     try:
         current = build(kind, learner_id)
+        if request.GET.get('context') and request.GET['context'] != current.get('contextKey'):
+            return JsonResponse({'error':'The meeting schedule changed. Reload before checking availability.',
+                                 'code':'context_changed'}, status=409)
         return JsonResponse(fetch(current, kind, learner_id, availability_actor(request)))
     except Unavailable as exc:
         return JsonResponse({'error':str(exc),'code':exc.code}, status=503)
@@ -69,18 +72,31 @@ def meeting_reservation(request,kind,learner_id):
     if not reservations.enabled():
         return JsonResponse(reservations.summary(None) if request.method=='GET' else {'enabled':False,'error':'Temporary meeting reservations are not enabled.'},status=200 if request.method=='GET' else 409)
     try:
-        if request.method=='GET': return JsonResponse(reservations.summary(reservations.current(kind,learner_id,summary_only=True)))
+        if request.method=='GET': return JsonResponse(reservations.summary(reservations.observe(kind,learner_id)))
         body=json.loads(request.body)
         account=getattr(request,'login_account',None)
-        result=reservations.reserve(kind,learner_id,body,str(account.pk) if account else 'staff')
-        return JsonResponse({'reservation':result,'calendar':calendar_payload(build(kind,learner_id),request)})
+        response_context={}
+        result=reservations.reserve(kind,learner_id,body,str(account.pk) if account else 'staff',response_context=response_context)
+    except reservations.ScheduleNeedsChanges as exc:
+        return JsonResponse({'error':str(exc),'code':'schedule_needs_changes',
+                             'preview':exc.preview,'availability':exc.availability},status=409)
     except (ValueError,TypeError,KeyError) as exc:
-        return JsonResponse({'error':str(exc) or 'Check the meeting reservation fields.'},status=409)
+        return JsonResponse({'error':str(exc) or 'Check the meeting reservation fields.','code':'reservation_not_saved'},status=409)
     except IntegrityError:
-        return JsonResponse({'error':'Another reservation changed. Reload before retrying.'},status=409)
+        return JsonResponse({'error':'Another reservation changed. Reload before retrying.','code':'reservation_not_saved'},status=409)
     except DatabaseError:
         logger.exception('Meeting reservation storage unavailable')
         return JsonResponse({'error':'Reservation storage is not ready. No replacement was partially saved.'},status=503)
+    # reserve() has committed. A subsequent read/serialization failure cannot
+    # honestly be reported as a failed reservation or invite another POST.
+    try:
+        calendar=calendar_payload(build(kind,learner_id,resolved=response_context.get('academic'),
+            resolved_ownership=response_context.get('ownership')),request)
+        return JsonResponse({'reservation':result,'calendar':calendar})
+    except (DatabaseError,ValueError,TypeError,KeyError,LookupError) as exc:
+        logger.warning('Reservation committed; calendar response unavailable (stage=calendar_response, type=%s)',type(exc).__name__)
+        return JsonResponse({'reservation':result,'calendar':None,'code':'reservation_saved_calendar_unavailable',
+            'message':'Your schedule was saved internally. Its latest details could not be loaded. Check reservation status before trying again.'},status=202)
 
 
 def ready():
@@ -103,7 +119,7 @@ def learning_calendar(request, kind, learner_id):
             data = json.loads(request.body)
             availability_token = data.pop('availabilityToken', None) if isinstance(data, dict) else None
             if isinstance(data, dict) and data.get('action') == 'preview_recurring':
-                if set(data) - {'action', 'recurring', 'revision', 'contextKey'}:
+                if set(data) - {'action', 'recurring', 'revision', 'contextKey', 'preferences'}:
                     raise ValueError('Provide only recurring preview fields.')
                 current = build(kind, learner_id)
                 if data.get('contextKey') != current.get('contextKey') or data.get('revision') != current.get('revision'):
@@ -112,7 +128,7 @@ def learning_calendar(request, kind, learner_id):
                 if availability_token is not None:
                     from .on_demand import restore
                     available = restore(availability_token,current,kind,learner_id,availability_actor(request))
-                return JsonResponse(preview(current, data.get('recurring'), available=available))
+                return JsonResponse(preview(current, data.get('recurring'), available=available, selections=data.get('preferences')))
             account = getattr(request, 'login_account', None)
             result = save(kind, learner_id, data, str(account.pk) if account else 'staff',
                           availability_token=availability_token,availability_actor=availability_actor(request))

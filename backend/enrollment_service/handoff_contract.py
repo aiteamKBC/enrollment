@@ -9,7 +9,7 @@ DOCUMENTS = (
     'Extended_ILR', 'ILR_Documents', 'Review_Eligibility', 'Review_Health_Safety',
     'Review_RPL', 'Review_ULN_Privacy', 'Training_Plan_Documents', 'Wizard_Cv_Job',
     'Wizard_Ilr_Learner_Details', 'Wizard_Introduction', 'Wizard_Ksb_Assessments',
-    'Wizard_Personal_Details', 'Wizard_Plr', 'Wizard_Plr_Records', 'Wizard_Policy_Acks',
+    'Wizard_Plr', 'Wizard_Plr_Records', 'Wizard_Policy_Acks',
     'Wizard_Skills_Radar', 'Written_Agreements',
 )
 PLAN_TABLES = ('learner_training_plan_modules', 'learner_training_plan_weeks', 'learner_training_plan_components')

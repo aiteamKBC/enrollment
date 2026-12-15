@@ -1,0 +1,172 @@
+MARKETING MCM AVAILABILITY PRESENTATION AND DATE SELECTION
+Verified 14 December 2026
+
+SCOPE
+
+Follow-up to MARKETING_MCM_WINDOW_AND_EXCEPTIONS.txt. Preserves the implemented
+20th-through-month-end calendar-day recurrence, original home Skills Coach,
+individual exceptions and all reservation/signature/Outlook/Teams safeguards.
+This change affects Marketing MCM presentation. No production backend scheduling
+rules, PR/APM/PCP rules, Your Modules, Timeline, migrations or feature flags changed.
+All pre-existing uncommitted work was retained.
+
+ESTABLISHED ROOT CAUSE
+
+recurring.recurring_options() correctly counts exact requested day/time coverage
+against every applicable month. SupportPreferences previously appended "some
+meetings need another date or time" whenever coverage < total. An exact calendar
+day rotates through weekends over a long study period; days 29/30/31 can also be
+absent. Thus every time option could legitimately have partial coverage. The
+repeated suffix described partial recurrence coverage, not a Graph failure or
+unavailability of every appointment.
+
+The Marketing time selector also bypassed the normal positive-coverage filter,
+enabling zero-coverage times. The individual date selector used only keys with
+available slots, so weekends disappeared instead of remaining visibly disabled.
+Monthly outcomes previously required the separate Calculate button.
+
+ACTUAL READ-ONLY AVAILABILITY EVIDENCE
+
+Reused the configured Enrolment neondb connection with the established database
+router. Both database aliases enforced default_transaction_read_only=on and
+verified transaction_read_only=on. service.build(..., reservation=None) avoided
+reservation expiry/reconciliation writes. Existing learner 1631 was a diagnostic
+example only; no learner-specific code or data correction was introduced.
+
+Resolved the original home Skills Coach and used the production availability
+reader. The diagnostic transport allowed only the exact tenant token URL and
+the resolved Coach's calendar/getSchedule URL and schedules identity. No event
+creation, update, deletion, invitation or separate LMS access was permitted.
+Private event titles, descriptions and attendees were not retained or reported.
+
+Result: ready; 17 MCM months, February 2027 through June 2028; one staff mailbox.
+Working hours: Monday-Friday, 08:00-17:00, Europe/London. Existing application
+slot policy starts at 09:00 and ends at 17:00. Full meeting duration: 50 minutes.
+Graph: 17 month-scoped getSchedule requests; one token request, 16 token reuses,
+zero retries, zero Graph failures. Graph/availability phase: 3,718 ms; diagnostic
+classification including targeted internal filtering: 4,592 ms. These are one
+observation, not a production-scale performance benchmark.
+
+All 192 recurring time options (12 calendar days x 16 start times) had coverage
+below the 17-month total. Twelve options had zero coverage: 16:30 for every day,
+because a 50-minute meeting would finish at 17:20. The latest valid offered start
+under this configuration is 16:00, finishing at 16:50.
+
+Example: Day 25 at 11:00 was available in 11 months. The six exceptions were
+April, July, September and December 2027, and March and June 2028, all weekends.
+No Graph error caused these six exceptions.
+
+Classification across 3,264 candidate combinations (17 months x 12 days x 16
+times), in exclusion-priority order. Counts are candidate slots, not events:
+  Available                                      2,030
+  Weekend                                          880
+  Nonexistent calendar date                        176
+  Full 50 minutes exceeds application hours        138
+  Learner teaching conflict                         36
+  Outlook busy interval                              4
+  Other coach non-working day / working-hour issue   0
+  Missing Graph coverage / Graph failures             0
+  Additional internal conflict / protected record     0
+
+Source snapshot is transient availability, not a future booking guarantee. The
+normal workflow still refreshes availability and atomically validates all meetings
+before reserving. Sanitized diagnostic details, without tokens/mailbox identities
+or private event content: private/marketing-mcm-presentation/actual-availability.json.
+
+IMPLEMENTATION
+
+frontend/src/features/personal-calendar/SupportPreferences.tsx:
+- Marketing MCM recurring time labels show only the clock. Zero-coverage choices
+  remain disabled. Partial coverage does not disable the recurring calendar day.
+- One 200 ms debounced preview follows explicit global preference changes after
+  MCM day and time are present. No polling, automatic save, per-month API request
+  or new shared availability cache. Manual calculation consumes the pending
+  preview to prevent a duplicate request; obsolete responses remain guarded.
+- Monthly results expand automatically. A concise count and Available / Needs a
+  change badges distinguish outcomes. Weekend and unavailable-date prompts are
+  actionable; generic unavailable slots do not claim a precise private cause.
+- Failed rows show the requested recurring choice, rather than a previous date
+  retained from before the global change.
+- Individual selectors enumerate actual dates inside that month's requirement
+  window. Labels include full date and weekday. Saturdays and Sundays remain in
+  the list, disabled and labelled Weekend. Weekdays with no verified slots are
+  labelled Unavailable and disabled.
+- Individual times come only from the existing verified appointmentOptions,
+  additionally filtered for other selected meeting overlaps using full duration.
+  A previous unavailable clock remains in the draft but is not inserted into the
+  time options or automatically replaced. The learner selects an alternative.
+- Date-only, time-only and combined monthly edits preserve other appointments.
+  Global changes recalculate unconfirmed MCMs, as previously approved. Protected
+  historical/confirmed meetings and active reservation controls remain protected.
+- A partial automatic MCM preview cannot enable complete-schedule saving while
+  required reviews or other required appointments are missing.
+
+personalCalendar.css adds restrained outcome badges using the existing design.
+No production API, Graph reader, ownership, reservation or database logic changed.
+
+VERIFICATION
+
+Frontend: 67/67 personal-calendar tests passed. Coverage includes both Marketing
+programme codes, clean/zero-coverage times, missing dates, named disabled weekends,
+unavailable weekdays, verified slots, 50-minute overlap exclusion, automatic preview
+deduplication, no automatic save, incomplete schedule protection, failed Graph
+availability, global/individual changes, active reservations and PR/project parity.
+
+Backend: 42/42 existing focused tests passed:
+  personal_calendar.test_marketing_mcm
+  personal_calendar.test_recurring
+  personal_calendar.test_graph_availability
+Includes both Marketing programmes, date bounds/leap months, explicit exceptions,
+working hours, exact busy intervals, duration, failure handling and unchanged
+project/PR rules. No unrelated broad suite was rerun.
+
+TypeScript: npx tsc --noEmit passed.
+Production build: passed (10.82 s). Existing Vite plugin-timing advisory is visible
+in .cache/marketing-presentation-build.log; no build failure.
+
+Actual Chrome verification used the running Vite application, actual calendar API
+handlers and database router, disposable local PostgreSQL and mocked Graph reads.
+It was not live Outlook booking acceptance and did not change actual learners.
+tools/marketing_mcm_browser_fixture.py checks the local cluster data directory;
+tools/verify_marketing_mcm_browser.mjs blocks unrelated browser network access.
+
+Verified:
+- Selecting global day/time automatically displayed two affected months and two
+  available months; one initial preview, no Calculate click required.
+- Exact Saturday/Sunday option labels were present and disabled. Busy 11:00 and
+  11:30, and invalid 16:30, were absent from the February individual time choices.
+- Date-only, time-only and date+time edits, including available appointments.
+- Global day-only/time-only/both edits; PR choices and unaffected months retained.
+- One actual isolated atomic reservation persisted four MCM and two PR rows,
+  preserving all six UUIDs and 50-minute durations. Active hold controls locked.
+- Desktop/mobile passed; no overflow, browser errors or failed API responses.
+- One initial calendar GET, one availability GET, ten requested preview POSTs
+  (automatic global changes and explicit individual recalculations), one isolated
+  reservation POST. Zero availability requests per individual editor.
+- Mock Graph: four monthly reads initially and four for mandatory final reservation
+  revalidation. Zero live Graph requests or live event writes in browser testing.
+- Disposable database and fixture server were removed/stopped after verification.
+
+SCREENSHOTS AND SANITIZED BROWSER EVIDENCE
+
+private/marketing-mcm-presentation/browser/01-automatic-monthly-results.png
+private/marketing-mcm-presentation/browser/02-date-and-verified-time-editor.png
+private/marketing-mcm-presentation/browser/02-monthly-editor-detail.png
+private/marketing-mcm-presentation/browser/02-available-meeting-edited.png
+private/marketing-mcm-presentation/browser/03-global-recalculation-and-one-month-override.png
+private/marketing-mcm-presentation/browser/04-reserved-in-isolated-postgres.png
+private/marketing-mcm-presentation/browser/05-mobile.png
+private/marketing-mcm-presentation/browser/browser-results.json
+
+Screenshots contain synthetic records. Disabled native dropdown options were
+verified through the actual browser DOM; the closed-select screenshot does not
+display the entire native popup. Earlier phase screenshots remain preserved.
+
+SAFETY
+
+No actual learner/staff changes, live database writes, migrations, LMS operations,
+calendar event writes, Teams invitations, deployment, feature activation, scheduler
+activation, commit, push or merge. No .env changes. Existing development Vite serves
+the frontend correction; no backend restart is required for this frontend-only
+change. Real availability remains dependent on the assigned Coach and fresh Graph
+results, and the existing reservation preflight remains authoritative.

@@ -31,7 +31,7 @@ from django.views.decorators.csrf import csrf_exempt, csrf_protect, ensure_csrf_
 from learner_api.models import EnrolmentUser
 
 from .auth import enrolment_login_required
-from .models import BksbInitialAssessment, WizardPersonalDetails
+from .models import BksbInitialAssessment
 
 logger = logging.getLogger(__name__)
 
@@ -378,13 +378,6 @@ def _learner(kind: str, learner_id: int) -> EnrolmentUser | None:
 def _learner_identity(kind: str, learner_id: int, learner: EnrolmentUser) -> dict[str, Any]:
     username = str(learner.username or "").strip()
     first_name, _, last_name = username.partition(" ")
-    try:
-        details = WizardPersonalDetails.objects.filter(learner_kind=kind, learner_id=learner_id).first()
-    except DatabaseError:
-        details = None
-    if details:
-        first_name = str(details.first_name or first_name).strip()
-        last_name = str(details.last_name or last_name).strip()
     dob = _iso_datetime(learner.date_of_birth)
     email = str(learner.email or "").strip()
     return {

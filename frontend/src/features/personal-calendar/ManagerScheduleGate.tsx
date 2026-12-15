@@ -29,6 +29,7 @@ export function ManagerSchedulePopup({review,onComplete,onRefresh,onLogout}:{rev
  const uk=(value:string)=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/London'}).format(new Date(value));
  async function execute(action:()=>Promise<void>){setBusy(true);setError('');try{await action();}catch(e){setError(e instanceof Error?e.message:'Please retry.');}finally{setBusy(false);}}
  const data={...review.calendar,recurringOptions:available?.recurringOptions??{coaching:[],progress:[]},
+  appointmentOptions:available?.appointmentOptions,
   recurringPreferences:{progress:review.calendar.recurringPreferences?.progress}};
  return <Modal title="Review the Progress Review schedule" onClose={()=>{}} dismissible={false} size="max-w-5xl">
   <div className="plc-root space-y-4"><p><strong>{review.learnerName}</strong> · {review.programme}</p>
@@ -46,7 +47,7 @@ export function ManagerSchedulePopup({review,onComplete,onRefresh,onLogout}:{rev
     setRescheduling(true);setAvailable(await managerRequest<MeetingAvailability>(url,{action:'availability'}));
    })}>Reschedule</button></div>
    {rescheduling&&<SupportPreferences key={review.version} data={data} progressOnly readOnly={false} busy={busy} error={error} submitLabel="Save replacement Progress Reviews"
-    availability={{loading:busy,error,ready:!!available,issues:available?.issues??[],retry:()=>void execute(async()=>setAvailable(await managerRequest<MeetingAvailability>(url,{action:'availability'}))),interact:()=>{}}}
+    availability={{loading:busy,error,ready:available?.status==='ready',issues:available?.issues??[],retry:()=>void execute(async()=>setAvailable(await managerRequest<MeetingAvailability>(url,{action:'availability'}))),interact:()=>{}}}
     onPreview={async(recurring:RecurringPreferences)=>{
      const result=await managerRequest<{plan:RecurringPreview;availability:MeetingAvailability}>(url,{action:'preview',recurring});setAvailable(result.availability);return result.plan;
     }}

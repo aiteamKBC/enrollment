@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 const mock = vi.hoisted(() => ({ update: vi.fn(), save: vi.fn(), success: vi.fn(), error: vi.fn(),
-  mark: vi.fn(), gaps: [] as any[], wizard: {} as any }));
+  mark: vi.fn(), gaps: [] as any[], wizard: {} as any, realValidation: false }));
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: any) => <>{children}</> }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => ({ success: mock.success, error: mock.error }) }));
 vi.mock('@/hooks/useMyLearner', () => ({ useMyLearner: () => ({ id: '41', kind: 'apprenticeship' }) }));
@@ -15,14 +15,21 @@ vi.mock('@/api/extendedIlr', () => ({ fetchWizardBootstrap: async () => ({ board
 vi.mock('../WizardContext', () => ({ WizardProvider: ({ children }: any) => <>{children}</> }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => mock.wizard }));
 vi.mock('../WizardShell', () => ({ WizardShell: ({ onFinish }: any) => <button onClick={onFinish}>Finish test wizard</button> }));
-vi.mock('../validation', () => ({ maxReachableStep: () => 0, missingAcrossWizard: () => mock.gaps }));
+vi.mock('../validation', async importOriginal => {
+  const actual = await importOriginal<typeof import('../validation')>();
+  return {
+    maxReachableStep: (...args: Parameters<typeof actual.maxReachableStep>) => mock.realValidation ? actual.maxReachableStep(...args) : 0,
+    missingAcrossWizard: (...args: Parameters<typeof actual.missingAcrossWizard>) => mock.realValidation ? actual.missingAcrossWizard(...args) : mock.gaps,
+  };
+});
 
 import WizardPage from '../WizardPage';
 import LearnerOnboardingPage from '@/pages/learner/onboarding/page';
+import { defaultLayout } from '../layout/resolve';
 
 beforeEach(() => {
   vi.stubGlobal('AppIcon', () => null);
-  vi.clearAllMocks(); mock.gaps = [];
+  vi.clearAllMocks(); mock.gaps = []; mock.realValidation = false;
   mock.save.mockResolvedValue(undefined); mock.update.mockResolvedValue({});
   mock.wizard = { userId: '41', isCommercial: false, ready: true, saveIlr: mock.save,
     steps: [{ slug: 'next-steps', label: 'What Happens Now?' }], layout: {},
@@ -70,4 +77,24 @@ it('does not acknowledge completion when assignment fails on the server', async 
   expect(mock.mark).not.toHaveBeenCalled(); expect(mock.success).not.toHaveBeenCalled();
   expect(mock.save).not.toHaveBeenCalledWith(expect.objectContaining({ submitted: true }));
   expect(screen.queryByText('Left wizard')).not.toBeInTheDocument();
+});
+
+it.each([false, undefined])('submits with deferred Inclusion (%s) using the real shared validation', async completed => {
+  mock.realValidation = true;
+  const layout = defaultLayout();
+  layout.steps = layout.steps.filter(step => ['inclusion', 'next-steps'].includes(step.slug));
+  mock.wizard.layout = layout;
+  mock.wizard.steps = layout.steps;
+  mock.wizard.draft.completedContentSteps = { 'next-steps': true };
+  mock.wizard.draft.inclusion = completed === undefined ? undefined : { applicable: true, completed, respondedAt: null };
+  const originalInclusion = structuredClone(mock.wizard.draft.inclusion);
+  open('learner');
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish test wizard' }));
+  await waitFor(() => expect(mock.update).toHaveBeenCalledWith('41', {
+    onboardingStatus: 'Submitted', assignHomeCohortModules: true,
+  }));
+  expect(mock.save).toHaveBeenLastCalledWith({ submitted: true });
+  expect(mock.error).not.toHaveBeenCalled();
+  expect(mock.wizard.draft.inclusion).toEqual(originalInclusion);
+  await screen.findByText('Left wizard');
 });

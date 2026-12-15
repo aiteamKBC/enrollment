@@ -72,8 +72,12 @@ Confirmed defects corrected
 7. ILR ULN/address fallback and assessed attainment: retain the existing assessed
    RPL priority, selecting the newest detail tied to this learner and a
    non-cancelled review. ULN falls back to this learner's WizardPlr.uln. Personal
-   address falls back to WizardPersonalDetails.address only if the learner record
-   has no address. No personal data is inferred from another learner or employer.
+   address originally fell back to WizardPersonalDetails.address when the learner
+   record had no address. Superseded on 13 December 2026: current identity/contact
+   data now comes exclusively from Created_users; the retired personal projection
+   is not a fallback. Original issued snapshots remain unchanged. See
+   docs/ILR_IDENTITY_AND_PERSONAL_RETIREMENT.txt for the current storage contract.
+   No personal data is inferred from another learner or employer.
 8. Next-of-kin inherited address: when sameAddressAsLearner=True, derive the
    current learner address/postcode into the new document snapshot instead of
    printing an empty or stale independent kin address. Stored wizard answers are

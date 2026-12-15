@@ -1,0 +1,440 @@
+[
+  {
+    "name": "gap_below_month",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-07-09",
+          "2027-08-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "gap_exact_month",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-07-10",
+          "2027-08-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false,
+    "days": 30
+  },
+  {
+    "name": "gap_above_month",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-10-20",
+          "2027-12-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false,
+    "days": 132
+  },
+  {
+    "name": "month_end_below",
+    "fixed": [
+      [
+        "2027-01-01",
+        "2027-01-30"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-02-27",
+          "2027-03-15"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "month_end_exact",
+    "fixed": [
+      [
+        "2027-01-01",
+        "2027-01-30"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-02-28",
+          "2027-03-15"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false,
+    "days": 28
+  },
+  {
+    "name": "leap_month_exact",
+    "fixed": [
+      [
+        "2028-01-01",
+        "2028-01-30"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2028-02-29",
+          "2028-03-15"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false,
+    "days": 29
+  },
+  {
+    "name": "later_choice_has_unselected_bridge",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-10-20",
+          "2027-12-01"
+        ]
+      ],
+      "C": [
+        [
+          "2027-07-01",
+          "2027-09-30"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "eight_day_overlap_reverse_clicks",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-06-15",
+          "2027-10-04"
+        ]
+      ],
+      "C": [
+        [
+          "2027-09-27",
+          "2028-01-23"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "C",
+        0
+      ],
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "prohibited_overlap",
+    "fixed": [],
+    "domains": {
+      "B": [
+        [
+          "2027-06-15",
+          "2027-10-04"
+        ]
+      ],
+      "C": [
+        [
+          "2027-07-01",
+          "2027-10-31"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "C",
+        0
+      ],
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false
+  },
+  {
+    "name": "adjacent_deliveries",
+    "fixed": [
+      [
+        "2027-02-01",
+        "2027-06-09"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-06-10",
+          "2027-08-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "nested_teaching_no_false_gap",
+    "fixed": [
+      [
+        "2027-01-01",
+        "2027-02-15"
+      ],
+      [
+        "2027-01-05",
+        "2027-01-10"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-03-01",
+          "2027-03-10"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": true
+  },
+  {
+    "name": "cannot_use_two_alternatives_of_same_requirement_to_bridge",
+    "fixed": [
+      [
+        "2027-01-01",
+        "2027-01-10"
+      ]
+    ],
+    "domains": {
+      "B": [
+        [
+          "2027-06-01",
+          "2027-07-01"
+        ]
+      ],
+      "C": [
+        [
+          "2027-01-20",
+          "2027-03-20"
+        ],
+        [
+          "2027-03-25",
+          "2027-05-20"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false
+  },
+  {
+    "name": "no_required_delivery",
+    "fixed": [],
+    "domains": {
+      "B": [],
+      "C": [
+        [
+          "2027-06-01",
+          "2027-07-01"
+        ]
+      ]
+    },
+    "choose": [],
+    "expected": false
+  },
+  {
+    "name": "end_outside_window",
+    "fixed": [],
+    "domains": {
+      "B": [
+        [
+          "2028-12-01",
+          "2029-01-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false
+  },
+  {
+    "name": "start_outside_window",
+    "fixed": [],
+    "domains": {
+      "B": [
+        [
+          "2026-12-31",
+          "2027-01-20"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ]
+    ],
+    "expected": false
+  },
+  {
+    "name": "overlap_exact_two_months",
+    "fixed": [],
+    "domains": {
+      "B": [
+        [
+          "2027-01-01",
+          "2027-04-01"
+        ]
+      ],
+      "C": [
+        [
+          "2027-02-01",
+          "2027-05-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ],
+      [
+        "C",
+        0
+      ]
+    ],
+    "expected": false
+  },
+  {
+    "name": "overlap_below_two_months",
+    "fixed": [],
+    "domains": {
+      "B": [
+        [
+          "2027-01-01",
+          "2027-03-31"
+        ]
+      ],
+      "C": [
+        [
+          "2027-02-01",
+          "2027-05-01"
+        ]
+      ]
+    },
+    "choose": [
+      [
+        "B",
+        0
+      ],
+      [
+        "C",
+        0
+      ]
+    ],
+    "expected": true
+  }
+]

@@ -12,6 +12,9 @@ def options(requirement, teaching, original, preferences, *, provider=None, now=
     result = {}
     other = [event for key, event in preferences.items() if key != requirement['id'] and event.get('start') and event.get('status') not in ('superseded', 'needs_rescheduling', 'cancelled')]
     for day in requirement['dates']:
+        if datetime.fromisoformat(day).weekday() not in requirement.get('allowedWeekdays', range(7)):
+            result[day] = []  # Retain visible calendar dates; never offer weekend MCM slots.
+            continue
         owner = ownership.at(requirement, day)
         choices = []
         first = (datetime.fromisoformat(day) - timedelta(days=1)).date().isoformat()
@@ -36,7 +39,8 @@ def assess_preference(requirement, saved, teaching, other, *, provider=None, now
         return 'needs_rescheduling'
     try:
         start, end = local_interval(saved['date'], saved['time'], requirement['minutes'])
-        if saved['time'] not in draft_times() or start.date() != end.date() or end.strftime('%H:%M') > policy()['slot_end']:
+        if (start.weekday() not in requirement.get('allowedWeekdays', range(7)) or
+                saved['time'] not in draft_times() or start.date() != end.date() or end.strftime('%H:%M') > policy()['slot_end']):
             return 'needs_rescheduling'
     except (ValueError, TypeError):
         return 'needs_rescheduling'
@@ -72,12 +76,12 @@ def reconcile(previous, requirements, teaching, *, now=None, provider=None, coac
         if saved.get('externalEventId') or saved.get('status') in ('confirmed','cancelled','historical'):
             preserved.append(key)
             continue
+        if saved.get('start') and datetime.fromisoformat(saved['start']) <= now:
+            saved['status'] = 'historical'
+            continue
         if key.startswith('coaching:') and coaching_scope is not None and (not coaching_scope
                 or not coaching_scope['start'] <= (saved.get('date') or '') <= coaching_scope['end']):
             saved['status'] = 'superseded'; superseded.append(key)
-            continue
-        if saved.get('start') and datetime.fromisoformat(saved['start']) <= now:
-            saved['status'] = 'historical'
             continue
         requirement = current.get(key)
         if requirement is None:
@@ -98,15 +102,15 @@ def reconcile(previous, requirements, teaching, *, now=None, provider=None, coac
     return result, {'preserved': preserved, 'affected': affected, 'added': added, 'superseded': superseded}
 
 
-def monthly_options(requirements, availability):
+def monthly_options(requirements, availability, *, category=None):
     monthly = [item for item in requirements if item['type'] == 'coaching']
     result = []
     for day in range(20, 32):
         dates = [[value for value in item['dates'] if int(value[-2:]) == day] for item in monthly]
         daily = [availability[item['id']].get(values[0], []) if values else [] for item, values in zip(monthly, dates)]
         shared = set.intersection(*(set(v['time'] for v in choices) for choices in daily)) if daily else set()
-        valid = bool(monthly) and all(daily)
-        verified = valid and all(all(choice['verified'] for choice in choices) for choices in daily)
+        valid = bool(monthly) if category == 'marketing' else bool(monthly) and all(daily)
+        verified = bool(monthly) and all(daily) and all(all(choice['verified'] for choice in choices) for choices in daily)
         result.append({'day': day, 'disabled': not valid, 'status': 'green' if verified and shared else 'amber' if verified else 'unverified' if valid else 'unavailable',
                        'commonTimes': sorted(shared), 'months': len(monthly),
                        'times': [{'time': clock, 'coverage': sum(any(choice['time'] == clock for choice in choices) for choices in daily),

@@ -46,6 +46,7 @@ from .wizard_steps import (
     without_ilr_details,
 )
 from .learner_profile_fields import clean_profile, transport_profile, without_profile_fields
+from .personal_details import ARCHIVE_KEY, UPLOADS_KEY, current_personal
 from .wizard_layout import LayoutError, project_custom_fields, read_version, record_layout_progress
 from .employment_status_history import (
     HISTORY_KEY,
@@ -193,6 +194,12 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
         payload['draft'] = {key: value for key, value in payload['draft'].items() if key not in SERVER_DATE_KEYS}
     from .eligibility_prefill import add_defaults
     add_defaults(payload, kind, int(learner_id))
+    if learner is not None:
+        payload['draft'] = {**(payload.get('draft') or {}), 'personalDetails': current_personal(
+            learner, (payload.get('draft') or {}).get('personalDetails'))}
+    if payload.get('draft'):
+        payload['draft'] = {key: value for key, value in payload['draft'].items()
+                            if key not in (ARCHIVE_KEY, UPLOADS_KEY)}
     return payload
 
 
@@ -304,6 +311,9 @@ def extended_ilr(request, kind, learner_id):
             return _error("Request body must be valid JSON.", 400)
         if not isinstance(body, dict):
             return _error("Request body must be a JSON object.", 400)
+        validate_extended = body.get('validateExtendedIlr', False)
+        if not isinstance(validate_extended, bool):
+            return _error("'validateExtendedIlr' must be a boolean.", 400)
         revise = body.get('reviseIlr') is True
         if revise and set(body) - {'reviseIlr', 'expectedIlrFinalisedAt'}:
             return _error('Start the ILR correction separately before saving answers.', 400)
@@ -346,6 +356,8 @@ def extended_ilr(request, kind, learner_id):
         draft = body.get("draft")
         if draft is not None and not isinstance(draft, dict):
             return _error("'draft' must be a JSON object.", 400)
+        if validate_extended and draft is None:
+            return _error('Provide the wizard draft when continuing from Extended ILR.', 400)
         merge_draft = body.get('mergeDraft', False)
         if not isinstance(merge_draft, bool) or (merge_draft and (
                 draft is None or body.get('finalizeIlr') or body.get('reviseIlr')
@@ -408,7 +420,8 @@ def extended_ilr(request, kind, learner_id):
                             # catalogue content clears the earlier proposal.
                             draft = {**draft, 'yourModulesProposal': None}
                         else:
-                            validate(module_data, module_context, draft['yourModulesProposal'])
+                            draft = {**draft, 'yourModulesProposal': validate(
+                                module_data, module_context, draft['yourModulesProposal'])}
                 except ProposalError as exc:
                     return _error(str(exc), 409)
                 except DatabaseError:
@@ -446,6 +459,9 @@ def extended_ilr(request, kind, learner_id):
                 if learner_write or draft is not None or uln_update is not None or record_change is not None:
                     # All freshness reads and writes share this learner lock.
                     learner = model.objects.select_for_update().get(pk=learner_id)
+                if learner_owner_write and isinstance((draft or {}).get('personalDetails'), dict):
+                    # Neither an old tab nor a forged draft owns current identity.
+                    draft = {**draft, 'personalDetails': current_personal(learner, draft['personalDetails'])}
                 plr_state = read_plr(kind, int(learner_id)) if (
                     not merge_draft or 'plr' in (draft or {})) else {}
                 if plr_state.get('loadError'):
@@ -508,7 +524,8 @@ def extended_ilr(request, kind, learner_id):
                     return _error('This ILR correction has already finished. Reload before saving.', 409)
                 if signed:
                     for key in ('personalDetails', ILR_DETAILS_KEY):
-                        if draft is not None and key in draft and draft[key] != signed[key]:
+                        expected = current_personal(learner, signed[key]) if key == 'personalDetails' else signed[key]
+                        if draft is not None and key in draft and draft[key] != expected:
                             return _error('Your ILR has been signed and can no longer be changed.', 409)
                     frozen_custom = signed.get('ilrCustom') or {}
                     protected_custom_keys = set(frozen_custom) | published_ilr_custom_keys()
@@ -521,7 +538,7 @@ def extended_ilr(request, kind, learner_id):
                             validate_finalisation(signed, learner)
                         except ValueError:
                             return _error('Complete the required ILR answers using correction and sign again before continuing.', 409)
-                        return JsonResponse(read_extended_ilr(kind, learner_id, learner_name, True))
+                        return JsonResponse(read_extended_ilr(kind, learner_id, learner_name, True, learner))
                     # Later wizard steps stay editable. Do not rewrite signed
                     # sections (or staff's later corrections) from this learner
                     # request, even when it carries an unchanged stale copy.
@@ -545,7 +562,7 @@ def extended_ilr(request, kind, learner_id):
                         return _error(str(exc), 400)
 
                 profile = {}
-                if isinstance((draft or {}).get('personalDetails'), dict) and not signed and not legacy:
+                if isinstance((draft or {}).get('personalDetails'), dict) and not signed and not legacy and not learner_owner_write:
                     personal = draft['personalDetails']
                     try:
                         profile = clean_profile(personal if kind == 'apprenticeship' else {
@@ -565,6 +582,20 @@ def extended_ilr(request, kind, learner_id):
                 if draft is not None:
                     stored_row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
                     previous = (stored_row.wizard_draft or {}) if stored_row else {}
+                    if validate_extended or (submitted and kind == 'apprenticeship'):
+                        from .extended_ilr_validation import validate_extended_ilr
+                        if layout_snapshot is None:
+                            from .wizard_layout import effective_layout
+                            with connections['enrolment'].cursor() as cursor:
+                                current_layout = effective_layout(cursor, kind, int(learner_id))
+                            validation_layout = current_layout[1] if current_layout else {}
+                        else:
+                            validation_layout = layout_snapshot
+                        try:
+                            validate_extended_ilr(answers if answers is not None else stored_row.answers if stored_row else {},
+                                                  validation_layout, {**previous, **draft})
+                        except ValueError as exc:
+                            return _error(str(exc), 400)
                     incoming_details = draft.get(ILR_DETAILS_KEY) if isinstance(draft.get(ILR_DETAILS_KEY), dict) else None
                     first_dates = first_save_updates(
                         previous, read_ilr_details(kind, int(learner_id)) if learner_owner_write and incoming_details is not None else None,
@@ -673,6 +704,11 @@ def extended_ilr(request, kind, learner_id):
                     for key in SERVER_PLR_KEYS:
                         if key in previous:
                             defaults['wizard_draft'] = {**defaults['wizard_draft'], key: previous[key]}
+                    for key in (ARCHIVE_KEY, UPLOADS_KEY):
+                        if key in previous:
+                            defaults['wizard_draft'][key] = previous[key]
+                        else:
+                            defaults['wizard_draft'].pop(key, None)
                     if deleted_records:
                         defaults['wizard_draft'] = {**defaults['wizard_draft'], DELETED_KEY: deleted_records}
                     defaults['wizard_draft'] = preserve_progress(defaults['wizard_draft'], previous)
@@ -697,7 +733,8 @@ def extended_ilr(request, kind, learner_id):
                 # Same transaction as the document, so the queryable per-step
                 # tables can never disagree with the draft they came from.
                 if draft is not None:
-                    project_draft(kind, int(learner_id), {key: value for key, value in draft.items() if key != 'plr'})
+                    project_draft(kind, int(learner_id), {key: value for key, value in draft.items() if key != 'plr'},
+                                  personal_stored=True)
                     # The wizard builder's custom fields, into their own columns.
                     # Conditions on Extended ILR questions read the stored answers.
                     # Conditions may depend on another section. Evaluate them
@@ -804,6 +841,10 @@ def extended_ilr(request, kind, learner_id):
             response['draft'] = stored
         if plr_error:
             response['draft'] = {**(response.get('draft') or {}), 'plr': {'loadError': plr_error}}
+        response['draft'] = {**(response.get('draft') or {}), 'personalDetails': current_personal(
+            learner, (response.get('draft') or {}).get('personalDetails'))}
+        response['draft'] = {key: value for key, value in response['draft'].items()
+                             if key not in (ARCHIVE_KEY, UPLOADS_KEY)}
         return JsonResponse(response)
 
     return _error("Method not allowed.", 405)

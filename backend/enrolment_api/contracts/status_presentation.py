@@ -17,10 +17,7 @@ def readiness(answers, missing, *, organisation_assigned, legal_available,
 
     org_missing = [label for key, label in (
         ('name', 'name'), ('address_1', 'address line 1'), ('city', 'city'),
-        ('postcode', 'postcode'), ('size', 'organisation size'),
-        ('levy_status', 'levy status')) if organisation.get(key) in (None, '')]
-    if organisation.get('size') is not None and (type(organisation['size']) is not int or organisation['size'] < 1):
-        org_missing.append('valid organisation size')
+        ('postcode', 'postcode')) if organisation.get(key) in (None, '')]
     rep_missing = [label for key, label in (('name', 'name'), ('email', 'work email'))
                    if not representative.get(key)]
     if 'representative_missing' in missing and not rep_missing:
@@ -79,17 +76,16 @@ def dimensions(*, required, missing, contract=None, invitation=None, delivery=No
     invitation_state = 'not_issued'
     delivery_state = 'not_issued'
     if invitation:
-        from .invitation_workflow import invitation_status
+        from .invitation_workflow import invitation_status, delivery_state as persisted_delivery_state
         raw = invitation_status(invitation)
         sent = bool(delivery and delivery.details.get('sent'))
         suppressed = bool(delivery and delivery.details.get('reason') == 'suppressed_in_isolated_development')
         attempted = bool(delivery_attempt)
-        delivery_state = ('sent' if sent else 'retry_available' if delivery and attempted and not suppressed
-                          else 'queued' if attempted and not delivery else 'created')
+        delivery_state = 'created' if suppressed else persisted_delivery_state(delivery, delivery_attempt)
         invitation_state = ('revoked' if raw == 'revoked' else 'expired' if raw == 'expired'
                             else 'verified' if raw in {'verified', 'used'} else 'opened' if opened
-                            else 'sent' if sent else 'failed' if delivery and attempted and not suppressed
-                            else 'queued' if attempted and not delivery else 'created')
+                            else 'sent' if delivery_state == 'sent' else 'unconfirmed' if delivery_state == 'unconfirmed'
+                            else 'queued' if delivery_state == 'queued' else 'failed' if delivery and attempted and not suppressed else 'created')
     if not required:
         lifecycle = 'not_required'
     elif status == 'cancelled':

@@ -98,14 +98,16 @@ class LearnerBindingAuditTests(TestCase):
         for tag, programme in [('A','ME_L4'),('B','APM_L4')]:
             organisation=Organisation.objects.create(name=f'AUDIT_{tag}_COMPANY',address_1=f'AUDIT_{tag}_WORKPLACE',post_code=f'{tag}1 1AA')
             employer=OrganisationContact.objects.create(contact_name=f'AUDIT_{tag}_EMPLOYER Contact', organisation_id=organisation.pk, contact_type=OrganisationContact.LINE_MANAGER)
-            learner=EnrolmentUser.all_learners.create(username=f'AUDIT_{tag}_LEARNER',email=f'{tag.lower()}@audit.invalid',phone_number=f'0700000000{1 if tag=="A" else 2}',
+            learner=EnrolmentUser.all_learners.create(username=f'AUDIT_{tag}_GIVEN AUDIT_{tag}_FAMILY',email=f'{tag.lower()}@audit.invalid',phone_number=f'0700000000{1 if tag=="A" else 2}',
+                date_of_birth=f'{1998 if tag=="A" else 1995}-04-05',legal_sex='Female' if tag=='A' else 'Male',
                 line_manager_contact_id=employer.pk,employer=f'AUDIT_{tag}_COMPANY',line_manager=f'AUDIT_{tag}_MANAGER',
                 programme=PROGRAMMES[programme],cohort=f'AUDIT_{tag}_COHORT',group=f'AUDIT_{tag}_GROUP',
                 start_date=date(2030,1,1),end_date=date(2033,1,1),learner_start_date='2030-02-01' if tag=='A' else '2031-03-01',
                 learner_end_date='2032-02-01' if tag=='A' else '2033-03-01',address_line_1=f'AUDIT_{tag}_HOME',address_line_2=f'AUDIT_{tag}_STREET',address_line_3=f'AUDIT_{tag}_TOWN',address_line_4=f'AUDIT_{tag}_COUNTY',current_postcode=f'{tag}2 2BB',national_insurance_number=f'{tag}{tag}123456C',
                 learning_plan=[{'moduleId':tag+'-module','assignmentMode':'explicit'}],programme_status='Onboarding')
             with connection.cursor() as cursor:cursor.execute('INSERT INTO curriculum.programmes (programme_id,name,level) VALUES (%s,%s,%s)',[programme,PROGRAMMES[programme],'4'])
-            WizardPersonalDetails.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,first_name=f'AUDIT_{tag}_GIVEN',last_name=f'AUDIT_{tag}_FAMILY',date_of_birth=date(1998 if tag=='A' else 1995,4,5),sex='Female' if tag=='A' else 'Male')
+            # Retired projection must never override the current staff record.
+            WizardPersonalDetails.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,first_name='RETIRED_GIVEN',last_name='RETIRED_FAMILY',date_of_birth=date(1970,1,1),sex='Prefer not to say')
             WizardIlrLearnerDetails.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,job_title=f'AUDIT_{tag}_JOB',employment_start_date=date(2029 if tag=='A' else 2028,6,7),long_term_disability=tag=='A',self_employed=tag=='B',full_time_education=False,highest_qualification='Level 3',ethnicity=f'AUDIT_{tag}_ETHNICITY',years_at_address=0,postcode_prior_to_enrolment=f'{tag}4 4DD',employment_status='In paid employment')
             WizardPlr.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,uln=f'{1 if tag=="A" else 2}234567890')
             WizardPlrRecord.objects.create(learner_kind='apprenticeship',learner_id=learner.pk,record_ref=f'{tag}-qualification',subject=f'AUDIT_{tag}_QUALIFICATION',place_of_study=f'AUDIT_{tag}_COLLEGE',qualification_type='Diploma',level='3',credits=0,award_date=date(2027,8,9),grade='Pass',record_type='Manual')
