@@ -45,7 +45,7 @@ it.each(['Next', 'Inclusion'])('waits for validated module changes before %s nav
   state.wizard.saveIlr.mockReturnValue(new Promise<void>(done => { finish = done; }));
   const navigate = page();
   if (action === 'Next') await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
-  fireEvent.click(action === 'Next' ? screen.getByRole('button', { name: action }) : screen.getByRole('tab', { name: action }));
+  fireEvent.click(action === 'Next' ? screen.getByRole('button', { name: action }) : screen.getByRole('tab', { name: 'Inclusion, optional' }));
   expect(navigate).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(navigate).toHaveBeenCalledWith(3);
@@ -64,7 +64,7 @@ it('does not bypass an incomplete delivery selection', () => {
   state.wizard.draft.yourModulesProposal.complete = false;
   const navigate = page();
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('tab', { name: 'Inclusion' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Inclusion, optional' }));
   expect(navigate).not.toHaveBeenCalled();
   expect(state.wizard.saveIlr).not.toHaveBeenCalled();
 });

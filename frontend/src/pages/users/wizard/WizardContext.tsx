@@ -677,7 +677,6 @@ export function WizardProvider({
    * again on request. Like the seeding it is not an answer, so it never makes
    * the draft dirty; saveIlr leaves it out of what is written.
    */
-  const [inclusionSettled, setInclusionSettled] = useState(false);
   const [inclusionChecking, setInclusionChecking] = useState(false);
   const [inclusionError, setInclusionError] = useState<string | null>(null);
   const [inclusionToken, setInclusionToken] = useState(0);
@@ -703,11 +702,9 @@ export function WizardProvider({
         // succeeds the assessment is not counted as done.
         if (!cancelled) setInclusionError(e.message);
       })
-      // Settled in .finally for the same reason `hydrated` is.
       .finally(() => {
         if (!cancelled) {
           setInclusionChecking(false);
-          setInclusionSettled(true);
         }
       });
     return () => {
@@ -998,7 +995,8 @@ export function WizardProvider({
       ilrCorrectionError,
       ilrLegacyReadOnly,
       hydrated,
-      ready: hydrated && ksbsSettled && impactSettled && !radarCatalogue.loading && layoutSettled && inclusionSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
+      // Inclusion is optional for submission, so an unavailable status service must not hold navigation.
+      ready: hydrated && ksbsSettled && impactSettled && !radarCatalogue.loading && layoutSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
       fileIlrDocument: async () => {
         setIlrFiling(true);
         try {
@@ -1028,7 +1026,7 @@ export function WizardProvider({
       ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
       readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
       kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,
-      hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck,
+      hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionCheck, plrCheck,
       suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue,
       radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData,
       radarModulesError, registerPathwayNavigation, preparePathwayNavigation,

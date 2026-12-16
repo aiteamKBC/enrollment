@@ -186,38 +186,23 @@ export function markFirstSessionUnlocked(kind: string | undefined, id: string | 
   listeners.forEach((notify) => notify());
 }
 
-/**
- * Whether this learner's enrolment is submitted: null while it is being looked
- * up. A failed lookup counts as submitted, for the same lock-out reason as the
- * sidebar's fallback to the full menu.
- */
-export function useEnrolmentSubmitted(kind: string | undefined, id: string | undefined): boolean | null {
+/** The Reviews page must confirm submission against the current learner record. */
+export function useEnrolmentSubmitted(kind: string | undefined, id: string | undefined): boolean | null | 'unavailable' {
   const cacheKey = kind && id ? `${kind}:${id}` : '';
-  const read = () => {
-    const value = cacheKey ? cachedOnboarding(cacheKey) : undefined;
-    return value === undefined ? null : reviewsOpen(value);
-  };
-  const [submitted, setSubmitted] = useState<boolean | null>(read);
+  const [submitted, setSubmitted] = useState<boolean | null | 'unavailable'>(null);
 
   useEffect(() => {
     if (!cacheKey) return;
-    const notify = () => setSubmitted(read());
-    listeners.add(notify);
-    notify();
     let cancelled = false;
-    if (cachedOnboarding(cacheKey) === undefined) {
-      fetchLearnerSummary(kind as LearnerKind, id!)
-        .then((detail) => {
-          const value = detail.onboardingStatus ?? ONBOARDING_UNKNOWN;
-          rememberOnboarding(cacheKey, value);
-          if (!cancelled) setSubmitted(reviewsOpen(value));
-        })
-        .catch(() => { if (!cancelled) setSubmitted(true); });
-    }
-    return () => {
-      cancelled = true;
-      listeners.delete(notify);
-    };
+    setSubmitted(null);
+    fetchLearnerSummary(kind as LearnerKind, id!, true)
+      .then((detail) => {
+        const value = detail.onboardingStatus ?? '';
+        rememberOnboarding(cacheKey, value);
+        if (!cancelled) setSubmitted(isEnrolmentSubmitted(value));
+      })
+      .catch(() => { if (!cancelled) setSubmitted('unavailable'); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { shouldRedirectLearnerWizardStep } from './navigation';
 
+it('keeps the optional Inclusion route reachable after submission even if earlier requirements change', () => {
+  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 9, reachable: 3, stepSlug: 'inclusion', submitted: true })).toBe(false);
+  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 9, reachable: 3, stepSlug: 'inclusion', submitted: false })).toBe(true);
+  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 10, reachable: 3, stepSlug: 'policies', submitted: true })).toBe(true);
+});
+
 describe('learner onboarding navigation guard', () => {
   it.each(['policies', 'initial-assessments', 'next-steps'])('keeps %s locked until preceding steps are complete', (stepSlug) => {
     expect(shouldRedirectLearnerWizardStep({

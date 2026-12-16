@@ -18,7 +18,7 @@ import { WizardShell } from '@/pages/users/wizard/WizardShell';
 import { serverFieldEntries, type ServerFieldEntry } from '@/pages/users/wizard/backendValidation';
 import { FieldValidationError } from '@/api/fieldValidation';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
-import { ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
+import { isEnrolmentSubmitted, ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { markEnrolmentSubmitted, syncLearnerStatus } from '@/hooks/useLearnerNavGate';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { shouldRedirectLearnerWizardStep } from './navigation';
@@ -73,10 +73,11 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   useEffect(() => {
     if (ready && idx === -1 && steps[0]) {
       navigate(`/learner/onboarding/${steps[0].slug}`, { replace: true });
-    } else if (!localContractPreview && !changedProgrammeResult && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug }) && reachableSlug) {
+    } else if (!localContractPreview && !changedProgrammeResult && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug,
+      submitted: isEnrolmentSubmitted(board.programme.onboardingStatus) }) && reachableSlug) {
       navigate(`/learner/onboarding/${reachableSlug}`, { replace: true });
     }
-  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, navigate]);
+  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, board.programme.onboardingStatus, navigate]);
 
   const finish = async () => {
     // Backstop to the step gating: completeness is judged live, so the whole

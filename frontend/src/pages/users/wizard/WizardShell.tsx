@@ -3,6 +3,8 @@ import { useToast } from "@/hooks/useToast.helpers";
 import { WIZARD_STEPS } from '../types';
 import { btnDestructive, btnPrimary, btnSuccess, btnSecondary } from '../components/ui';
 import { canCompleteOnNext, isStepComplete, isStepPassable, missingForProgression } from './validation';
+import { InclusionNextContext } from './InclusionNavigation';
+import { OptionalBadge } from './OptionalBadge';
 import { useWizard } from "./WizardContext.helpers";
 import { StepErrorsContext } from "./stepErrors.helpers";
 import { focusFirstInvalid } from './validationFocus';
@@ -100,6 +102,8 @@ export function WizardShell({
 }) {
   const wizard = useWizard();
   const { userId, draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, canPrefetchLearningStep, preparePathwayNavigation, stepLeaveMessage, readOnly } = wizard;
+  const inclusionStatusUnavailable = Boolean(wizard.inclusionCheck?.error);
+  const inclusionPendingLabel = inclusionStatusUnavailable ? 'Status unavailable' : draft.inclusion ? 'Not completed' : 'Checking status';
   const learningStepSlug = steps[currentIndex]?.slug;
   const [renderedStepSlug, setRenderedStepSlug] = useState<string | null>(null);
   const bodyReady = renderedStepSlug === learningStepSlug;
@@ -136,9 +140,9 @@ export function WizardShell({
    */
   const gated = mode === 'learner' && ready;
   const stepComplete = useMemo(
-    () => steps.map((step, i) => isStepComplete(i, draft, layout) &&
+    () => steps.map((step, i) => (step.slug === 'inclusion' ? isStepComplete(i, draft, layout) : isStepPassable(i, draft, layout)) &&
       !(mode === 'learner' && !isCommercial && step.slug === 'ilr-details' && !ilrFinalisedAt)),
-    [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly]
+    [draft, steps, layout, mode, isCommercial, ilrFinalisedAt]
   );
   const stepPassable = useMemo(() => steps.map((step, i) => isStepPassable(i, draft, layout) &&
     !(mode === 'learner' && !isCommercial && step.slug === 'ilr-details' && !ilrFinalisedAt && i !== currentIndex)),
@@ -208,16 +212,13 @@ export function WizardShell({
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
     && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
 
-  // Count Next Steps once the learner reaches it with all earlier requirements
-  // satisfied. A deferred Inclusion response keeps its own incomplete status.
+  // Count Next Steps once its saved review marker and earlier requirements are
+  // satisfied, including after returning to a different step or reloading.
+  // A deferred Inclusion response keeps its own incomplete status.
   const lastIndex = steps.length - 1;
   const earlierStepsPassable = stepPassable.slice(0, lastIndex).every(Boolean);
-  const [reachedLastStep, setReachedLastStep] = useState(false);
-  useEffect(() => {
-    if (currentIndex === lastIndex && earlierStepsPassable) setReachedLastStep(true);
-  }, [currentIndex, lastIndex, earlierStepsPassable]);
   const shownComplete = stepComplete.map((complete, i) =>
-    i === lastIndex ? complete && earlierStepsPassable && reachedLastStep
+    i === lastIndex ? complete && earlierStepsPassable
       : steps[i].slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
         ? complete && Boolean(draft.contractOfServices?.complete) : complete
   );
@@ -232,7 +233,7 @@ export function WizardShell({
   const [serverEntries, setServerEntries] = useState<ServerFieldEntry[]>([]);
   const frontendMissing = useMemo(() => mode === 'learner'
     ? missingForProgression(currentIndex, draft, layout) : [],
-  [mode, steps, currentIndex, ilrFinalisedAt, ilrLegacyReadOnly, draft, layout]);
+  [mode, currentIndex, draft, layout]);
   const currentMissing = [...frontendMissing, ...activeServerEntries(serverEntries, draft, currentIndex)];
   useEffect(() => { setShowErrors(false); setServerEntries((entries) => entries.filter((entry) => entry.stepIndex === currentIndex)); }, [currentIndex]);
   // Each refused Next brings the first red box into view — it may be far above
@@ -463,8 +464,9 @@ export function WizardShell({
   // assessments map has nothing unrated in it) until seeding landed — so the
   // total ticked up twice. Unknown is shown as unknown instead.
   const statusKnown = ready;
-  const doneCount = shownComplete.filter(Boolean).length;
-  const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
+  const requiredCount = steps.filter(step => step.slug !== 'inclusion').length;
+  const doneCount = shownComplete.filter((complete, index) => complete && steps[index].slug !== 'inclusion').length;
+  const pct = requiredCount ? Math.round((doneCount / requiredCount) * 100) : 0;
 
   const scrollTabs = (dir: number) => tabScrollRef.current?.scrollBy({ left: dir * 220, behavior: 'smooth' });
 
@@ -536,7 +538,7 @@ export function WizardShell({
                 </div>
                 <p className="mt-2 text-[11px] text-foreground-400">
                   {statusKnown
-                    ? `${doneCount} of ${steps.length} steps complete`
+                    ? `${doneCount} of ${requiredCount} required steps complete`
                     : 'Loading your answers…'}
                 </p>
               </div>
@@ -557,7 +559,7 @@ export function WizardShell({
                       // the status line below it are decoration — without this
                       // the tab announced as "3 Skills Radar Not started",
                       // burying the label the learner is looking for.
-                      aria-label={step.label}
+                      aria-label={step.slug === 'inclusion' ? `${step.label}, optional` : step.label}
                       title={isLocked ? `${step.label} — complete the earlier steps first` : step.label}
                       onClick={() => navigateTo(i)}
                       className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-smooth ${mode === 'learner' ? enrolmentStyles.timelineItem : ''} ${
@@ -590,12 +592,12 @@ export function WizardShell({
                       </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-[12.5px] ${active ? 'font-semibold' : 'font-medium'} ${mode === 'learner' ? enrolmentStyles.timelineLabel : ''}`}>{step.label}</span>
+                        <span className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[12.5px] ${active ? 'font-semibold' : 'font-medium'} ${mode === 'learner' ? enrolmentStyles.timelineLabel : ''}`}><span className="truncate">{step.label}</span>{step.slug === 'inclusion' && <OptionalBadge />}</span>
                         <span className={`block text-[10.5px] text-foreground-400 ${mode === 'learner' ? enrolmentStyles.timelineStatus : ''}`}>
                           {/* "Not started" is a claim about the learner's saved
                               work, so it is withheld until that work has loaded;
                               the step they are on is knowable either way. */}
-                          {done ? 'Complete' : active ? 'In progress' : !statusKnown ? '' : isLocked ? 'Locked' : 'Not started'}
+                          {done ? 'Complete' : !statusKnown ? '' : isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started'}
                         </span>
                       </span>
                       {mode === 'learner' && done && <span className={enrolmentStyles.timelineDone}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>}
@@ -615,8 +617,8 @@ export function WizardShell({
               <div className="mb-2 flex items-center justify-between gap-3">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Step {currentIndex + 1} of {steps.length}</span>
                 {mode === 'learner'
-                  ? <h1 className="truncate text-xs font-semibold text-primary-700">{currentStep?.label}</h1>
-                  : <span className="truncate text-xs font-semibold text-primary-700">{currentStep?.label}</span>}
+                  ? <h1 aria-label={currentStep?.slug === 'inclusion' ? `${currentStep.label}, optional` : undefined} className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-700"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</h1>
+                  : <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-700"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</span>}
               </div>
               {mode === 'learner' && (
                 <button type="button" aria-controls="compact-enrolment-steps" aria-expanded={compactStepsOpen} onClick={() => setCompactStepsOpen(value => !value)} className={enrolmentStyles.compactStepToggle}>
@@ -632,7 +634,7 @@ export function WizardShell({
                     title={isLocked ? `${step.label} — complete the earlier steps first` : step.label} onClick={() => navigateTo(i)}
                     className={`${enrolmentStyles.compactStepItem} ${active ? enrolmentStyles.compactStepItemActive : ''}`}>
                     <span className={enrolmentStyles.timelineIcon}><EnrolmentStepIcon slug={step.slug} locked={isLocked} /></span>
-                    <span className={enrolmentStyles.compactStepText}><strong>{step.label}</strong><small>{done ? 'Complete' : active ? 'In progress' : !statusKnown ? '' : isLocked ? 'Locked' : 'Not started'}</small></span>
+                    <span className={enrolmentStyles.compactStepText}><strong className="flex flex-wrap items-center gap-1.5">{step.label}{step.slug === 'inclusion' && <OptionalBadge />}</strong><small>{done ? 'Complete' : !statusKnown ? '' : isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started'}</small></span>
                     {done && <span className={enrolmentStyles.timelineDone}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>}
                   </button>;
                 })}
@@ -682,7 +684,7 @@ export function WizardShell({
               </div>
               </div>}
               {mode === 'learner' && <div className={enrolmentStyles.compactProgressText}>
-                <span>{statusKnown ? `Completed: ${doneCount} / ${steps.length}` : 'Loading saved progress…'}</span>
+                <span>{statusKnown ? `${doneCount} of ${requiredCount} required steps complete` : 'Loading saved progress…'}</span>
                 <strong>{statusKnown ? `${pct}%` : '—'}</strong>
               </div>}
               <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-background-200">
@@ -698,8 +700,8 @@ export function WizardShell({
                   Step {currentIndex + 1} of {steps.length}
                 </p>
                 {mode === 'learner'
-                  ? <h1 className="truncate text-[15px] font-heading font-semibold text-foreground-900">{currentStep?.label}</h1>
-                  : <p className="truncate text-[15px] font-heading font-semibold text-foreground-900">{currentStep?.label}</p>}
+                  ? <h1 aria-label={currentStep?.slug === 'inclusion' ? `${currentStep.label}, optional` : undefined} className="flex min-w-0 items-center gap-2 text-[15px] font-heading font-semibold text-foreground-900"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</h1>
+                  : <p className="flex min-w-0 items-center gap-2 text-[15px] font-heading font-semibold text-foreground-900"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</p>}
               </div>
               {/* Same gate as the footer Next — this arrow is a second way
                   forward, so it cannot be allowed to skip the check. */}
@@ -718,9 +720,11 @@ export function WizardShell({
                 <CompactLearnerStepHeaderContext.Provider value={mode === 'learner'}>
                   <LearnerEnrolmentVisualContext.Provider value={mode === 'learner' || currentStep?.slug === SUITABILITY_STEP.slug}>
                     <Suspense fallback={<div role="status" aria-label="Loading enrolment step"><RowsSkeleton rows={4} /></div>}>
-                      <StepBodyReady slug={currentStep?.slug ?? ''} onReady={setRenderedStepSlug}>
-                        <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
-                      </StepBodyReady>
+                      <InclusionNextContext.Provider value={mode === 'learner' && !isLast && bodyReady && ready ? () => { void navigateTo(currentIndex + 1, true); } : null}>
+                        <StepBodyReady slug={currentStep?.slug ?? ''} onReady={setRenderedStepSlug}>
+                          <LearnerStepContent slug={currentStep?.slug}>{body}</LearnerStepContent>
+                        </StepBodyReady>
+                      </InclusionNextContext.Provider>
                     </Suspense>
                   </LearnerEnrolmentVisualContext.Provider>
                 </CompactLearnerStepHeaderContext.Provider>

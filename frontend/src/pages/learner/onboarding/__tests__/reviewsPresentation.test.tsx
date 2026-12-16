@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { OnboardingReviewSlot } from '@/api/reviewForm';
 
-const state = vi.hoisted(() => ({ load: vi.fn(), submitted: true, kind: 'apprenticeship' }));
+const state = vi.hoisted(() => ({ load: vi.fn(), submitted: true as boolean | null | 'unavailable', kind: 'apprenticeship' }));
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/hooks/useMyLearner', () => ({ useMyLearner: () => ({ kind: state.kind, id: '670' }) }));
 vi.mock('@/hooks/useLearnerNavGate', () => ({ useEnrolmentSubmitted: () => state.submitted }));
@@ -26,9 +26,16 @@ beforeEach(() => {
 function open() {
   render(<MemoryRouter initialEntries={['/learner/onboarding/reviews']}><Routes>
     <Route path="/learner/onboarding/reviews" element={<Page />} />
+    <Route path="/learner/onboarding/inclusion" element={<p>Optional inclusion destination</p>} />
     <Route path="/learner/onboarding/reviews/:eventKey" element={<p>Existing review destination</p>} />
   </Routes></MemoryRouter>);
 }
+
+it('offers a return to Inclusion after enrolment submission', async () => {
+  open();
+  await userEvent.click(screen.getByRole('button', { name: 'Return to inclusion assessment' }));
+  expect(await screen.findByText('Optional inclusion destination')).toBeInTheDocument();
+});
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('div.rounded-2xl') as HTMLElement;
 
 it('counts each real review once, using completion rather than issuance or signature assumptions', async () => {
@@ -81,4 +88,12 @@ it.each(['unsubmitted', 'commercial'])('preserves the %s access boundary', mode 
   expect(screen.queryByLabelText('Review status summary')).not.toBeInTheDocument();
   expect(state.load).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: mode === 'commercial' ? 'No onboarding reviews are required' : 'Reviews open once your enrolment is submitted' })).toBeInTheDocument();
+});
+
+it('shows a neutral status lookup message instead of claiming submission', () => {
+  state.submitted = 'unavailable';
+  open();
+  expect(screen.getByRole('heading', { name: "We couldn't check your enrolment status" })).toBeInTheDocument();
+  expect(screen.queryByText(/Thank you for submitting your enrolment/)).not.toBeInTheDocument();
+  expect(state.load).not.toHaveBeenCalled();
 });

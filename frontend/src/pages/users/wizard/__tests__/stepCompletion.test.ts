@@ -85,4 +85,18 @@ describe('onboarding completion evidence', () => {
     expect(missingAcrossWizard(value, 1, customLayout)).toEqual([]);
     expect(isStepComplete(0, value, customLayout)).toBe(false);
   });
+
+  it('does not block on the Inclusion assessment after its block moves to another step', () => {
+    const value = draft();
+    const inclusionBlock = visibleSteps(layout)[index('inclusion')].items[0];
+    const movedLayout = { ...layout, steps: [{ slug: 'policies', label: 'Policies', builtin: true, hidden: false,
+      items: [{ ...inclusionBlock, required: true },
+        { key: 'policy-confirmation', builtin: false, hidden: false, type: 'text' as const, required: true, label: 'Policy confirmation' }],
+    }] };
+    expect(missingAcrossWizard(value, 1, movedLayout)).toEqual([{ stepIndex: 0, label: 'Policy confirmation' }]);
+    value.custom = { 'policy-confirmation': 'Confirmed' };
+    expect(isStepPassable(0, value, movedLayout)).toBe(true);
+    expect(missingAcrossWizard(value, 1, movedLayout)).toEqual([]);
+    expect(isStepComplete(0, value, movedLayout)).toBe(false);
+  });
 });

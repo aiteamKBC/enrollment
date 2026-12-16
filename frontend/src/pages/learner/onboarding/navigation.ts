@@ -5,11 +5,14 @@ export function shouldRedirectLearnerWizardStep({
   currentIndex,
   reachable,
   stepSlug,
+  submitted = false,
 }: {
   ready: boolean;
   currentIndex: number;
   reachable: number;
   stepSlug?: string;
+  submitted?: boolean;
 }): boolean {
+  if (submitted && stepSlug === 'inclusion') return false;
   return ready && currentIndex > reachable && !canPreviewIlrStep(stepSlug);
 }
