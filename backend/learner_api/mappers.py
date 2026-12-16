@@ -381,17 +381,16 @@ def _employment_details(u):
     }
 
 
-def to_board(u):
+def to_board(u, *, wizard_only=False, wizard_ilr=None):
     # Imported here, not at module scope: enrolment_api.models imports from
     # learner_api.models, so a top-level import would be circular.
-    from .board_wizard import fmt_date, merge_wizard_sections, record_address, saved_signature
+    from .board_wizard import fmt_date, merge_wizard_profile, merge_wizard_sections, record_address, saved_signature
     from programme_suitability.home_cohort import home_cohort_for_board
-    from programme_suitability.approved_plan import profile_status
+    from programme_suitability.approved_plan import plan_report_id, profile_status
     from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
     from enrolment_api.eligibility_link import may_enter_onboarding
 
     home_cohort = home_cohort_for_board(u)
-    plan_review = profile_status(u)
     resolved_home = home_cohort if home_cohort and home_cohort['status'] == 'resolved' else {}
     placement = None
     if catalogue_enabled() and str(getattr(u, 'learner_type', '') or 'apprenticeship').casefold() == 'apprenticeship':
@@ -434,8 +433,6 @@ def to_board(u):
             "lineManagerContactId": employer_id,
             "representativeContactId": getattr(u, "representative_contact_id", None),
         },
-        "learnerTeam": _learner_team(u),
-        "employmentDetails": _employment_details(u),
         "contact": {
             "title": _s(getattr(u, "title", None)),
             "country": _s(getattr(u, 'country', None)),
@@ -457,17 +454,6 @@ def to_board(u):
             "address": record_address(u),
             "savedSignature": saved_signature_value,
             "savedSignatureDate": saved_signature_date,
-        },
-        "activity": {
-            "aptemUsage": "00:00",
-            "daysTillNextReporting": 0,
-            "lastLoggedIn": None,
-            "logins": 0,
-            "tasksAddedByUser": 0,
-            "uncompletedTasks": 0,
-            "adviceItemsAccessed": 0,
-            "adviceLastAccessed": None,
-            "actionPlans": "No plans created",
         },
         "programme": {
             "type": "Delivery",
@@ -494,14 +480,40 @@ def to_board(u):
             "onboardingStatus": _s(u.onboarding_status) or "Not started",
             "onboardingCompletedAt": _s(u.onboarding_completed) or None,
         },
-        "subProgrammes": _as_list(u.sub_programme),
-        "aims": _as_list(u.aims_qualifications),
-        "previousProgrammes": [],
         "functionalSkills": {
             "english": _fs_block(english_assessments, u.english_exemption),
             "maths": _fs_block(maths_assessments, u.maths_exemption),
             "ict": _fs_block(u.ict_assessments, u.ict_exemption),
         },
+    }
+    if wizard_only:
+        from enrolment_api.personal_details import personal_record
+
+        report_id = plan_report_id(u)
+        if report_id is not None:
+            board['trainingPlanReview'] = {'reportId': report_id}
+        personal = (personal_record(wizard_ilr.learner_kind, u.id, row=wizard_ilr)
+                    if wizard_ilr else None)
+        return merge_wizard_profile(board, wizard_ilr, personal)
+
+    plan_review = profile_status(u)
+    board.update({
+        "learnerTeam": _learner_team(u),
+        "employmentDetails": _employment_details(u),
+        "activity": {
+            "aptemUsage": "00:00",
+            "daysTillNextReporting": 0,
+            "lastLoggedIn": None,
+            "logins": 0,
+            "tasksAddedByUser": 0,
+            "uncompletedTasks": 0,
+            "adviceItemsAccessed": 0,
+            "adviceLastAccessed": None,
+            "actionPlans": "No plans created",
+        },
+        "subProgrammes": _as_list(u.sub_programme),
+        "aims": _as_list(u.aims_qualifications),
+        "previousProgrammes": [],
         "managedJobs": _as_list(_maybe_json(u.managed_jobs)),
         "tracker": _as_list(u.tracker),
         "milestones": _as_list(u.milestones),
@@ -517,7 +529,7 @@ def to_board(u):
         "auditTrail": [],
         "trainingPlan": plan_review['modules'] if plan_review else (stored_training_plan(u) or []),
         "trainingPlanReview": plan_review,
-    }
+    })
     # For a learner who came in through the enrolment wizard the JSON columns
     # above are all NULL, but the same facts were captured during onboarding.
     # Fill the empty sections from the Extended_ILR / Wizard_* tables.

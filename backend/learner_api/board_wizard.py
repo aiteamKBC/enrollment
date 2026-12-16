@@ -516,8 +516,6 @@ def merge_wizard_sections(board, learner_id):
     if not any(bundle.values()):
         return board
 
-    programme = _d(board.get("programme"))
-
     derived = {
         "contacts": _contacts(bundle),
         "tracker": _tracker(bundle),
@@ -533,9 +531,14 @@ def merge_wizard_sections(board, learner_id):
         if rows and not board.get(key):
             board[key] = rows
 
+    return merge_wizard_profile(board, bundle['ilr'], bundle['personal'])
+
+
+def merge_wizard_profile(board, ilr, personal):
+    """Apply historical fallbacks shared by the board and learner wizard."""
+    programme = _d(board.get("programme"))
     # The signature is captured once during onboarding and is the same mark the
     # mandate panel asks for, so show it rather than "No signature".
-    personal = bundle["personal"]
     contact = board.setdefault("contact", {})
     if personal:
         if personal.signature and not contact.get("signatureUrl"):
@@ -543,7 +546,6 @@ def merge_wizard_sections(board, learner_id):
         if not _s(contact.get("dob")):
             contact["dob"] = _fmt_date(personal.date_of_birth)
 
-    ilr = bundle["ilr"]
     if ilr and ilr.completed and not _s(programme.get("onboardingCompletedAt")):
         programme["onboardingCompletedAt"] = _fmt_date(ilr.updated_at)
 

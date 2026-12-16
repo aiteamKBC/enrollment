@@ -37,6 +37,8 @@ from .ilr_learner_record import learner_record
 from .skills_radar.catalogue import CatalogueError
 from .wizard_steps import (
     ILR_DETAILS_KEY,
+    ilr_details_draft,
+    ilr_details_row,
     project_draft,
     read_ilr_details,
     read_projection,
@@ -213,8 +215,11 @@ def _empty_payload(kind, learner_id, learner_name):
     }
 
 
+_UNREAD_ILR = object()
+
+
 def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False, learner=None,
-                      show_admin_dates=False):
+                      show_admin_dates=False, *, ilr_row=_UNREAD_ILR):
     """The GET payload, as a plain dict.
 
     Split out from the view so the wizard-bootstrap endpoint can compose this
@@ -223,12 +228,16 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
     which the caller is expected to turn into its own error response.
     """
     # The reads below already provide canonical PLR records and effective ILR details.
-    payload = _read_extended_ilr_row(kind, learner_id, learner_name, False)
-    plr = read_plr(kind, int(learner_id))
+    if ilr_row is _UNREAD_ILR:
+        ilr_row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+    payload = _read_extended_ilr_row(kind, learner_id, learner_name, False, row=ilr_row)
+    stored_draft = (ilr_row.wizard_draft or {}) if ilr_row else {}
+    plr = read_plr(kind, int(learner_id), snapshot=stored_draft)
     payload['draft'] = {**(payload.get('draft') or {}), 'plr': plr}
     # The ILR Learner Details step lives in its own table, never in this row's
     # draft snapshot, so it is read from there and handed back alongside.
-    details = read_ilr_details(kind, int(learner_id))
+    details_row = ilr_details_row(kind, int(learner_id))
+    details = ilr_details_draft(details_row) if details_row else None
     if details is not None:
         history = (payload.get("draft") or {}).get(HISTORY_KEY) or []
         effective = dict(apply_effective(details, history))
@@ -242,11 +251,13 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
             ILR_DETAILS_KEY: effective,
         }
     if kind == 'apprenticeship' and show_signed_snapshot:
-        snapshot = signed_snapshot(int(learner_id))
+        snapshot = signed_snapshot(int(learner_id), row=details_row)
         pending = (snapshot or {}).get('correctionPending') or {}
         payload['meta']['ilrCorrectionToken'] = pending.get('id', '')
         payload['meta']['ilrFinalisedAt'] = snapshot.get('finalisedAt', '') if snapshot else ''
-        payload['meta']['ilrLegacyReadOnly'] = bool(not snapshot and learner and legacy_review_required(learner, int(learner_id)))
+        payload['meta']['ilrLegacyReadOnly'] = bool(
+            not snapshot and learner and legacy_review_required(learner, int(learner_id), draft=stored_draft)
+        )
         if snapshot:
             payload['draft'] = {**(payload.get('draft') or {}),
                                 'personalDetails': snapshot['personalDetails'],
@@ -310,8 +321,9 @@ def _begin_ilr_correction(kind, learner_id, learner_name, learner, account, sign
     return read_extended_ilr(kind, learner_id, learner_name, True, learner)
 
 
-def _read_extended_ilr_row(kind, learner_id, learner_name, include_ilr_and_plr=True):
-    row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+def _read_extended_ilr_row(kind, learner_id, learner_name, include_ilr_and_plr=True, *, row=_UNREAD_ILR):
+    if row is _UNREAD_ILR:
+        row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
     if row is None:
         # No ILR row, but the per-step tables may still hold a partly-filled
         # wizard (e.g. a learner who only completed Personal Details).

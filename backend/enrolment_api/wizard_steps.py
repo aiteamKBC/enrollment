@@ -40,7 +40,7 @@ def log_plr_error(exc, operation):
                  type(exc).__name__, getattr(cause, 'sqlstate', None) or 'unknown')
 
 
-def read_plr(kind, learner_id):
+def read_plr(kind, learner_id, *, snapshot=None):
     """A failed section is explicit, never represented as an empty collection.
 
     The savepoint also keeps a PostgreSQL error from poisoning a surrounding
@@ -50,9 +50,13 @@ def read_plr(kind, learner_id):
     try:
         with transaction.atomic(using='enrolment'):
             uln = read_uln(kind, learner_id)
-            records = list(WizardPlrRecord.objects.filter(**scope).order_by('id'))
-            stored = ExtendedIlr.objects.filter(**scope).first()
-            snapshot = (stored.wizard_draft or {}) if stored else {}
+            records = list(WizardPlrRecord.objects.filter(**scope).only(
+                'record_ref', 'place_of_study', 'qualification_type', 'subject', 'level', 'award_date',
+                'credits', 'grade', 'record_type', 'start_date', 'end_date',
+            ).order_by('id'))
+            if snapshot is None:
+                stored = ExtendedIlr.objects.filter(**scope).first()
+                snapshot = (stored.wizard_draft or {}) if stored else {}
             result = {
                 'uln': uln,
                 'records': [{
@@ -368,8 +372,12 @@ def without_ilr_details(draft):
 
 def read_ilr_details(kind, learner_id):
     """This learner's ILR Learner Details in draft shape, or None if never saved."""
-    row = WizardIlrLearnerDetails.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+    row = ilr_details_row(kind, learner_id)
     return ilr_details_draft(row) if row else None
+
+
+def ilr_details_row(kind, learner_id):
+    return WizardIlrLearnerDetails.objects.filter(learner_kind=kind, learner_id=learner_id).first()
 
 
 def ilr_details_draft(row):

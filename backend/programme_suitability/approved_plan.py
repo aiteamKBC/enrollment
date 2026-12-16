@@ -28,6 +28,14 @@ def state(learner_id, using='default'):
     return (review or {}).get(KEY) or {}
 
 
+def plan_report_id(source):
+    if str(getattr(source, 'learner_type', '') or 'apprenticeship').casefold() != 'apprenticeship':
+        return None
+    return Assessment.objects.using('default').filter(
+        learner_id=source.pk, learner_kind='apprenticeship',
+    ).values_list(f'review__{KEY}__reportId', flat=True).first()
+
+
 def defer(row, source, using='default'):
     """Forward-only: never adopt, empty or overwrite an existing official plan."""
     from .learning_plan_storage import protected_plan

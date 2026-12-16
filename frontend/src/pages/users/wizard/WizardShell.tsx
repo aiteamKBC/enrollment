@@ -220,9 +220,10 @@ export function WizardShell({
   // A deferred Inclusion response keeps its own incomplete status.
   const lastIndex = steps.length - 1;
   const earlierStepsPassable = stepPassable.slice(0, lastIndex).every(Boolean);
+  const hasContractStep = steps.some(step => step.slug === 'contract-of-services');
   const shownComplete = stepComplete.map((complete, i) =>
     i === lastIndex ? complete && earlierStepsPassable
-      : steps[i].slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
+      : steps[i].slug === 'initial-assessments' && hasContractStep
         ? complete && Boolean(draft.contractOfServices?.complete) : complete
   );
   useEffect(() => {
@@ -498,6 +499,31 @@ export function WizardShell({
   const requiredCount = steps.filter(step => step.slug !== 'inclusion').length;
   const doneCount = shownComplete.filter((complete, index) => complete && steps[index].slug !== 'inclusion').length;
   const pct = requiredCount ? Math.round((doneCount / requiredCount) * 100) : 0;
+  const contractStatus = draft.contractOfServices;
+  const tracksContract = mode === 'learner' && hasContractStep && Boolean(wizard.retryContractProgress);
+  const checkingContract = statusKnown && tracksContract && Boolean(contractStatus?.loading);
+  const contractUnavailable = statusKnown && tracksContract && Boolean(contractStatus?.error);
+  const progressUnresolved = checkingContract || contractUnavailable;
+  const progressValue = statusKnown && !progressUnresolved ? `${pct}%` : '—';
+  const confirmedProgress = progressUnresolved
+    ? `${doneCount} of ${requiredCount} required steps confirmed`
+    : `${doneCount} of ${requiredCount} required steps complete`;
+  const verificationText = contractUnavailable ? 'Contract status unavailable.' : checkingContract ? 'Verifying Contract status…' : '';
+  const progressVerification = tracksContract && (
+    <span className={enrolmentStyles.progressVerification}>
+      <span role="status" aria-live="polite">{verificationText}</span>
+      {contractUnavailable && wizard.retryContractProgress && (
+        <button type="button" onClick={wizard.retryContractProgress} className="ml-1 cursor-pointer font-semibold underline underline-offset-2">Retry</button>
+      )}
+    </span>
+  );
+  const unresolvedContractLabel = (slug: string, index: number) => {
+    if (!progressUnresolved) return '';
+    if (slug === 'contract-of-services' || slug === 'initial-assessments' && stepComplete[index]) {
+      return contractUnavailable ? 'Status unavailable' : 'Verifying';
+    }
+    return '';
+  };
 
   const scrollTabs = (dir: number) => tabScrollRef.current?.scrollBy({ left: dir * 220, behavior: 'smooth' });
 
@@ -577,7 +603,7 @@ export function WizardShell({
               <div className={`border-b border-foreground-100 px-4 py-3.5 ${mode === 'learner' ? enrolmentStyles.progressHeading : ''}`}>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Your progress</span>
-                  <span className="text-[12px] font-semibold text-primary-700">{statusKnown ? `${pct}%` : '—'}</span>
+                  <span className="text-[12px] font-semibold text-primary-700">{progressValue}</span>
                 </div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-background-200">
                   {/* No bar at all until the answers are in: a 0%-then-jump bar
@@ -588,8 +614,9 @@ export function WizardShell({
                 </div>
                 <p className="mt-2 text-[11px] text-foreground-400">
                   {statusKnown
-                    ? `${doneCount} of ${requiredCount} required steps complete`
+                    ? confirmedProgress
                     : 'Loading your answers…'}
+                  {progressVerification}
                 </p>
               </div>
               <div role="tablist" aria-label="Enrolment steps" aria-orientation="vertical" className={`p-2 ${mode === 'learner' ? enrolmentStyles.timeline : ''}`}>
@@ -648,7 +675,7 @@ export function WizardShell({
                           {/* "Not started" is a claim about the learner's saved
                               work, so it is withheld until that work has loaded;
                               the step they are on is knowable either way. */}
-                          {done ? 'Complete' : !statusKnown ? '' : isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started'}
+                          {done ? 'Complete' : !statusKnown ? '' : unresolvedContractLabel(step.slug, i) || (isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started')}
                         </span>
                       </span>
                       {mode === 'learner' && done && <span className={enrolmentStyles.timelineDone}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>}
@@ -686,7 +713,7 @@ export function WizardShell({
                     title={isLocked ? `${step.label} — complete the earlier steps first` : step.label} onClick={() => navigateTo(i)}
                     className={`${enrolmentStyles.compactStepItem} ${active ? enrolmentStyles.compactStepItemActive : ''}`}>
                     <span className={enrolmentStyles.timelineIcon}>{radarDestination === step.slug ? <AppIcon className="ri-loader-4-line motion-safe:animate-spin" /> : <EnrolmentStepIcon slug={step.slug} locked={isLocked} />}</span>
-                    <span className={enrolmentStyles.compactStepText}><strong className="flex flex-wrap items-center gap-1.5">{step.label}{step.slug === 'inclusion' && <OptionalBadge />}</strong><small>{done ? 'Complete' : !statusKnown ? '' : isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started'}</small></span>
+                    <span className={enrolmentStyles.compactStepText}><strong className="flex flex-wrap items-center gap-1.5">{step.label}{step.slug === 'inclusion' && <OptionalBadge />}</strong><small>{done ? 'Complete' : !statusKnown ? '' : unresolvedContractLabel(step.slug, i) || (isLocked ? 'Locked' : step.slug === 'inclusion' ? inclusionPendingLabel : active ? 'In progress' : 'Not started')}</small></span>
                     {done && <span className={enrolmentStyles.timelineDone}><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>}
                   </button>;
                 })}
@@ -736,8 +763,8 @@ export function WizardShell({
               </div>
               </div>}
               {mode === 'learner' && <div className={enrolmentStyles.compactProgressText}>
-                <span>{statusKnown ? `${doneCount} of ${requiredCount} required steps complete` : 'Loading saved progress…'}</span>
-                <strong>{statusKnown ? `${pct}%` : '—'}</strong>
+                <span>{statusKnown ? confirmedProgress : 'Loading saved progress…'}{progressVerification}</span>
+                <strong>{progressValue}</strong>
               </div>}
               <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-background-200">
                 <div className="h-full rounded-full bg-primary-500 transition-all duration-300" style={{ width: `${statusKnown ? pct : 0}%` }} />

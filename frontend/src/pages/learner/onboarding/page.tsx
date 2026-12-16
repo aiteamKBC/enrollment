@@ -8,7 +8,7 @@ import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { updateCommercialBoard } from '@/api/commercialUsers';
 import { fetchWizardBootstrap } from '@/api/extendedIlr';
-import type { EnrolmentBoard } from '@/pages/users/types';
+import type { WizardBoard } from '@/pages/users/types';
 import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { useWizard } from "@/pages/users/wizard/WizardContext.helpers";
@@ -157,7 +157,7 @@ export default function LearnerOnboardingPage() {
   const myLearner = useMyLearner();
   const isCommercial = myLearner.kind === 'commercial';
 
-  const [board, setBoard] = useState<EnrolmentBoard | null>(null);
+  const [board, setBoard] = useState<WizardBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 

@@ -10,6 +10,7 @@ from .wizard_layout import read_current
 SCOPE = 'apprenticeship'
 DEFAULT_CERTIFICATION = 'I certify that the information contained on this form is correct'
 PAPERWORK_DECLARATION = 'By signing, I confirm the ILR accuracy declaration and authorise this signature to be used on my enrolment paperwork.'
+_UNREAD = object()
 
 
 def finalisation(learner_id):
@@ -18,8 +19,9 @@ def finalisation(learner_id):
     ).only('ilr_finalised_at', 'ilr_finalised_by', 'ilr_signed_snapshot').first()
 
 
-def signed_snapshot(learner_id):
-    row = finalisation(learner_id)
+def signed_snapshot(learner_id, *, row=_UNREAD):
+    if row is _UNREAD:
+        row = finalisation(learner_id)
     if not row or not (row.ilr_finalised_at or
                        isinstance(row.ilr_signed_snapshot, dict) and row.ilr_signed_snapshot.get('correctionPending')):
         return None
@@ -30,7 +32,7 @@ def signed_snapshot(learner_id):
     return row.ilr_signed_snapshot
 
 
-def legacy_review_required(learner, learner_id):
+def legacy_review_required(learner, learner_id, *, draft=_UNREAD):
     """Quarantine ambiguous *submitted wizard* signatures, not reusable samples.
 
     A historic signature plus a submitted/completed journey is not proof of the
@@ -40,6 +42,9 @@ def legacy_review_required(learner, learner_id):
     """
     if str(getattr(learner, 'onboarding_status', '') or '').strip().casefold() not in {'submitted', 'completed'}:
         return False
+    if draft is not _UNREAD:
+        personal = draft.get('personalDetails') if isinstance(draft, dict) else None
+        return isinstance(personal, dict) and bool(personal.get('signature'))
     signature = ExtendedIlr.objects.filter(learner_kind=SCOPE, learner_id=learner_id).values_list(
         'wizard_draft__personalDetails__signature', flat=True).first()
     return bool(signature)

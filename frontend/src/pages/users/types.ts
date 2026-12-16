@@ -276,6 +276,10 @@ export interface AimRow {
   exempt: boolean;
 }
 
+export type WizardBoard = Pick<EnrolmentBoard, 'user' | 'contact' | 'programme' | 'functionalSkills'> & {
+  trainingPlanReview?: { reportId?: number } | null;
+};
+
 export interface EnrolmentBoard {
   reviewHandover?: import('@/api/reviewHandover').ReviewHandover;
   user: {

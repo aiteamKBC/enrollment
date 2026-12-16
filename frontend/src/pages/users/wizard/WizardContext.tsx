@@ -21,7 +21,7 @@ import { WizardTextsContext } from './layout/textsContext';
 import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
 import { signedIlrComplete } from './validation';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
-import { type EnrolmentBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
+import { type WizardBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
 import { useModulesConfiguration } from '@/features/programme-suitability/modules/useModulesConfiguration';
 import { moduleSelectionComplete, selectionFingerprint, type ProgrammeModuleSelection, type ModulesState } from '@/features/programme-suitability/modules/configuration';
@@ -66,7 +66,7 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
   };
 }
 
-function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft {
+function makeInitialDraft(b: WizardBoard, isCommercial = false): WizardDraft {
   const parts = b.user.name.split(' ');
   const first = parts[0] ?? '';
   const last = parts.slice(1).join(' ');
@@ -116,7 +116,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       highestFieldQualification: '', gcseEnglish: null, gcseMaths: null,
     },
     policies: { acknowledged: {} },
-    contractOfServices: { complete: false },
+    contractOfServices: { complete: false, loading: true },
   };
 }
 
@@ -131,7 +131,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
  * same object when there is nothing to fill, so an untouched draft still reads
  * as saved.
  */
-function withRecordDefaults(d: WizardDraft, b: EnrolmentBoard): WizardDraft {
+function withRecordDefaults(d: WizardDraft, b: WizardBoard): WizardDraft {
   // Linked defaults are merged beneath saved answers centrally. Filling blanks
   // here would undo deliberate clearing of an already saved answer.
   if (b.contact.eligibilityLinked) return d;
@@ -204,7 +204,7 @@ export function WizardProvider({
 }: {
   userId: string;
   isCommercial?: boolean;
-  board: EnrolmentBoard;
+  board: WizardBoard;
   /** Set on the staff wizard: learner-owned steps render read-only. */
   readOnlyLearnerSteps?: boolean;
   onFunctionalSkillsStatusSaved?: WizardContextValue['onFunctionalSkillsStatusSaved'];
@@ -356,25 +356,25 @@ export function WizardProvider({
   );
   const steps = useMemo(() => visibleSteps(layout), [layout]);
   const contractStepVisible = !isCommercial && steps.some(step => step.slug === 'contract-of-services');
+  const checksContractProgress = layoutSettled && contractStepVisible && !layoutOverride;
+  const [contractProgressAttempt, setContractProgressAttempt] = useState(0);
+  const retryContractProgress = useCallback(() => setContractProgressAttempt(attempt => attempt + 1), []);
   useEffect(() => {
-    if (!layoutSettled || !contractStepVisible || layoutOverride) return;
+    if (!checksContractProgress) return;
     let cancelled = false;
-    let requestNumber = 0;
-    const refresh = () => {
-      const current = ++requestNumber;
-      void fetchContractOnboarding(userId).then(status => {
-        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: !status.required || status.complete },
-        }));
-      }).catch(error => {
-        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: false, error: error instanceof Error ? error.message : 'Contract status is unavailable.' },
-        }));
-      });
+    setDraft(previous => previous.contractOfServices?.error ? {
+      ...previous, contractOfServices: { complete: false, loading: true },
+    } : previous);
+    const settle = (contractOfServices: NonNullable<WizardDraft['contractOfServices']>) => {
+      if (cancelled) return;
+      // The open Contract step can also deliver the status using the shared
+      // request. Leave its verified status in place if it has already settled.
+      setDraft(previous => previous.contractOfServices?.loading ? { ...previous, contractOfServices } : previous);
     };
-    refresh();
+    void fetchContractOnboarding(userId).then(status => settle({ complete: !status.required || status.complete }))
+      .catch(error => settle({ complete: false, error: error instanceof Error ? error.message : 'Contract status is unavailable.' }));
     return () => { cancelled = true; };
-  }, [layoutSettled, contractStepVisible, layoutOverride, userId]);
+  }, [checksContractProgress, contractProgressAttempt, userId]);
   const completed = useMemo(() => steps.map(step => Boolean(completedBySlug[step.slug])), [steps, completedBySlug]);
   // The assessment endpoint owns its saved configuration snapshot. A missing
   // or failed layout read must not hide a learner's existing result/modules.
@@ -767,6 +767,7 @@ export function WizardProvider({
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
+      retryContractProgress: checksContractProgress ? retryContractProgress : undefined,
       draft: { ...draft,
         yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
         ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
@@ -1109,6 +1110,7 @@ export function WizardProvider({
     }),
     [
       ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
+      checksContractProgress, retryContractProgress,
       readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
       kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,
       hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionCheck, plrCheck,

@@ -148,6 +148,7 @@
 .compactStepText small { font-size: 10px; line-height: 1.25; }
 .compactProgressText { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; color: #32164e; font-size: 11px; }
 .compactProgressText strong { color: #7a08d4; font-size: 13px; }
+.progressVerification { display: block; min-block-size: 1.5em; color: #51386c; }
 .wizard button:focus-visible, .theme a:focus-visible, .theme button:focus-visible { outline: 3px solid #a537e9; outline-offset: 3px; }
 .wizardFooter > button, .nextArrow { border: 1px solid #a72df4 !important; color: white !important; background: radial-gradient(ellipse at 10% 0, #b928ff, transparent 75%), linear-gradient(125deg, #9e0bea, #5205a6) !important; box-shadow: inset 0 1px 3px #e4afff70, 0 4px 9px #7d1dc930 !important; border-radius: 30px !important; }
 .wizardFooter > button { min-height: 43px; padding: 11px 23px; font-weight: 700; font-size: 13px; }

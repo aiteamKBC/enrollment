@@ -6,7 +6,7 @@ import { readLearnerJson } from './learnerRead';
 // The questionnaire is stored as one jsonb document, so this client posts the
 // wizard's IlrForm as-is and the server derives the signature/completion flags.
 // ============================================================================
-import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/users/types';
+import type { EnrolmentBoard, IlrForm, PlrRecord, WizardBoard, WizardDraft } from '@/pages/users/types';
 import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
 import { createCachedResource, invalidateCachedResource, onCachedResourceScopeChange } from './cachedRequest';
 import { primeEnrolmentBoard } from './enrolmentUsers';
@@ -87,8 +87,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Board + ILR + KSB profile in one response — what the wizard needs to open. */
-export interface WizardBootstrapResponse {
-  board: EnrolmentBoard;
+export type WizardBootstrapResponse = (
+  | { boardView: 'wizard'; board: WizardBoard }
+  | { boardView?: 'full'; board: EnrolmentBoard }
+) & {
   ilr: ExtendedIlrResponse;
   /**
    * The learner's programme profile, primed into the curriculum cache below.
@@ -96,11 +98,11 @@ export interface WizardBootstrapResponse {
    * a backend older than this field — hence optional.
    */
   ksbProfile?: KsbProfileResponse | null;
-}
+};
 
 const bootstrapResource = createCachedResource<WizardBootstrapResponse>(
   'wizard-bootstrap',
-  (key) => request<WizardBootstrapResponse>(`${BOOTSTRAP_BASE}/${key}/`),
+  (key) => request<WizardBootstrapResponse>(`${BOOTSTRAP_BASE}/${key}/?view=wizard`),
 );
 
 const ilrResource = createCachedResource<ExtendedIlrResponse>(
@@ -111,9 +113,8 @@ const ilrResource = createCachedResource<ExtendedIlrResponse>(
 /**
  * Everything the wizard needs to open, in one round-trip and once per learner.
  *
- * The board and the ILR used to be two requests fired from two components, each
- * doubled by StrictMode — four for one page. Both halves are primed into their
- * own caches too, so anything that later asks for just the ILR is already served.
+ * The gate and page share the request. Prime the draft and curriculum reads
+ * for the provider. Only legacy full boards can populate the Board cache.
  */
 export async function fetchWizardBootstrap(
   kind: LearnerKind,
@@ -123,7 +124,7 @@ export async function fetchWizardBootstrap(
   const key = `${kind}/${learnerId}`;
   const data = await bootstrapResource.read(key, options);
   ilrResource.prime(key, data.ilr);
-  if (kind === 'apprenticeship') primeEnrolmentBoard(learnerId, data.board);
+  if (kind === 'apprenticeship' && data.boardView !== 'wizard') primeEnrolmentBoard(learnerId, data.board);
   // Keyed on the programme, not the learner — that is how the curriculum cache
   // holds it (one profile serves every learner on a programme). This is what
   // lets the wizard's seeding resolve without a request of its own.
