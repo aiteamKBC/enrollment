@@ -6,13 +6,11 @@ No learner placement or Training Plan is changed by these helpers.
 
 import hashlib
 import json
-import math
 import calendar
 from datetime import date
 
 from enrolment_api.skills_radar.curriculum_impact import learner_module_impact
-from enrolment_api.skills_radar.screening import read_setting
-from enrolment_api.wizard_steps import LEVEL_SCORES
+from enrolment_api.skills_radar.screening import read_setting, screen_module
 from .your_modules_schedule import POLICY, Schedule
 
 
@@ -39,47 +37,12 @@ def _fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), default=str).encode()).hexdigest()
 
 
-def _question_id(ksb):
-    standard = str(ksb.get('standard') or '').lower()
-    version = str(ksb.get('standardVersion') or '').replace('.', '-')
-    code = str(ksb.get('code') or '')
-    return f'{standard}-v{version}-{code}' if standard and version and code else ''
-
-
-def _screen_module(module, levels, rule):
-    if module.get('status') != 'ready' or not module.get('revisionId') or not module.get('ksbs'):
-        return 'unavailable'
-    qualified = set()
-    incomplete = False
-    for ksb in module['ksbs']:
-        weight = ksb.get('weight')
-        try:
-            hard = float(weight['hard_weight'])
-            total = float(weight['total_weight'])
-            hard_count = weight['hard_count']
-            mapping_count = weight['mapping_count']
-            valid = (type(hard_count) is int and type(mapping_count) is int and
-                     0 <= hard_count <= mapping_count and math.isfinite(hard) and
-                     math.isfinite(total) and 0 <= hard <= total and
-                     (hard_count != 0 or hard == 0))
-        except (TypeError, KeyError, ValueError, OverflowError):
-            valid = False
-        if not valid:
-            incomplete = True
-            continue
-        score = LEVEL_SCORES.get(levels.get(_question_id(ksb)))
-        if hard_count > 0 and score is not None and rule['minimumQualifyingRating'] <= score <= rule['maximumQualifyingRating']:
-            qualified.add(str(ksb.get('id')))
-    if len(qualified) >= rule['minimumHighRatedHardKsbs']:
-        return 'potential'
-    return 'unavailable' if incomplete else 'none'
-
-
 def context(kind, learner_id, data, *, radar_draft=None, assessment=None):
     """Return the same screening rule and stable module identities used by Skills Radar."""
     impact = learner_module_impact(kind, learner_id, assessment=assessment, placement=data)
     rule = read_setting()
     levels = impact.get('savedLevels')
+    catalogue_ids = impact.get('catalogueAnswerIds', {})
     if radar_draft is not None:
         assessments = radar_draft.get('assessments') if isinstance(radar_draft, dict) else None
         levels = {key: value.get('level') for key, value in (assessments or {}).items()
@@ -93,8 +56,9 @@ def context(kind, learner_id, data, *, radar_draft=None, assessment=None):
     for module in modules:
         matches = [item for item in records if module['id'] in
                    (item.get('catalogueModuleIds') or [item.get('catalogueModuleId')])]
-        screenings[module['id']] = (_screen_module(matches[0], levels, rule)
-                                  if available and isinstance(levels, dict) and len(matches) == 1 else 'unavailable')
+        screenings[module['id']] = (screen_module(matches[0], levels, rule, catalogue_ids)['status']
+                                  if available and isinstance(levels, dict) and catalogue_ids is not None and
+                                  len(matches) == 1 else 'unavailable')
     home_offers = {}
     for item in data.get('offerings', []):
         if item.get('home'):

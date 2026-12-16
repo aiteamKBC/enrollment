@@ -77,6 +77,7 @@
 .supportCard a svg { flex: none; }
 .wizardLayout { display: grid !important; grid-template-columns: minmax(0, 1fr) clamp(240px, 20vw, 270px); align-items: start !important; gap: 18px !important; }
 .formColumn { grid-column: 1; min-width: 0; max-width: 1080px; width: 100%; justify-self: center; }
+.formColumn:has([data-plr-step]) { max-width: none; }
 .progressRail { grid-column: 2; grid-row: 1; width: auto !important; min-width: 0; position: sticky; top: calc(var(--enrolment-header-height) + 16px); align-self: start; }
 .progressPanel { display: flex; flex-direction: column; max-height: calc(100dvh - var(--enrolment-header-height) - 32px); border-color: #e4d1fc !important; border-radius: 23px !important; background: linear-gradient(140deg, #fff, #fcf8ff) !important; box-shadow: 0 4px 13px #6e22ad1a !important; }
 .progressHeading { padding: 14px 18px !important; border-color: #eee0ff !important; }
@@ -100,6 +101,7 @@
 .stepHeader p:first-child { color: #7800d5; font-size: 11px; font-weight: 800; letter-spacing: -.2px; }
 .stepHeader :is(p:last-child, h1) { color: #2d0955; font-size: 22px; font-weight: 800; line-height: 1.2; }
 .wizardBody { container: enrolment-fields / inline-size; padding: 27px 26px !important; }
+.wizardBody[data-plr-step] { padding: 18px clamp(14px, 2vw, 24px) !important; }
 .wizardBody :global([data-enrolment-row]),
 .wizardBody :global([data-enrolment-yesno]),
 .wizardBody :global([data-enrolment-choice]) { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 9px 18px; align-items: start; padding-block: var(--enrolment-row-padding); border-bottom-color: var(--enrolment-row-divider); border-bottom-width: 1px; }

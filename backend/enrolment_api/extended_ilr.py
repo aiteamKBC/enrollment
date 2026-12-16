@@ -74,6 +74,70 @@ def _error(message, status):
     return JsonResponse({"error": message}, status=status)
 
 
+def _save_radar_ratings(kind, learner_id, learner_model, draft, ratings, layout_version, correction_token, include_impact):
+    """Commit a learner's rating patch through the shared wizard lock and projection."""
+    from programme_suitability.programme_change import stale_draft_message
+    from .skills_radar.service import prepare_answers, read_legacy_radar
+
+    learner_id = int(learner_id)
+    scope = {'learner_kind': kind, 'learner_id': learner_id}
+    with transaction.atomic(using='enrolment'):
+        learner = learner_model.objects.select_for_update().get(pk=learner_id)
+        row = ExtendedIlr.objects.filter(**scope).first()
+        stored = (row.wizard_draft or {}) if row else {}
+        if message := stale_draft_message(kind, learner_id, draft, stored=stored):
+            return _error(message, 409)
+        if correction_token:
+            signed = signed_snapshot(learner_id) if kind == 'apprenticeship' else None
+            if (signed or {}).get('correctionPending'):
+                return _error('Only an authorised administrator can correct a completed ILR.', 403)
+            return _error('This ILR correction has already finished. Reload before saving.', 409)
+        layout = None
+        if layout_version is not None:
+            with connections['enrolment'].cursor() as cursor:
+                publication = read_version(cursor, layout_version)
+            if publication is None:
+                return _error('The wizard version used for these answers is unavailable. Reload the wizard before saving.', 409)
+            layout = publication[1]
+        prior_radar = stored.get('skillsRadar')
+        if prior_radar is None:
+            prior_radar = read_legacy_radar(kind, learner_id) or {}
+        previous = (prior_radar.get('assessments') or {}) if isinstance(prior_radar, dict) else {}
+        changed = any(level != (previous.get(key) or {}).get('level') for key, level in ratings.items())
+        incoming = {'skillsRadar': {
+            'standardId': (prior_radar.get('standardId') if isinstance(prior_radar, dict) else '') or draft['skillsRadar'].get('standardId', ''),
+            'catalogueToken': draft['skillsRadar'].get('catalogueToken'),
+            'assessments': {key: {**(previous.get(key) or {}), 'ksbId': key, 'level': level} for key, level in ratings.items()},
+        }}
+        prepare_answers(kind, learner, incoming, {**stored, 'skillsRadar': prior_radar})
+        saved_radar = incoming['skillsRadar']
+        merged = {**stored, 'skillsRadar': saved_radar}
+        if kind == 'apprenticeship' and changed:
+            merged['yourModulesProposal'] = None
+        if row is None:
+            row = ExtendedIlr.objects.create(**scope, learner_name=_s(learner.username), wizard_draft=merged)
+        elif merged != stored:
+            row.wizard_draft = merged
+            row.save(update_fields=['wizard_draft', 'updated_at'])
+        if kind == 'apprenticeship' and learner.programme_status == 'Fresh user':
+            learner.programme_status = 'Onboarding'
+            learner.save(update_fields=['programme_status'])
+        project_draft(kind, learner_id, incoming, personal_stored=True, radar_rating_ids=ratings.keys())
+        project_custom_fields(kind, learner_id, merged, answers=row.answers, layout=layout)
+
+    response = {'draft': {'skillsRadar': saved_radar, 'yourModulesProposal': merged.get('yourModulesProposal')},
+                'meta': {'updatedAt': row.updated_at.isoformat() if row.updated_at else ''}}
+    if include_impact:
+        from .skills_radar.curriculum_impact import learner_module_impact, screening_payload
+        from .skills_radar.screening import read_setting
+        try:
+            response['radarImpact'] = screening_payload(learner_module_impact(kind, learner_id, radar=saved_radar), read_setting())
+        except DatabaseError:
+            # The ratings have committed. A failed result read can be retried on its own.
+            response['radarImpact'] = None
+    return JsonResponse(response)
+
+
 def _s(value):
     return "" if value is None else str(value).strip()
 
@@ -158,7 +222,8 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
     fallbacks below or paying a second HTTP round-trip. Raises DatabaseError,
     which the caller is expected to turn into its own error response.
     """
-    payload = _read_extended_ilr_row(kind, learner_id, learner_name)
+    # The reads below already provide canonical PLR records and effective ILR details.
+    payload = _read_extended_ilr_row(kind, learner_id, learner_name, False)
     plr = read_plr(kind, int(learner_id))
     payload['draft'] = {**(payload.get('draft') or {}), 'plr': plr}
     # The ILR Learner Details step lives in its own table, never in this row's
@@ -245,13 +310,13 @@ def _begin_ilr_correction(kind, learner_id, learner_name, learner, account, sign
     return read_extended_ilr(kind, learner_id, learner_name, True, learner)
 
 
-def _read_extended_ilr_row(kind, learner_id, learner_name):
+def _read_extended_ilr_row(kind, learner_id, learner_name, include_ilr_and_plr=True):
     row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
     if row is None:
         # No ILR row, but the per-step tables may still hold a partly-filled
         # wizard (e.g. a learner who only completed Personal Details).
         payload = _empty_payload(kind, int(learner_id), learner_name)
-        projected = read_projection(kind, int(learner_id))
+        projected = read_projection(kind, int(learner_id), include_ilr_and_plr=include_ilr_and_plr)
         if projected:
             payload["draft"] = projected
         return payload
@@ -260,15 +325,9 @@ def _read_extended_ilr_row(kind, learner_id, learner_name):
     # Rows written before Wizard_draft existed have an empty draft; rebuild it
     # from the per-step tables so nothing looks lost in the wizard.
     if not payload["draft"]:
-        payload["draft"] = read_projection(kind, int(learner_id))
-    elif payload['draft']:
-        # A historical submitted wizard can have its signature only in the
-        # per-step table. Later Extended ILR saves must not make that view
-        # disappear merely because Wizard_draft is now non-empty.
-        if kind == 'apprenticeship' and 'personalDetails' not in payload['draft']:
-            personal = (read_projection(kind, int(learner_id)) or {}).get('personalDetails')
-            if personal:
-                payload['draft'] = {**payload['draft'], 'personalDetails': personal}
+        payload["draft"] = read_projection(kind, int(learner_id), include_ilr_and_plr=include_ilr_and_plr)
+    # Personal details now live in this same draft. A projection read cannot
+    # recover a missing personalDetails section and would load unrelated tables.
     if payload['draft'] and 'skillsRadar' not in payload['draft']:
         # Older partial draft writers may have left radar answers only in the
         # per-step tables. Recover them without replacing other saved sections.
@@ -407,6 +466,30 @@ def extended_ilr(request, kind, learner_id):
         account = getattr(request, 'login_account', None)
         learner_owner_write = bool(account and account.role == 'learner')
         learner_write = bool(account and account.role == 'learner' and kind == 'apprenticeship')
+        radar_autosave = body.get('skillsRadarAutosave', False)
+        include_impact = body.get('includeRadarImpact', False)
+        if type(radar_autosave) is not bool or type(include_impact) is not bool or (include_impact and not radar_autosave):
+            return _error('Provide a valid Skills Radar autosave.', 400)
+        if radar_autosave:
+            from .wizard_steps import LEVEL_SCORES
+            if not learner_owner_write:
+                return _error('Only the learner can save their Skills Radar answers here.', 403)
+            radar = (draft or {}).get('skillsRadar')
+            ratings = radar.get('assessments') if isinstance(radar, dict) else None
+            if (not merge_draft or answers is not None or validate_extended or revise or
+                    set(draft or {}) - {'skillsRadar', 'programmeChangeRevision'} or
+                    not isinstance(ratings, dict) or not ratings or any(
+                        not key or not isinstance(level, str) or level not in LEVEL_SCORES for key, level in ratings.items())):
+                return _error('Provide valid Skills Radar ratings to save.', 400)
+            try:
+                return _save_radar_ratings(kind, learner_id, model, draft, ratings, layout_version,
+                                           body.get('ilrCorrectionToken'), include_impact)
+            except model.DoesNotExist:
+                return _error('Learner not found.', 404)
+            except DatabaseError:
+                return _error('Your answers could not be saved. Please try again.', 503)
+            except (CatalogueError, LayoutError) as exc:
+                return _error(str(exc), 409)
         if draft is not None and 'yourModulesProposal' in draft:
             if not learner_write:
                 # Staff review this learner-owned proposal without replacing it.

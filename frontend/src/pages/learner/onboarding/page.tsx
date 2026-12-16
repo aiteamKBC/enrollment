@@ -8,8 +8,6 @@ import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { updateCommercialBoard } from '@/api/commercialUsers';
 import { fetchWizardBootstrap } from '@/api/extendedIlr';
-import { fetchWizardLayout } from '@/api/wizardLayout';
-import { getAssessment } from '@/features/programme-suitability/api';
 import type { EnrolmentBoard } from '@/pages/users/types';
 import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
@@ -195,14 +193,6 @@ export default function LearnerOnboardingPage() {
       } })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    // These reads used to start only AFTER bootstrap and provider mounting.
-    // Prime their existing caches in parallel; the provider still owns all
-    // readiness/validation and handles failures through its normal read path.
-    void fetchWizardLayout({ kind: 'apprenticeship', learnerId }).then(result =>
-      getAssessment('apprenticeship', learnerId, result.version),
-    ).catch(() => {});
-    // Initial Assessments reads its saved snapshot when that step is opened.
-    // Its potentially slow BKSB read must not compete with opening ILR.
     return () => { cancelled = true; };
   }, [learnerId, isCommercial, reloadToken]);
 

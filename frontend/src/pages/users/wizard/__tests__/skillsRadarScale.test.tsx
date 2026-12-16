@@ -45,10 +45,19 @@ describe('the Skills Radar scale', () => {
 
     const options = screen.getAllByRole('radio');
     expect(options).toHaveLength(9);
+    const colours = ['fee2e2', 'fee2e2', 'ffedd5', 'ffedd5', 'fef9c3', 'fef9c3', 'ecfccb', 'ecfccb', 'dcfce7'];
+    for (const [index, option] of options.entries()) {
+      const score = option.closest('label')?.lastElementChild;
+      expect(score).toHaveTextContent(String(9 - index));
+      expect(score).toHaveClass(`bg-[#${colours[index]}]`);
+    }
     const champion = screen.getByRole('radio', { name: /Champion/ });
     expect(options[0]).toBe(champion);
     expect(champion.closest('label')).toHaveTextContent('I set the standard in this area');
     expect(champion.closest('label')).toHaveTextContent(/9$/);
+    expect(champion.closest('label')?.lastElementChild).toHaveClass('bg-[#fee2e2]');
+    const never = screen.getByRole('radio', { name: /^Never/ });
+    expect(never.closest('label')?.lastElementChild).toHaveClass('bg-[#dcfce7]');
     expect(document.body.textContent).not.toMatch(/[\u00c2\u00c3\ufffd]/);
     expect(screen.queryByText('Select file')).toBeNull();
 
@@ -62,6 +71,7 @@ describe('the Skills Radar scale', () => {
     render(<SkillsRadar />);
     expect(screen.getByText('0 of 1')).toBeVisible();
     expect(screen.getByText('KSBs answered')).toBeVisible();
+    expect(screen.getByText('Not rated')).toHaveClass('bg-[#f1f5f9]');
     expect(screen.queryByText(/answered.*[Ãâ]/)).not.toBeInTheDocument();
   });
 });

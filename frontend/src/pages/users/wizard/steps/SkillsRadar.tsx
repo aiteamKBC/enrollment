@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { Flag, Info } from 'lucide-react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { useWizard } from "../WizardContext.helpers";
-import { COMPETENCE_LEVELS, competenceMeta, competenceScore } from '@/mocks/enrolment-console';
+import { RadarNavigationContext } from '../RadarNavigation';
+import { COMPETENCE_LEVELS, UNRATED_COMPETENCE, competenceMeta, competenceScore } from '@/mocks/enrolment-console';
 import { fetchKsbProfile, peekKsbProfile } from '@/api/curriculum';
 import { invalidateCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
 import type { Ksb, KsbAssessment, RagLevel } from '../../types';
@@ -19,8 +20,9 @@ import { isMeRadar, meRadarProfileProgramme, resolveMeRadar } from '@/features/p
 import { isApmRadar, isApmStaffReview, apmRadarProfileProgramme, resolveApmRadar } from '@/features/programme-suitability/skills-radar/associateProjectManager';
 import styles from './SkillsRadar.module.css';
 import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
-import { bindImpactModules, impactResolutionKey, retainProfileQuestions, screenModule, screeningRuleFromImpact, type ImpactModule } from '@/features/programme-suitability/skills-radar/moduleImpact';
+import { bindImpactModules, impactResolutionKey, retainProfileQuestions } from '@/features/programme-suitability/skills-radar/moduleImpact';
 import { acknowledgeCohortReview, getCohortReview, peekCohortReview, type CohortReview } from '@/features/programme-suitability/api';
+import { useRadarAutosave } from './useRadarAutosave';
 
 /**
  * Skills Radar: a sequential self-assessment questionnaire.
@@ -104,8 +106,8 @@ function codeNumber(ksb: Ksb, category: KsbCategory): number | null {
 export default function SkillsRadar() {
   const learnerPresentation = useLearnerStepPresentation();
   const compactLearnerHeader = useCompactLearnerStepHeader();
-  const { userId, isCommercial, draft, setSection, saveIlr, readOnly, board, suitability,
-    modules, radarCatalogue, radarImpact, radarImpactError, radarImpactLoading, retryRadarImpact,
+  const { userId, isCommercial, draft, saveRadarRatings, saveIlr, readOnly, board, suitability,
+    modules, radarCatalogue, radarImpact, radarImpactError, radarImpactLoading, retryRadarImpact, retryRadarCatalogue,
     getStepState, setStepState, registerStepLeaveGuard } = useWizard();
   const session = useRef(0);
   const [sessionVersion, setSessionVersion] = useState(0);
@@ -134,12 +136,14 @@ export default function SkillsRadar() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewRetry, setReviewRetry] = useState(0);
   const reviewRequest = useRef(0);
-  const previousReview = useRef({ userId, reviewKey });
+  const previousReview = useRef<{ userId: string; reviewKey: string } | undefined>(undefined);
   useLayoutEffect(() => {
     if (readOnly || isCommercial || !userId || !coverageProgramme || !cohortId) return;
     const requestId = ++reviewRequest.current;
     const active = () => requestId === reviewRequest.current && sessionVersion === session.current;
-    if (previousReview.current.userId === userId && previousReview.current.reviewKey !== reviewKey) {
+    const prior = previousReview.current;
+    const scopeChanged = prior?.userId === userId && prior.reviewKey !== reviewKey;
+    if (scopeChanged) {
       // The existing API deduplicates reads by learner. Detach a pending read for the prior selection.
       invalidateCachedResource('wizard-cohort-review', userId);
     }
@@ -147,7 +151,7 @@ export default function SkillsRadar() {
     setReview(undefined);
     setReviewBusy(false);
     setReviewError('');
-    void getCohortReview(userId, true).then(data => {
+    void getCohortReview(userId, scopeChanged || reviewRetry > 0).then(data => {
       if (active()) setReview({ key: reviewKey, data });
     }).catch(() => {
       if (active()) setReviewError('Could not check the current cohort review.');
@@ -182,6 +186,7 @@ export default function SkillsRadar() {
   const [loadedProfileKey, setLoadedProfileKey] = useState(cached ? profileKey : '');
   const [profileLoading, setLoading] = useState(!cached && Boolean(programmeLookup));
   const [profileError, setLoadError] = useState<string | null>(null);
+  const [profileRetry, setProfileRetry] = useState(0);
   const loading = managed ? Boolean(radarCatalogue?.loading) : profileLoading;
   const loadError = managed ? radarCatalogue?.error : profileError;
 
@@ -215,7 +220,7 @@ export default function SkillsRadar() {
       .catch((e: Error) => { if (!cancelled && sessionVersion === session.current) setLoadError(e.message); })
       .finally(() => { if (!cancelled && sessionVersion === session.current) setLoading(false); });
     return () => { cancelled = true; };
-  }, [programmeLookup, profileKey, managed, sessionVersion]);
+  }, [programmeLookup, profileKey, managed, sessionVersion, profileRetry]);
 
   const currentProfile = !loading && !loadError && loadedProfileKey === profileKey ? profileKsbs : null;
   const catalogueMatches = !radarCatalogue?.data || radarCatalogue.data.programmeId === coverageProgramme;
@@ -230,29 +235,22 @@ export default function SkillsRadar() {
   }, [managed, catalogueMatches, radarCatalogue?.grouping, pcp, mm, me, apm, currentProfile, modules?.data, modules?.error, loadError]);
   const grouping = useMemo(() => managed ? referenceGrouping : retainProfileQuestions(referenceGrouping,
     currentProfile, impact, coverageProgramme), [managed, referenceGrouping, currentProfile, impact, coverageProgramme]);
-  const answerIdByCode = useMemo(() => {
-    const lookup = new Map<string, string>();
-    const duplicates = new Set<string>();
-    for (const question of grouping?.questions ?? currentProfile ?? []) for (const code of question.codes) {
-      if (lookup.has(code) && lookup.get(code) !== question.id) duplicates.add(code);
-      else lookup.set(code, question.id);
-    }
-    for (const code of duplicates) lookup.delete(code);
-    return lookup;
-  }, [grouping, currentProfile]);
   const mappedModules = useMemo(() => bindImpactModules(grouping?.modules ?? [], grouping?.questions ?? [],
     impact, coverageProgramme, sr.standardId ?? ''),
   [grouping, impact, coverageProgramme, sr.standardId]);
+  // Hard mappings identify which cards can change. Django evaluates the full rule.
+  const screeningQuestions = useMemo(() => new Map(mappedModules.map(module => {
+    const codes = new Set(module.impact?.status === 'ready' ? module.impact.ksbs
+      .filter(ksb => (ksb.weight?.hard_count ?? 0) > 0).map(ksb => ksb.code) : []);
+    return [module.id, module.questions.filter(question => question.codes.some(code => codes.has(code))).map(question => question.id)];
+  })), [mappedModules]);
+  const answerScope = JSON.stringify([sessionVersion, userId, isCommercial, readOnly, programmeLookup, draft.programmeChangeRevision]);
+  const autosave = useRadarAutosave(answerScope, ratings => saveRadarRatings(ratings,
+    Boolean(moduleBased && (radarImpactLoading || impactError)) ||
+    [...screeningQuestions.values()].some(questions => questions.some(id => id in ratings))));
+  const answerLevel = (id: string) => autosave.ratings[id] ?? sr.assessments[id]?.level ?? null;
   const verifiedCoverage = impact?.programmeId === coverageProgramme && impact?.status === 'ready'
     && mappedModules.every(module => module.impact?.status === 'ready');
-  const savedAssessments = useMemo(() => Object.fromEntries(Object.entries(impact?.savedLevels ?? {}).map(([id, level]) =>
-    [id, { ksbId: id, level: level as KsbAssessment['level'], evidenceFiles: [], actionPlan: null }])), [impact?.savedLevels]);
-  const screeningRule = useMemo(() => screeningRuleFromImpact(impact), [impact]);
-  const screeningByModule = useMemo(() => new Map(mappedModules.flatMap((module) => {
-    const record = module.impact as ImpactModule | undefined;
-    return record?.status === 'ready'
-      ? [[module.id, screenModule(record, savedAssessments, answerIdByCode, screeningRule)] as const] : [];
-  })), [mappedModules, savedAssessments, answerIdByCode, screeningRule]);
   // The assessment's published questions remain authoritative. A new local
   // revision can cover fewer unique KSBs than the original questionnaire.
   const ksbs = useMemo(() => {
@@ -278,15 +276,11 @@ export default function SkillsRadar() {
   }, [mappedModules, impact]);
   const coverageByCode = useMemo(() => new Map(mappedModules.filter((module) => module.impact?.status === 'ready')
     .flatMap((module) => module.questions.flatMap((question) => question.codes.map((code) => [code, module.title] as const)))), [mappedModules, impact]);
-  const moduleCoverage = useMemo(() => mappedModules.map((module) => {
-    const screening = screeningByModule.get(module.id) ?? null;
-    return { id: module.id, title: module.title, screening };
-  }), [mappedModules, screeningByModule]);
-  const orderedModuleCoverage = useMemo(() => [
-    ...moduleCoverage.filter((module) => module.screening?.status === 'potential'),
-    ...moduleCoverage.filter((module) => module.screening?.status === 'none'),
-    ...moduleCoverage.filter((module) => !module.screening || module.screening.status === 'unavailable'),
-  ], [moduleCoverage]);
+  const moduleCoverage = useMemo(() => mappedModules.map((module) => ({
+    id: module.id, title: module.title,
+    screening: module.impact?.status === 'ready' ? module.impact.screening : undefined,
+    pending: screeningQuestions.get(module.id)?.some(id => id in autosave.ratings),
+  })), [mappedModules, screeningQuestions, autosave.ratings]);
   // An unrated row per competency is seeded by WizardProvider rather than here:
   // completeness is judged for every step at once, so a learner who never opens
   // this one must still show it as outstanding.
@@ -341,22 +335,26 @@ export default function SkillsRadar() {
     if (openIndex === null || readOnly) return;
     return registerStepLeaveGuard('Confirm or cancel the open Skills Radar answer before leaving.');
   }, [openIndex, readOnly, registerStepLeaveGuard]);
+  const registerRadarNavigation = useContext(RadarNavigationContext);
+  useLayoutEffect(() => {
+    if (autosave.pending) return registerRadarNavigation?.(autosave.flush);
+  }, [autosave.pending, autosave.flush, registerRadarNavigation]);
   useEffect(() => {
-    if (openIndex === null || readOnly) return;
+    if ((openIndex === null && !autosave.pending) || readOnly) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [openIndex, readOnly]);
+  }, [openIndex, autosave.pending, readOnly]);
 
   const answeredCount = useMemo(
-    () => ksbs.filter((k) => sr.assessments[k.id]?.level).length,
-    [ksbs, sr.assessments]
+    () => ksbs.filter((k) => autosave.ratings[k.id] ?? sr.assessments[k.id]?.level).length,
+    [ksbs, sr.assessments, autosave.ratings]
   );
 
   const pendingReview = !readOnly && !isCommercial && reviewMatches(cohortReview, coverageProgramme, cohortId) &&
     cohortReview?.status === 'pending' && !cohortReview.skillsRadarReviewed;
   const canReview = pendingReview && review?.key === reviewKey && !reviewBusy && !reviewError &&
-    ksbs.length > 0 && answeredCount === ksbs.length && impact?.status === 'ready' && !radarImpactLoading &&
+    ksbs.length > 0 && answeredCount === ksbs.length && !autosave.pending && !impactError && impact?.status === 'ready' && !radarImpactLoading &&
     impact.cohortId === cohortReview?.current?.cohortId;
   const confirmReview = async () => {
     const target = cohortReview?.current;
@@ -386,28 +384,13 @@ export default function SkillsRadar() {
     const ksb = ksbs[index];
     if (!ksb) return;
     setActiveCategory(categoryOf(ksb));
-    setDialog({ questionId: ksb.id, answer: workingFrom(sr.assessments[ksb.id]) });
-  };
-
-  /** Apply the confirmed answer using the existing profile ID. */
-  const commit = (index: number): void => {
-    const ksb = ksbs[index];
-    const existing = sr.assessments[ksb.id];
-    const next: KsbAssessment = {
-      ksbId: ksb.id,
-      level: work.level,
-      note: work.note,
-      evidenceFiles: work.evidenceFiles,
-      // The questionnaire doesn't capture an action plan; keep any plan the
-      // enrolment team previously attached rather than dropping it.
-      actionPlan: existing?.actionPlan ?? null,
-    };
-    setSection('skillsRadar', { ...sr, assessments: { ...sr.assessments, [ksb.id]: next } });
+    setDialog({ questionId: ksb.id, answer: { ...workingFrom(sr.assessments[ksb.id]), level: answerLevel(ksb.id) } });
   };
 
   const confirm = () => {
     if (readOnly || openIndex == null || !work.level) return;
-    commit(openIndex);
+    const questionId = ksbs[openIndex].id;
+    if (work.level !== answerLevel(questionId)) autosave.confirm(questionId, work.level);
     // Continue within the selected category; the learner chooses the next tab.
     const nextIndex = visiblePosition < 0 ? undefined : visibleQuestions[visiblePosition + 1]?.index;
     if (nextIndex != null) {
@@ -421,7 +404,7 @@ export default function SkillsRadar() {
   const highRating = isHighRating(work.level);
 
   const renderQuestion = (ksb: Ksb, i: number) => {
-    const level = sr.assessments[ksb.id]?.level ?? null;
+    const level = answerLevel(ksb.id);
     const actionLabel = readOnly ? 'View' : level !== null ? 'Edit' : learnerPresentation ? 'Assess' : 'Answer';
     const meta = competenceMeta(level);
     const score = competenceScore(level);
@@ -454,7 +437,7 @@ export default function SkillsRadar() {
         ) : unrated ? (
           <span id={`ksb-${ksb.id}-error`} className="text-[11px] text-red-600 shrink-0">Please answer</span>
         ) : (
-          <span className="text-[11px] text-foreground-300 shrink-0">Not rated</span>
+          <span className={`rounded-full px-2 py-1 text-[11px] font-medium shrink-0 ${UNRATED_COMPETENCE.tintBg} ${UNRATED_COMPETENCE.tintText}`}>Not rated</span>
         )}
         {readOnly && isHighRating(level) && <HighRatingFlag />}
         <button
@@ -484,9 +467,10 @@ export default function SkillsRadar() {
 
       {loading && <RowsSkeleton rows={4} avatar={false} className="py-4" />}
       {!loading && loadError && (
-        <p className="text-[13px] text-red-600 py-6">
-          <i className="ri-error-warning-line mr-1.5" />{loadError}
-        </p>
+        <div role="alert" className={styles.impactError}>
+          <span>{loadError}</span>
+          <button type="button" onClick={managed ? retryRadarCatalogue : () => setProfileRetry(n => n + 1)}>Retry questions</button>
+        </div>
       )}
       {grouping && !loading && !loadError && (grouping.status !== 'ready' || grouping.message) && (
         <p role={grouping.status === 'loading' ? 'status' : 'alert'} className="my-4 text-sm text-foreground-700">{grouping.message}</p>
@@ -524,18 +508,30 @@ export default function SkillsRadar() {
         <span>We couldn’t load module results right now. Your answers are still saved.</span>
         <button type="button" onClick={retryRadarImpact}>Retry</button>
       </div>}
+      {autosave.error && <div role="alert" className={styles.impactError}>
+        <span>{autosave.resultFailed ? autosave.error : `Couldn’t save your latest ratings. ${autosave.error}`}</span>
+        <button type="button" onClick={autosave.retry}>{autosave.resultFailed ? 'Retry module results' : 'Retry save'}</button>
+        {!autosave.resultFailed && <button type="button" onClick={autosave.discard}>Discard unsaved changes</button>}
+      </div>}
       {moduleCoverage.length > 0 && <section aria-labelledby="module-results-heading" className={styles.moduleCoverage}>
         <h3 id="module-results-heading" className={styles.moduleTitle}>Your prior knowledge by module</h3>
         <p className={styles.moduleIntro}>Your answers may indicate prior learning for an assessor to review. This is not an RPL decision.</p>
-        <div className={styles.moduleGrid}>{orderedModuleCoverage.map((module) => {
+        <div className={styles.moduleGrid}>{moduleCoverage.map((module) => {
           const status = impactError ? 'unavailable' : module.screening?.status ?? 'unavailable';
-          return <article key={module.id} className={`${styles.moduleCard} ${status === 'unavailable' ? styles.moduleCardUnavailable : ''}`}>
+          return <article key={module.id} aria-busy={Boolean(module.pending && !autosave.error)} className={`${styles.moduleCard} ${status === 'unavailable' ? styles.moduleCardUnavailable : ''}`}>
             <div className={styles.moduleHeading}>
               <h4 className={styles.moduleName}>{module.title}</h4>
             </div>
-            <p className={`${styles.moduleStatus} ${status === 'potential' ? styles.moduleStatusPotential : ''}`}>
+            <p aria-live="polite" className={`${styles.moduleStatus} ${status === 'potential' ? styles.moduleStatusPotential : ''}`}>
+              {module.pending && <span className="sr-only">Last confirmed result. </span>}
               {radarImpactLoading ? 'Loading…' : status === 'potential' ? 'Potential Prior Learning' : status === 'none' ? 'No indication yet' : 'Not available yet'}
             </p>
+            <div className={styles.moduleUpdate} aria-hidden={!module.pending || undefined}>
+              {module.pending && <>
+                {!autosave.error && <AppIcon className="ri-loader-4-line motion-safe:animate-spin" aria-hidden="true" />}
+                <span>{autosave.error ? autosave.resultFailed ? 'Update failed' : 'Rating changes not saved' : 'Updating…'}</span>
+              </>}
+            </div>
           </article>;
         })}</div>
       </section>}
@@ -567,7 +563,7 @@ export default function SkillsRadar() {
       </div>}
 
       {!readOnly && answeredCount < ksbs.length && (
-        <button className={`${btnPrimary} mt-4`} onClick={() => open(ksbs.findIndex((k) => !sr.assessments[k.id]?.level))}>
+        <button className={`${btnPrimary} mt-4`} onClick={() => open(ksbs.findIndex((k) => !answerLevel(k.id)))}>
           <AppIcon className="ri-play-line" />{answeredCount === 0 ? 'Start assessment' : 'Continue assessment'}
         </button>
       )}

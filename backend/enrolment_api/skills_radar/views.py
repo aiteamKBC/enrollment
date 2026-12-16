@@ -17,7 +17,7 @@ from programme_suitability.permissions import is_staff
 from . import service
 from .catalogue import APPROVALS, KEY, PROGRAMMES, CatalogueError, check_approval, compare, current_catalogues, validate
 from .csv_io import MAX_BYTES, export_csv, parse_csv
-from .curriculum_impact import learner_module_impact
+from .curriculum_impact import learner_module_impact, screening_payload
 from .screening import read_setting, save_setting
 
 logger = logging.getLogger(__name__)
@@ -37,10 +37,7 @@ def module_impact(request, kind, learner_id):
         if not model.objects.filter(pk=learner_id).exists():
             return error('Not found.', 404)
         rule = read_setting()
-        return JsonResponse({**learner_module_impact(kind, learner_id),
-                             'minimumQualifyingRating': rule['minimumQualifyingRating'],
-                             'maximumQualifyingRating': rule['maximumQualifyingRating'],
-                             'minimumHighRatedHardKsbs': rule['minimumHighRatedHardKsbs']})
+        return JsonResponse(screening_payload(learner_module_impact(kind, learner_id), rule))
     except DatabaseError:
         logger.exception('Could not load local Skills Radar module impact.')
         return error('Could not load Programme Structure mapping. Please retry.', 503)

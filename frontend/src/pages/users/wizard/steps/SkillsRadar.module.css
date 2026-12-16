@@ -28,6 +28,7 @@
 .moduleName { margin: 0; font-size: 15px; line-height: 1.3; color: #382247; font-weight: 700; overflow-wrap: anywhere; }
 .moduleStatus { margin: auto 0 0; padding-top: 14px; color: #655773; font-size: 13px; font-weight: 700; }
 .moduleStatusPotential { color: #562086; }
+.moduleUpdate { display: flex; align-items: center; gap: 4px; min-height: 18px; color: #655773; font-size: 11px; }
 .categoryTabs { display: flex; align-items: stretch; gap: 6px; width: 100%; margin: 0 0 10px; border-bottom: 1px solid #e4d7f0; }
 .categoryTab { flex: 1; min-width: 0; padding: 10px 8px; border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: #685776; font-size: 13px; font-weight: 650; cursor: pointer; }
 .categoryTab:hover { background: #f8f3fc; }

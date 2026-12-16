@@ -4,8 +4,8 @@ import type { LearnerKind } from '@/api/extendedIlr';
 import type { ModulesConfiguration, ModulesState, ProgrammeModuleSelection, ModuleSelectionCommit, CohortPathwayDraft } from './configuration';
 
 const base = '/enrolment_api/programme-suitability';
-const modules = createCachedResource<ModulesState>('programme-modules', key => request<ModulesState>(`${base}/${key}/modules/`), 0);
-export const getModules = (kind: LearnerKind, id: string) => modules.read(`${kind}/${id}`);
+const modules = createCachedResource<ModulesState>('programme-modules', key => request<ModulesState>(`${base}/${key}/modules/`));
+export const getModules = (kind: LearnerKind, id: string, revalidate = false) => modules.read(`${kind}/${id}`, { revalidate });
 export const saveModuleSelection = async (kind: LearnerKind, id: string, selection: ProgrammeModuleSelection, expectedRevision: number) => {
   const saved = await request<ModuleSelectionCommit>(`${base}/${kind}/${id}/modules/`, { ...selection, expectedRevision });
   modules.invalidate(`${kind}/${id}`);

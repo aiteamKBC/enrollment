@@ -1,6 +1,6 @@
 /** Learners can save every rating without new evidence; staff retain historical review context. */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AppIcon } from '@/components/feature/AppIcon';
 
@@ -16,13 +16,13 @@ vi.mock('@/api/curriculum', () => ({
 const wizard = vi.hoisted(() => ({
   readOnly: false,
   assessments: {} as Record<string, unknown>,
-  setSection: vi.fn(),
+  saveRadarRatings: vi.fn(),
   stepState: new Map<string, unknown>(),
 }));
 vi.mock("../WizardContext.helpers", () => ({
   useWizard: () => ({
     draft: { skillsRadar: { assessments: wizard.assessments } },
-    setSection: wizard.setSection,
+    saveRadarRatings: wizard.saveRadarRatings,
     readOnly: wizard.readOnly,
     board: { programme: { name: 'Marketing Executive Level 4' } },
     getStepState: (key: string) => wizard.stepState.get(key),
@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   wizard.readOnly = false;
   wizard.assessments = {};
+  wizard.saveRadarRatings.mockResolvedValue(undefined);
   wizard.stepState.clear();
 });
 afterAll(() => vi.unstubAllGlobals());
@@ -53,7 +54,7 @@ describe('Skills Radar self-ratings', () => {
     view.unmount();
     render(<SkillsRadar />);
     expect(screen.getByRole('radio', { name: /Champion/ })).toBeChecked();
-    expect(wizard.setSection).not.toHaveBeenCalled();
+    expect(wizard.saveRadarRatings).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -79,9 +80,7 @@ describe('Skills Radar self-ratings', () => {
     expect(screen.queryByText(/Upload evidence|Select file|may affect your eligibility|A note is required/i)).toBeNull();
     expect(screen.getByRole('dialog').querySelector('input[type="file"]')).toBeNull();
     await user.click(confirm);
-    expect(wizard.setSection).toHaveBeenCalledWith('skillsRadar', expect.objectContaining({
-      assessments: expect.objectContaining({ k1: expect.objectContaining({ level, note: '', evidenceFiles: [] }) }),
-    }));
+    await waitFor(() => expect(wizard.saveRadarRatings).toHaveBeenCalledWith({ k1: level }, false));
     expect(screen.getByText('Question 2 of 2')).toBeVisible();
     expect(within(screen.getByRole('dialog')).queryByText('Potential Prior Learning')).toBeNull();
   });
@@ -97,7 +96,7 @@ describe('Skills Radar self-ratings', () => {
     await user.click(screen.getByRole('radio', { name: /Champion/ }));
     expect(within(screen.getByRole('dialog')).getByText('Potential Prior Learning')).toBeVisible();
     expect(screen.getByRole('button', { name: /confirm & next/i })).toBeEnabled();
-    expect(wizard.setSection).not.toHaveBeenCalled();
+    expect(wizard.saveRadarRatings).not.toHaveBeenCalled();
   });
 
   it('restores a newly saved rating after remounting without requesting evidence', async () => {
@@ -106,16 +105,17 @@ describe('Skills Radar self-ratings', () => {
     await user.click(screen.getByRole('button', { name: /start assessment/i }));
     await user.click(screen.getByRole('radio', { name: /Champion/ }));
     await user.click(screen.getByRole('button', { name: /confirm & next/i }));
-    wizard.assessments = wizard.setSection.mock.calls[0][1].assessments;
+    await waitFor(() => expect(wizard.saveRadarRatings).toHaveBeenCalledOnce());
+    wizard.assessments = { k1: answer('k1', wizard.saveRadarRatings.mock.calls[0][0].k1) };
     view.unmount();
     render(<SkillsRadar />);
     await user.click(screen.getAllByRole('button', { name: /edit/i })[0]);
     expect(screen.getByRole('radio', { name: /Champion/ })).toBeChecked();
     expect(screen.queryByLabelText(/Add a note/)).toBeNull();
-    expect(wizard.setSection).toHaveBeenCalledTimes(1);
+    expect(wizard.saveRadarRatings).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves historical notes, files and action plans when a learner edits a rating', async () => {
+  it('sends only the edited level when a previous rating has historical evidence', async () => {
     wizard.assessments = { k1: { ...answer('k1', 'expert', 'Historical note'), evidenceFiles: ['historical.pdf'], actionPlan: { text: 'Retain plan' } } };
     const user = userEvent.setup();
     render(<SkillsRadar />);
@@ -124,11 +124,7 @@ describe('Skills Radar self-ratings', () => {
     expect(screen.queryByText('historical.pdf')).toBeNull();
     await user.click(screen.getByRole('radio', { name: /Consistently/ }));
     await user.click(screen.getByRole('button', { name: /confirm & next/i }));
-    expect(wizard.setSection).toHaveBeenCalledWith('skillsRadar', expect.objectContaining({
-      assessments: expect.objectContaining({ k1: expect.objectContaining({
-        level: 'consistently', note: 'Historical note', evidenceFiles: ['historical.pdf'], actionPlan: { text: 'Retain plan' },
-      }) }),
-    }));
+    await waitFor(() => expect(wizard.saveRadarRatings).toHaveBeenCalledWith({ k1: 'consistently' }, false));
   });
 
   it('keeps staff review read-only with historical notes and evidence visible', async () => {
@@ -145,6 +141,6 @@ describe('Skills Radar self-ratings', () => {
     expect(dialog.getByLabelText(/Add a note/)).toHaveAttribute('readonly');
     expect(dialog.getByText('proof.pdf')).toBeVisible();
     expect(dialog.getByText(/This self-assessment does not determine eligibility or RPL/)).toBeVisible();
-    expect(wizard.setSection).not.toHaveBeenCalled();
+    expect(wizard.saveRadarRatings).not.toHaveBeenCalled();
   });
 });

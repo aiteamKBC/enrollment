@@ -8,6 +8,9 @@ import { AccessGate, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from '.
 const state = vi.hoisted(() => ({ kind: 'apprenticeship', account: { id: 1, role: 'learner', permissions: [] as string[] }, initialized: true, error: null as string | null, retry: vi.fn(), board: vi.fn(), session: vi.fn(), welcome: vi.fn() }));
 vi.mock('@/hooks/useMyLearner', () => ({ useMyLearner: () => ({ kind: state.kind, id: '41' }) }));
 vi.mock('@/api/enrolmentUsers', () => ({ fetchEnrolmentBoard: state.board }));
+vi.mock('@/api/extendedIlr', () => ({ fetchWizardBootstrap: async () => ({ board: await state.board() }) }));
+vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: async () => ({ version: null }) }));
+vi.mock('@/features/programme-suitability/api', () => ({ getAssessment: async () => null }));
 vi.mock('@/api/learnerCalendar', () => ({ fetchLearnerFirstSession: state.session }));
 vi.mock('@/api/firstLoginDetails', () => ({ fetchFirstLoginDetails: state.welcome }));
 vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: state.account }, isInitialized: state.initialized, initializationError: state.error, retryInitialization: state.retry }) }));
@@ -57,6 +60,14 @@ it('allows an activated Fresh apprentice to open the wizard directly', async () 
     <Route path="/learner/onboarding" element={<LearnerOnboardingGate><h1>Wizard entry</h1></LearnerOnboardingGate>} />
   </Routes></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Wizard entry' })).toBeInTheDocument();
+});
+it('sends an apprentice to the waiting page when the bootstrap rejects unreleased onboarding', async () => {
+  state.board.mockRejectedValue(Object.assign(new Error('Onboarding is not available yet.'), { code: 'onboarding_not_available' }));
+  render(<MemoryRouter initialEntries={['/learner/onboarding/plr']}><Routes>
+    <Route path="/learner/onboarding/:step" element={<LearnerOnboardingGate><h1>Wizard entry</h1></LearnerOnboardingGate>} />
+    <Route path="/learner/pending" element={<h1>Waiting for onboarding</h1>} />
+  </Routes></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Waiting for onboarding' })).toBeVisible();
 });
 it('redirects an old apprenticeship Welcome bookmark without rendering either step', async () => {
   state.board.mockResolvedValue({ programme: { status: 'Onboarding' } });

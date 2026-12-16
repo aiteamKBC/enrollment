@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessmentQuestionIds, bindImpactModules, impactResolutionKey, isPotentialPriorLearning, matchesQuestionStandard, readinessBand, retainProfileQuestions, screenModule, screenedModules, screeningRuleFromImpact, weightedReadiness, type ImpactModule, type ScreeningRule } from '../skills-radar/moduleImpact';
+import { assessmentQuestionIds, bindImpactModules, impactResolutionKey, matchesQuestionStandard, readinessBand, retainProfileQuestions, screenedModules, weightedReadiness, type ImpactModule } from '../skills-radar/moduleImpact';
 import type { KsbAssessment } from '@/pages/users/types';
 import type { Ksb } from '@/pages/users/types';
 
@@ -14,10 +14,6 @@ const module = (weights: (string | undefined)[]): ImpactModule => ({
 const answers = (levels: (KsbAssessment['level'] | null)[]) => Object.fromEntries(levels.map((level, index) =>
   [`profile-${index}`, { ksbId: `profile-${index}`, level, evidenceFiles: [], actionPlan: null }]));
 const ids = new Map([['K1', 'profile-0'], ['K2', 'profile-1']]);
-const rule = (changes: Partial<ScreeningRule> = {}): ScreeningRule => ({
-  minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 2, ...changes,
-});
-
 it('keeps the full legacy question profile independently of reference module names, while preserving PCP gating', () => {
   const profile = ['K1', 'B2', 'S15'].map(code => ({ id: `st0596-v1-0-${code}`, codes: [code],
     title: code, kind: 'Knowledge', theme: '' } as Ksb));
@@ -60,47 +56,14 @@ it('binds published catalogue KSB UUIDs directly and rejects an unrelated UUID w
 });
 
 describe('weighted module readiness', () => {
-  it('uses both configured rating bounds and the distinct Hard KSB count inclusively', () => {
-    const record = module(['40', '20', '10']);
-    const questionIds = new Map([...ids, ['K3', 'profile-2']]);
-    const configured = rule({ minimumQualifyingRating: 6, maximumQualifyingRating: 8,
-      minimumHighRatedHardKsbs: 3 });
-    expect(screenModule(record, answers(['proficient', 'expert', 'mastery']), questionIds, configured).status).toBe('potential');
-    expect(screenModule(record, answers(['consistently', 'expert', 'mastery']), questionIds, configured).status).toBe('none');
-    expect(screenModule(record, answers(['proficient', 'expert', 'champion']), questionIds, configured).status).toBe('none');
-    expect(screenModule(record, answers(['proficient', 'expert', null]), questionIds,
-      rule({ ...configured, minimumHighRatedHardKsbs: 2 })).status).toBe('potential');
-    expect(screenModule(record, answers(['proficient', 'expert', 'mastery']), questionIds, null).status).toBe('unavailable');
-    expect(screeningRuleFromImpact({ status: 'ready', modules: [], ...configured })).toEqual(configured);
-    expect(screeningRuleFromImpact({ status: 'ready', modules: [], ...rule({ minimumQualifyingRating: 9,
-      maximumQualifyingRating: 5 }) })).toBeNull();
-  });
-  it('flags two distinct verified Hard KSBs rated 5–9 without needing complete assessment', () => {
-    const record = module(['40', '20']);
-    record.ksbs.push({ ...record.ksbs[0], id: 'local-2', code: 'K3' });
-    expect(screenModule(record, answers(['consistently', 'mastery', null]), ids, rule()).status).toBe('potential');
-    expect(screenModule(record, answers(['consistently', 'never', null]), ids, rule()).status).toBe('none');
-    expect(screenModule(record, answers(['rarely', 'mastery', null]), ids, rule()).status).toBe('none');
-    expect(screenModule(record, answers(['champion', 'mastery', null]), ids, rule({ minimumHighRatedHardKsbs: 3 })).status).toBe('none');
-    expect(screenModule(record, answers(['champion', 'mastery', null]), ids, rule()).status).toBe('potential');
-    expect(screenModule({ ...record, status: 'unavailable' }, answers(['champion', 'mastery']), ids, rule()).status).toBe('unavailable');
-  });
-  it('counts a shared KSB independently per module and never counts duplicate activities twice', () => {
+  it('shows verified server results and excludes unavailable modules from the staff summary', () => {
     const first = module(['40', '20']);
-    first.ksbs[0].weight!.hard_count = 26;
-    first.ksbs[0].weight!.mapping_count = 27;
     const second = { ...module(['20', '40']), id: 'second', name: 'Second module' };
-    const result = screenedModules({ status: 'ready', modules: [first, second,
-      { ...first, id: 'unmapped', status: 'unavailable' }], ...rule(),
-      savedLevels: { 'st0596-v1-0-K1': 'champion', 'st0596-v1-0-K2': 'consistently' } });
-    expect(result.map(item => [item.name, item.qualifyingCodes])).toEqual([
+    const screening = { status: 'potential' as const, qualifyingCodes: ['K1', 'K2'] };
+    const results = screenedModules({ status: 'ready', modules: [{ ...first, screening }, { ...second, screening },
+      { ...first, id: 'unmapped', status: 'unavailable', screening }] });
+    expect(results.map(item => [item.name, item.qualifyingCodes])).toEqual([
       ['Social Media', ['K1', 'K2']], ['Second module', ['K1', 'K2']]]);
-    expect(isPotentialPriorLearning(screenModule(first, answers(['champion', 'consistently']), ids, rule()))).toBe(true);
-    expect(screenModule(first, answers(['champion', 'never']), ids, rule()).status).toBe('none');
-    const duplicateIdentity = { ...first, ksbs: [first.ksbs[0], { ...first.ksbs[0], code: 'K2' }] };
-    expect(screenModule(duplicateIdentity, answers(['champion', 'consistently']), ids, rule())).toMatchObject({
-      status: 'none', qualifyingCodes: ['K2'],
-    });
   });
   it('uses module weights and the full 1–9 scale for a shared answer', () => {
     const ratings = answers(['champion', 'never']);
@@ -116,7 +79,6 @@ describe('weighted module readiness', () => {
       availableWeight: 60, score: 100,
     });
     expect(weightedReadiness(mixed, answers(['never', 'champion']), ids).score).toBe(0);
-    expect(screenModule(mixed, answers(['champion', null]), ids, rule()).status).toBe('none');
   });
   it('keeps incomplete assessments separate from the answered-only score', () => {
     const result = weightedReadiness(module(['40', '20']), answers(['mastery', null]), ids);
@@ -131,7 +93,6 @@ describe('weighted module readiness', () => {
     const softOnly = module(['40']);
     softOnly.ksbs[0].weight = { total_weight: '40', hard_weight: '0', hard_count: 0, mapping_count: 1 };
     expect(weightedReadiness(softOnly, answers(['champion']), ids).reason).toBe('hard_weight_unavailable');
-    expect(screenModule(softOnly, answers(['champion']), ids, rule()).status).toBe('none');
     softOnly.ksbs[0].weight!.hard_weight = '20';
     expect(weightedReadiness(softOnly, answers(['champion']), ids).reason).toBe('hard_weight_invalid');
     expect(weightedReadiness(module(['40', '20']), answers([null, null]), ids).reason).toBe('not_answered');

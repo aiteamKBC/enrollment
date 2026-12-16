@@ -169,7 +169,8 @@ def _project_row(model, *, defaults, **scope):
         return row, created
 
 
-def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_types=None, personal_stored=False):
+def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_types=None, personal_stored=False,
+                  radar_rating_ids=None):
     """Write `draft` into the per-step tables for one learner.
 
     Absent sections are skipped, not cleared: a client that only sends
@@ -227,7 +228,11 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
         # unchanged assessment on every unrelated wizard Next.
         existing = {row.ksb_id: row for row in WizardKsbAssessment.objects.filter(**scope)}
         seen = []
+        new_rows = []
         for ksb_id, raw in assessments.items():
+            row = existing.get(str(ksb_id))
+            if radar_rating_ids is not None and row is not None and ksb_id not in radar_rating_ids:
+                continue
             a = _dict(raw)
             plan = _dict(a.get("actionPlan"))
             level = _s(a.get("level"))
@@ -243,9 +248,11 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
                 "due_date": _date(plan.get("dueDate")),
                 "evidence_files": _list(a.get("evidenceFiles")),
             }
-            row = existing.get(str(ksb_id))
             if row is None:
-                WizardKsbAssessment.objects.update_or_create(**scope, ksb_id=str(ksb_id), defaults=values)
+                if radar_rating_ids is None:
+                    WizardKsbAssessment.objects.update_or_create(**scope, ksb_id=str(ksb_id), defaults=values)
+                else:
+                    new_rows.append(WizardKsbAssessment(**scope, ksb_id=str(ksb_id), **values))
             else:
                 changed = {key: value for key, value in values.items()
                            if (getattr(row, key).isoformat() if key == 'due_date' and getattr(row, key) else getattr(row, key)) != value}
@@ -254,8 +261,12 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
                         setattr(row, key, value)
                     row.save(update_fields=[*changed, 'updated_at'])
             seen.append(str(ksb_id))
-        # Drop assessments the learner has since cleared.
-        WizardKsbAssessment.objects.filter(**scope).exclude(ksb_id__in=seen).delete()
+        if radar_rating_ids is None:
+            # A full section write can clear assessments. A rating patch only adds or updates them.
+            WizardKsbAssessment.objects.filter(**scope).exclude(ksb_id__in=seen).delete()
+        elif new_rows:
+            # The caller holds the learner lock, including for backfilling legacy projections.
+            WizardKsbAssessment.objects.bulk_create(new_rows)
 
     if "plr" in draft:
         plr = _dict(draft["plr"])
@@ -393,7 +404,7 @@ def ilr_details_draft(row):
     }
 
 
-def read_projection(kind, learner_id):
+def read_projection(kind, learner_id, *, include_ilr_and_plr=True):
     """Rebuild the draft shape from the per-step tables.
 
     Used as a fallback for rows saved before the projection existed, and as the
@@ -407,9 +418,10 @@ def read_projection(kind, learner_id):
     if personal:
         out["personalDetails"] = personal
 
-    ilr_details = WizardIlrLearnerDetails.objects.filter(**scope).first()
-    if ilr_details:
-        out[ILR_DETAILS_KEY] = ilr_details_draft(ilr_details)
+    if include_ilr_and_plr:
+        ilr_details = WizardIlrLearnerDetails.objects.filter(**scope).first()
+        if ilr_details:
+            out[ILR_DETAILS_KEY] = ilr_details_draft(ilr_details)
 
     sr = WizardSkillsRadar.objects.filter(**scope).first()
     ksbs = list(WizardKsbAssessment.objects.filter(**scope))
@@ -437,7 +449,8 @@ def read_projection(kind, learner_id):
             },
         }
 
-    out['plr'] = read_plr(kind, learner_id)
+    if include_ilr_and_plr:
+        out['plr'] = read_plr(kind, learner_id)
 
     cv = WizardCvJob.objects.filter(**scope).first()
     if cv:

@@ -48,11 +48,13 @@ export interface WizardContextValue {
   plrCheck?: { checking: boolean; refresh: () => void };
   radarCatalogue?: import('@/features/programme-suitability/skills-radar/catalogue/types').ManagedRadar;
   savedRadarAssessments?: WizardDraft['skillsRadar']['assessments'];
+  saveRadarRatings: (ratings: Record<string, string>, refreshImpact: boolean) => Promise<void>;
   radarImpact?: import('@/features/programme-suitability/skills-radar/moduleImpact').ModuleImpact | null;
   radarBoundModules?: import('@/features/programme-suitability/skills-radar/moduleImpact').BoundModule[];
   radarImpactError?: string;
   radarImpactLoading?: boolean;
   retryRadarImpact?: () => void;
+  retryRadarCatalogue?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
   /** Only prefetch academic data when the answers it depends on are saved. */

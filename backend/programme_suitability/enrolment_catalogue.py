@@ -104,7 +104,7 @@ def programme_modules(row):
     from .academic_curriculum import learner_curriculum
     curriculum = learner_curriculum(row.learner_kind, row.learner_id, assessment=row)
     if curriculum['status'] == 'ready':
-        from enrolment_api.skills_radar.curriculum_impact import with_saved_levels
+        from enrolment_api.skills_radar.curriculum_impact import screening_payload, with_saved_levels
         from enrolment_api.skills_radar.screening import read_setting
         from .modules_service import saved_choices
         rule = read_setting()
@@ -115,8 +115,7 @@ def programme_modules(row):
             'configuration': curriculum['_configuration'],
             'curriculumContext': {'programmeId': curriculum['catalogueProgrammeId'], 'cohortId': curriculum['cohortId'],
                 'modules': [{'moduleId': m['catalogueModuleId'], 'revisionId': m['revisionId']} for m in curriculum['modules']]},
-            'curriculumCoverage': {**with_saved_levels(row.learner_kind, row.learner_id, curriculum),
-                **{key: rule[key] for key in ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')}},
+            'curriculumCoverage': screening_payload(with_saved_levels(row.learner_kind, row.learner_id, curriculum), rule),
             'catalogueProgramme': {'id': row.selected_programme, 'title': curriculum['catalogueProgrammeName'], 'pathways': [],
                 'modules': [{'id': m['catalogueModuleId'], 'title': m['name'], 'description': '', 'sessions': m['sessions'],
                              'weeks': m['weeks'], 'order': i, 'active': True, 'selectable': False, 'isMandatory': False}

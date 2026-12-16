@@ -7,10 +7,14 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 from pypdf import PdfReader
 
-from .server_pdf import SECTION_TITLES, _radar_categories, render_finalised_report, render_report
+from .server_pdf import SECTION_TITLES, _radar_categories, _radar_colours, render_finalised_report, render_report
 
 
 class ServerSuitabilityPdfTests(SimpleTestCase):
+    def test_radar_colours_follow_the_questionnaire_scale(self):
+        self.assertEqual([_radar_colours(score)[0] for score in (1, 3, 5, 7, 9, None)],
+                         ['#15803D', '#65A30D', '#CA8A04', '#EA580C', '#B91C1C', '#64748B'])
+
     def test_finalised_entry_point_delegates_to_the_canonical_renderer(self):
         report = SimpleNamespace()
         with patch('programme_suitability.server_pdf.render_report', return_value=b'%PDF-canonical') as renderer:

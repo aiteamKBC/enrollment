@@ -39,8 +39,8 @@ it('shows the upload button only to Admins and preserves Add and table headers',
   const button = screen.getByRole('button', { name: 'Import PLR PDF' });
   expect(screen.getByRole('button', { name: 'Add' }).parentElement).toContainElement(button);
   expect(screen.getByRole('textbox', { name: 'ULN' })).toHaveValue('0123456789');
-  expect(screen.getByRole('columnheader', { name: 'Edit' })).toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: 'Delete' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Subject / Qualification Title' })).toBeInTheDocument();
   wizard.admin = false; rerender(<Plr />);
   expect(screen.queryByRole('button', { name: 'Import PLR PDF' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();

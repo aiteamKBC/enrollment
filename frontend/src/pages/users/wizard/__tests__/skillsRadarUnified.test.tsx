@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { WizardContext } from '@/pages/users/wizard/WizardContext.helpers';
@@ -13,17 +13,26 @@ const k = { id: 'shared-k1', codes: ['K1'], title: 'Shared knowledge question', 
 const s = { id: 'unique-s1', codes: ['S1'], title: 'Module A skill', kind: 'Skill', theme: 'Existing skills' };
 const b = { id: 'unique-b1', codes: ['B1'], title: 'Module B behaviour', kind: 'Behaviour', theme: 'Existing behaviours' };
 const groups = [{ id: 'a', title: 'Synthetic module A', questions: [k, s] }, { id: 'b', title: 'Synthetic module B', questions: [k, b] }];
+const result = (status: 'potential' | 'none' | 'unavailable', qualifyingCodes: string[] = []) => ({ status, qualifyingCodes });
 const defaultRule = { minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 2 };
+const liveEntry = (code: string) => ({ id: code, code, description: code,
+  standard: 'ST0001', standardVersion: '1.0', weight: { total_weight: '40', hard_weight: '40', hard_count: 1, mapping_count: 1 } });
+const liveImpact = (status: 'none' | 'potential') => ({ status: 'ready', programmeId: 'PCP_L6', ...defaultRule,
+  coverageScope: 'cohort', modules: [
+    { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'a1', ksbs: [liveEntry('K1'), liveEntry('S1')], screening: result(status) },
+    { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'b1', ksbs: [liveEntry('K1'), liveEntry('B1')], screening: result(status) },
+    { id: 'c', name: 'Unrelated module', status: 'ready', revisionId: 'c1', ksbs: [liveEntry('B1')], screening: result('none') },
+  ] });
 function Harness({ learner = true, writes, impact, impactError, retry, questions, moduleGroups, programmeId = 'PCP_L6' }: {
-  learner?: boolean; writes: (data: unknown) => void; impact?: any; impactError?: string; retry?: () => void;
+  learner?: boolean; writes: (data: unknown, refreshImpact: boolean) => void | Promise<void>; impact?: any; impactError?: string; retry?: () => void;
   questions?: Array<typeof k>; moduleGroups?: typeof groups; programmeId?: string;
 }) {
-  const [draft, update] = useState({ skillsRadar: { standardId: 'standard:st0001-v1-0', assessments: { [k.id]: { ksbId: k.id, level: 'never', note: 'Saved note', evidenceFiles: ['saved.pdf'], actionPlan: { text: 'Keep plan' } } } } });
+  const [draft] = useState({ skillsRadar: { standardId: 'standard:st0001-v1-0', assessments: { [k.id]: { ksbId: k.id, level: 'never', note: 'Saved note', evidenceFiles: ['saved.pdf'], actionPlan: { text: 'Keep plan' } } } } });
   const value: any = { draft, readOnly: !learner, userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact,
     radarImpactError: impactError, retryRadarImpact: retry,
     modules: { data: { selectedProgramme: programmeId, configuration: { programmes: [] } } }, board: { programme: { name: 'Synthetic Programme' } },
     radarCatalogue: { enabled: true, loading: false, data: { programmeId, catalogue: {} }, grouping: { status: 'ready', modules: moduleGroups ?? groups, questions: questions ?? [k, s, k, b] } },
-    setSection: (section, data) => { writes(data); update(old => ({ ...old, [section]: data })); },
+    saveRadarRatings: async (ratings, refreshImpact) => { await writes(ratings, refreshImpact); },
     getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
   };
   return <WizardContext.Provider value={value}><LearnerEnrolmentVisualContext.Provider value={learner}><LearnerStepContent slug="skills-radar"><SkillsRadar /></LearnerStepContent></LearnerEnrolmentVisualContext.Provider></WizardContext.Provider>;
@@ -61,9 +70,7 @@ it('keeps the original table and saved answers while filtering one category at a
   expect(dialog.queryByText('saved.pdf')).toBeNull();
   expect(dialog.queryByText(/Upload evidence|Select file/)).toBeNull();
   fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
-  expect(writes).toHaveBeenCalledTimes(1);
-  expect(writes.mock.calls[0][0].assessments[k.id]).toMatchObject({ level: 'never', note: 'Saved note', evidenceFiles: ['saved.pdf'], actionPlan: { text: 'Keep plan' } });
-  expect(Object.keys(writes.mock.calls[0][0].assessments)).toEqual([k.id]);
+  expect(writes).not.toHaveBeenCalled();
 });
 it('explains screening without exposing internal weights and supports keyboard category navigation', async () => {
   const writes = vi.fn();
@@ -125,10 +132,7 @@ it('sorts each category numerically while keeping global numbers, answers and ma
   expect(screen.getByRole('dialog')).toHaveTextContent('Question 7 of 11');
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm & next' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('Question 4 of 11');
-  expect(writes).toHaveBeenCalledTimes(1);
-  expect(writes.mock.calls[0][0].assessments[k.id]).toMatchObject({
-    ksbId: k.id, level: 'never', note: 'Saved note', evidenceFiles: ['saved.pdf'],
-  });
+  expect(writes).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
   fireEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(descriptions().map((text) => text.match(/^\d+\./)?.[0])).toEqual(['8.', '5.', '1.']);
@@ -138,7 +142,7 @@ it('sorts each category numerically while keeping global numbers, answers and ma
   expect(descriptions().map((text) => text.match(/B\d+/)?.[0])).toEqual(['B1', 'B2', 'B10']);
   fireEvent.click(screen.getByRole('tab', { name: 'Knowledge' }));
   expect(within(table).getByRole('button', { name: 'Edit K1' })).toBeVisible();
-  expect(writes).toHaveBeenCalledTimes(1);
+  expect(writes).not.toHaveBeenCalled();
 });
 
 it('renders zero, one or many selected modules without decorative card icons', () => {
@@ -165,8 +169,8 @@ it('shows count-based statuses for a KSB shared by two modules without learner p
     weight: { total_weight: weight, hard_weight: weight, hard_count: 1, mapping_count: 1 } });
   const impact = { status: 'ready', programmeId: 'PCP_L6', ...defaultRule,
     savedLevels: { [k.id]: 'champion', [s.id]: 'consistently', [b.id]: 'never' }, modules: [
-      { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a', ksbs: [entry('k', 'K1', '40'), entry('s', 'S1', '20')] },
-      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
+      { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a', screening: result('potential', ['K1', 'S1']), ksbs: [entry('k', 'K1', '40'), entry('s', 'S1', '20')] },
+      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', screening: result('none'), ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
     ] };
   render(<Harness writes={vi.fn()} impact={impact} />);
   const cards = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
@@ -191,15 +195,84 @@ it('recalculates the indication when saved ratings change without counting the s
   const base = { status: 'ready', programmeId: 'PCP_L6', ...defaultRule,
     modules: [module] };
   const view = render(<Harness writes={vi.fn()} impact={{ ...base,
-    savedLevels: { [k.id]: 'champion', [s.id]: 'rarely' } }} />);
+    modules: [{ ...module, screening: result('none') }], savedLevels: { [k.id]: 'champion', [s.id]: 'rarely' } }} />);
   const card = within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getAllByRole('article')[0];
   expect(card).toHaveTextContent('No indication yet');
   view.rerender(<Harness writes={vi.fn()} impact={{ ...base,
-    savedLevels: { [k.id]: 'champion', [s.id]: 'consistently' } }} />);
+    modules: [{ ...module, screening: result('potential', ['K1', 'S1']) }], savedLevels: { [k.id]: 'champion', [s.id]: 'consistently' } }} />);
   expect(card).toHaveTextContent('Potential Prior Learning');
   view.rerender(<Harness writes={vi.fn()} impact={{ ...base,
-    savedLevels: { [k.id]: 'champion', [s.id]: 'rarely' } }} />);
+    modules: [{ ...module, screening: result('none') }], savedLevels: { [k.id]: 'champion', [s.id]: 'rarely' } }} />);
   expect(card).toHaveTextContent('No indication yet');
+});
+
+it('keeps a provisional label on both affected cards until the latest result arrives', async () => {
+  let resolveFirst!: () => void;
+  let resolveSecond!: () => void;
+  const writes = vi.fn()
+    .mockImplementationOnce(() => new Promise<void>(resolve => { resolveFirst = resolve; }))
+    .mockImplementationOnce(() => new Promise<void>(resolve => { resolveSecond = resolve; }));
+  const view = render(<Harness writes={writes} impact={liveImpact('none')} />);
+  const confirm = (label: RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit K1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('radio', { name: label }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
+  };
+  const card = (name: string) => within(screen.getByRole('heading', { name }).closest('article')!);
+  confirm(/^Champion/);
+  expect(screen.getByTitle('Champion')).toHaveTextContent('9');
+  expect(screen.getAllByText('Updating…')).toHaveLength(2);
+  expect(card('Unrelated module').getByText('No indication yet')).toBeVisible();
+  await waitFor(() => expect(writes).toHaveBeenCalledWith({ [k.id]: 'champion' }, true));
+  confirm(/^Never/);
+  expect(screen.getByTitle('Never')).toHaveTextContent('1');
+  expect(writes).toHaveBeenCalledTimes(1);
+  view.rerender(<Harness writes={writes} impact={liveImpact('potential')} />);
+  await act(async () => resolveFirst());
+  expect(screen.getAllByText('Potential Prior Learning')).toHaveLength(2);
+  expect(screen.getAllByText('Last confirmed result.')).toHaveLength(2);
+  expect(screen.getAllByRole('article', {busy: true})).toHaveLength(2);
+  await waitFor(() => expect(writes).toHaveBeenLastCalledWith({ [k.id]: 'never' }, true));
+  view.rerender(<Harness writes={writes} impact={liveImpact('none')} />);
+  await act(async () => resolveSecond());
+  expect(screen.getAllByText('No indication yet')).toHaveLength(3);
+});
+
+it('keeps a failed rating visibly unconfirmed and retries it without losing the edit', async () => {
+  const writes = vi.fn().mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValueOnce(undefined);
+  const view = render(<Harness writes={writes} impact={liveImpact('potential')} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit K1' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('radio', { name: /^Rarely/ }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Temporary failure');
+  expect(screen.getAllByText('Rating changes not saved')).toHaveLength(2);
+  expect(screen.getByTitle('Rarely')).toHaveTextContent('2');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry save' }));
+  await waitFor(() => expect(writes).toHaveBeenCalledTimes(2));
+  view.rerender(<Harness writes={writes} impact={liveImpact('none')} />);
+  expect(writes).toHaveBeenLastCalledWith({ [k.id]: 'rarely' }, true);
+  expect(screen.getAllByText('No indication yet')).toHaveLength(3);
+});
+
+it('sends one latest-value write for confirmations in the same debounce window', async () => {
+  vi.useFakeTimers();
+  try {
+    const writes = vi.fn();
+    render(<Harness writes={writes} impact={liveImpact('none')} />);
+    for (const rating of [/^Champion/, /^Expert/]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit K1' }));
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.click(dialog.getByRole('radio', { name: rating }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
+    }
+    expect(writes).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(120));
+    expect(writes).toHaveBeenCalledExactlyOnceWith({ [k.id]: 'expert' }, true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 it('keeps Soft-only KSBs assessed without exposing classification in learner cards', () => {
   const entry = (id: string, code: string, hard: string, total: string) => ({
@@ -207,7 +280,7 @@ it('keeps Soft-only KSBs assessed without exposing classification in learner car
     weight: { total_weight: total, hard_weight: hard, hard_count: Number(hard) > 0 ? 1 : 0, mapping_count: 1 },
   });
   const impact = { status: 'ready', programmeId: 'PCP_L6', ...defaultRule, savedLevels: { [k.id]: 'never' }, modules: [
-    { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a',
+    { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a', screening: result('none'),
       ksbs: [entry('k', 'K1', '40', '40'), entry('s', 'S1', '0', '20')] },
     { id: 'b', name: 'Synthetic module B', status: 'unavailable', ksbs: [] },
   ] };
@@ -237,11 +310,13 @@ it('shows one non-decisional flag at the configured count in learner and staff c
     weight: { total_weight: weight, hard_weight: weight, hard_count: 1, mapping_count: 1 } });
   const base = { status: 'ready', programmeId: 'PCP_L6', ...defaultRule,
     savedLevels: { [k.id]: 'champion', [s.id]: 'consistently', [b.id]: 'never' }, modules: [
-      { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a', ksbs: [entry('k', 'K1', '40'), entry('s', 'S1', '20')] },
-      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
+      { id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a', screening: result('potential', ['K1', 'S1']), ksbs: [entry('k', 'K1', '40'), entry('s', 'S1', '20')] },
+      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', screening: result('none'), ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
     ] };
   for (const [threshold, count] of [[2, 1], [1, 2], [3, 0]]) {
-    const view = render(<Harness writes={vi.fn()} impact={{ ...base, minimumHighRatedHardKsbs: threshold }} />);
+    const view = render(<Harness writes={vi.fn()} impact={{ ...base, minimumHighRatedHardKsbs: threshold, modules: base.modules.map((module, index) => ({
+      ...module, screening: result(index < count ? 'potential' : 'none'),
+    })) }} />);
     const cards = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
     expect(cards.queryAllByText('Potential Prior Learning')).toHaveLength(count);
     expect(cards.queryByText(/\d+%|Hard|weight|threshold/)).toBeNull();
@@ -259,7 +334,7 @@ it('uses the saved 6–8 bounds and count 3 in learner and staff cards without e
     maximumQualifyingRating: 8, minimumHighRatedHardKsbs: 3,
     savedLevels: { [k.id]: 'proficient', [s.id]: 'expert', [b.id]: 'mastery' },
     modules: [{ id: 'a', name: 'Synthetic module A', status: 'ready', revisionId: 'revision-a',
-      ksbs: [entry('k', 'K1'), entry('s', 'S1'), entry('b', 'B1')] }] };
+      screening: result('potential', ['K1', 'S1', 'B1']), ksbs: [entry('k', 'K1'), entry('s', 'S1'), entry('b', 'B1')] }] };
   const learner = render(<Harness writes={vi.fn()} impact={impact} />);
   const cards = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
   expect(cards.getByText('Potential Prior Learning')).toBeVisible();
@@ -268,22 +343,22 @@ it('uses the saved 6–8 bounds and count 3 in learner and staff cards without e
   render(<Harness learner={false} writes={vi.fn()} impact={impact} />);
   expect(screen.getByText('Potential Prior Learning')).toBeVisible();
 });
-it('shows indicated modules before unavailable modules without inventing a percentage', () => {
+it('keeps the verified module order when an indication changes', () => {
   const entry = (id: string, code: string, weight: string) => ({ id, code, description: code,
     kind: 'Knowledge', standard: 'ST0001', standardVersion: '1.0',
     weight: { total_weight: weight, hard_weight: weight, hard_count: 1, mapping_count: 1 } });
   const impact = { status: 'ready', programmeId: 'PCP_L6', ...defaultRule,
     savedLevels: { [k.id]: 'champion', [b.id]: 'consistently' }, modules: [
       { id: 'a', name: 'Synthetic module A', status: 'unavailable', reason: 'module_mapping_unavailable', ksbs: [] },
-      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
+      { id: 'b', name: 'Synthetic module B', status: 'ready', revisionId: 'revision-b', screening: result('potential', ['K1', 'B1']), ksbs: [entry('k', 'K1', '20'), entry('b', 'B1', '40')] },
     ] };
   render(<Harness writes={vi.fn()} impact={impact} />);
   const cards = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
   const articles = cards.getAllByRole('article');
-  expect(within(articles[0]).getByText('Synthetic module B')).toBeVisible();
-  expect(within(articles[0]).getByText('Potential Prior Learning')).toBeVisible();
-  expect(within(articles[1]).getByText('Synthetic module A')).toBeVisible();
-  expect(within(articles[1]).getByText('Not available yet')).toBeVisible();
+  expect(within(articles[1]).getByText('Synthetic module B')).toBeVisible();
+  expect(within(articles[1]).getByText('Potential Prior Learning')).toBeVisible();
+  expect(within(articles[0]).getByText('Synthetic module A')).toBeVisible();
+  expect(within(articles[0]).getByText('Not available yet')).toBeVisible();
 });
 it('puts a failed mapping request in one retryable error state', () => {
   const retry = vi.fn();
@@ -327,7 +402,7 @@ it('retains all 42 questions and shows only real multi-module Hard, Soft and Pos
       mapping_count: hard + soft + possible, total_weight: String(hard * 40 + soft * 20 + possible * 5) } });
   const impact = { status: 'ready', coverageScope: 'cohort', programmeId: 'MM_L6', ...defaultRule,
     savedLevels: { 'q-K1': 'mastery', 'q-K2': 'mastery' }, modules: [
-      { id: 'uuid-strategy', name: 'Real Strategy', status: 'ready', revisionId: 'pin-a', ksbs: [entry('K1'), entry('K2'), entry('B1')] },
+      { id: 'uuid-strategy', name: 'Real Strategy', status: 'ready', revisionId: 'pin-a', screening: result('potential', ['K1', 'K2']), ksbs: [entry('K1'), entry('K2'), entry('B1')] },
       { id: 'uuid-customer', name: 'Real Customer Journey', status: 'ready', revisionId: 'pin-b', ksbs: [entry('K1')] },
       { id: 'uuid-commercial', name: 'Real Commercial', status: 'ready', revisionId: 'pin-c', ksbs: [entry('B1', 0, 1)] },
       { id: 'uuid-ai', name: 'Real AI', status: 'ready', revisionId: 'pin-d', ksbs: [entry('K2'), entry('K3', 0, 0, 1)] },

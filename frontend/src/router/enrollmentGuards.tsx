@@ -5,6 +5,12 @@ import { mayAccessRoute } from '@/lib/routeAccess';
 import { fetchLearnerFirstSession } from '@/api/learnerCalendar';
 import { useMyLearner, rememberLearner } from '@/hooks/useMyLearner';
 import { fetchEnrolmentBoard } from '@/api/enrolmentUsers';
+import { fetchWizardBootstrap } from '@/api/extendedIlr';
+import { fetchWizardLayout } from '@/api/wizardLayout';
+import { getAssessment } from '@/features/programme-suitability/api';
+import { selectionConfirmed } from '@/features/programme-suitability/useSuitability';
+import { getModules } from '@/features/programme-suitability/modules/api';
+import { getLearnerCatalogue } from '@/features/programme-suitability/skills-radar/catalogue/api';
 import { canManageEnrolment, hasOwnEnrolment } from '@/lib/enrollmentAccess';
 import {MeetingReservationGate} from '@/features/personal-calendar/MeetingReservationGate';
 import {ManagerScheduleGate} from '@/features/personal-calendar/ManagerScheduleGate';
@@ -77,20 +83,33 @@ export function LearnerStart() {
 export function LearnerOnboardingGate({ children }: { children: ReactNode }) {
   const { auth } = useAuth();
   const { kind, id } = useMyLearner();
+  const { pathname } = useLocation();
+  const wizardRoute = /^\/learner\/onboarding(?:\/(?!reviews(?:\/|$))[^/]+)?\/?$/.test(pathname);
   const [state, setState] = useState<'checking' | 'allowed' | 'pending' | 'error'>('checking');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (auth.account?.role !== 'learner' || kind !== 'apprenticeship') {
       setState('allowed'); return;
     }
     let cancelled = false;
     setState('checking');
-    fetchEnrolmentBoard(id).then(board => {
+    const boardRead = wizardRoute ? fetchWizardBootstrap(kind, id, { force: attempt > 0 }).then(data => data.board) : fetchEnrolmentBoard(id);
+    if (wizardRoute) {
+      void fetchWizardLayout({ kind, learnerId: id }).then(result => {
+        if (cancelled) return;
+        if (result.layout?.skillsRadarCatalogues) void getLearnerCatalogue(kind, id).catch(() => {});
+        return getAssessment(kind, id, result.version).then(assessment => {
+          if (!cancelled && selectionConfirmed(assessment)) return getModules(kind, id);
+        });
+      }).catch(() => {});
+    }
+    boardRead.then(board => {
       if (!cancelled) setState((board.programme.status || '').toLowerCase() === 'fresh user' && !board.programme.onboardingAuthorized ? 'pending' : 'allowed');
-    }).catch(() => { if (!cancelled) setState('error'); });
+    }).catch(reason => { if (!cancelled) setState(reason?.code === 'onboarding_not_available' ? 'pending' : 'error'); });
     return () => { cancelled = true; };
-  }, [auth.account?.role, kind, id]);
+  }, [auth.account?.role, kind, id, wizardRoute, attempt]);
   if (state === 'pending') return <Navigate to="/learner/pending" replace />;
-  if (state === 'error') return <p role="alert" className="p-6">Could not check your enrolment status. Please reload this page.</p>;
+  if (state === 'error') return <div role="alert" className="p-6">Could not load your enrolment. <button onClick={() => setAttempt(n => n + 1)}>Try again</button></div>;
   return state === 'allowed' ? children : <p role="status" className="p-6">Checking your enrolment…</p>;
 }
 

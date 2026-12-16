@@ -71,9 +71,6 @@
 .content[data-enrolment-step='inclusion'] [role='status'] { font-size: 14px; line-height: 1.7; }
 .content[data-enrolment-step='inclusion'] > div > div:has(> [role='status']):not([class*='border-red']):not([class*='border-emerald']) { padding: 23px; border-color: #ddc6f3; border-radius: 18px; background: linear-gradient(125deg, #fcf9ff, #f5eaff); }
 .content[data-enrolment-step='inclusion'] > div > div:has(> [role='status'] > [class*='text-red']) { border-color: #f1bfd1; background: #fff5f8; }
-.content[data-enrolment-step='plr'] > div > button:first-of-type { color: white; border-color: #9222d8; border-radius: 24px; background: linear-gradient(130deg, #a620eb, #6506b6); padding: 11px 21px; }
-.content[data-enrolment-step='plr'] { container-type: inline-size; }
-.content[data-enrolment-step='plr'] td[colspan='10'] > span { display: block; max-width: calc(100cqw - 48px); margin-inline: auto; }
 @container enrolment-wizard (min-width: 1000px) {
   .informationCard .list { columns: 2; column-gap: 35px; }
   .informationCard .list li { break-inside: avoid; }
@@ -88,8 +85,6 @@
   .content[data-enrolment-step='ilr-details'] section[data-enrolment-field-layout='paired'] { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .content[data-enrolment-step='plr'] td[colspan='10'] > span { margin-inline: 0; }
-  .content[data-enrolment-step='plr'] [class~='border-t'] > div { flex-wrap: wrap; }
   .informationCard { padding: 18px; gap: 12px; }
   .sectionIcon { width: 35px; height: 35px; }
   .content section:has(> h3):not([aria-label]), .content fieldset:has(> legend:not([class~='sr-only'])) { padding: 14px; }
