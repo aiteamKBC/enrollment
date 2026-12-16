@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -24,7 +24,9 @@ vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: api.profile, peekKsbProfil
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ peekWizardLayout: () => undefined, fetchWizardLayout: api.layout }));
-vi.mock('../api', () => ({ request: api.request, getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }), getCohortReview: api.cohortReview, acknowledgeCohortReview: api.acknowledgeReview }));
+vi.mock('../api', () => ({ peekCohortReview: () => undefined, invalidateWizardLearningReads: vi.fn(),
+  getYourModules: api.request, peekYourModules: () => undefined, hasFreshYourModules: () => false,
+  request: api.request, getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }), getCohortReview: api.cohortReview, acknowledgeCohortReview: api.acknowledgeReview }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: vi.fn() }));
 vi.mock('../skills-radar/catalogue/api', () => ({ getLearnerCatalogue: api.radar, getModuleImpact: api.impact }));
 const board = { user: { id: '41', name: 'Synthetic learner' }, contact: { email: '', phone: '', dob: '' },
@@ -90,6 +92,8 @@ it('refreshes learning data only when entering Skills Radar or Your Modules, wit
 });
 
 it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visible during delayed step-only refreshes', async (mode) => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  onTestFinished(() => clock.mockRestore());
   const index = catalogueIndex();
   api.layout.mockResolvedValue({ version: 11, layout: { ...defaultLayout(), programmeModules: index.modules,
     skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
@@ -124,8 +128,12 @@ it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visi
     api.modules.mockImplementationOnce(() => new Promise(resolve => { finishModules = resolve; }));
     api.radar.mockImplementationOnce(() => new Promise(resolve => { finishCatalogue = resolve; }));
     const previousReads = api.impact.mock.calls.length;
+    // Exercise a real refresh after the 30-second re-entry cache expires.
+    clock.mockReturnValue(Date.now() + 30_001);
     await userEvent.click(screen.getByRole('button', { name: label }));
     await waitFor(() => expect(api.impact).toHaveBeenCalledTimes(previousReads + 1));
+    act(() => latest.refreshLearningStep());
+    expect(api.impact).toHaveBeenCalledTimes(previousReads + 1);
     // Requests are still pending: checking only after resolution misses the
     // progress reset reported by the learner.
     expect(latest.ready).toBe(true);

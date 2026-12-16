@@ -10,54 +10,51 @@ import { allocateMmQuestions } from '../skills-radar/marketingManager';
 import source from '../skills-radar/marketing_manager_l6_ksb_full_mapping.json';
 import { confirmedMm, mmModules, mmProfile } from './mmRadarFixtures';
 
+import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, verifiedModule } from './radarUiAssertions';
+
 const mock = vi.hoisted(() => ({ context: {} as WizardContextValue, profile: [] as typeof mmProfile, write: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.context }));
 vi.mock('@/api/curriculum', () => ({ peekKsbProfile: () => ({ results: mock.profile }), fetchKsbProfile: (...args: unknown[]) => mock.fetch(...args) }));
-function Harness({ modules = mmModules(), saved = {}, readOnly = false, programme = 'MM_L6' }: {
-  modules?: ReturnType<typeof mmModules>; saved?: Record<string, KsbAssessment>; readOnly?: boolean; programme?: 'MM_L6' | 'ME_L4' | 'APM_L4';
+function Harness({ modules = mmModules(), saved = {}, readOnly = false, radarImpact, programme = 'MM_L6' }: {
+  modules?: ReturnType<typeof mmModules>; saved?: Record<string, KsbAssessment>; readOnly?: boolean; radarImpact?: WizardContextValue['radarImpact']; programme?: 'MM_L6' | 'ME_L4' | 'APM_L4';
 }) {
   const [radar, setRadar] = useState<SkillsRadarState>({ standardId: 'standard:st0612-v1-0', assessments: saved });
-  mock.context = { board: { programme: { name: programme === 'MM_L6' ? 'Marketing Manager Level 6' : programme } }, draft: { skillsRadar: radar },
-    suitability: { state: { ...confirmedMm, selectedProgramme: programme } }, modules: { data: modules, error: '' }, readOnly,
+  mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
+    board: { programme: { name: programme === 'MM_L6' ? 'Marketing Manager Level 6' : programme } }, draft: { skillsRadar: radar },
+    suitability: { state: { ...confirmedMm, selectedProgramme: programme } }, modules: { data: modules, error: '' }, readOnly, radarImpact,
     setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
   return <SkillsRadar />;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); mock.profile = structuredClone(mmProfile);
+  vi.clearAllMocks(); mock.profile = mmProfile.map(question => ({ ...question,
+    title: source.ksbs.find(ksb => ksb.code === question.codes[0])!.full_description }));
   vi.stubGlobal('AppIcon', ({ className }: { className?: string }) => <i className={className} />);
 });
 afterAll(() => vi.unstubAllGlobals());
 
-it('shows all 42 KSBs once with four module coverage summaries and aligned table columns', () => {
+it('shows the published questions once in their categories and displays module status cards', () => {
   render(<Harness />);
-  const nav = screen.getByRole('region', { name: 'Your prior knowledge by module' });
-  expect(within(nav).getByRole('button', { name: 'About your scores' })).toBeVisible();
-  expect(screen.queryByRole('radio')).toBeNull(); expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(document.querySelectorAll('details,summary')).toHaveLength(0);
-  expect(screen.getByText('SKILL DESCRIPTION')).toBeVisible();
-  expect(screen.getByText('COVERED BY MODULES')).toBeVisible();
-  expect(screen.getByText('ANSWER')).toBeVisible();
-  const groups = allocateMmQuestions(mmProfile, mmModules()); const codes = new Set<string>();
+  const cards = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
+  const groups = allocateMmQuestions(mmProfile, mmModules());
   for (const group of groups) {
-    expect(within(nav).getByText(group.title)).toBeVisible();
-    expect(within(nav).getByText(`0 of ${group.questions.length} KSBs assessed`)).toBeVisible();
-    for (const question of group.questions) {
-      expect(screen.getByText(`${question.codes[0]} ${question.title}`)).toBeVisible();
-      expect(screen.getByRole('button', { name: `Answer ${question.codes[0]}` })).toBeVisible();
-      expect(within(nav).queryByText(`${question.codes[0]} ${question.title}`)).toBeNull(); codes.add(question.codes[0]);
-    }
+    const card = cards.getByRole('heading', { name: group.title }).closest('article')!;
+    expect(within(card).getByText('Not available yet')).toBeVisible();
   }
-  expect(screen.getAllByRole('button', { name: /^Answer [KSB]\d+$/ })).toHaveLength(42);
-  expect(codes.size).toBe(42); expect(screen.getByText('0 of 42')).toBeVisible();
-  expect(mock.write).not.toHaveBeenCalled(); expect(mock.fetch).not.toHaveBeenCalled();
+  expectPublishedQuestionRows(mock.profile);
+  radarProgress(0, mock.profile);
+  for (const heading of ['SKILL DESCRIPTION', 'COVERED BY MODULES', 'ANSWER']) {
+    expect(screen.getByRole('columnheader', { name: heading })).toBeVisible();
+  }
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(mock.write).not.toHaveBeenCalled();
+  expect(mock.fetch).not.toHaveBeenCalled();
 });
 
 it('uses all nine ratings without new notes or evidence and advances to the next question', async () => {
   render(<Harness />);
-  const nav = screen.getByRole('region', { name: 'Your prior knowledge by module' });
-  await userEvent.click(screen.getByRole('button', { name: 'Answer B6' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Answer K1' }));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByText('Question 16 of 42')).toBeVisible(); expect(dialog.getAllByRole('radio')).toHaveLength(9);
+  expect(dialog.getAllByRole('radio')).toHaveLength(9);
   for (const level of COMPETENCE_LEVELS) {
     const radio = dialog.getByRole('radio', { name: new RegExp(level.label) });
     await userEvent.click(radio); expect(radio).toBeChecked();
@@ -66,20 +63,20 @@ it('uses all nine ratings without new notes or evidence and advances to the next
   expect(dialog.getByRole('button', { name: /Confirm & next/i })).toBeEnabled();
   expect(dialog.queryByLabelText(/Add a note/)).toBeNull();
   expect(screen.getByRole('dialog').querySelector('input[type="file"]')).toBeNull();
+  expect(mock.write).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole('button', { name: /Confirm & next/i }));
-  expect(mock.write.mock.lastCall![0].assessments['st0612-v1-0-B6']).toMatchObject({ ksbId: 'st0612-v1-0-B6', level: 'champion', note: '', evidenceFiles: [] });
-  expect(screen.getByText('Question 17 of 42')).toBeVisible();
-  expect(within(screen.getByRole('dialog')).getByText((text) => text.includes(source.ksbs.find((item) => item.code === 'K3')!.full_description))).toBeVisible();
-  expect(within(nav).getByText('1 of 16 KSBs assessed')).toBeVisible();
-  expect(screen.getByText('1 of 42')).toBeVisible();
+  expect(mock.write.mock.lastCall![0].assessments['st0612-v1-0-K1']).toMatchObject({ ksbId: 'st0612-v1-0-K1', level: 'champion', note: '', evidenceFiles: [] });
+  expect(within(screen.getByRole('dialog')).getByText((text) => text.includes(source.ksbs.find((item) => item.code === 'K2')!.full_description))).toBeVisible();
+  radarProgress(1, mock.profile);
 });
 
 it('restores existing flat-layout ratings/notes/evidence/action plans under Commercial Intelligence without changing source spelling', async () => {
   const answer: KsbAssessment = { ksbId: 'st0612-v1-0-S14', level: 'expert', note: 'Previous flat-layout note', evidenceFiles: ['old-mm.pdf'], actionPlan: { text: 'Keep plan' } };
   render(<Harness saved={{ [answer.ksbId]: answer, historical: { ...answer, ksbId: 'historical' } }} />);
   expect(within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getByText('Commercial Intelligence')).toBeVisible();
+  selectRadarCategory('S14');
   expect(screen.getByText('S14 Construct a robust buness case in support of marketing activities/plans')).toBeVisible();
-  expect(screen.getByText('1 of 42')).toBeVisible();
+  radarProgress(1, mock.profile);
   await userEvent.click(screen.getByRole('button', { name: 'Edit S14' }));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.queryByLabelText(/Add a note/)).toBeNull(); expect(dialog.queryByText('old-mm.pdf')).toBeNull();
@@ -90,15 +87,22 @@ it('restores existing flat-layout ratings/notes/evidence/action plans under Comm
 it('reflects a published module name in the coverage summary and KSB cell', () => {
   const modules = mmModules(); modules.configuration.programmes.find((item) => item.id === 'MM_L6')!.modules[0].title = 'Published strategy name';
   modules.configuration.programmes.find((item) => item.id === 'MM_L6')!.modules[0].sessions = 22;
-  render(<Harness modules={modules} />);
+  const definition = modules.configuration.programmes.find(item => item.id === 'MM_L6')!;
+  const question = mock.profile.find(item => item.codes[0] === 'K1')!;
+  const radarImpact = verifiedModule('MM_L6', definition.modules[0].id, definition.modules[0].title,
+    question, 'ST0612', '1.0');
+  render(<Harness modules={modules} radarImpact={radarImpact} />);
   expect(within(screen.getByRole('region', { name: 'Your prior knowledge by module' })).getByText('Published strategy name')).toBeVisible();
-  expect(screen.getAllByText('Published strategy name').length).toBeGreaterThan(1);
+  const row = screen.getByText(`K1 ${question.title}`).closest('[role="row"]') as HTMLElement;
+  expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('Published strategy name');
+  const card = screen.getByRole('heading', { name: 'Published strategy name' }).closest('article')!;
+  expect(within(card).getByText('No indication yet')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Answer K1' })).toBeVisible();
 });
 
 it('reports exact missing KSB codes without rendering a partial or flat fallback', () => {
   mock.profile = mmProfile.filter((ksb) => ksb.codes[0] !== 'K6'); render(<Harness />);
-  expect(screen.getByRole('alert')).toHaveTextContent('K6'); expect(screen.queryByRole('button', { name: /^Answer / })).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('K6'); expect(screen.queryByRole('button', { name: /^Answer(?: |$)/ })).toBeNull();
 });
 
 it('preserves read-only staff review', async () => {
@@ -111,6 +115,6 @@ it('preserves read-only staff review', async () => {
 it('does not reuse MM profile KSBs when the confirmed programme is APM', () => {
   render(<Harness programme="APM_L4" modules={{ ...mmModules(), selectedProgramme: 'APM_L4' }} />);
   expect(screen.getByRole('alert')).toHaveTextContent('APM KSB configuration');
-  expect(screen.queryByRole('button', { name: /^Answer / })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Answer(?: |$)/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Your prior knowledge by module' })).toBeNull();
 });

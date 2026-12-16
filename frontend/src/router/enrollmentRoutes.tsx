@@ -1,13 +1,16 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { AccessGate, Home, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
 import { contractSigningUiEnabled, contractUiEnabled } from '@/features/contracts/featureFlags';
+import { UsersRouteFrame } from './UsersRouteFrame';
+import { UsersRouteContentSkeleton } from '@/components/feature/RouteLoadingSkeleton';
+import { RenderErrorBoundary } from '@/components/feature/RenderErrorBoundary';
 
 const Login = lazy(() => import('@/pages/login/page'));
 const ForgotPassword = lazy(() => import('@/pages/forgot-password/page'));
 const SetPassword = lazy(() => import('@/pages/set-password/page'));
 const Application = lazy(() => import('@/pages/apprenticeship-application/page'));
-const Users = lazy(() => import('@/pages/users/page'));
+const UsersContent = lazy(() => import('@/pages/users/page').then(module => ({ default: module.UsersDirectoryContent })));
 const Organisations = lazy(() => import('@/pages/users/organisations/page'));
 const OrganisationProfile = lazy(() => import('@/pages/users/organisations/OrganisationProfilePage'));
 const Board = lazy(() => import('@/pages/users/BoardPage'));
@@ -68,7 +71,7 @@ export const enrollmentRoutes: RouteObject[] = [
     // The shared login service can advertise this full-LMS workspace URL.
     // Keep its admin-only AccessGate rule, but open the Enrolment admin console.
     { path: '/workspace/admin', element: <Home /> },
-    { path: '/users', element: <Users /> },
+    { path: '/users', element: <UsersRouteFrame><RenderErrorBoundary scope="users"><Suspense fallback={<UsersRouteContentSkeleton />}><UsersContent /></Suspense></RenderErrorBoundary></UsersRouteFrame> },
     { path: '/users/ilr-management', element: <IlrManagement /> },
     { path: '/users/organisations', children: [
       { index: true, element: <Organisations /> },

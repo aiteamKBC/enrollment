@@ -1,11 +1,11 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from '@/hooks/useAuth.helpers';
-import { request } from '@/features/programme-suitability/api';
 import { requiredModule, nextDeliveryOptions, proposalEligibility, PROPOSAL_POLICY, reconcileProposal, type YourModulesData, type YourModulesProposal } from '@/features/programme-suitability/your-modules/model';
-import { createCachedResource } from '@/api/cachedRequest';
+import { invalidateCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { yourModulesCacheContext } from '@/features/programme-suitability/your-modules/cacheContext';
 import { SCREENING_RULE_CHANGED } from '@/features/programme-suitability/skills-radar/catalogue/screeningRefresh';
 import { ModuleTimeline } from '@/features/programme-suitability/your-modules/ModuleTimeline';
-import { acknowledgeCohortReview, getCohortReview, type CohortReview } from '@/features/programme-suitability/api';
+import { acknowledgeCohortReview, getCohortReview, getYourModules, peekCohortReview, peekYourModules, type CohortReview } from '@/features/programme-suitability/api';
 import { useWizard } from '../WizardContext.helpers';
 import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
 import { useMissing } from '../stepErrors.helpers';
@@ -13,76 +13,101 @@ import { FieldError } from '../stepErrors';
 import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 
-const proposalReads = createCachedResource<YourModulesData>('your-modules-proposal', key => {
-  const [kind, id] = JSON.parse(key) as string[];
-  return request(`/enrolment_api/programme-suitability/${kind}/${id}/your-modules/`);
-}, 0);
+function matchingReview(review: CohortReview | null | undefined, data: YourModulesData | undefined, programme: string | undefined) {
+  const current = review?.current;
+  return Boolean(current && data?.homeCohort?.id === current.cohortId &&
+    (!('programme' in current) || current.programme === (programme ?? data.selectedProgramme)));
+}
+
+function matchesAcademicContext(data: YourModulesData, programme: string | undefined, cohort: string | undefined) {
+  return !(programme && data.selectedProgramme && data.selectedProgramme !== programme) &&
+    !(cohort && data.homeCohort && data.homeCohort.id !== cohort);
+}
 
 export default function YourModules() {
   const account = useContext(AuthContext)?.auth.account;
   const staff = account?.role === 'admin' || account?.role === 'staff';
   const compactLearnerHeader = useCompactLearnerStepHeader();
-  const { userId, isCommercial, retryRadarImpact, suitability, modules: programmeModules, radarImpact,
-    ilrSavedAt, draft, setSection, readOnly, saveIlr } = useWizard();
-  const [state, setState] = useState<{ data?: YourModulesData; error?: string }>({});
-  const [cohortReview, setCohortReview] = useState<CohortReview | null>(null);
-  const [reviewError, setReviewError] = useState('');
-  const [reviewBusy, setReviewBusy] = useState(false);
+  const wizard = useWizard();
+  const { userId, isCommercial, retryRadarImpact, draft, setSection, readOnly, saveIlr, registerStepLeaveGuard } = wizard;
+  const { kind, programme, curriculum, academicKey, dependency } = yourModulesCacheContext(wizard);
+  const session = useRef(0);
+  const [sessionVersion, setSessionVersion] = useState(0);
+  useLayoutEffect(() => onCachedResourceScopeChange(() => setSessionVersion(++session.current)), []);
+  const academicScope = JSON.stringify([academicKey, sessionVersion]);
   const [retry, setRetry] = useState(0);
-  const radarLevels = Object.fromEntries(Object.entries(draft?.skillsRadar?.assessments ?? {})
-    .filter(([, answer]) => typeof answer.level === 'string').map(([id, answer]) => [id, answer.level]));
-  const radarSignature = JSON.stringify(Object.entries(radarLevels).sort(([a], [b]) => a.localeCompare(b)));
-  const lastSavedRadar = useRef({ at: ilrSavedAt, signature: JSON.stringify(
-    Object.entries(radarImpact?.savedLevels ?? radarLevels).sort(([a], [b]) => a.localeCompare(b))) });
-  const [savedRadarKey, setSavedRadarKey] = useState('initial');
-  useEffect(() => {
-    if (lastSavedRadar.current.at === ilrSavedAt) return;
-    const changed = lastSavedRadar.current.signature !== radarSignature;
-    lastSavedRadar.current = { at: ilrSavedAt, signature: radarSignature };
-    if (changed) setSavedRadarKey(radarSignature);
-  }, [ilrSavedAt, radarSignature]);
-  const curriculumKey = JSON.stringify([programmeModules?.data?.configurationVersion,
-    programmeModules?.data?.selectionRevision, programmeModules?.data?.assignedCohortName,
-    radarImpact?.cohortId, radarImpact?.modules.map(item => [item.catalogueModuleId, item.revisionId])]);
+  const scope = JSON.stringify([dependency, sessionVersion]);
+  const requestKey = JSON.stringify([scope, retry]);
+  const [state, setState] = useState<{ scope: string; request?: string; data?: YourModulesData; error?: string }>(() =>
+    ({ scope, data: peekYourModules(kind, userId, dependency) }));
+  const assignedCohort = curriculum?.homeCohort?.cohortId;
+  const data = state.scope === scope && state.data && matchesAcademicContext(state.data, programme, assignedCohort)
+    ? state.data : undefined;
+  const loadError = state.request === requestKey ? state.error : undefined;
+  const verified = state.scope === scope && state.request === requestKey && !loadError;
+  const lifetime = useRef(0);
+  useLayoutEffect(() => () => { lifetime.current += 1; }, [scope]);
+
+  const [reviewSnapshot, setReviewSnapshot] = useState<{ request: string; data: CohortReview | null }>();
+  const cohortReview = reviewSnapshot?.request === requestKey ? reviewSnapshot.data :
+    !readOnly && !isCommercial ? peekCohortReview(userId) : null;
+  const [reviewAction, setReviewAction] = useState<{ scope: string; busy?: boolean; error?: string }>();
+  const reviewGeneration = useRef(0);
+  const reviewBusy = reviewAction?.scope === scope && Boolean(reviewAction.busy);
+  const reviewError = reviewAction?.scope === scope ? reviewAction.error : undefined;
   useEffect(() => {
     const refresh = () => setRetry(value => value + 1);
     window.addEventListener(SCREENING_RULE_CHANGED, refresh);
     return () => window.removeEventListener(SCREENING_RULE_CHANGED, refresh);
   }, []);
-  const [pendingSave, setPendingSave] = useState<string | null>(null);
-  const [savingSelection, setSavingSelection] = useState(false);
-  const [selectionSaveError, setSelectionSaveError] = useState('');
+  const [selectionSave, setSelectionSave] = useState<{ scope: string; proposal?: YourModulesProposal; pending?: boolean; saving?: boolean; error?: string }>();
+  const currentSave = selectionSave?.scope === scope ? selectionSave : undefined;
+  const pendingSave = currentSave?.pending ? currentSave.proposal : undefined;
+  const savingSelection = Boolean(currentSave?.saving);
+  const selectionSaveError = currentSave?.error;
+  useEffect(() => {
+    if (!pendingSave && !savingSelection && !selectionSaveError && !reviewBusy && verified && !loadError) return;
+    const unfinished = Boolean(pendingSave || savingSelection || selectionSaveError || reviewBusy);
+    return registerStepLeaveGuard(verified && !loadError
+      ? 'Wait for the module selection to save, or resolve its error, before leaving.'
+      : 'Wait for the current module information to finish checking before continuing.', unfinished);
+  }, [pendingSave, savingSelection, selectionSaveError, reviewBusy, verified, loadError, registerStepLeaveGuard]);
   const missingSelection = useMissing('Choose and save the remaining modules and deliveries');
   useEffect(() => {
-    if (!pendingSave || readOnly || JSON.stringify(draft?.yourModulesProposal) !== pendingSave) return;
-    setPendingSave(null);
-    setSavingSelection(true);
-    setSelectionSaveError('');
-    Promise.resolve().then(() => saveIlr()).then(() => setSelectionSaveError('')).catch(reason =>
-      setSelectionSaveError(reason instanceof Error ? reason.message : 'Could not save your timeline selection.'))
-      .finally(() => setSavingSelection(false));
-  }, [pendingSave, draft?.yourModulesProposal, readOnly, saveIlr]);
+    if (!pendingSave || readOnly || !verified || JSON.stringify(draft.yourModulesProposal) !== JSON.stringify(pendingSave)) return;
+    const operation = lifetime.current;
+    const active = () => operation === lifetime.current && session.current === sessionVersion;
+    setSelectionSave({ scope, saving: true, proposal: pendingSave });
+    Promise.resolve().then(() => { if (active()) return saveIlr(); }).then(() => {
+      if (active()) setSelectionSave({ scope });
+    }).catch(reason => {
+      if (active()) setSelectionSave({ scope, proposal: pendingSave,
+        error: reason instanceof Error ? reason.message : 'Could not save your timeline selection.' });
+    });
+  }, [pendingSave, draft?.yourModulesProposal, readOnly, saveIlr, scope, sessionVersion, verified]);
   useEffect(() => {
     if (!pendingSave && !savingSelection && !selectionSaveError) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [pendingSave, savingSelection, selectionSaveError]);
-  const data = state.data;
   useEffect(() => {
     const ready = data?.status === 'ready';
-    if (draft.yourModulesReady !== ready) setSection('yourModulesReady', ready);
-  }, [data?.status, draft.yourModulesReady, setSection]);
+    if (verified && draft.yourModulesReady !== ready) setSection('yourModulesReady', ready);
+  }, [data?.status, draft.yourModulesReady, setSection, verified]);
   const context = data?.proposalContext;
   const submitted = Boolean(data?.submittedProposal);
   const selectionRequired = Boolean(context?.excludedModuleIds.length);
+  const choiceDraft = currentSave?.proposal ?? draft.yourModulesProposal;
   const proposal = useMemo(() => data?.status === 'ready' && context && selectionRequired
-    ? data.submittedProposal ?? reconcileProposal(data, context, draft?.yourModulesProposal ?? undefined) : null,
-  [data, context, selectionRequired, draft?.yourModulesProposal]);
+    ? data.submittedProposal ?? (verified && !pendingSave && !savingSelection && !selectionSaveError && context.screeningReady !== false
+      ? reconcileProposal(data, context, choiceDraft ?? undefined)
+      : choiceDraft?.contextKey === context.contextKey ? choiceDraft : { contextKey: context.contextKey, selections: [], complete: false }) : null,
+  [data, context, selectionRequired, choiceDraft, verified, pendingSave, savingSelection, selectionSaveError]);
   const eligibility = useMemo(() => data && context?.proposalPolicy === PROPOSAL_POLICY
     ? proposalEligibility(data, context, proposal?.selections ?? []) : undefined, [data, context, proposal]);
   useEffect(() => {
-    if (readOnly || submitted || !context) return;
+    if (readOnly || submitted || !context || !verified || context.screeningReady === false || pendingSave || savingSelection || selectionSaveError) return;
     if (Boolean(draft?.yourModulesSelectionRequired) !== selectionRequired)
       setSection('yourModulesSelectionRequired', selectionRequired);
     if (!selectionRequired) {
@@ -92,26 +117,71 @@ export default function YourModules() {
     if (!proposal || !context.selectionKnown || !context.scheduleReady) return;
     if (JSON.stringify(draft?.yourModulesProposal) !== JSON.stringify(proposal))
       setSection('yourModulesProposal', proposal);
-  }, [readOnly, submitted, proposal, context, selectionRequired, draft?.yourModulesSelectionRequired, draft?.yourModulesProposal, setSection]);
-  useEffect(() => {
+  }, [readOnly, submitted, proposal, context, selectionRequired, draft?.yourModulesSelectionRequired, draft?.yourModulesProposal, setSection,
+    verified, pendingSave, savingSelection, selectionSaveError]);
+  useLayoutEffect(() => {
     let cancelled = false;
-    setState({});
-    proposalReads.read(JSON.stringify([isCommercial ? 'commercial' : 'apprenticeship', userId,
-      suitability?.state?.selectedProgramme, curriculumKey, savedRadarKey, retry]))
-      .then(data => { if (!cancelled) setState({ data }); })
-      .catch((error: Error) => { if (!cancelled) setState({ error: error.message }); });
+    const active = () => !cancelled && session.current === sessionVersion;
+    setState(previous => previous.scope === scope ? previous : { scope, data: peekYourModules(kind, userId, dependency) });
+    void getYourModules(kind, userId, dependency, true).then(data => {
+      if (!active()) return;
+      if (!matchesAcademicContext(data, programme, assignedCohort)) {
+        throw new Error('Your modules do not match the current programme and cohort. Please retry.');
+      }
+      setState({ scope, request: requestKey, data });
+    }).catch((error: Error) => {
+      if (active()) setState(previous => ({ scope, request: requestKey,
+        data: previous.scope === scope ? previous.data : undefined, error: error.message }));
+    });
     return () => { cancelled = true; };
-  }, [userId, isCommercial, retry, suitability?.state?.selectedProgramme, curriculumKey, savedRadarKey]);
-  useEffect(() => {
-    if (isCommercial) return;
+  }, [userId, kind, dependency, scope, requestKey, programme, assignedCohort, sessionVersion]);
+  const previousReview = useRef({ userId, academicScope });
+  useLayoutEffect(() => {
+    if (isCommercial || readOnly) return;
     let active = true;
-    void getCohortReview(userId).then(value => { if (active) setCohortReview(value); }).catch(() => {});
-    return () => { active = false; };
-  }, [userId, isCommercial, retry]);
+    if (previousReview.current.userId === userId && previousReview.current.academicScope !== academicScope) {
+      invalidateCachedResource('wizard-cohort-review', userId);
+    }
+    previousReview.current = { userId, academicScope };
+    setReviewAction(undefined);
+    void getCohortReview(userId, true).then(data => {
+      if (active && session.current === sessionVersion) setReviewSnapshot({ request: requestKey, data });
+    }).catch(() => {
+      if (active && session.current === sessionVersion) setReviewAction({ scope, error: 'Could not check the current cohort review.' });
+    });
+    return () => { active = false; reviewGeneration.current += 1; };
+  }, [userId, isCommercial, readOnly, academicScope, requestKey, scope, sessionVersion]);
+  const reviewCurrent = !isCommercial && !readOnly && matchingReview(cohortReview, data, programme) &&
+    cohortReview?.status === 'pending' && !cohortReview.yourModulesReviewed;
+  const canConfirmReview = reviewCurrent && reviewSnapshot?.request === requestKey && verified && !reviewBusy && !reviewError &&
+    !pendingSave && !savingSelection && !selectionSaveError && data?.status === 'ready' && !submitted;
+  const confirmReview = async () => {
+    const target = cohortReview?.current;
+    if (!canConfirmReview || !target || !cohortReview) return;
+    const operation = lifetime.current;
+    const reviewVersion = reviewGeneration.current;
+    const active = () => operation === lifetime.current && reviewVersion === reviewGeneration.current && session.current === sessionVersion;
+    setReviewAction({ scope, busy: true });
+    try {
+      const latest = await getCohortReview(userId, true);
+      if (!active()) return;
+      setReviewSnapshot({ request: requestKey, data: latest });
+      if (!latest || !matchingReview(latest, data, programme) || latest.status !== 'pending' || latest.yourModulesReviewed ||
+          latest.reason !== cohortReview.reason || latest.previous?.cohortId !== cohortReview.previous?.cohortId ||
+          ('at' in latest ? latest.at : undefined) !== ('at' in cohortReview ? cohortReview.at : undefined)) {
+        setReviewAction({ scope });
+        return;
+      }
+      const saved = await acknowledgeCohortReview(userId, 'yourModules', target.cohortId);
+      if (active()) { setReviewSnapshot({ request: requestKey, data: saved }); setReviewAction({ scope }); }
+    } catch (reason) {
+      if (active()) setReviewAction({ scope, error: reason instanceof Error ? reason.message : 'Could not save the review.' });
+    }
+  };
   const reload = () => { setRetry(value => value + 1); retryRadarImpact?.(); };
   const retryButton = <button type="button" className="mt-2 rounded-lg border border-purple-300 px-3 py-1 text-sm text-purple-900" onClick={reload}>Retry</button>;
-  if (state.error) return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="alert" className="mt-3 text-red-700">{state.error}</p>{retryButton}</section>;
-  if (!state.data) return <section aria-label="Your Modules" role="status"><RowsSkeleton rows={5} avatar={false} /></section>;
+  if (loadError && !data) return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="alert" className="mt-3 text-red-700">{loadError}</p>{retryButton}</section>;
+  if (!data) return <section aria-label="Your Modules" role="status"><RowsSkeleton rows={5} avatar={false} /></section>;
   if (data.status !== 'ready') return <section aria-label="Your Modules">{!compactLearnerHeader && <h2 className="text-xl font-semibold">Your Modules</h2>}<p role="status" className="mt-3">{data.message}</p>{retryButton}</section>;
   const homeStart = new Map((data.offerings ?? []).filter(item => item.home).map(item => [item.moduleId, item.start]));
   const modules = data.modules.filter(module => !data.requiresModuleSelection || context?.screening[module.id] !== undefined)
@@ -125,32 +195,36 @@ export default function YourModules() {
     ? (data.offerings ?? []).filter(item => eligibility.get(item.id)?.available && !chosen.some(choice => choice.moduleId === requiredModule(item)))
     : nextDeliveryOptions(data, context!, chosen) : [];
   const selectable = new Set([...choices.map(item => item.id), ...chosen.map(item => item.deliveryId)]);
+  const canEditDelivery = hasSelection && !readOnly && !submitted && verified && !pendingSave && !savingSelection && !reviewBusy;
+  const queueProposal = (proposal: YourModulesProposal | null | undefined) => {
+    if (proposal) setSelectionSave({ scope, proposal, pending: true });
+  };
   const update = (items: YourModulesProposal['selections']) => {
-    if (!context || readOnly || submitted) return;
+    if (!context || !canEditDelivery) return;
     const next = reconcileProposal(data, context, {
       contextKey: context.contextKey, selections: items, complete: false,
     });
     setSection('yourModulesProposal', next);
-    setPendingSave(JSON.stringify(next));
+    queueProposal(next);
   };
   return <section aria-label="Your Modules">
     {!compactLearnerHeader && <h2 className="text-xl font-semibold text-purple-950">Your Modules</h2>}
+    {loadError && <div role="alert" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      Could not refresh module information. The last loaded view is shown for reference; changes are unavailable until Retry succeeds. {retryButton}
+    </div>}
+    {!verified && !loadError && <p role="status" className="mt-3 text-sm text-foreground-600">Checking current module information…</p>}
     {(submitted || data.trainingPlanStatus) && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">{data.trainingPlanStatus === 'approved' ? 'Training Plan Approved' : 'Training Plan Under Review'}</h3><p>{data.trainingPlanStatus === 'approved' ? 'Your approved assignments are available in your Learner Profile Modules tab.' : 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'}</p>{submitted && <p className="mt-2 text-sm">Submitted proposal · Read-only historical snapshot</p>}</div>}
     <p className="mt-3 text-sm font-medium">{data.programmeName} · Cohort: {data.homeCohort?.name}</p>
-    {!submitted && cohortReview?.status === 'pending' && !cohortReview.yourModulesReviewed && (
+    {!submitted && reviewCurrent && (
       <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
         <p>{cohortReview.reason === 'pathway_changed' ? 'Your pathway or module choices changed. Review your updated modules and schedule. Your home cohort is unchanged.' : cohortReview.reason === 'programme_changed' ? 'Your programme has changed. Review the new programme modules and schedules before finishing onboarding.' : <>Your cohort changed from {cohortReview.previous?.cohortName} to {cohortReview.current?.cohortName}. Review these modules and schedules before finishing onboarding.</>}</p>
-        <button type="button" className="mt-3 rounded-lg bg-purple-700 px-3 py-2 text-sm font-semibold text-white" disabled={reviewBusy || data.homeCohort?.id !== cohortReview.current?.cohortId}
-          onClick={async () => {
-            if (!cohortReview.current) return;
-            setReviewBusy(true); setReviewError('');
-            try { setCohortReview(await acknowledgeCohortReview(userId, 'yourModules', cohortReview.current.cohortId)); }
-            catch (reason) { setReviewError(reason instanceof Error ? reason.message : 'Could not save the review.'); }
-            finally { setReviewBusy(false); }
-          }}>Confirm Your Modules review</button>
-        {reviewError && <p role="alert" className="mt-2 text-sm text-red-700">{reviewError}</p>}
+        <button type="button" className="mt-3 rounded-lg bg-purple-700 px-3 py-2 text-sm font-semibold text-white" disabled={!canConfirmReview}
+          onClick={confirmReview}>Confirm Your Modules review</button>
       </div>
     )}
+    {reviewError && <p role="alert" className="mt-2 text-sm text-red-700">{reviewError}{' '}
+      <button type="button" className="underline" onClick={reload}>Retry</button>
+    </p>}
     {data.curriculumContext === 'common' || data.curriculumContext === 'reference'
       ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm" role="status">
           This is the {data.curriculumContext === 'reference' ? 'administrator-selected reference' : 'shared'} cohort curriculum. Your teaching schedule will be confirmed after onboarding submission.
@@ -185,10 +259,11 @@ export default function YourModules() {
           <p>Select one delivery for each remaining module. Select it again to clear your choice.</p>
           <p className="mt-2 font-medium" role="status">{chosen.length} of {context!.selectableModuleIds.length} remaining modules selected</p>
           {(pendingSave || savingSelection) && <p role="status">Saving timeline selection…</p>}
-          {selectionSaveError && <p role="alert">{selectionSaveError} <button type="button" className="underline" onClick={() => setPendingSave(JSON.stringify(proposal))}>Retry saving</button></p>}
+          {selectionSaveError && <p role="alert">{selectionSaveError} <button type="button" className="underline" disabled={!verified}
+            onClick={() => queueProposal(choiceDraft)}>Retry saving</button></p>}
           {!proposal!.complete && !choices.length && <p className="mt-2 text-amber-900" role="alert">No suitable delivery is available for the next module. Change an earlier choice or contact admissions.</p>}
         </div> : undefined}
-        onSelectOffering={hasSelection && !readOnly && !submitted ? offering => {
+        onSelectOffering={canEditDelivery ? offering => {
           const index = chosen.findIndex(item => item.deliveryId === offering.id);
           if (index >= 0) update(chosen.filter((_, position) => position !== index));
           else if (choices.some(item => item.id === offering.id))
@@ -198,6 +273,6 @@ export default function YourModules() {
       </div>
     </>}
     <PersonalLearningCalendar kind={isCommercial ? 'commercial' : 'apprenticeship'} learnerId={userId}
-      refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly} staff={staff} />
+      refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly || !verified} staff={staff} />
   </section>;
 }

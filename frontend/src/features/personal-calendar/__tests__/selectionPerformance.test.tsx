@@ -16,8 +16,8 @@ function data(code='MM_L6'):CalendarData{
     {key:project?'last:3':'weekday:3:2027-02-25',label:'Thursday',disabled:false,reason:'',times:clocks}],
    progress:[1,2].map(week=>({key:`week:${week}:2`,label:'Wednesday',week,weekday:2,referenceDate:week===1?'2027-03-03':'2027-03-10',disabled:false,reason:'',times:[{time:'13:00',coverage:1,total:1},{time:'14:00',coverage:1,total:1}]}))},
   appointmentOptions:{'coaching:2027-02':{'2027-02-23':['11:00','14:00'],'2027-02-25':['14:00']},'progress:a:1':{'2027-03-03':['13:00','14:00'],'2027-03-10':['14:00']}},
-  preferences:prefs,contingentRequirements:[],issues:[],pendingRequirementIds:[],changeSummary:{preserved:[],affected:[]},
-  monthlyDay:null,monthlyTime:'',reservation:{enabled:true,id:null,status:'draft',version:null,expiresAt:null,rebookingRequired:false}} as CalendarData;
+  preferences:prefs,contingentRequirements:[],issues:[],pendingRequirementIds:[],changeSummary:{preserved:[],affected:[],restoredModules:[],changedDeliveries:[],added:[],superseded:[]},
+  events:[],monthlyDays:[],preferencesComplete:true,reconciliationRequired:false,monthlyDay:null,monthlyTime:'',scheduleUpdated:false,sessionCoverageComplete:true,reservation:{enabled:true,id:null,status:'draft',version:null,expiresAt:null,rebookingRequired:false}};
 }
 const checked={ready:true,usable:true,loading:false,error:'',issues:[],retry:vi.fn(),interact:vi.fn()};
 const props={busy:false,readOnly:false,error:''};

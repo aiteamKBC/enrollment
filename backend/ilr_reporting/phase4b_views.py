@@ -1,26 +1,16 @@
-"""Permissioned and deployment-gated Phase 4B learner Admin API."""
+"""Permissioned learner reporting administration API."""
 import json
 import uuid
 
-from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import DatabaseError, IntegrityError, transaction
-from django.utils import timezone
-from django.contrib.auth import get_user_model
+from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import (is_bootstrap_admin, permitted_provider_ids,
-    provider_scope)
-from programme_suitability.phase8b_access_models import (
-    IlrLearnerProviderAssignment, IlrProgrammeProviderAssignment,
-    IlrProviderStaffGrant)
-from programme_suitability.catalog_models import CatalogProgramme
-from learner_api.models import EnrolmentUser
-from login.models import LoginAccount
+from .provider_access import is_bootstrap_admin, ilr_administrator_required
 from programme_suitability.phase4b_models import (
     IlrBatchDecision, IlrCorrectionDraft, IlrLearnerFam,
     IlrLearnerReportingProfile, IlrProviderSpecLearnerMonitoring,
@@ -43,13 +33,11 @@ from .template_views import _actor
 def _gate(request, edit=False):
     if not _capability(request, 'edit' if edit else 'view'):
         return JsonResponse({'error': 'Learner reporting permission required'}, status=403)
-    if not getattr(settings, 'ILR_PHASE4B_PERSISTENCE_ENABLED', False):
-        return JsonResponse({'error': 'Phase 4B persistence is not enabled'}, status=503)
     return None
 
 
-def _provider_gate(request, approve=False):
-    if denied := _gate(request, True):
+def _provider_gate(request, *, edit=True, approve=False):
+    if denied := _gate(request, edit):
         return denied
     account = getattr(request, 'login_account', None)
     user = getattr(request, 'user', None)
@@ -120,14 +108,15 @@ def _config_row(row):
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
 def reporting_providers(request):
-    if denied := _provider_gate(request, request.method == 'POST'):
+    if denied := _provider_gate(request, edit=request.method == 'POST',
+                               approve=request.method == 'POST'):
         return denied
     if request.method == 'POST' and not is_bootstrap_admin(request):
         return JsonResponse({'error': 'Provider creation permission required'}, status=403)
     try:
         if request.method == 'GET':
             return JsonResponse({'providers': [_provider_row(row) for row in
-                IlrProviderIdentity.objects.filter(pk__in=permitted_provider_ids(request))
+                IlrProviderIdentity.objects.all()
                 .order_by('created_at', 'id')]})
         body = _body(request)
         if set(body) != {'ukprn', 'legal_name', 'reason', 'request_key'}:
@@ -140,86 +129,15 @@ def reporting_providers(request):
         return _error(exc)
 
 
-@never_cache
-@enrolment_login_required
-@csrf_protect
-@require_http_methods(['POST'])
-def reporting_provider_access(request, provider_id):
-    """Bootstrap explicit ILR scope without broadening non-ILR staff access."""
-    if not is_bootstrap_admin(request):
-        return JsonResponse({'error': 'Provider assignment permission required'}, status=403)
-    if not getattr(settings, 'ILR_PHASE4B_PERSISTENCE_ENABLED', False):
-        return JsonResponse({'error': 'Phase 4B persistence is not enabled'}, status=503)
-    try:
-        provider = IlrProviderIdentity.objects.get(pk=provider_id)
-        body = _body(request)
-        kind, reason = body.get('kind'), body.get('reason')
-        if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
-            raise Phase4bError('reason', 'A concise assignment reason is required', 400)
-        actor = _actor(request)
-        if kind == 'staff' and set(body) == {'kind', 'principal', 'reason'}:
-            target = str(body['principal'])
-            namespace, separator, identifier = target.partition(':')
-            if not separator or not identifier.isdecimal() or namespace not in {'platform', 'django'}:
-                raise Phase4bError('principal', 'A durable staff principal is required', 400)
-            if namespace == 'django':
-                valid = get_user_model().objects.filter(pk=int(identifier), is_active=True, is_staff=True).exists()
-            else:
-                valid = LoginAccount.objects.filter(pk=int(identifier), is_active=True,
-                    subject_type='staff', role__in=('staff', 'admin')).exists()
-            if not valid:
-                raise Phase4bError('principal', 'Active staff principal was not found', 400)
-            row, created = IlrProviderStaffGrant.objects.get_or_create(
-                provider=provider, principal=target, defaults={'reason': reason, 'granted_by': actor})
-            if not row.active:
-                raise Phase4bError('grant', 'Revoked grants require a separately reviewed regrant', 409)
-            return JsonResponse({'provider_id': str(provider.id), 'kind': kind,
-                                 'principal': target, 'created': created}, status=201 if created else 200)
-        if kind == 'revoke_staff' and set(body) == {'kind', 'principal', 'reason'}:
-            with transaction.atomic():
-                row = IlrProviderStaffGrant.objects.select_for_update().get(
-                    provider=provider, principal=str(body['principal']))
-                if row.active:
-                    row.active = False
-                    row.revoked_at = timezone.now()
-                    row.revoked_by = actor
-                    row.revocation_reason = reason
-                    row.save(update_fields=('active', 'revoked_at', 'revoked_by', 'revocation_reason'))
-            return JsonResponse({'provider_id': str(provider.id), 'kind': kind,
-                                 'principal': row.principal, 'active': False})
-        if kind == 'learner' and set(body) == {'kind', 'learner_id', 'reason'}:
-            learner_id = int(body['learner_id'])
-            if not EnrolmentUser.objects.filter(pk=learner_id).exists():
-                raise Phase4bError('learner', 'Learner was not found', 404)
-            if IlrLearnerReportingProfile.objects.filter(learner_id=learner_id).exclude(provider=provider).exists():
-                raise Phase4bError('learner', 'Reporting history belongs to another provider', 409)
-            row, created = IlrLearnerProviderAssignment.objects.get_or_create(
-                learner_id=learner_id, defaults={'provider': provider, 'reason': reason, 'assigned_by': actor})
-            if row.provider_id != provider.id:
-                raise Phase4bError('learner', 'Learner is assigned to another provider', 409)
-            return JsonResponse({'provider_id': str(provider.id), 'kind': kind,
-                                 'learner_id': learner_id, 'created': created}, status=201 if created else 200)
-        if kind == 'programme' and set(body) == {'kind', 'programme_id', 'reason'}:
-            programme_id = _uuid(body['programme_id'], 'programme_id')
-            programme = CatalogProgramme.objects.get(pk=programme_id)
-            row, created = IlrProgrammeProviderAssignment.objects.get_or_create(
-                programme=programme, defaults={'provider': provider, 'reason': reason, 'assigned_by': actor})
-            if row.provider_id != provider.id:
-                raise Phase4bError('programme', 'Programme is assigned to another provider', 409)
-            return JsonResponse({'provider_id': str(provider.id), 'kind': kind,
-                                 'programme_id': str(programme_id), 'created': created}, status=201 if created else 200)
-        raise Phase4bError('fields', 'Provide one exact staff, learner or programme assignment', 400)
-    except (Phase4bError, ValueError, TypeError, ObjectDoesNotExist, IntegrityError, DatabaseError) as exc:
-        return _error(exc)
 
 
 @never_cache
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('provider')
+@ilr_administrator_required
 def reporting_provider_approve(request, provider_id):
-    if denied := _provider_gate(request, True):
+    if denied := _provider_gate(request, approve=True):
         return denied
     try:
         body = _body(request)
@@ -236,9 +154,9 @@ def reporting_provider_approve(request, provider_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('provider')
+@ilr_administrator_required
 def reporting_provider_configs(request, provider_id):
-    if denied := _provider_gate(request, request.method == 'POST'):
+    if denied := _provider_gate(request, edit=request.method == 'POST'):
         return denied
     try:
         if request.method == 'GET':
@@ -263,9 +181,9 @@ def reporting_provider_configs(request, provider_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('provider')
+@ilr_administrator_required
 def reporting_config_approve(request, provider_id, config_id):
-    if denied := _provider_gate(request, True):
+    if denied := _provider_gate(request, approve=True):
         return denied
     try:
         body = _body(request)
@@ -323,7 +241,7 @@ def _profile(profile, can_edit_identity_verification=False):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_reporting_profile(request, learner_id, year):
     if denied := _gate(request, request.method == 'POST'):
         return denied
@@ -350,7 +268,7 @@ def learner_reporting_profile(request, learner_id, year):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['PUT'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_identity_verification(request, learner_id, year):
     if denied := _gate(request, True):
         return denied
@@ -360,9 +278,9 @@ def learner_identity_verification(request, learner_id, year):
         body = _body(request)
         if set(body) != {'values', 'reason'} or not isinstance(body['values'], dict):
             raise Phase4bError('fields', 'Provide ID verification values and a reason', 400)
-        profile = IlrLearnerReportingProfile.objects.get(learner_id=learner_id, collection_year=year)
+        profile = IlrLearnerReportingProfile.objects.filter(learner_id=learner_id, collection_year=year).first()
         return JsonResponse({'identity_verification': save_identity_verification(
-            profile, values=body['values'], actor=_actor(request), reason=body['reason'])})
+            profile, learner_id=learner_id, year=year, values=body['values'], actor=_actor(request), reason=body['reason'])})
     except (Phase4bError, ValueError, ObjectDoesNotExist, IntegrityError, DatabaseError) as exc:
         return _error(exc)
 
@@ -371,7 +289,7 @@ def learner_identity_verification(request, learner_id, year):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['PUT'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_admin_record(request, learner_id, year, kind, record_id):
     if denied := _gate(request, True):
         return denied
@@ -393,7 +311,7 @@ def learner_admin_record(request, learner_id, year, kind, record_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST', 'PATCH'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_corrections(request, learner_id, year, draft_id=None):
     if denied := _gate(request, True):
         return denied
@@ -426,7 +344,7 @@ def learner_corrections(request, learner_id, year, draft_id=None):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_correction_seal(request, learner_id, year, draft_id):
     if denied := _gate(request, True):
         return denied
@@ -449,7 +367,7 @@ def learner_correction_seal(request, learner_id, year, draft_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_correction_sources(request, learner_id, year, draft_id):
     if denied := _gate(request, request.method == 'POST'):
         return denied
@@ -474,7 +392,7 @@ def learner_correction_sources(request, learner_id, year, draft_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_batch_decision(request, learner_id, year):
     if denied := _gate(request, request.method == 'POST'):
         return denied

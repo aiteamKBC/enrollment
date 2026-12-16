@@ -10,6 +10,7 @@ vi.mock('@/api/plrEvidence', () => ({ fetchPlrEvidence: async () => [], uploadPl
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 const wizard = vi.hoisted(() => ({ admin: true, id: '41', uln: '0123456789', setSection: vi.fn(), saveIlr: vi.fn(), importPlrPdf: vi.fn() }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => ({
+  getStepState: () => undefined, setStepState: vi.fn(), clearStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
   userId: wizard.id, isCommercial: false, canEditUln: wizard.admin, setSection: wizard.setSection, saveIlr: wizard.saveIlr,
   importPlrPdf: wizard.importPlrPdf,
   draft: { plr: { uln: wizard.uln, records: [{ id: 'saved', subject: 'Existing qualification', grade: '5', credits: 0 }] } },

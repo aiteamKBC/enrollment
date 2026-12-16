@@ -2,8 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="preload" as="image" href="/assets/document-branding/kbc-logo.png" />
     <script>
       (() => {
+        window.__kbcBootStartedAt = performance.now();
         try {
           const params = new URLSearchParams(location.search);
           let pending = ['inclusion_state', 'safeguarding_state'].some(key => /^[a-f0-9]{64}$/.test(params.get(key) || ''));
@@ -19,6 +21,20 @@
     </script>
 
     <style>
+      .app-startup { box-sizing: border-box; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f5edf9; color: #351943; font-family: Arial, sans-serif; }
+      .app-startup-content { width: min(100%, 360px); text-align: center; }
+      .app-startup-logo-entry { position: relative; width: min(72vw, 252px); margin: 0 auto 20px; animation: app-startup-enter .55s ease-out both; animation-delay: var(--app-boot-offset, 0ms); }
+      .app-startup-logo-entry::before { content: ''; position: absolute; z-index: 0; inset: 16% 12%; border-radius: 50%; background: radial-gradient(ellipse, #dcb85d55, #dcb85d00 70%); filter: blur(16px); animation: app-startup-glow 3s ease-in-out infinite; animation-delay: calc(.55s + var(--app-boot-offset, 0ms)); }
+      .app-startup-logo { position: relative; z-index: 1; display: block; width: 100%; height: auto; animation: app-startup-breathe 3s ease-in-out infinite; animation-delay: calc(.55s + var(--app-boot-offset, 0ms)); }
+      .app-startup-message { margin: 0; color: #766580; font-size: 13px; line-height: 1.5; }
+      .app-startup-line { position: relative; overflow: hidden; width: 180px; height: 3px; margin: 22px auto 0; border-radius: 3px; background: #dcb85d55; }
+      .app-startup-line::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 42%; border-radius: inherit; background: linear-gradient(90deg, #dcb85d88, #c99834, #dcb85d88); animation: app-startup-progress 1.8s ease-in-out infinite; animation-delay: var(--app-boot-offset, 0ms); }
+      @keyframes app-startup-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes app-startup-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+      @keyframes app-startup-glow { 0%, 100% { opacity: .28; } 50% { opacity: .48; } }
+      @keyframes app-startup-progress { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+      @media (prefers-reduced-motion: reduce) { .app-startup-logo-entry, .app-startup-logo-entry::before, .app-startup-logo, .app-startup-line::after { animation: none; } .app-startup-line::after { transform: translateX(70%); } }
+      html[data-inclusion-boot] #app-boot { display: none; }
       #inclusion-boot { display: none; }
       html[data-inclusion-boot] #inclusion-boot { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 24px; background: #f8f5f1; color: #362044; }
       #inclusion-boot .inclusion-content { text-align: center; max-width: 480px; }
@@ -67,7 +83,9 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/remixicon/4.5.0/remixicon.min.css">
   </head>
   <body>
-    <div id="root"><div id="inclusion-boot" role="status" aria-live="polite" aria-label="Opening Inclusion &amp; Safeguarding">
+    <div id="root"><div id="app-boot" class="app-startup" role="status" aria-live="polite">
+      <div class="app-startup-content"><div class="app-startup-logo-entry"><img class="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College" width="438" height="201" fetchpriority="high" /></div><p class="app-startup-message">Checking your session…</p><div class="app-startup-line" aria-hidden="true"></div></div>
+    </div><div id="inclusion-boot" role="status" aria-live="polite" aria-label="Opening Inclusion &amp; Safeguarding">
       <div class="inclusion-content">
         <div class="inclusion-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg></div>
         <h1>Inclusion &amp; Safeguarding</h1><p>A moment for your wellbeing.</p>

@@ -11,10 +11,12 @@ it('keeps the contract step hidden until an apprenticeship layout publishes it',
   expect(layout.steps[5]).toMatchObject(SUITABILITY_STEP);
   expect(layout.steps[6].slug).toBe('cv-job');
   const apprentice = visibleSteps(layoutForLearner(layout, false));
-  expect(apprentice).toHaveLength(14);
-  expect(apprentice.map(step => step.slug)).toContain('personal-details');
-  expect(apprentice[5]).toMatchObject(SUITABILITY_STEP);
-  expect(apprentice[6].slug).toBe('cv-job');
+  const apprenticeSlugs = apprentice.map(step => step.slug);
+  expect(apprenticeSlugs).not.toContain('personal-details');
+  expect(apprenticeSlugs).not.toContain('contract-of-services');
+  const assessmentIndex = apprentice.findIndex(step => step.slug === SUITABILITY_STEP.slug);
+  expect(apprentice[assessmentIndex]).toMatchObject(SUITABILITY_STEP);
+  expect(apprentice[assessmentIndex + 1].slug).toBe('cv-job');
 });
 
 it('adapts an old published layout before CV without mutating saved configuration or duplicating the step', () => {

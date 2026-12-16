@@ -1,11 +1,12 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert, Copy, FileText, RefreshCw, Send } from 'lucide-react';
 import { PanelSkeleton } from '@/components/feature/Skeletons';
 import { AuthContext } from '@/hooks/useAuth.helpers';
 import { useWizard } from '../WizardContext.helpers';
 import { StepHeading } from './fields';
 import { btnPrimary, btnSecondary } from '../../components/ui';
-import { completedContractUrl, contractInvitationAction, fetchContractOnboarding,
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { completedContractUrl, contractInvitationAction, fetchContractOnboarding, getContractOnboardingSession, peekContractOnboarding,
   type ContractOnboardingStatus } from '@/api/contractOnboarding';
 import { LearnerContractOfServices } from './LearnerContractOfServices';
 
@@ -78,13 +79,20 @@ function applicableMissing(status: ContractOnboardingStatus): ReadinessItem[] {
 }
 
 export default function ContractOfServices() {
-  const { userId, isCommercial, setSection } = useWizard();
+  const { userId, isCommercial } = useWizard();
+  const session = useSyncExternalStore(onCachedResourceScopeChange, getContractOnboardingSession);
+  return <ContractForLearner key={JSON.stringify([session, isCommercial, userId])} userId={userId} isCommercial={isCommercial} />;
+}
+
+function ContractForLearner({ userId, isCommercial }: { userId: string; isCommercial: boolean }) {
+  const { setSection } = useWizard();
   const auth = useContext(AuthContext);
   const isStaff = ['admin', 'staff'].includes(auth?.auth.account?.role ?? '');
   const setSectionRef = useRef(setSection);
   useEffect(() => { setSectionRef.current = setSection; }, [setSection]);
-  const [status, setStatus] = useState<ContractOnboardingStatus | null>(null);
+  const [status, setStatus] = useState<ContractOnboardingStatus | null>(() => isCommercial ? null : peekContractOnboarding(userId) ?? null);
   const [loading, setLoading] = useState(true);
+  const [verified, setVerified] = useState(false);
   const requestNumber = useRef(0);
   const statusRequest = useRef<{ userId: string; promise: Promise<ContractOnboardingStatus> } | null>(null);
   const completedSection = useRef<boolean | null>(null);
@@ -97,6 +105,7 @@ export default function ContractOfServices() {
   const [error, setError] = useState('');
   const receive = useCallback((next: ContractOnboardingStatus) => {
     setStatus(next);
+    setVerified(true);
     const complete = !next.required || next.complete;
     if (completedSection.current !== complete) {
       completedSection.current = complete;
@@ -113,10 +122,10 @@ export default function ContractOfServices() {
   const refresh = useCallback(async (quiet = false) => {
     if (isCommercial || inFlight.current) return;
     const request = ++requestNumber.current;
-    if (!quiet) { setLoading(true); setError(''); }
+    if (!quiet) { setLoading(true); setVerified(false); setError(''); }
     try {
       // React StrictMode's setup/cleanup/setup reuses only the same in-flight
-      // request. No completed status is cached, including across learner changes.
+      // request. The display snapshot never supplies the result of a refresh.
       if (statusRequest.current?.userId !== userId) {
         const pending = { userId, promise: fetchContractOnboarding(userId) };
         statusRequest.current = pending;
@@ -129,6 +138,7 @@ export default function ContractOfServices() {
       receive(next);
     } catch {
       if (request !== requestNumber.current) return;
+      setVerified(false);
       if (!quiet) {
         completedSection.current = null;
         setSectionRef.current('contractOfServices', { complete: false,
@@ -139,14 +149,9 @@ export default function ContractOfServices() {
       if (request === requestNumber.current) setLoading(false);
     }
   }, [isCommercial, userId, receive]);
-  useEffect(() => {
-    setStatus(null); setLink(''); linkInvitation.current = null; setCopied(false);
-    completedSection.current = null;
-    inFlight.current = false; setBusy(false); setSending(false);
-    void refresh();
-    return () => { requestNumber.current += 1; };
-  }, [refresh]);
-  const pendingJob = status?.deliveryJob && ['queued', 'running'].includes(status.deliveryJob.state)
+  useLayoutEffect(() => () => { requestNumber.current += 1; }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const pendingJob = verified && status?.deliveryJob && ['queued', 'running'].includes(status.deliveryJob.state)
     ? status.deliveryJob.id : null;
   useEffect(() => {
     if (!pendingJob) return;
@@ -167,7 +172,7 @@ export default function ContractOfServices() {
     return () => { stopped = true; clearTimeout(timer); };
   }, [pendingJob, refresh]);
   const act = async (action: 'send' | 'resend' | 'copy') => {
-    if (inFlight.current || loading || (error && action !== 'copy') || !status?.canInvite) return;
+    if (inFlight.current || loading || !verified || (error && action !== 'copy') || !status?.canInvite) return;
     inFlight.current = true;
     const request = ++requestNumber.current;
     setBusy(true);
@@ -184,31 +189,42 @@ export default function ContractOfServices() {
         catch { setError('The browser could not copy the link. Refresh status and try Copy link again.'); }
       }
     } catch {
-      if (request === requestNumber.current) setError('The invitation could not be confirmed. Refresh status before trying again, or contact your enrolment team.');
+      if (request !== requestNumber.current) return;
+      setLink(''); linkInvitation.current = null;
+      setError('The invitation could not be confirmed. Refresh status before trying again, or contact your enrolment team.');
     } finally {
       if (request === requestNumber.current) { inFlight.current = false; setBusy(false); setSending(false); }
     }
   };
   const copy = async () => {
-    if (inFlight.current || loading || !status?.canInvite) return;
+    if (inFlight.current || loading || !verified || !status?.canInvite) return;
     if (!link || linkInvitation.current !== status.invitationId || !status.invitationExpiresAt || Date.parse(status.invitationExpiresAt) <= Date.now()) return void act('copy');
+    const request = ++requestNumber.current;
     inFlight.current = true; setBusy(true);
-    try { await navigator.clipboard.writeText(link); setError(''); setCopied(true); }
-    catch { setError('The browser could not copy the link. Refresh status and try Copy link again.'); }
-    finally { inFlight.current = false; setBusy(false); }
+    try {
+      await navigator.clipboard.writeText(link);
+      if (request === requestNumber.current) { setError(''); setCopied(true); }
+    } catch {
+      if (request === requestNumber.current) setError('The browser could not copy the link. Refresh status and try Copy link again.');
+    } finally {
+      if (request === requestNumber.current) { inFlight.current = false; setBusy(false); }
+    }
   };
   const lifecycle = status?.lifecycleStatus ?? 'setup_incomplete';
   const invitation = status?.invitationDelivery;
   const signature = status?.signatureProgress;
   const missing = status ? applicableMissing(status) : [];
-  const employerRequirementsComplete = signature?.employer === 'signed' && status?.complete === true;
-  const adminAssessmentException = status?.assessmentLaunchAllowed &&
+  const employerRequirementsComplete = verified && signature?.employer === 'signed' && status?.complete === true;
+  const adminAssessmentException = verified && status?.assessmentLaunchAllowed &&
     (status?.prerequisiteReason === 'admin_assessment_exception' || status?.assessmentStatus === 'available_admin_exception');
-  const invitationDisabled = busy || loading || Boolean(error) || !status?.canInvite;
+  const invitationDisabled = busy || loading || !verified || Boolean(error) || !status?.canInvite;
 
-  if (!isStaff) return <LearnerContractOfServices userId={userId} status={status} loading={loading} busy={busy}
+  const displayStatus = status && !verified ? {
+    ...status, canInvite: false, assessmentLaunchAllowed: false, assessmentStatus: undefined, assessmentAccess: false,
+  } : status;
+  if (!isStaff) return <LearnerContractOfServices userId={userId} status={displayStatus} loading={loading} busy={busy}
     sending={sending} error={error} copied={copied}
-    canCopy={Boolean(status?.canInvite && (status.canCopyInvitation || link && linkInvitation.current === status.invitationId))}
+    canCopy={Boolean(verified && status?.canInvite && (status.canCopyInvitation || link && linkInvitation.current === status.invitationId))}
     onSend={() => { if (invitation?.delivery !== 'sent' && invitation?.delivery !== 'queued') void act('send'); }}
     onCopy={() => void copy()} onRefresh={() => void refresh()} />;
 
@@ -246,7 +262,7 @@ export default function ContractOfServices() {
         {adminAssessmentException && <p className="mt-3 text-sm text-foreground-600">{isStaff
           ? 'An individual Admin Assessment Override allows Initial Assessment while the contract remains outstanding.'
           : 'Initial Assessment is available for you.'}</p>}
-        {status.assessmentAccess && !status.assessmentLaunchAllowed &&
+        {verified && status.assessmentAccess && !status.assessmentLaunchAllowed &&
           <p className="mt-3 text-sm text-foreground-600">Existing assessment work can be reviewed. New assessment work will be available when the remaining requirements are met.</p>}
       </section>
       <section className="rounded-2xl border border-foreground-200 bg-white p-5 shadow-sm" aria-label="Signatures progress">

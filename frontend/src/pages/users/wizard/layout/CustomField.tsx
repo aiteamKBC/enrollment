@@ -4,11 +4,11 @@ import { RowsSkeleton, SkeletonRegion } from '@/components/feature/Skeletons';
 import { useToast } from "@/hooks/useToast.helpers";
 import {
   deleteCustomUpload,
-  fetchCustomUploads,
   getCustomUploadUrl,
   uploadCustomFile,
   type CustomUpload,
 } from '@/api/wizardLayout';
+import { customUploadsSnapshot } from '../stepSnapshots';
 import { FieldRow } from '../../components/ui';
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../steps/fields';
 import { FieldError } from '../stepErrors';
@@ -148,8 +148,8 @@ function CustomUploadField({ item, label, required }: { item: LayoutItem; label:
   const { userId, isCommercial, draft, setCustom } = useWizard();
   const { error } = useToast();
   const kind = isCommercial ? 'commercial' : 'apprenticeship';
-  const [files, setFiles] = useState<CustomUpload[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [files, setFiles] = useState<CustomUpload[]>(() => customUploadsSnapshot.peek(kind, userId, item.key) ?? []);
+  const [loading, setLoading] = useState(() => !customUploadsSnapshot.peek(kind, userId, item.key));
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const missing = useMissing(label);
@@ -166,8 +166,8 @@ function CustomUploadField({ item, label, required }: { item: LayoutItem; label:
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    fetchCustomUploads(kind, userId, item.key)
+    setLoading(!customUploadsSnapshot.peek(kind, userId, item.key));
+    customUploadsSnapshot.read(kind, userId, item.key)
       .then((res) => {
         if (cancelled) return;
         setFiles(res);
@@ -188,6 +188,7 @@ function CustomUploadField({ item, label, required }: { item: LayoutItem; label:
       for (const file of picked) {
         try {
           const saved = await uploadCustomFile(kind, userId, item.key, file);
+          customUploadsSnapshot.invalidate(kind, userId, item.key);
           next = [...next, saved];
           setFiles(next);
         } catch (e) {
@@ -204,6 +205,7 @@ function CustomUploadField({ item, label, required }: { item: LayoutItem; label:
     setBusyId(file.id);
     try {
       await deleteCustomUpload(kind, userId, item.key, file.id);
+      customUploadsSnapshot.invalidate(kind, userId, item.key);
       const next = files.filter((f) => f.id !== file.id);
       setFiles(next);
       syncDraft(next);

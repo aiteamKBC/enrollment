@@ -185,6 +185,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
+  it('keeps the existing learner date editor in the main profile for administrators', async () => {
+    renderBoard();
+    const header = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(header).queryByText('Staff learner dates editor')).not.toBeInTheDocument();
+    fireEvent.click(within(header).getByText('Edit learner dates'));
+    expect(within(header).getByText('Staff learner dates editor')).toBeVisible();
+    cleanup();
+    authState.isAdmin = false;
+    renderBoard();
+    const staffHeader = await screen.findByRole('region', { name: 'Learner overview' });
+    expect(within(staffHeader).queryByText('Edit learner dates')).not.toBeInTheDocument();
+  });
+
   it('keeps the next learner hidden until their own board settles, even if the prior read finishes late', async () => {
     let resolveOld!: (value: EnrolmentBoard) => void;
     let resolveNew!: (value: EnrolmentBoard) => void;

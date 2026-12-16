@@ -72,7 +72,7 @@ describe('actual learner ILR validation', () => {
 
   it('allows a missing first-time Title while protecting prefilled identity', async () => {
     const navigate = renderIlr();
-    expect(await box('Title')).toBeEnabled();
+    await waitFor(() => expect(screen.getByLabelText('Title')).toBeEnabled());
     expect(await box('Current address line 1')).toHaveAttribute('readonly');
     await next();
     expect(await box('Title')).toHaveAttribute('aria-invalid', 'true');
@@ -106,7 +106,7 @@ describe('actual learner ILR validation', () => {
   it('validates an editable missing telephone and permits correcting it before signing', async () => {
     personal.phone = ''; delete policy.fields['personalDetails.phone'];
     renderIlr(); const phone = await box('Telephone number');
-    expect(phone).not.toHaveAttribute('readonly');
+    await waitFor(() => expect(phone).not.toHaveAttribute('readonly'));
     await userEvent.type(phone, 'w'); await next();
     expect(phone).toHaveAttribute('aria-invalid', 'true');
     await userEvent.clear(phone); await userEvent.type(phone, '07123456789');
@@ -118,7 +118,7 @@ describe('actual learner ILR validation', () => {
   it('requires a missing identity answer in ILR and keeps it editable before finalisation', async () => {
     personal.lastName = ''; delete policy.fields['personalDetails.lastName'];
     const navigate = renderIlr(); const familyName = await box('Family name');
-    expect(familyName).not.toHaveAttribute('readonly');
+    await waitFor(() => expect(familyName).not.toHaveAttribute('readonly'));
     await next();
     expect(familyName).toHaveAttribute('aria-invalid', 'true');
     expect(navigate).not.toHaveBeenCalled();

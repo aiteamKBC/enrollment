@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ageFromDob, useWizard } from "../WizardContext.helpers";
-import { fetchIlrLearnerRecord, type IlrLearnerRecord } from '@/api/ilrLearnerRecord';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { ageFromDob, useWizard, WizardContext } from "../WizardContext.helpers";
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { fetchExtendedIlr, type ExtendedIlrResponse } from '@/api/extendedIlr';
+import type { IlrFieldPolicy, IlrLearnerRecord } from '@/api/ilrLearnerRecord';
+import { ilrRecordSnapshot } from '../stepSnapshots';
 import { FieldRow, YesNoRadio, inputClass } from '../../components/ui';
 import { LabeledInput, LabeledSelect, SignatureField, StepHeading } from './fields';
 import { ILR_SIGNATURE_LABEL, ilrDetailsMissing } from '../validation';
@@ -60,20 +63,54 @@ function RequiredYesNo({ missingKey, required = true, readOnly = false, ...props
   return <fieldset disabled={readOnly} className="min-w-0 border-0 p-0"><YesNoRadio {...props} legend={required ? `${props.legend} *` : props.legend} error={missing ? fieldMessage(missing, missingKey, requiredMessage(props.legend, 'choose')) : undefined} /></fieldset>;
 }
 
+function withProtectedAnswers<T extends object>(draft: T, current: Partial<T> | undefined, section: string, policy: IlrFieldPolicy): T {
+  const corrections = Object.entries(current ?? {}).filter(([key]) => policy.fields[`${section}.${key}`]?.readOnly);
+  return corrections.length ? { ...draft, ...Object.fromEntries(corrections) } : draft;
+}
+
 export default function IlrLearnerDetails() {
   const { auth, isAdmin } = useAuth();
-  const { userId, isCommercial, draft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly, ilrCorrectionToken, ilrCorrectionError, readOnly, applyLearnerRecord, ilrFieldPolicy } = useWizard();
+  const wizard = useWizard();
+  const { userId, isCommercial, draft: wizardDraft, setSection, board, layout, ilrFinalisedAt, ilrLegacyReadOnly,
+    ilrCorrectionToken, ilrCorrectionError, ilrSavedAt, hydrated, readOnly, applyLearnerRecord, ilrFieldPolicy } = wizard;
+  const kind = isCommercial ? 'commercial' : 'apprenticeship';
+  const isStaff = auth.account?.role === 'staff' || auth.account?.role === 'admin';
+  const learnerView = !isCommercial && !isStaff;
+  const needsVerification = learnerView && !ilrFinalisedAt && !ilrLegacyReadOnly;
+  const recordKey = JSON.stringify([ilrCorrectionToken, ilrFinalisedAt, ilrSavedAt]);
+  const [sessionVersion, setSessionVersion] = useState(0);
+  const requestKey = JSON.stringify([kind, userId, recordKey, sessionVersion]);
+  const [recordResult, setRecordResult] = useState<{ key: string; record?: IlrLearnerRecord; error?: string }>();
+  const [verification, setVerification] = useState<{ key: string; result?: ExtendedIlrResponse; error?: string }>();
+  const freshRecord = recordResult?.key === requestKey ? recordResult.record : undefined;
+  const record = freshRecord ?? ilrRecordSnapshot.peek(kind, userId, recordKey);
+  const verifiedIlr = verification?.key === requestKey ? verification.result : undefined;
+  const authority = verifiedIlr?.meta;
+  const recordError = (recordResult?.key === requestKey && recordResult.error) ||
+    (verification?.key === requestKey && verification.error);
+  const currentPolicy = authority?.ilrFieldPolicy ?? ilrFieldPolicy;
+  const verifiedDraft = verifiedIlr?.draft;
+  const verifiedPolicy = authority?.ilrFieldPolicy;
+  const draft = verifiedDraft && verifiedPolicy ? {
+    ...wizardDraft,
+    personalDetails: freshRecord?.ilrFieldPolicy ? wizardDraft.personalDetails :
+      withProtectedAnswers(wizardDraft.personalDetails, verifiedDraft.personalDetails, 'personalDetails', verifiedPolicy),
+    ilrDetails: withProtectedAnswers(wizardDraft.ilrDetails, verifiedDraft.ilrDetails, 'ilrDetails', verifiedPolicy),
+    custom: withProtectedAnswers(wizardDraft.custom ?? {}, verifiedDraft.custom, 'custom', verifiedPolicy),
+  } : wizardDraft;
+  const waitingForPolicy = needsVerification && !authority?.ilrFieldPolicy;
   const locked = Boolean((ilrFinalisedAt || ilrLegacyReadOnly) && !isCommercial && !readOnly);
-  const completedReadOnly = !isCommercial && !isAdmin && Boolean(ilrFinalisedAt || ilrLegacyReadOnly);
+  const completedReadOnly = !isCommercial && !isAdmin && Boolean(
+    ilrFinalisedAt || ilrLegacyReadOnly || authority?.ilrFinalisedAt || authority?.ilrLegacyReadOnly);
   const title = useStepTitle('ilr-details', 'ILR');
   const t = useText();
   const missing = useMissingCheck();
   const d = draft.ilrDetails;
-  const isStaff = auth.account?.role === 'staff' || auth.account?.role === 'admin';
   const shows = (key: string) => layout?.steps.find(step => step.slug === 'ilr-details')?.items
     .some(item => item.key === key && !item.hidden);
   const fieldReadOnly = (path: string) => !isCommercial && !isAdmin &&
-    (completedReadOnly || isStaff || !ilrFieldPolicy || ilrFieldPolicy.fields[path]?.readOnly === true);
+    (completedReadOnly || isStaff || waitingForPolicy || !currentPolicy || currentPolicy.fields[path]?.readOnly === true ||
+      freshRecord?.ilrFieldPolicy?.fields[path]?.readOnly === true);
   const set = (patch: Partial<IlrLearnerDetailsState>) => {
     const permitted = Object.fromEntries(Object.entries(patch).filter(([key]) => !fieldReadOnly(`ilrDetails.${key}`)));
     if (Object.keys(permitted).length) setSection('ilrDetails', { ...d, ...permitted });
@@ -84,36 +121,47 @@ export default function IlrLearnerDetails() {
     });
   };
 
-  const [record, setRecord] = useState<IlrLearnerRecord | null>(null);
   const identity = { ...(record ? { firstName: record.givenNames, lastName: record.familyName,
     email: record.email, phone: record.telephone, dob: record.dateOfBirth,
     country: record.country, currentPostcode: record.currentPostcode,
     addressLine1: record.addressLine1, addressLine2: record.addressLine2,
     addressLine3: record.addressLine3, addressLine4: record.addressLine4 } : {}), ...draft.personalDetails };
-  const [recordError, setRecordError] = useState<string | null>(null);
   const [healthSearch, setHealthSearch] = useState('');
-  const recordRead = useRef<{ key: string; promise: Promise<IlrLearnerRecord> } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const requestKey = `${isCommercial}:${userId}:${ilrCorrectionToken ?? ''}`;
-    if (recordRead.current?.key !== requestKey) recordRead.current = { key: requestKey,
-      promise: fetchIlrLearnerRecord(isCommercial ? 'commercial' : 'apprenticeship', userId) };
-    recordRead.current.promise
-      .then((r) => { if (!cancelled) { setRecord(r); if (!isStaff) applyLearnerRecord?.(r); } })
-      .catch((e: Error) => { if (!cancelled) setRecordError(e.message); });
-    return () => { cancelled = true; };
-  }, [userId, isCommercial, ilrCorrectionToken, isStaff, applyLearnerRecord]);
+  useLayoutEffect(() => {
+    if (learnerView && hydrated === false) return;
+    let active = true;
+    const unsubscribe = onCachedResourceScopeChange(() => {
+      active = false;
+      setSessionVersion(version => version + 1);
+    });
+    void ilrRecordSnapshot.read(kind, userId, recordKey, true).then(fresh => {
+      if (!active) return;
+      if (learnerView && fresh.ilrFieldPolicy) applyLearnerRecord?.(fresh);
+      setRecordResult({ key: requestKey, record: fresh });
+    }).catch((error: Error) => {
+      if (active) setRecordResult({ key: requestKey, error: error.message });
+    });
+    // The learner-record endpoint has no signing status or current corrected custom answers.
+    if (learnerView) void fetchExtendedIlr(kind, userId, { force: true }).then(result => {
+      if (!active) return;
+      setVerification({ key: requestKey, result, error: result.meta.ilrFieldPolicy ? undefined :
+        'We could not verify which fields you can edit. Refresh and try again.' });
+    }).catch(() => {
+      if (active) setVerification({ key: requestKey, error: 'We could not verify your ILR. Refresh and try again.' });
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [kind, userId, requestKey, recordKey, learnerView, hydrated, applyLearnerRecord]);
 
   useEffect(() => {
-    if (!isCommercial || !record?.dateOfBirth || locked || draft.personalDetails.dob === record.dateOfBirth) return;
+    if (!isCommercial || !freshRecord?.dateOfBirth || locked || draft.personalDetails.dob === freshRecord.dateOfBirth) return;
     setSection('personalDetails', {
-      ...draft.personalDetails, dob: record.dateOfBirth, age: ageFromDob(record.dateOfBirth),
+      ...draft.personalDetails, dob: freshRecord.dateOfBirth, age: ageFromDob(freshRecord.dateOfBirth),
     });
-  }, [record?.dateOfBirth, draft.personalDetails, locked, setSection]);
+  }, [freshRecord?.dateOfBirth, draft.personalDetails, isCommercial, locked, setSection]);
 
   // "Since birth" means the years at this address are the learner's age, from
   // the date of birth on their record (or their Personal details as a fallback).
-  const ageYears = ageFromDob(draft.personalDetails.dob || record?.dateOfBirth || '') ?? null;
+  const ageYears = ageFromDob(draft.personalDetails.dob || freshRecord?.dateOfBirth || '') ?? null;
 
   // Everything this step fills in by itself, as ONE update: separate updates in
   // the same render would each start from the same stale section and the later
@@ -125,13 +173,13 @@ export default function IlrLearnerDetails() {
   // signs it themselves, by clicking to sign.
   useEffect(() => {
     const fill: Partial<IlrLearnerDetailsState> = {};
-    if (record?.currentPostcode && !d.postcodePriorToEnrolment) fill.postcodePriorToEnrolment = record.currentPostcode;
-    if (record?.nationalInsuranceNumber && !d.niNumber && d.niApplied !== true) fill.niNumber = record.nationalInsuranceNumber;
+    if (freshRecord?.currentPostcode && !d.postcodePriorToEnrolment) fill.postcodePriorToEnrolment = freshRecord.currentPostcode;
+    if (freshRecord?.nationalInsuranceNumber && !d.niNumber && d.niApplied !== true) fill.niNumber = freshRecord.nationalInsuranceNumber;
     if (d.sinceBirth === true && ageYears !== null && d.yearsAtAddress !== ageYears) fill.yearsAtAddress = ageYears;
     const permittedDefaults = isCommercial ? fill : 'yearsAtAddress' in fill ? { yearsAtAddress: fill.yearsAtAddress } : {};
     if (!locked && Object.keys(permittedDefaults).length) set(permittedDefaults);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [record, ageYears, d.sinceBirth]);
+  }, [freshRecord, waitingForPolicy, ageYears, d.sinceBirth]);
 
   const niError = d.niNumber.trim() && !NI_RE.test(d.niNumber.trim())
     ? 'Enter a valid National Insurance number'
@@ -243,7 +291,7 @@ export default function IlrLearnerDetails() {
     ),
     'ild.dob': () => <LabeledInput label={t('ild.record.dateOfBirth')} missingKey="Date of birth" type="date" required
       value={identity.dob ?? record?.dateOfBirth ?? ''}
-      readOnly={isCommercial ? Boolean(record?.dateOfBirth) || !isStaff : fieldReadOnly('personalDetails.dob')}
+      readOnly={isCommercial ? !freshRecord || Boolean(freshRecord.dateOfBirth) || !isStaff : fieldReadOnly('personalDetails.dob')}
       onChange={value => setPersonal('dob', value)} />,
     'ild.currentPostcode': () => (
       <LabeledInput label={t('ild.record.currentPostcode')} missingKey="Current postcode" required
@@ -291,7 +339,7 @@ export default function IlrLearnerDetails() {
     'ild.telephone': () => <LabeledInput label={t('ild.telephone.label')} missingKey="Telephone number" required
       value={identity.phone ?? ''}
       onChange={value => setPersonal('phone', value)}
-      readOnly={isCommercial ? !isStaff || !record || Boolean(record.telephone) : fieldReadOnly('personalDetails.phone')} />,
+      readOnly={isCommercial ? !isStaff || !freshRecord || Boolean(freshRecord.telephone) : fieldReadOnly('personalDetails.phone')} />,
     'ild.postcodePrior': ({ required }) => (
       <LabeledInput
         label={t('ild.postcodePrior.label')}
@@ -608,10 +656,15 @@ export default function IlrLearnerDetails() {
       <p className="mb-4 text-[13px] text-foreground-700" role="status">
         {completedReadOnly ? 'Your ILR has been signed and saved. You can review your information, but you can no longer make changes.'
           : 'Complete all required answers, sign your ILR and select Next to save and continue.'}
-        {!completedReadOnly && (locked || ilrCorrectionToken) && ' Your previous signed version is preserved. Complete the missing answers and sign again.'}
       </p>
       {ilrCorrectionError && <p role="alert" className="mb-4 text-sm text-red-600">{ilrCorrectionError}</p>}
-      <fieldset disabled={completedReadOnly} className="min-w-0 border-0 p-0"><StepItems slug="ilr-details" renderers={protectedRenderers} /></fieldset>
+      <fieldset disabled={completedReadOnly || waitingForPolicy} className="min-w-0 border-0 p-0">
+        <WizardContext.Provider value={{ ...wizard, draft, ilrFieldPolicy: currentPolicy,
+          ilrFinalisedAt: ilrFinalisedAt || authority?.ilrFinalisedAt,
+          ilrLegacyReadOnly: ilrLegacyReadOnly || authority?.ilrLegacyReadOnly }}>
+          <StepItems slug="ilr-details" renderers={protectedRenderers} />
+        </WizardContext.Provider>
+      </fieldset>
     </div>
   );
 }

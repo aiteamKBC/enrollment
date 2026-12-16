@@ -17,7 +17,7 @@ const api = vi.hoisted(() => ({
   getPlrEvidenceUrl: vi.fn(),
 }));
 vi.mock('@/api/plrEvidence', () => api);
-const wizard = vi.hoisted(() => ({ records: [] as PlrRecord[], setSection: vi.fn(), admin: false, saveIlr: vi.fn() }));
+const wizard = vi.hoisted(() => ({ records: [] as PlrRecord[], setSection: vi.fn(), admin: false, saveIlr: vi.fn(), stepState: new Map<string, unknown>() }));
 vi.mock("../WizardContext.helpers", () => ({
   useWizard: () => ({
     userId: '41',
@@ -26,6 +26,10 @@ vi.mock("../WizardContext.helpers", () => ({
     setSection: wizard.setSection,
     canEditUln: wizard.admin,
     saveIlr: wizard.saveIlr,
+    getStepState: (key: string) => wizard.stepState.get(key),
+    setStepState: (key: string, value: unknown) => wizard.stepState.set(key, value),
+    clearStepState: (key: string) => wizard.stepState.delete(key),
+    registerStepLeaveGuard: () => () => {},
   }),
 }));
 vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
@@ -42,6 +46,7 @@ const box = (label: string) => within(dialog()).getByText(label).closest('label'
 
 beforeEach(() => {
   vi.clearAllMocks();
+  wizard.stepState.clear();
   vi.stubGlobal('AppIcon', AppIcon);
   wizard.records = [];
   wizard.admin = false;
@@ -50,6 +55,17 @@ beforeEach(() => {
 });
 
 describe('Personal Learning Record step', () => {
+  it('restores an unfinished editor after the keyed step body remounts without saving it', async () => {
+    const first = render(<Plr />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await userEvent.type(box('Place of Study'), 'Synthetic College');
+    first.unmount();
+    render(<Plr />);
+    expect(within(dialog()).getByDisplayValue('Synthetic College')).toBeInTheDocument();
+    expect(wizard.setSection).not.toHaveBeenCalled();
+    expect(wizard.saveIlr).not.toHaveBeenCalled();
+  });
+
   it('shows only Add and the table: no ULN, Get PLR or Export', () => {
     render(<Plr />);
 

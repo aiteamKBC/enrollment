@@ -1,11 +1,10 @@
-"""Guarded learner ILR draft API. Disabled in normal settings until deployment review."""
+"""Permissioned learner ILR draft API."""
 from __future__ import annotations
 
 import json
 import re
 import uuid
 
-from django.conf import settings
 from django.db import DatabaseError, IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -13,7 +12,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
-from .provider_access import provider_scope
+from .provider_access import is_bootstrap_admin, is_reporting_admin, ilr_administrator_required
 
 from .learner_repository import (
     LearnerIlrError, add_draft_component, edit_draft_aim, instantiate_episode,
@@ -25,22 +24,12 @@ from .template_views import _actor
 
 
 def _capability(request, action: str) -> bool:
-    account = getattr(request, 'login_account', None)
-    if account is not None:
-        return account.role in {'staff', 'admin'}
-    user = getattr(request, 'user', None)
-    if user is None or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return user.is_staff if action == 'view' else user.has_perm('programme_suitability.edit_learner_ilr')
+    return is_reporting_admin(request)
 
 
 def _gate(request, action: str):
     if not _capability(request, action):
         return JsonResponse({'error': f'Learner ILR {action} permission required'}, status=403)
-    if not getattr(settings, 'ILR_LEARNER_PERSISTENCE_ENABLED', False):
-        return JsonResponse({'error': 'Learner ILR persistence is not enabled'}, status=503)
     return None
 
 
@@ -84,14 +73,33 @@ def _error(exc):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_episodes(request, learner_id):
     if denied := _gate(request, 'view' if request.method == 'GET' else 'edit'):
         return denied
     try:
         if request.method == 'GET':
-            return JsonResponse({'episodes': list_episodes(learner_id)})
+            from .admin_preview import learner_admin_preview
+            year = request.GET.get('year', '2026-27')
+            episodes = list_episodes(learner_id)
+            current = [row for row in episodes if row['collection_year'] == year]
+            return JsonResponse({'episodes': episodes,
+                                 'preview': learner_admin_preview(learner_id, year,
+                                     recorded_start=current[0]['learning_start_date'] if len(current) == 1 else None)})
         body = _body(request)
+        from enrolment_api.plr_uln import can_edit_uln
+        if set(body) == {'identity', 'episode_id'}:
+            from .administration import save_identity
+            if isinstance(body['identity'], dict) and 'verification' in body['identity'] and not is_bootstrap_admin(request):
+                return JsonResponse({'error': 'Enrolment administrator permission required'}, status=403)
+            return JsonResponse(save_identity(learner_id, _uuid(body['episode_id'], 'episode_id'),
+                _revision(request), body['identity'], _actor(request), can_edit_uln(request)))
+        if set(body) == {'admin_year'}:
+            from .administration import admin_records
+            result = admin_records(learner_id, str(body['admin_year']), _actor(request))
+            result['preview']['can_edit_uln'] = can_edit_uln(request)
+            result['preview']['can_edit_identity_verification'] = is_bootstrap_admin(request)
+            return JsonResponse(result)
         if set(body) - {'collection_year', 'learning_start_date', 'idempotency_key',
                         'history_basis', 'history_note', 'template_version_id',
                         'actual_commencement_confirmed'}:
@@ -115,7 +123,7 @@ def learner_episodes(request, learner_id):
 @never_cache
 @enrolment_login_required
 @require_http_methods(['GET'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_episode(request, learner_id, episode_id):
     if denied := _gate(request, 'view'):
         return denied
@@ -129,7 +137,7 @@ def learner_episode(request, learner_id, episode_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_aims(request, learner_id, episode_id):
     if denied := _gate(request, 'edit'):
         return denied
@@ -149,7 +157,7 @@ def learner_aims(request, learner_id, episode_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['PATCH', 'DELETE'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_aim(request, learner_id, episode_id, aim_id):
     if denied := _gate(request, 'edit'):
         return denied
@@ -176,7 +184,7 @@ def learner_aim(request, learner_id, episode_id, aim_id):
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['POST', 'PATCH', 'DELETE'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_aim_children(request, learner_id, episode_id, aim_id, kind, record_id=None):
     if denied := _gate(request, 'edit'):
         return denied
@@ -201,7 +209,7 @@ def learner_aim_children(request, learner_id, episode_id, aim_id, kind, record_i
 @enrolment_login_required
 @csrf_protect
 @require_http_methods(['GET', 'POST'])
-@provider_scope('learner')
+@ilr_administrator_required
 def learner_aim_reconciliation(request, learner_id, episode_id, aim_id):
     if denied := _gate(request, 'view' if request.method == 'GET' else 'edit'):
         return denied

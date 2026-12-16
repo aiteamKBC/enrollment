@@ -5,7 +5,7 @@ import {CalendarContent} from '../PersonalLearningCalendar';
 import {reservationPhase} from '../reservationState';
 import type {CalendarData,MeetingReservation} from '../types';
 import {clearAllCachedResources} from '@/api/cachedRequest';
-vi.mock('@/features/programme-suitability/api',()=>({prefetchAssessmentSecurity:vi.fn(async()=>({csrfToken:'synthetic'}))}));
+vi.mock('@/features/programme-suitability/api',()=>({invalidateWizardLearningReads:vi.fn(),prefetchAssessmentSecurity:vi.fn(async()=>({csrfToken:'synthetic'}))}));
 const fetcher=vi.fn();
 const reservation:MeetingReservation={enabled:true,id:'synthetic-lease',requestId:'synthetic-request',createdAt:'2026-12-14T15:50:03Z',status:'temporarily_reserved',version:1,
  expiresAt:'2026-12-16T15:50:03Z',rebookingRequired:false,outlookHolds:{state:'pending',currentReady:false,cleanupPending:false,nextAttemptAt:null,operations:18,verified:0,failed:0}};

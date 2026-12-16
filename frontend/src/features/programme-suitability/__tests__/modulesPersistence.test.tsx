@@ -22,7 +22,8 @@ vi.mock('@/api/wizardLayout', () => ({ fetchWizardLayout: async () => ({ layout:
   ...(!mocks.olderPinnedLayout ? { programmeSuitability: configuration } : {}) }, version: 3 }), peekWizardLayout: () => undefined }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => ({ error: vi.fn(), success: vi.fn() }) }));
-vi.mock('../api', () => ({ request: async (url: string) => url.endsWith('/pathway-choices/') ? {
+vi.mock('../api', () => ({ peekCohortReview: () => undefined, invalidateWizardLearningReads: vi.fn(),
+  request: async (url: string) => url.endsWith('/pathway-choices/') ? {
   configuration: publishedModules, configurationVersion: 3, selectionRevision: 0, programmeChangeRevision: 1,
   savedSelection: null, selectionComplete: false, editable: false, available: false,
   reasons: ['The updated pathway names are awaiting publication. Your saved choices are preserved.'],

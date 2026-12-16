@@ -77,48 +77,61 @@ def standard_status(code: str, *, start_date: str, previously_reported: bool = F
 
 
 def aim_status(code: str, *, funding_model: str, start_date: str, previously_reported: bool = False,
-               standard_code: str | None = None) -> dict:
+               standard_code: str | None = None, programme_type: str | None = None,
+               restart: bool = False, actual_end_date: str | None = None) -> dict:
     date.fromisoformat(start_date)
     aim = aims().get(code)
     if aim is None:
         return {"valid": False, "reason": "Learning aim reference is not in pinned LARS v12"}
     if not _within(start_date, aim.effective_from, aim.effective_to):
         return {"valid": False, "reason": "Learning aim is outside its LARS effective dates", "aim": aim}
-    category = VALIDITY_CATEGORY.get(funding_model)
+    # 2026/27 LearnAimRef_132 and _114-116 use ANY for funded standards.
+    # StandardAims lists associations, not a mandatory component whitelist.
+    # Older lookup clients pass the standard code without a programme type.
+    standard_programme = funding_model == "36" and (
+        programme_type == "25" or (programme_type is None and bool(standard_code)))
+    category = "ANY" if standard_programme else VALIDITY_CATEGORY.get(funding_model)
     if category is None:
         return {"valid": False, "reason": "Funding-model LARS validity is not implemented", "aim": aim}
+    if standard_programme and standard_code:
+        standard = standard_status(standard_code, start_date=start_date, previously_reported=previously_reported)
+        if not standard["valid"]:
+            return {**standard, "aim": aim}
     periods = validity(category).get(code, [])
+    if not periods:
+        return {"valid": False, "reason": f"Learning aim has no {category} validity in LARS", "aim": aim}
+    # A reported aim is not necessarily a restart. Only RES exempts a new
+    # standard start from the last-new-start check, never from the end date.
+    exempt = restart if standard_programme and start_date >= "2021-08-01" else previously_reported
+    reason = f"Learning aim is not valid for {category} on its start date"
     for first, last_new, last in periods:
-        if _within(start_date, first, last) and (previously_reported or not last_new or start_date <= last_new):
-            return {"valid": True, "reason": None, "aim": aim, "category": category}
-    any_periods = validity("ANY").get(code, []) if funding_model == "36" and standard_code else []
-    any_valid = any(
-        _within(start_date, first, last) and (previously_reported or not last_new or start_date <= last_new)
-        for first, last_new, last in any_periods
-    )
-    if funding_model == "36" and standard_code and any_valid:
-        standard = standards().get(standard_code)
-        if standard and _within(start_date, standard[1], standard[3]) and (
-            previously_reported or not standard[2] or start_date <= standard[2]
-        ):
-            for first, last in standard_aims().get((standard_code, code), []):
-                if _within(start_date, first, last):
-                    return {"valid": True, "reason": None, "aim": aim,
-                            "category": "STANDARD_AIMS", "standard_code": standard_code}
-    return {"valid": False, "reason": f"Learning aim is not valid for {category} on its start date", "aim": aim}
+        if not _within(start_date, first, last):
+            continue
+        if not exempt and last_new and start_date > last_new:
+            reason = f"Learning start is after the last new start date for {category} ({last_new})"
+            continue
+        if standard_programme and actual_end_date and last and actual_end_date >= "2020-08-01" and actual_end_date > last:
+            reason = f"Actual end date is after the LARS {category} validity end date ({last})"
+            continue
+        return {"valid": True, "reason": None, "aim": aim, "category": category}
+    return {"valid": False, "reason": reason, "aim": aim}
 
 
 def search(query: str, *, funding_model: str, start_date: str, standard_code: str | None = None,
-           limit: int = 30) -> list[dict]:
+           programme_type: str | None = None, limit: int = 30) -> list[dict]:
     query = query.strip().casefold()
     if len(query) < 2:
         return []
+    if funding_model == "36" and standard_code:
+        if not standard_status(standard_code, start_date=start_date)["valid"]:
+            return []
+        programme_type = programme_type or "25"
     matches = []
     for aim in aims().values():
         if query not in aim.code.casefold() and query not in aim.title.casefold():
             continue
         result = aim_status(aim.code, funding_model=funding_model, start_date=start_date,
-                            standard_code=standard_code)
+                            programme_type=programme_type)
         if result["valid"]:
             matches.append({"code": aim.code, "label": aim.title, "type_code": aim.type_code,
                             "prescribed_he": aim.prescribed_he, "source": "LARS v12"})

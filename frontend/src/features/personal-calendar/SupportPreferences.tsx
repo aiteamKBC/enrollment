@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { WizardContext, type WizardContextValue } from '@/pages/users/wizard/WizardContext.helpers';
 import type { AppointmentSelections, CalendarData, Preference, PreferenceDraft, RecurringPreferences, RecurringPreview, RecurringSpec, Requirement } from './types';
 import { longDate, monthLabel, parseDate, ukTime } from './dates';
 import {proposedMonthlyDate,recurringChoice} from './marketingRecurrence';
@@ -14,7 +15,7 @@ function learnerError(message: string) {
   return 'Your schedule could not be saved. Please try again or contact your enrolment team.';
 }
 
-export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, error, reservationMode=false,submitLabel, availability, progressOnly=false, staff=false, verifyingOutcome=false,outcomeUnverified=false,onVerifyOutcome }: {
+type SupportPreferencesProps = {
   data: CalendarData; readOnly: boolean; busy: boolean; error: string;
   onSave: (draft: PreferenceDraft, revision: number, contextKey: string) => Promise<void>;
   onPreview?: (recurring: RecurringPreferences, revision: number, contextKey: string, preferences?:AppointmentSelections) => Promise<RecurringPreview>;
@@ -23,31 +24,84 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
   staff?:boolean;
   verifyingOutcome?:boolean;outcomeUnverified?:boolean;onVerifyOutcome?:()=>void;
   availability?:{loading:boolean;error:string;ready:boolean;usable?:boolean;issues:{requirementId:string;message:string}[];retry:()=>void;interact:()=>void};
-}) {
+};
+
+type PreferenceEditorDraft = {
+  base: { revision: number; contextKey: string };
+  recurring: RecurringPreferences;
+  retained?: AppointmentSelections;
+  staged: Record<string, Preference>;
+  editing?: string;
+  generated: boolean;
+  globalDirty: boolean;
+  reviewDirty: boolean;
+  reviewWeek: string;
+};
+
+export function SupportPreferences(props: SupportPreferencesProps) {
+  const wizard = useContext(WizardContext);
+  const mode = props.progressOnly ? 'manager-review' : props.reservationMode ? 'rebooking' : props.staff ? 'staff' : 'learner';
+  const scope = JSON.stringify([wizard?.userId, wizard?.isCommercial, mode]);
+  return <SupportPreferencesEditor key={scope} {...props} wizard={wizard} scope={scope} />;
+}
+
+function SupportPreferencesEditor({
+  data, readOnly, busy, onSave, onPreview, error, reservationMode = false, submitLabel, availability,
+  progressOnly = false, staff = false, verifyingOutcome = false, outcomeUnverified = false, onVerifyOutcome, wizard, scope,
+}: SupportPreferencesProps & { wizard: WizardContextValue | null; scope: string }) {
   const id = useId();
+  const reserved = !progressOnly && activeReservation(data.reservation);
+  const currentDraftKey = `calendar.preferences.${scope}.${data.contextKey}`;
+  const filterKey = `${currentDraftKey}.outstandingOnly`;
+  const [previous] = useState(() => reserved ? undefined : wizard?.getStepState<PreferenceEditorDraft>(currentDraftKey));
   const support = useRef<HTMLElement>(null);
   const requestNumber = useRef(0);
-  const [recurring, setRecurring] = useState<RecurringPreferences>(() => data.recurringPreferences ?? {});
-  const [base, setBase] = useState({ revision: data.revision, contextKey: data.contextKey });
-  const [dirty, setDirty] = useState(false);
-  const [outstandingOnly, setOutstandingOnly] = useState(false);
+  const [recurring, setRecurring] = useState<RecurringPreferences>(() => previous?.recurring ?? data.recurringPreferences ?? {});
+  const [base, setBase] = useState(() => previous?.base ?? { revision: data.revision, contextKey: data.contextKey });
+  const [dirty, setDirty] = useState(() => Boolean(previous));
+  const [outstandingOnly, setOutstandingOnly] = useState(() => wizard?.getStepState<boolean>(filterKey) ?? false);
   const [preview, setPreview] = useState<RecurringPreview>();
   const [calculating, setCalculating] = useState(false);
   const [localError, setLocalError] = useState('');
   const [saved, setSaved] = useState(false);
   const [submitting,setSubmitting]=useState(false);
   const submission=useRef(false);
-  const [generated,setGenerated]=useState(false);
-  const [retained, setRetained] = useState<AppointmentSelections>();
-  const [staged, setStaged] = useState<Record<string,Preference>>({});
-  const [editing, setEditing] = useState<string>();
-  const [globalDirty, setGlobalDirty] = useState(false);
-  const [reviewDirty,setReviewDirty]=useState(false);
-  const [reviewWeek,setReviewWeek]=useState('');
+  const [generated, setGenerated] = useState(() => previous?.generated ?? false);
+  const [retained, setRetained] = useState(() => previous?.retained);
+  const [staged, setStaged] = useState<Record<string, Preference>>(() => previous?.staged ?? {});
+  const [editing, setEditing] = useState(() => previous?.editing);
+  const [globalDirty, setGlobalDirty] = useState(() => previous?.globalDirty ?? false);
+  const [reviewDirty, setReviewDirty] = useState(() => previous?.reviewDirty ?? false);
+  const [reviewWeek, setReviewWeek] = useState(() => previous?.reviewWeek ?? '');
   const [autoPreview, setAutoPreview] = useState(0);
   const appliedAutoPreview = useRef(0);
   const savedRecurrenceKey=JSON.stringify(data.recurringPreferences??{});
   const stale = base.contextKey !== data.contextKey || base.revision !== data.revision;
+  // A new schedule must never inherit a draft based on the earlier context.
+  const draftKey = `calendar.preferences.${scope}.${base.contextKey}`;
+  const unsaved = dirty && !reserved;
+  const setStepState = wizard?.setStepState;
+  const clearStepState = wizard?.clearStepState;
+  const registerStepLeaveGuard = wizard?.registerStepLeaveGuard;
+  useEffect(() => {
+    if (!unsaved) return;
+    const draft: PreferenceEditorDraft = { recurring, base, retained, staged, editing, generated, globalDirty, reviewDirty, reviewWeek };
+    setStepState?.(draftKey, draft);
+  }, [setStepState, draftKey, unsaved, recurring, base, retained, staged, editing, generated, globalDirty, reviewDirty, reviewWeek]);
+  useEffect(() => {
+    if (outstandingOnly) setStepState?.(filterKey, true);
+    else clearStepState?.(filterKey);
+  }, [setStepState, clearStepState, filterKey, outstandingOnly]);
+  useEffect(() => {
+    if (!unsaved) return;
+    return registerStepLeaveGuard?.('Save or reset your meeting preferences before leaving this step.');
+  }, [unsaved, registerStepLeaveGuard]);
+  useEffect(() => {
+    if (!unsaved || !wizard) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved, wizard]);
   useEffect(() => {
     ++requestNumber.current; setCalculating(false); setPreview(undefined);
     if (!dirty) { setRecurring(data.recurringPreferences ?? {}); setBase({ revision: data.revision, contextKey: data.contextKey }); setRetained(undefined); setStaged({}); setEditing(undefined); setGlobalDirty(false);setReviewDirty(false);setReviewWeek(''); }
@@ -55,9 +109,13 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
   const monthly = data.requirements.filter(item => item.type === 'coaching');
   const reviews = data.requirements.filter(item => item.type === 'progress');
   const notice = data.scheduleNotification;
-  const reserved=!progressOnly&&activeReservation(data.reservation);
   const persistedStatus=reserved?(reservationPhase(data.reservation)==='reserved'?'Temporary Outlook hold verified.':reservationPhase(data.reservation)==='confirmed'?'Confirmed internally.':reservationPhase(data.reservation)==='attention'?'Saved internally — calendar synchronisation needs review.':'Saved internally — hold verification pending.'):undefined;
-  useEffect(()=>{if(reserved){setLocalError('');setSaved(false);setPreview(undefined);setDirty(false);}},[reserved,data.reservation?.id,data.reservation?.version]);
+  useEffect(() => {
+    if (!reserved) return;
+    clearStepState?.(draftKey);
+    if (currentDraftKey !== draftKey) clearStepState?.(currentDraftKey);
+    setLocalError(''); setSaved(false); setPreview(undefined); setDirty(false);
+  }, [reserved, data.reservation?.id, data.reservation?.version, clearStepState, currentDraftKey, draftKey]);
   const category = data.schedulingRules?.category;
   const marketingMonthly = category === 'marketing' && !progressOnly;
   const enhancedReviews=data.schedulingRules?.reviewPreferenceMode==='week_weekday';
@@ -78,7 +136,12 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
       data.preferences[item.id]?.status !== 'confirmed' && !data.preferences[item.id]?.externalEventId) &&
       !(data.recurringOptions?.[kind] ?? []).some(option => !option.disabled);
   }
-  const visiblePreferences = {...data.preferences, ...staged, ...preview?.preferences};
+  const visiblePreferences = reserved ? data.preferences : { ...data.preferences, ...staged, ...preview?.preferences };
+  if (!reserved) {
+    for (const [key, pref] of Object.entries(data.preferences)) {
+      if (pref.externalEventId || pref.status === 'confirmed' || pref.status === 'historical') visiblePreferences[key] = pref;
+    }
+  }
   function selections(values:Record<string,Preference>, omit?:string, omitKind?:string):AppointmentSelections {
     return Object.fromEntries(Object.entries(values).filter(([key,pref])=>key!==omit && pref.date && pref.time &&
       !pref.externalEventId && !['confirmed','historical','cancelled','superseded','needs_rescheduling'].includes(pref.status??'') &&
@@ -149,12 +212,24 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
       }
       await onSave({monthlyDay:data.monthlyDay,monthlyTime:data.monthlyTime,
         preferences:marketingMonthly||enhancedReviews?selections(plan?.preferences??retained??{}):{},recurring:selected},base.revision,base.contextKey);
+      clearStepState?.(draftKey);
       setDirty(false);setSaved(true);setPreview(undefined);
     }catch(reason){
       const failure=reason as {preview?:RecurringPreview};
       if(failure.preview)showResult(failure.preview);
       else setLocalError(reason instanceof Error?reason.message:'Could not reserve your complete schedule.');
     }finally{submission.current=false;setSubmitting(false);}
+  }
+  function resetDraft() {
+    clearStepState?.(draftKey);
+    ++requestNumber.current;
+    appliedAutoPreview.current = autoPreview;
+    setDirty(false);
+    setPreview(undefined);
+    setCalculating(false);
+    setGenerated(false);
+    setSaved(false);
+    setLocalError('');
   }
   function monthlyChoice(item:Requirement) {
     const spec=recurring.coaching, exception=spec?.exceptions[item.id];
@@ -323,7 +398,7 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
       {notice && <p>Additional reviews: {notice.additionalReviews.length} · Rescheduling: {notice.rescheduling.length} · Preserved: {data.changeSummary.preserved.length}</p>}
     </details>}
     {stale && dirty && <div role="alert" className="plc-notice">The schedule changed while you were editing. Your draft is retained.
-      <button type="button" onClick={() => { setDirty(false); setRecurring(data.recurringPreferences ?? {}); setBase({ revision: data.revision, contextKey: data.contextKey }); setPreview(undefined); }}>Reload latest schedule</button>
+      <button type="button" onClick={resetDraft} disabled={busy || submitting || outcomeUnverified}>Reload latest schedule</button>
     </div>}
     {!!data.recurringIssues?.length && <div className="plc-notice">Your recurring schedule needs review.<ul>{data.recurringIssues.map(issue => <li key={issue.id}>{issue.title}: {issue.reason}</li>)}</ul></div>}
     {Object.keys(data.preferences).length > 0 && !Object.keys(data.recurringPreferences ?? {}).length && <p className="plc-notice">Your individually saved preferences are retained. Choose a recurring schedule to adopt the new rules; no day or time has been inferred from your history.</p>}
@@ -378,6 +453,7 @@ export function SupportPreferences({ data, readOnly, busy, onSave, onPreview, er
     </fieldset>
     {(error || localError) && <p role="alert" className="plc-error">{outcomeUnverified ? error||localError : reserved ? 'Your saved reservation remains in place. Another page update failed. Refresh the schedule or contact your enrolment team.' : staff ? error || localError : learnerError(error || localError)}</p>}
     {outcomeUnverified&&<button type="button" disabled={busy} onClick={onVerifyOutcome}>{verifyingOutcome?'Verifying reservation outcome…':'Check reservation status'}</button>}
+    {unsaved && !stale && !outcomeUnverified && <button type="button" disabled={busy || submitting} onClick={resetDraft}>Reset meeting preferences</button>}
     {!readOnly && !reserved && !outcomeUnverified && <div className="plc-controls">
       {progressOnly&&<button type="button" disabled={busy || calculating || unavailable || stale || incomplete || !Object.keys(selected).length || !onPreview} onClick={() => void calculate()}>{calculating ? 'Calculating...' : 'Calculate recurring schedule'}</button>}
       <button type="button" className="plc-primary" disabled={busy || submitting || calculating || unavailable || activeMarketingHold || activeReviewHold || (!dirty&&!reservationMode) || stale || choicesIncomplete || !onPreview || preview?.complete&&preview.ownershipReady===false || progressOnly&&!preview?.complete}

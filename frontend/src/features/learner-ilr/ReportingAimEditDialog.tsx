@@ -171,9 +171,9 @@ function FamValue({ type, records, context }: { type: string; records: Row[]; co
   return <>{selected.length ? selected.map(row => `${text(row.code)}${descriptions[text(row.code)] ? ` — ${descriptions[text(row.code)]}` : ''}`).join(', ') : 'Not recorded'}</>;
 }
 
-export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, onClose, onSave, onEditFam, error, busy, partnerUkprn }: {
+export function ReportingAimEditDialog({ administrative = false, aim, episodeAims = [], creation, year, onClose, onSave, onEditFam, error, busy, partnerUkprn }: {
   aim: Row; year: string; onClose: () => void;
-  episodeAims?: Row[];
+  administrative?: boolean; episodeAims?: Row[];
   creation?: AimCreation;
   onSave?: (fields: Record<string, string>, reason: string, administrativeError: boolean) => Promise<void>;
   error: string; busy: boolean; partnerUkprn?: number | null;
@@ -194,8 +194,8 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
       fields: { learning_start_date: newEpisode.learning_start_date } } : selectedEpisode;
   const activeAims = creation ? (Array.isArray(activeEpisode?.aims) ? activeEpisode.aims as Row[] : []) : episodeAims;
   const [values, setValues] = useState<Record<string, string>>(() => creation
-    ? creationDefaults(creation.episodes.length === 1 ? creation.episodes[0] : undefined,
-      creation.episodes, creation.learner)
+    ? { ...creationDefaults(creation.episodes.length === 1 ? creation.episodes[0] : undefined,
+      creation.episodes, creation.learner), ...(administrative ? { start_date: '' } : {}) }
     : Object.fromEntries(editable.map(field => [field, text(aim[field])])));
   const [reason, setReason] = useState('');
   const [administrativeError, setAdministrativeError] = useState(false);
@@ -236,11 +236,11 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
   };
   const changed = Object.fromEntries(editable.filter(field => values[field] !== text(aim[field]))
     .map(field => [field, values[field]]));
-  const originalDatesChanged = !creation && ['start_date', 'planned_end_date', 'original_start_date'].some(field => changed[field] !== undefined);
+  const originalDatesChanged = !administrative && !creation && ['start_date', 'planned_end_date', 'original_start_date'].some(field => changed[field] !== undefined);
   const reportedReferenceChanged = !creation && Boolean(aim.previously_reported || aim.reported_at)
     && changed.learn_aim_ref !== undefined;
   const needsAdministrativeError = originalDatesChanged || reportedReferenceChanged;
-  const context: IlrReferenceContext = { year, start_date: values.start_date, funding_model: values.funding_model,
+  const context: IlrReferenceContext = { year, start_date: values.start_date || (administrative ? year.slice(0, 4) + '-08-01' : ''), funding_model: values.funding_model,
     programme_type: values.programme_type, aim_type: values.aim_type,
     completion_status: values.completion_status, standard_code: values.standard_code,
     outcome: values.outcome || '__not_returned__', learn_aim_ref: values.learn_aim_ref,
@@ -258,6 +258,8 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
       : !anotherProgramme ? 'A component requires another programme aim in this episode.'
         : 'Other component aims already depend on this programme aim.';
   const applicability = (name: string): string => {
+    if (administrative && ['programme_type', 'funding_model'].includes(name)) return 'Set by the apprenticeship funding rules.';
+    if (administrative && name === 'assessment_organisation' && values.aim_type !== '1') return 'Programme aim only.';
     if (name === 'outcome' && values.completion_status === '1') return 'Continuing aims do not return an outcome.';
     if (name === 'outcome_grade' && (!values.outcome || values.outcome === '8'))
       return 'OutGrade_04: an outcome grade is unavailable until a final outcome is recorded.';
@@ -290,8 +292,8 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
       if (!episodeId || (episodeId === '__new__' && (!newEpisode.predecessor_id || !newEpisode.learning_start_date))) {
         setLocalError('Select a programme episode and its learning start date.'); return;
       }
-      if (!values.learn_aim_ref || !values.start_date || !values.planned_end_date || !values.aim_type) {
-        setLocalError('Choose an official learning aim and enter its start and planned end dates.'); return;
+      if (!values.learn_aim_ref || (!administrative && (!values.start_date || !values.planned_end_date)) || !values.aim_type) {
+        setLocalError(administrative ? 'Choose an official learning aim.' : 'Choose an official learning aim and enter its start and planned end dates.'); return;
       }
       try { await creation.onAdd(values, reason, episodeId,
         episodeId === '__new__' ? newEpisode : undefined, continuingIds); }
@@ -317,7 +319,7 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
       <header className="flex items-center justify-between gap-3 border-b border-foreground-100 px-5 py-4">
         <h3 className="font-heading text-[19px] font-semibold">{creation ? 'Add Learning Aim' : `Edit ${title} — ${text(aim.learn_aim_ref)}`}</h3>
         <button type="button" className={btnSecondary} onClick={onClose} aria-label="Close aim editor">×</button></header>
-      {creation && <div className="grid gap-3 border-b border-foreground-100 px-4 py-3 sm:grid-cols-3">
+      {creation && !administrative && <div className="grid gap-3 border-b border-foreground-100 px-4 py-3 sm:grid-cols-3">
         <label className={label}>Programme episode<select className={`${input} mt-1`} value={episodeId}
           onChange={event => {
             const id = event.target.value; setEpisodeId(id);
@@ -370,8 +372,8 @@ export function ReportingAimEditDialog({ aim, episodeAims = [], creation, year, 
           {field('planned_end_date', 'Learning planned end date', 'date')}
           {field('original_start_date', 'Original learning start date', 'date')}
           {(values.aim_type === '1' || values.assessment_organisation || values.standard_code) && <>{field('assessment_organisation', 'Assessment organisation')}
-            <StandardSelector code={values.standard_code} year={year} startDate={values.start_date}
-              onChange={value => set('standard_code', value)} /></>}
+            {administrative ? <div className={label}>Standard code<p>{values.standard_code || 'From Programme Structure'}</p></div> : <StandardSelector code={values.standard_code} year={year} startDate={context.start_date || ''}
+              onChange={value => set('standard_code', value)} />}</>}
           {partnerUkprn && <div className={label}>Partner UKPRN<p>{partnerUkprn}</p></div>}
         </div></section>
         <section className={section}><h4 className={head}>Learning delivery funding and monitoring</h4><div className="space-y-3">

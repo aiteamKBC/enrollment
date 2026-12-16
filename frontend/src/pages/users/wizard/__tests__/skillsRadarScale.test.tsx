@@ -19,6 +19,7 @@ vi.mock("../WizardContext.helpers", () => ({
     setSection: vi.fn(),
     readOnly: false,
     board: { programme: { name: 'Marketing Executive Level 4' } },
+    getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
   }),
 }));
 

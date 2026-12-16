@@ -1,14 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode } from 'react';
 import type { ContractOnboardingStatus } from '@/api/contractOnboarding';
+import { setCachedResourceScope } from '@/api/cachedRequest';
 import { AuthContext, type RbacContextValue } from '@/hooks/useAuth.helpers';
 import ContractOfServices from '../steps/ContractOfServices';
 
-const mock = vi.hoisted(() => ({ fetch: vi.fn(), action: vi.fn(), setSection: vi.fn(), write: vi.fn(), userId: 'fictional-41' }));
+const mock = vi.hoisted(() => ({ fetch: vi.fn(), action: vi.fn(), peek: vi.fn(), setSection: vi.fn(), write: vi.fn(), userId: 'fictional-41' }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => ({ userId: mock.userId, isCommercial: false, setSection: mock.setSection }) }));
-vi.mock('@/api/contractOnboarding', () => ({ fetchContractOnboarding: mock.fetch, contractInvitationAction: mock.action,
-  completedContractUrl: (id: string) => `/enrolment_api/contracts/learner/apprenticeship/${id}/pdf/` }));
+vi.mock('@/api/contractOnboarding', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/contractOnboarding')>(),
+  fetchContractOnboarding: mock.fetch, contractInvitationAction: mock.action, peekContractOnboarding: mock.peek,
+}));
 
 const ready: ContractOnboardingStatus = {
   required: true, complete: false, state: 'not_sent', lifecycleStatus: 'ready_to_send', contractId: 'fictional-contract',
@@ -24,16 +27,54 @@ const invitation = (delivery = 'sent', id = 'fictional-invitation'): ContractOnb
   invitationDelivery: { invitation: delivery === 'sent' ? 'sent' : 'created', delivery, expiresAt: expiry, note: null },
 });
 const link = 'https://enrolment.example.test/contract-invitation/fictional-invitation#t=fictional-secret';
-const view = () => render(<AuthContext.Provider value={{ auth: { account: { role: 'learner' } } } as RbacContextValue}><ContractOfServices /></AuthContext.Provider>);
+const learnerView = () => <AuthContext.Provider value={{ auth: { account: { role: 'learner' } } } as RbacContextValue}><ContractOfServices /></AuthContext.Provider>;
+const view = () => render(learnerView());
 const stage = (label: string) => screen.getByText(label, { exact: true }).closest('li')!;
 
 beforeEach(() => {
   mock.userId = 'fictional-41'; mock.fetch.mockReset().mockResolvedValue(ready);
-  mock.action.mockReset(); mock.setSection.mockClear(); mock.write.mockReset().mockResolvedValue(undefined);
+  mock.action.mockReset(); mock.peek.mockReset(); mock.setSection.mockClear(); mock.write.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mock.write } });
 });
+afterEach(() => setCachedResourceScope(''));
 
 describe('learner employer agreement', () => {
+  it('keeps a snapshot visible while a fresh read verifies invitation actions and assessment eligibility', async () => {
+    let finish!: (value: ContractOnboardingStatus) => void;
+    mock.peek.mockReturnValue({ ...ready, assessmentLaunchAllowed: true, complete: true });
+    mock.fetch.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    view();
+    expect(screen.getByText('Ready to send')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to employer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled();
+    expect(stage('Initial Assessments available')).not.toHaveAttribute('data-complete');
+    expect(mock.setSection).not.toHaveBeenCalled();
+    await act(async () => finish(ready));
+    expect(screen.getByRole('button', { name: 'Send to employer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
+    expect(mock.setSection).toHaveBeenLastCalledWith('contractOfServices', { complete: false });
+  });
+
+  it.each(['learner', 'session'])('discards a delayed copy result after a %s change', async context => {
+    let finish!: (value: ContractOnboardingStatus) => void;
+    mock.action.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const mounted = view();
+    await screen.findByText('Ready to send');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    mock.fetch.mockResolvedValue({ ...ready, canInvite: false, representativeName: 'New representative' });
+    if (context === 'learner') {
+      mock.userId = 'fictional-42';
+      mounted.rerender(learnerView());
+    } else {
+      act(() => { setCachedResourceScope('different-session'); });
+    }
+    await screen.findByText('New representative');
+    await act(async () => finish({ ...invitation('created'), shareLink: link }));
+    expect(screen.getByText('New representative')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled();
+    expect(mock.write).not.toHaveBeenCalled();
+  });
+
   it('reuses the initial in-flight request through StrictMode without caching completed status', async () => {
     let resolve!: (value: ContractOnboardingStatus) => void;
     mock.fetch.mockReturnValue(new Promise(done => { resolve = done; }));

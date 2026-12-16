@@ -14,11 +14,11 @@ vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => 
     { slug: state.next, label: 'Future step', builtin: true, items: state.next === 'cv-job' ? [{ key: 'cv.highestQualification', builtin: true }] : [] },
     { slug: 'next-steps', label: 'Finish step', builtin: true, items: [] },
   ];
-  return { userId: '41', isCommercial: false,
+  return { userId: '41', isCommercial: false, stepLeaveMessage: () => null, board: { programme: { name: '', cohort: '' } },
     draft: { cvJob: { experienceText: '', highestQualification: state.qualification },
       programmeSuitability: { required: state.enabled && !state.legacy, status: state.status, selectionConfirmed: state.confirmed, selectedProgramme: state.programme },
       programmeModulesCompletion: { required: state.modulesRequired, complete: state.modulesComplete } },
-    hydrated: true, ready: true, saveIlr: state.save, ilrSaving: false, steps,
+    hydrated: true, ready: true, layoutReady: true, saveIlr: state.save, ilrSaving: false, steps,
     suitability: { state: { selectedProgramme: state.programme }, start: state.open, continueToken: state.token, status: state.status, selectionConfirmed: state.confirmed },
     layout: { steps, ...(state.enabled ? { programmeSuitability: { enabled: true } } : {}) },
   };
@@ -37,6 +37,7 @@ beforeEach(() => { vi.clearAllMocks(); state.enabled = true; state.status = 'NOT
 it('blocks Next and offers the assessment without waiting for any CV save', async () => {
   const navigate = vi.fn(); state.save.mockImplementation(() => new Promise(() => {}));
   render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(navigate).not.toHaveBeenCalled(); expect(state.save).not.toHaveBeenCalled(); expect(state.open).toHaveBeenCalled();
   expect(state.error).toHaveBeenCalledWith('Assessment required', 'Please complete the Programme Suitability Assessment before continuing.');
@@ -86,15 +87,18 @@ it('advances after confirmation independently of CV validation, then validates C
   state.status = 'SUBMITTED'; state.confirmed = true; state.token = 1;
   rerender(<WizardShell currentIndex={0} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
   expect(navigate).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(1));
   navigate.mockClear();
   rerender(<WizardShell currentIndex={1} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(navigate).not.toHaveBeenCalled();
-  expect(screen.getAllByText('Highest-level qualification').length).toBeGreaterThan(0);
+  expect((await screen.findAllByText(/highest-level qualification/i)).length).toBeGreaterThan(0);
   state.qualification = 'BA';
   rerender(<WizardShell currentIndex={1} mode="learner" onNavigateStep={navigate} onFinish={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Next' }));
   expect(navigate).toHaveBeenCalledWith(2);
   expect(state.open).not.toHaveBeenCalled();

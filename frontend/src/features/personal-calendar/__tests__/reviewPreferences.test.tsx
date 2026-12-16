@@ -25,7 +25,7 @@ function fixture(code='MM_L6'):CalendarData {
    })},
   appointmentOptions:Object.fromEntries(required.map(item=>[item.id,Object.fromEntries(item.dates.map(date=>[date,['11:00','13:00','14:00']]))])),
   preferences:{'coaching:2027-02':{date:mcmDate,time:'11:00',status:'unverified_preference'},'progress:a:1':{date:'2027-03-03',time:'13:00',status:'unverified_preference'},'progress:a:2':{date:'2027-05-05',time:'13:00',status:'unverified_preference'}},
-  contingentRequirements:[],pendingRequirementIds:[],changeSummary:{preserved:[],affected:[]},scheduleUpdated:false,issues:[],sessionCoverageComplete:true,monthlyDay:null,monthlyTime:'11:00'} as CalendarData;
+  contingentRequirements:[],pendingRequirementIds:[],changeSummary:{preserved:[],affected:[],restoredModules:[],changedDeliveries:[],added:[],superseded:[]},scheduleUpdated:false,issues:[],sessionCoverageComplete:true,events:[],monthlyDays:[],preferencesComplete:true,reconciliationRequired:false,monthlyDay:null,monthlyTime:'11:00'};
 }
 const props={readOnly:false,busy:false,error:'',onSave:vi.fn().mockResolvedValue(undefined)};
 const checked={ready:true,loading:false,error:'',issues:[],retry:vi.fn(),interact:vi.fn()};
@@ -43,8 +43,8 @@ it.each(programmes)('shows week controls and authoritative weekday restrictions 
   expect(days.getByRole('option',{name:/Tuesday.*Not eligible/})).toBeDisabled();
   expect(screen.getByLabelText('Preferred recurring weekday pattern')).toHaveValue('last:4');
  }else expect(days.getByRole('option',{name:'Tuesday — 2 Mar'})).toBeEnabled();
- expect(within(screen.getByLabelText('Preferred review time (UK)')).getByRole('option',{name:'13:00',exact:true})).toBeEnabled();
- expect(within(screen.getByLabelText('Preferred review time (UK)')).getByRole('option',{name:'16:30',exact:true})).toBeDisabled();
+ expect(within(screen.getByLabelText('Preferred review time (UK)')).getByRole('option',{name:'13:00'})).toBeEnabled();
+ expect(within(screen.getByLabelText('Preferred review time (UK)')).getByRole('option',{name:'16:30'})).toBeDisabled();
  expect(screen.queryByText(/some meetings need another date or time/)).not.toBeInTheDocument();
 });
 

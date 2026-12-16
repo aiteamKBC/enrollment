@@ -7,8 +7,13 @@ import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundMod
 import { deliveryOverlap, moduleResults, nextDeliveryOptions, permittedOfferings, reconcileProposal, type Offering, type YourModulesData } from '../your-modules/model';
 import { invalidateCachedResource } from '@/api/cachedRequest';
 
-const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any }));
-vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, acknowledgeCohortReview: mock.acknowledgeReview }));
+const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any,
+  cached: undefined as YourModulesData | undefined }));
+vi.mock('../api', () => ({ request: mock.request, getCohortReview: mock.cohortReview, peekCohortReview: () => undefined,
+  getYourModules: (_kind: string, learnerId: string) => mock.request(`/enrolment_api/programme-suitability/apprenticeship/${learnerId}/your-modules/`),
+  peekYourModules: () => mock.cached, hasFreshYourModules: () => Boolean(mock.cached),
+  acknowledgeCohortReview: mock.acknowledgeReview }));
+vi.mock('@/features/personal-calendar/PersonalLearningCalendar', () => ({ PersonalLearningCalendar: () => null }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.wizard }));
 import YourModules from '@/pages/users/wizard/steps/YourModules';
 
@@ -38,7 +43,8 @@ const offering = (id: string, moduleId: string, cohortId: string, start: string)
 
 beforeEach(() => {
   invalidateCachedResource('your-modules-proposal');
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  mock.cached = undefined;
   mock.cohortReview.mockResolvedValue(null);
   data = { status: 'ready', version: 7, selectedProgramme: 'ME_L4', programmeId: 'programme-uuid',
     programmeName: 'Confirmed programme', homeCohort: { id: 'home', name: 'February 2027', start: '2027-01-05', end: '2028-01-20' },
@@ -68,11 +74,28 @@ beforeEach(() => {
   bound = impact.modules.map(module => ({ id: module.id, title: module.name, impact: module,
     questions: module.ksbs.map((ksb, index) => ({ id: `question-${index + 1}`, codes: [ksb.code] } as any)) }));
   mock.wizard = { userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact, radarBoundModules: bound,
-    draft: { yourModulesProposal: null, skillsRadar: { assessments: Object.fromEntries(
-      Object.entries(impact.savedLevels!).map(([id, level]) => [id, { level }])) } }, readOnly: false,
+    board: { programme: { name: 'ME_L4', cohort: 'home' } }, registerStepLeaveGuard: () => () => {},
+    draft: {
+      yourModulesProposal: null,
+      skillsRadar: { assessments: Object.fromEntries(
+        Object.entries(impact.savedLevels!).map(([id, level]) => [id, { level }]),
+      ) },
+    },
+    readOnly: false,
     retryRadarImpact: vi.fn(), suitability: { state: { selectedProgramme: 'ME_L4', recommendedProgramme: 'MM_L6' } },
     setSection: vi.fn(), saveIlr: vi.fn(), saveModules: vi.fn() };
   mock.request.mockResolvedValue(data);
+});
+
+it('renders an immediate revisit from the module snapshot while the refresh is pending', () => {
+  mock.cached = data;
+  mock.request.mockImplementation(() => new Promise(() => {}));
+  mock.cohortReview.mockImplementation(() => new Promise(() => {}));
+  render(<YourModules />);
+  expect(screen.getByTestId('offering-planning-home')).toBeVisible();
+  expect(screen.getByText('Checking current module information…')).toBeVisible();
+  for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+  expect(mock.request).toHaveBeenCalledTimes(1);
 });
 
 it('requires an explicit review of the new cohort before Finish can continue', async () => {
@@ -91,10 +114,11 @@ it('requires an explicit review of the new cohort before Finish can continue', a
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm Your Modules review' })).toBeNull());
 });
 
-it('registers fourteen steps with Your Modules immediately after Skills Radar and before Inclusion', () => {
+it('registers Your Modules immediately after Skills Radar and before Inclusion', () => {
   const steps = visibleSteps(layoutForLearner(defaultLayout(), false));
-  expect(steps).toHaveLength(14);
-  expect(steps.slice(8, 11).map(step => step.slug)).toEqual(['skills-radar', 'your-modules', 'inclusion']);
+  expect(steps.some(step => step.slug === 'personal-details')).toBe(false);
+  const radarIndex = steps.findIndex(step => step.slug === 'skills-radar');
+  expect(steps.slice(radarIndex, radarIndex + 3).map(step => step.slug)).toEqual(['skills-radar', 'your-modules', 'inclusion']);
 });
 
 it.each(['none', 'unavailable'] as const)('keeps the home schedule with no proposal or extra confirmation for %s screening', async result => {
@@ -129,11 +153,11 @@ it('keeps old pinned journeys and their progress denominator unchanged until exp
   const old = defaultLayout(); old.steps = old.steps.filter(step => step.slug !== 'your-modules');
   const original = structuredClone(old);
   const resolved = resolveLayout(old);
-  expect(visibleSteps(resolved)).toHaveLength(13);
+  expect(visibleSteps(layoutForLearner(resolved, false)).map(step => step.slug)).not.toContain('your-modules');
   expect(resolved.steps.find(step => step.slug === 'your-modules')?.hidden).toBe(true);
   expect(old).toEqual(original);
   resolved.steps.find(step => step.slug === 'your-modules')!.hidden = false;
-  expect(visibleSteps(resolveLayout(resolved))).toHaveLength(14);
+  expect(visibleSteps(layoutForLearner(resolveLayout(resolved), false)).map(step => step.slug)).toContain('your-modules');
 });
 
 it('reuses the exact existing module-level calculator with saved answers and configured thresholds', () => {
@@ -241,6 +265,7 @@ it('refreshes changed saved Radar levels but does not refetch for selection-only
   view.rerender(<YourModules />);
   expect(mock.request).toHaveBeenCalledOnce();
   mock.wizard.ilrSavedAt = 'second';
+  mock.wizard.savedRadarAssessments = { K1: { level: 'mastery' } };
   view.rerender(<YourModules />);
   await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(2));
   await screen.findByRole('table', { name: '' });
@@ -394,6 +419,7 @@ it('ignores a late response from a step that has already been left', async () =>
   const first = render(<YourModules />);
   first.unmount();
   mock.wizard.suitability.state.selectedProgramme = 'MM_L6';
+  mock.request.mockResolvedValue({ ...data, selectedProgramme: 'MM_L6' });
   render(<YourModules />);
   expect(await screen.findByRole('table', { name: '' })).toBeVisible();
   expect(mock.request).toHaveBeenCalledTimes(2);

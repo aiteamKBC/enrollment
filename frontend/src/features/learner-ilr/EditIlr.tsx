@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EnrolmentBoard } from '@/pages/users/types';
 import { EmploymentStatusCard } from '@/pages/users/components/EmploymentStatusCard';
 import { EducationLevelDateCard } from '@/pages/users/components/EducationLevelDateCard';
-import { LearnerDatesEditor } from '@/pages/users/components/LearnerHeaderDates';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { useWizard } from '@/pages/users/wizard/WizardContext.helpers';
 import IlrLearnerDetails from '@/pages/users/wizard/steps/IlrLearnerDetails';
 import ExtendedIlr from '@/pages/users/wizard/steps/Ilr';
 import { btnPrimary, btnSecondary } from '@/pages/users/components/ui';
-import { fetchLearnerEpisodes, type LearnerEpisode } from './api';
+import { fetchLearnerEpisodes, type LearnerAdminPreview, type LearnerEpisode } from './api';
 import { ReportingAdmin } from './ReportingAdmin';
 import { FormSkeleton, SkeletonRegion } from '@/components/feature/Skeletons';
 
@@ -42,11 +41,11 @@ function WizardSectionContent({ tab }: { tab: 'ilr' | 'extended' }) {
 }
 
 function BaseHistory({ episodes }: { episodes: LearnerEpisode[] }) {
-  return <section className="space-y-3 text-[12px]"><h4 className="font-heading text-[14px] font-semibold">Frozen base episode records</h4>
-    <p className="text-foreground-600">These source records are historical. Current validation and XML use the sealed reporting revision.</p>
+  return <section className="space-y-3 text-[12px]"><h4 className="font-heading text-[14px] font-semibold">Learner episode history</h4>
+    <p className="text-foreground-600">Official validation and XML use the sealed reporting revision.</p>
     {episodes.length ? episodes.map(episode => <div key={episode.id} className="rounded-lg border border-foreground-100 p-3">
       <strong>Episode {episode.episode_number} · {episode.collection_year}</strong>
-      <p className="mt-1">Start {ukDate(episode.learning_start_date)} · {episode.status} · Template version {episode.template_version_number ?? 'not recorded'}</p>
+      <p className="mt-1">Start {ukDate(episode.learning_start_date) || 'not recorded'} · {episode.status} · Template version {episode.template_version_number ?? 'not recorded'}</p>
       <ul className="mt-2 space-y-1">{episode.aims.map(aim => <li key={aim.id}>
         {aim.aim_type === '1' ? 'Programme' : 'Component'} aim {aim.aim_seq_number} · {aim.learn_aim_ref}
         {aim.learn_aim_title ? ` · ${aim.learn_aim_title}` : ''}
@@ -74,38 +73,56 @@ function ReadOnlyHistory({ episodes }: { episodes: LearnerEpisode[] }) {
   </section>;
 }
 
-function AdminPanel({ learnerId, canEditAdmin, onViewEvidence }: { learnerId: string;
-  canEditAdmin: boolean; onViewEvidence: () => void }) {
+export function AdminPanel({ learnerId, canEditAdmin, onViewEvidence, onOpenIlr, onboardingStatus, sourceKey }: { learnerId: string;
+  canEditAdmin: boolean; onViewEvidence: () => void; onOpenIlr: () => void; onboardingStatus: string;
+  sourceKey: string }) {
   const [episodes, setEpisodes] = useState<LearnerEpisode[]>([]);
+  const [preview, setPreview] = useState<LearnerAdminPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState('');
   const reload = useCallback(async (signal?: AbortSignal) => {
-    try { const result = await fetchLearnerEpisodes(learnerId, signal);
-      setEpisodes(result.episodes); setError(''); }
-    catch (value) { if (!signal?.aborted) setError(value instanceof Error ? value.message : 'Base episode history unavailable.'); }
-  }, [learnerId]);
-  useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort(); }, [reload]);
+    setLoading(true);
+    try { const result = await fetchLearnerEpisodes(learnerId, signal, '2026-27', canEditAdmin);
+      if (!signal?.aborted) { setEpisodes(result.episodes); setPreview(result.preview || null); setError(''); } }
+    catch (value) { if (!signal?.aborted) { setPreview(null); setEpisodes([]);
+      setError(value instanceof Error ? value.message : 'Base episode history unavailable.'); } }
+    finally { if (!signal?.aborted) setLoading(false); }
+  }, [learnerId, canEditAdmin]);
+  useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort(); }, [reload, sourceKey]);
+  useEffect(() => {
+    const whenVisible = () => { if (document.visibilityState === 'visible') {
+      setRefreshKey(value => value + 1); void reload();
+    } };
+    document.addEventListener('visibilitychange', whenVisible);
+    return () => document.removeEventListener('visibilitychange', whenVisible);
+  }, [reload]);
   const history = <BaseHistory episodes={episodes} />;
-  return canEditAdmin ? <ReportingAdmin learnerId={learnerId} onViewEvidence={onViewEvidence} supplementary={history} />
+  return canEditAdmin ? <div className="space-y-4">
+    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-[12px] text-red-800">{error}</p>}
+    <ReportingAdmin key={sourceKey} learnerId={learnerId} onViewEvidence={onViewEvidence} supplementary={history}
+      onOpenIlr={onOpenIlr} preview={preview} onboardingStatus={onboardingStatus}
+      refreshKey={refreshKey} onChanged={() => reload()} baseEpisodes={episodes} episodesLoading={loading} episodesLoaded={!loading && !error} />
+  </div>
     : error ? <section className={section}>{error}</section> : <ReadOnlyHistory episodes={episodes} />;
 }
 
-export function LearnerIlrProfile({ board, canEditAdmin = false, onDatesSaved }: {
-  board: EnrolmentBoard; canEditAdmin?: boolean; onDatesSaved: () => void;
+export function LearnerIlrProfile({ board, canEditAdmin = false }: {
+  board: EnrolmentBoard; canEditAdmin?: boolean;
 }) {
   const [tab, setTab] = useState<EditTab>('ilr');
+  const sourceKey = [board.programme.name, board.programme.cohort, board.programme.status,
+    board.programme.onboardingStatus, board.programme.learnerStartDate, board.programme.learnerEndDate,
+    board.programme.startDate, board.programme.endDate, board.trainingPlanReview?.reportId].join('|');
   return <div className="space-y-4"><div className="flex items-center gap-2 rounded-xl border border-foreground-200 bg-background-100 p-1.5"><div role="tablist" aria-label="ILR sections" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
       {([['ilr', 'ILR'], ['admin', 'Admin'], ['extended', 'Extended ILR']] as const).map(([id, title]) => <button key={id} type="button" role="tab" aria-selected={tab === id}
         onClick={() => setTab(id)} className={`shrink-0 rounded-lg px-4 py-2 text-[13px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 ${tab === id ? 'bg-primary-700 text-white shadow-sm' : 'text-foreground-600 hover:text-foreground-900'}`}>{title}</button>)}</div>
       </div>
       <div role="tabpanel" className={tab === 'admin' ? 'min-w-0' : 'hidden'}>{tab === 'admin' && <AdminPanel learnerId={board.user.id}
-        canEditAdmin={canEditAdmin} onViewEvidence={() => setTab('extended')} />}</div>
+        canEditAdmin={canEditAdmin} onViewEvidence={() => setTab('extended')} onOpenIlr={() => setTab('ilr')}
+        onboardingStatus={board.programme.onboardingStatus} sourceKey={sourceKey} />}</div>
       <WizardProvider userId={board.user.id} board={board} readOnlyLearnerSteps>
         <div role="tabpanel" className={tab === 'admin' ? 'hidden' : 'min-w-0'}>{tab !== 'admin' && <>
-          {tab === 'ilr' && canEditAdmin && <section className={`${section} mb-4`} aria-label="Edit learner dates">
-            <h3 className="mb-3 font-heading text-[16px] font-semibold text-foreground-900">Learner dates</h3>
-            <LearnerDatesEditor learnerId={board.user.id} startDate={board.programme.learnerStartDate}
-              endDate={board.programme.learnerEndDate} onSaved={onDatesSaved} />
-          </section>}
           <WizardSectionContent tab={tab} />
           {tab === 'ilr' && canEditAdmin && <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
             <EducationLevelDateCard kind="apprenticeship" learnerId={board.user.id} />

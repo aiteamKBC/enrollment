@@ -22,7 +22,7 @@ import { fetchAgreement, issueAgreement, type Agreement } from '@/api/apprentice
 import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgreementPdf';
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
-import { LearnerHeaderDates } from './components/LearnerHeaderDates';
+import { LearnerDatesEditor, LearnerHeaderDates } from './components/LearnerHeaderDates';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
@@ -1673,6 +1673,7 @@ function BoardView({
   const kind: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
   const suffix = isCommercial ? '?source=commercial' : '';
   const showWizard = () => navigate(`/users/${userId}/wizard${suffix}`);
+  const [dateEditorOpen, setDateEditorOpen] = useState(false);
 
   // ---- tabs: kept in the URL, so a reload or a shared link reopens the same one ----
   const tabs: { id: TabId; label: string; icon: LucideIcon; count?: number }[] = [
@@ -1808,6 +1809,12 @@ function BoardView({
             dates={
               <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
                 <LearnerHeaderDates startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
+                {isAdmin && !isCommercial && <div className="w-full text-[12px]">
+                  <button type="button" aria-expanded={dateEditorOpen} className="font-semibold text-primary-700 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
+                    onClick={() => setDateEditorOpen(value => !value)}>Edit learner dates</button>
+                  {dateEditorOpen && <div className="mt-3"><LearnerDatesEditor learnerId={userId} startDate={board.programme.learnerStartDate}
+                    endDate={board.programme.learnerEndDate} onSaved={onReload} /></div>}
+                </div>}
                 {/* Renders nothing unless this learner has a booked first
                     session. Moving it rewrites the programme start date, hence
                     the reload. */}
@@ -1846,7 +1853,7 @@ function BoardView({
             <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
           )}
 
-          {tab === 'ilr' && !isCommercial && <LearnerIlrProfile board={board} canEditAdmin={isAdmin} onDatesSaved={onReload} />}
+          {tab === 'ilr' && !isCommercial && <LearnerIlrProfile board={board} canEditAdmin={isAdmin} />}
 
           {tab === 'modules' && <>
             {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}

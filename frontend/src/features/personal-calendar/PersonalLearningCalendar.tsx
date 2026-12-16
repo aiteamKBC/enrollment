@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getCalendar, reconcileCalendar, savePreferences, syncSessions, previewRecurring, reserveMeetings, verifyReservationOutcome, MEETING_SCHEDULE_CHANGED,savedMeetingCalendar } from './api';
+import { getCalendar, peekCalendar, reconcileCalendar, savePreferences, syncSessions, previewRecurring, reserveMeetings, verifyReservationOutcome, MEETING_SCHEDULE_CHANGED, savedMeetingCalendar } from './api';
 import { LearningCalendarGrid } from './LearningCalendarGrid';
 import { SupportPreferences } from './SupportPreferences';
 import { ReservationSummary } from './ReservationSummary';
 import type { CalendarData, MeetingReservation } from './types';
 import './personalCalendar.css';
 import {useMeetingAvailability} from './useMeetingAvailability';
+import { invalidateCachedResource } from '@/api/cachedRequest';
 import {STAFF_ASSIGNMENT_CHANGED, STAFF_DIRECTORY_CHANGED} from '@/api/staffDirectoryEvents';
 import { CalendarSkeleton } from '@/components/feature/Skeletons';
 
-const EMPTY_ACTION_STATE = { error: '', busy: false, verifyingOutcome: false, outcomeUnverified: false };
+const EMPTY_ACTION_STATE = { error: '', loadError: '', busy: false, verifyingOutcome: false, outcomeUnverified: false };
 
 export function CalendarContent({ data, readOnly = false, busy = false, error = '', onSave, onPreview, availability, staff = false,verifyingOutcome=false,outcomeUnverified=false,onVerifyOutcome }: {
   data: CalendarData; readOnly?: boolean; busy?: boolean; error?: string; staff?: boolean;
@@ -42,18 +43,23 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
   kind: string; learnerId: string; refreshKey?: string; paused?: boolean; readOnly?: boolean; staff?: boolean;
 }) {
   const key = `${kind}:${learnerId}`;
-  const [loaded, setLoaded] = useState<{ key: string; data: CalendarData }>();
-  const data = loaded?.key === key ? loaded.data : undefined;
   // A new context also distinguishes A -> B -> A from an earlier request for A.
-  const context = useMemo(() => ({ key, requestId: crypto.randomUUID(), pending: false, uncertain: false }), [key]);
-  const currentContext = useRef<typeof context | null>(null);
+  const context = useMemo(() => ({
+    snapshot: peekCalendar(kind, learnerId), requestId: crypto.randomUUID(), pending: false, uncertain: false,
+  }), [kind, learnerId]);
+  const [loaded, setLoaded] = useState<{ context: typeof context; data: CalendarData }>();
+  const data = loaded?.context === context ? loaded.data : context.snapshot;
+  const view = useMemo(() => ({ context, refreshKey, paused }), [context, refreshKey, paused]);
+  const currentView = useRef<typeof view | null>(null);
   useLayoutEffect(() => {
-    currentContext.current = context;
-    return () => { if (currentContext.current === context) currentContext.current = null; };
-  }, [context]);
-  const isCurrent = useCallback(() => currentContext.current === context, [context]);
+    currentView.current = view;
+    return () => { if (currentView.current === view) currentView.current = null; };
+  }, [view]);
+  const isCurrent = useCallback(() => currentView.current?.context === context, [context]);
+  const [verifiedView, setVerifiedView] = useState<typeof view>();
+  const verified = verifiedView === view;
   const [actionState, setActionState] = useState<typeof EMPTY_ACTION_STATE & { context: typeof context }>();
-  const { error, busy, verifyingOutcome, outcomeUnverified } = actionState?.context === context ? actionState : EMPTY_ACTION_STATE;
+  const { error, loadError, busy, verifyingOutcome, outcomeUnverified } = actionState?.context === context ? actionState : EMPTY_ACTION_STATE;
   const updateAction = useCallback((patch: Partial<typeof EMPTY_ACTION_STATE>) => {
     setActionState(previous => isCurrent()
       ? { ...EMPTY_ACTION_STATE, ...(previous?.context === context ? previous : {}), ...patch, context }
@@ -62,98 +68,143 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
   const storeCalendar = useCallback((value: CalendarData | ((previous: CalendarData | undefined) => CalendarData | undefined)) => {
     setLoaded(previous => {
       if (!isCurrent()) return previous;
-      const next = typeof value === 'function' ? value(previous?.key === key ? previous.data : undefined) : value;
-      return next ? { key, data: next } : previous;
+      const next = typeof value === 'function' ? value(previous?.context === context ? previous.data : context.snapshot) : value;
+      return next ? { context, data: next } : previous;
     });
-  }, [key, isCurrent]);
+  }, [context, isCurrent]);
   const sequence = useRef(0);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    if (!isCurrent()) return;
+  const lastReadView = useRef<typeof view | undefined>(undefined);
+  const acceptCalendar = useCallback((result: CalendarData) => {
+    if (currentView.current !== view) return;
+    ++sequence.current;
+    storeCalendar(result);
+    setVerifiedView(view);
+    updateAction({ loadError: '' });
+  }, [view, storeCalendar, updateAction]);
+  const refresh = useCallback(async (signal?: AbortSignal, replacePending = false) => {
+    if (currentView.current !== view || view.paused || signal?.aborted) return;
+    if (lastReadView.current !== view || replacePending) {
+      // Revalidation shares an in-flight GET. A new view or an assignment
+      // change must not verify itself with an earlier view's pending request.
+      const url = `/enrolment_api/programme-suitability/${encodeURIComponent(kind)}/${encodeURIComponent(learnerId)}/personal-learning-calendar/?projection=recurring`;
+      invalidateCachedResource('personal-calendar-reads', url);
+      lastReadView.current = view;
+      setVerifiedView(undefined);
+    }
     const current = ++sequence.current;
     try {
-      const result = await getCalendar(kind, learnerId, signal);
-      if (current === sequence.current && !signal?.aborted && isCurrent()) { storeCalendar(result); updateAction({ error: '' }); }
+      const result = await getCalendar(kind, learnerId, signal, true);
+      if (current === sequence.current && !signal?.aborted) acceptCalendar(result);
     } catch (reason) {
-      if (current === sequence.current && !signal?.aborted && isCurrent()) {
-        updateAction({ error: reason instanceof Error ? reason.message : 'Could not load the learning calendar.' });
+      if (current === sequence.current && !signal?.aborted && currentView.current === view) {
+        setVerifiedView(undefined);
+        updateAction({ loadError: reason instanceof Error ? reason.message : 'Could not load the learning calendar.' });
       }
     }
-  }, [kind, learnerId, isCurrent, storeCalendar, updateAction]);
-  const availability=useMeetingAvailability(kind,learnerId,data,readOnly||paused,refresh);
+  }, [kind, learnerId, view, acceptCalendar, updateAction]);
+  const availability = useMeetingAvailability(kind, learnerId, data, readOnly || paused || !verified || outcomeUnverified, refresh);
   useEffect(() => {
     if (paused) return;
     const controller = new AbortController();
-    const sequenceRef = sequence;
     void refresh(controller.signal);
-    const focus = (event:Event) => {
-      if (!isCurrent()) return;
-      const saved=savedMeetingCalendar(event,kind,learnerId);
-      if(saved){++sequence.current;storeCalendar(saved);updateAction({ error: '' });}
-      else if(event.type===MEETING_SCHEDULE_CHANGED&&(event as CustomEvent).detail)return;
-      else if (document.visibilityState === 'visible') void refresh(controller.signal);
+    const focus = (event: Event) => {
+      if (currentView.current !== view) return;
+      const saved = savedMeetingCalendar(event, kind, learnerId);
+      if (saved) {
+        const savedRequest = saved.reservation?.requestId;
+        if (!savedRequest || savedRequest === context.requestId) acceptCalendar(saved);
+        else if (!context.pending) void refresh(controller.signal, true);
+        return;
+      }
+      if (event.type === MEETING_SCHEDULE_CHANGED && (event as CustomEvent).detail) return;
+      const staffChanged = event.type === STAFF_ASSIGNMENT_CHANGED || event.type === STAFF_DIRECTORY_CHANGED;
+      if (staffChanged) {
+        ++sequence.current;
+        lastReadView.current = undefined;
+        setVerifiedView(undefined);
+      }
+      if (document.visibilityState === 'visible' && (!context.pending || staffChanged)) void refresh(controller.signal, staffChanged);
     };
     window.addEventListener('focus', focus);
     window.addEventListener(MEETING_SCHEDULE_CHANGED,focus);
     window.addEventListener(STAFF_ASSIGNMENT_CHANGED,focus);
     window.addEventListener(STAFF_DIRECTORY_CHANGED,focus);
-    return () => { controller.abort(); ++sequenceRef.current; window.removeEventListener('focus', focus); window.removeEventListener(MEETING_SCHEDULE_CHANGED,focus); window.removeEventListener(STAFF_ASSIGNMENT_CHANGED,focus); window.removeEventListener(STAFF_DIRECTORY_CHANGED,focus); };
-  }, [refresh, refreshKey, paused, key, kind, learnerId, isCurrent, storeCalendar, updateAction]);
+    return () => {
+      controller.abort();
+      ++sequence.current;
+      window.removeEventListener('focus', focus);
+      window.removeEventListener(MEETING_SCHEDULE_CHANGED, focus);
+      window.removeEventListener(STAFF_ASSIGNMENT_CHANGED, focus);
+      window.removeEventListener(STAFF_DIRECTORY_CHANGED, focus);
+    };
+  }, [refresh, paused, kind, learnerId, view, context, acceptCalendar]);
   // Applying the academic decision belongs entirely to the existing workflow.
   // This idempotent request persists changes to our support preferences only.
   useEffect(() => {
-    if (!data?.reconciliationRequired || data.reservation?.id || readOnly || paused) return;
+    if (!data?.reconciliationRequired || data.reservation?.id || readOnly || paused || !verified || context.pending || context.uncertain) return;
     let active = true;
-    void reconcileCalendar(kind, learnerId, data).then(result => { if (active && isCurrent()) storeCalendar(result); }).catch(reason => {
-      if (active && isCurrent()) updateAction({ error: reason instanceof Error ? reason.message : 'Reload to review the updated schedule.' });
+    const current = sequence.current;
+    void reconcileCalendar(kind, learnerId, data).then(result => {
+      if (active && current === sequence.current) acceptCalendar(result);
+    }).catch(reason => {
+      if (active && current === sequence.current && currentView.current === view) {
+        updateAction({ error: reason instanceof Error ? reason.message : 'Reload to review the updated schedule.' });
+      }
     });
     return () => { active = false; };
   // Reconcile once per server revision/context; a same-revision object refresh must not repeat the write.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused, key, isCurrent, storeCalendar, updateAction]);
-  if (!data) return error ? <div className="plc-notice" role="status">{error}
+  }, [kind, learnerId, data?.revision, data?.contextKey, data?.reconciliationRequired, readOnly, paused, verified, view, context, acceptCalendar, updateAction]);
+  if (!data) return loadError ? <div className="plc-notice" role="status">{loadError}
     <button type="button" onClick={() => void refresh()}>Retry calendar</button></div> : <CalendarSkeleton />;
+  const canEdit = verified && !readOnly && !paused;
   return <>
     {staff && data.status === 'ready' && data.academic.programmeId && <div className="plc-staff-actions">
-      <button type="button" disabled={busy} onClick={async () => {
-        if (!isCurrent() || context.pending) return;
+      <button type="button" disabled={!verified || paused || busy} onClick={async () => {
+        if (currentView.current !== view || !verified || paused || context.pending) return;
         context.pending = true; updateAction({ busy: true, error: '' });
-        try { await syncSessions(data.academic.programmeId!); if (isCurrent()) await refresh(); }
+        try { await syncSessions(data.academic.programmeId!); if (isCurrent()) await refresh(undefined, true); }
         catch (reason) { updateAction({ error: reason instanceof Error ? reason.message : 'Actual sessions are unavailable.' }); }
         finally { context.pending = false; updateAction({ busy: false }); }
       }}>Refresh actual teaching sessions</button>
     </div>}
-    <CalendarContent key={key} data={availability.data??data} availability={availability.controls} readOnly={readOnly || paused} busy={busy} error={error} staff={staff}
+    {loadError && <div className="plc-notice" role="status">{staff ? loadError : 'Could not refresh the learning calendar.'}
+      <button type="button" onClick={() => void refresh()}>Retry calendar</button></div>}
+    <CalendarContent key={key} data={availability.data??data} availability={availability.controls} readOnly={!canEdit} busy={busy} error={error} staff={staff}
       verifyingOutcome={verifyingOutcome} outcomeUnverified={outcomeUnverified} onVerifyOutcome={()=>{
-        if (!isCurrent() || context.pending) return;
+        if (!isCurrent() || !context.uncertain || context.pending) return;
         context.pending = true; updateAction({ busy: true, verifyingOutcome: true });
         void verifyReservationOutcome(kind,learnerId,context.requestId).then(result=>{
           if (!isCurrent()) return;
-          storeCalendar(result.calendar); context.uncertain = false; context.requestId = crypto.randomUUID();
+          acceptCalendar(result.calendar); context.uncertain = false; context.requestId = crypto.randomUUID();
           updateAction({ error: '', outcomeUnverified: false });
         }).catch(reason=>updateAction({ error: reason.message })).finally(()=>{
           context.pending = false; updateAction({ busy: false, verifyingOutcome: false });
         });
       }}
       onPreview={async(recurring, revision, contextKey, preferences) => {
+        if (currentView.current !== view || !canEdit || context.uncertain) throw new Error('Reload the current schedule before editing meetings.');
+        const current = sequence.current;
         const fresh=await availability.refresh();
-        if (!isCurrent()) throw new Error('The learner changed. Reload the current schedule.');
+        if (currentView.current !== view || current !== sequence.current) throw new Error('The schedule changed. Reload it before editing meetings.');
         const result = await previewRecurring(kind, learnerId, recurring, revision, contextKey,fresh?.token,...(preferences?[preferences]:[]));
-        if (!isCurrent()) throw new Error('The learner changed. Reload the current schedule.');
+        if (currentView.current !== view || current !== sequence.current) throw new Error('The schedule changed. Reload it before editing meetings.');
         return result;
       }} onSave={async (draft, revision, contextKey) => {
-      if (!isCurrent() || context.pending || context.uncertain) return;
-      ++sequence.current; context.pending = true; updateAction({ busy: true, error: '' });
+      if (currentView.current !== view || !canEdit || context.pending || context.uncertain) return;
+      const current = ++sequence.current;
+      context.pending = true; updateAction({ busy: true, error: '' });
       try {
         if(data.reservation?.enabled&&draft.recurring?.coaching&&draft.recurring.progress){
           const result = await reserveMeetings(kind,learnerId,draft.recurring,data,context.requestId,
             Object.keys(draft.preferences).length?draft.preferences:undefined,()=>updateAction({ verifyingOutcome: true }));
           if (!isCurrent()) return;
-          storeCalendar(result.calendar); context.uncertain = false; context.requestId = crypto.randomUUID();
+          acceptCalendar(result.calendar); context.uncertain = false; context.requestId = crypto.randomUUID();
           updateAction({ outcomeUnverified: false });
         }else {
           const fresh=await availability.refresh();
-          if (!isCurrent()) return;
-          storeCalendar(await savePreferences(kind, learnerId, draft, revision, contextKey,fresh?.token));
+          if (currentView.current !== view || current !== sequence.current) throw new Error('The schedule changed. Reload it before saving preferences.');
+          acceptCalendar(await savePreferences(kind, learnerId, draft, revision, contextKey,fresh?.token));
         }
       }
       catch (reason) {
@@ -165,7 +216,7 @@ export function PersonalLearningCalendar({ kind, learnerId, refreshKey = '', pau
           updateAction({ outcomeUnverified: true, error: reason instanceof Error?reason.message:'Check reservation status before trying again.' });
         }else if(failure.preview){availability.accept(failure.availability);updateAction({ error: '' });}
         else {
-          if(failure.status===409)await refresh();
+          if(failure.status===409)await refresh(undefined, true);
           updateAction({ error: reason instanceof Error ? reason.message : 'Could not save preferences.' });
         }
         throw reason;

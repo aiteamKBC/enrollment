@@ -44,7 +44,6 @@
 .enrolment-admin-shell .up-navigation > ul a:focus-visible { outline: 2px solid #efd288; outline-offset: 2px; }
 .up-sidebar-art { position: relative; isolation: isolate; flex: 1 0 320px; min-height: 320px; margin-left: -10px; margin-right: -16px; pointer-events: none; }
 .up-sidebar-art img { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; opacity: 1; filter: saturate(.94) contrast(.96); mask-image: linear-gradient(transparent, #00000040 18%, #000 36%); }
-.up-college-lockup picture { display: contents; }
 .up-sidebar-art::before, .up-sidebar-art::after { content: ''; position: absolute; z-index: -1; left: 0; right: 0; pointer-events: none; }
 .up-sidebar-art::before { top: -28px; height: 92px; background: linear-gradient(100deg, #9460ac55, #a277bb77); clip-path: polygon(0 72%, 100% 0, 100% 24%, 0 100%); }
 .up-sidebar-art::after { top: -6px; height: 92px; background: linear-gradient(100deg, #7d45954d, #ab82bf55); clip-path: polygon(0 72%, 100% 0, 100% 24%, 0 100%); }

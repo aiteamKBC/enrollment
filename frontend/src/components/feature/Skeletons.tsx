@@ -86,24 +86,28 @@ export function TableBodySkeleton({
   rows = 8,
   columns = 6,
   leading = true,
+  variant = 'default',
 }: {
   rows?: number;
   columns?: number;
   leading?: boolean;
+  variant?: 'default' | 'users';
 }) {
   return (
     <>
       {Array.from({ length: rows }).map((_, rowIndex) => (
-        <tr key={rowIndex} className="border-t border-foreground-100">
+        <tr key={rowIndex} className={`border-t border-foreground-100 ${variant === 'users' ? 'up-skeleton-row' : ''}`}>
           {Array.from({ length: columns }).map((_, columnIndex) => (
-            <td key={columnIndex} className="py-3 px-3">
+            <td key={columnIndex} className={variant === 'users' ? 'px-2.5 py-[5.5px]' : 'py-3 px-3'}>
               {columnIndex === 0 && leading ? (
                 <span className="flex items-center gap-2.5">
-                  <SkeletonBlock className="w-8 h-8 rounded-full shrink-0" />
-                  <SkeletonBlock className="h-3 w-28" />
+                  <SkeletonBlock className={variant === 'users' ? 'h-[27px] w-[27px] rounded-[9px] shrink-0' : 'w-8 h-8 rounded-full shrink-0'} />
+                  <SkeletonBlock className={variant === 'users' ? 'h-3 w-20 max-w-full' : 'h-3 w-28'} />
                 </span>
               ) : (
-                <SkeletonBlock className={columnIndex === columns - 1 ? 'h-7 w-20 rounded-lg' : 'h-3 w-16'} />
+                <SkeletonBlock className={variant === 'users'
+                  ? columnIndex === columns - 1 ? 'h-[25px] w-16 max-w-full rounded-lg' : 'h-2.5 w-12 max-w-full'
+                  : columnIndex === columns - 1 ? 'h-7 w-20 rounded-lg' : 'h-3 w-16'} />
               )}
             </td>
           ))}

@@ -24,6 +24,8 @@ import { useSuitability } from '@/features/programme-suitability/useSuitability'
 import { useModulesConfiguration } from '@/features/programme-suitability/modules/useModulesConfiguration';
 import { moduleSelectionComplete, selectionFingerprint, type ProgrammeModuleSelection, type ModulesState } from '@/features/programme-suitability/modules/configuration';
 import { saveModuleSelection } from '@/features/programme-suitability/modules/api';
+import { invalidateWizardLearningReads } from '@/features/programme-suitability/api';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { ModuleSaveQueue } from '@/features/programme-suitability/modules/moduleSaveQueue';
 import { mergeFields, preserveEdits } from './prefill';
 import { isPcpRadar, radarProfileProgramme, resolvePcpRadar } from '@/features/programme-suitability/skills-radar/allocation';
@@ -211,6 +213,31 @@ export function WizardProvider({
   children: ReactNode;
 }) {
   const kindForSeed: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
+  const [stepState] = useState(() => new Map<string, unknown>());
+  const stateKey = useCallback((key: string) => `${kindForSeed}/${userId}:${key}`, [kindForSeed, userId]);
+  const getStepState = useCallback(<T,>(key: string): T | undefined => stepState.get(stateKey(key)) as T | undefined, [stepState, stateKey]);
+  const setStepState = useCallback((key: string, value: unknown) => { stepState.set(stateKey(key), value); }, [stepState, stateKey]);
+  const clearStepState = useCallback((key: string) => { stepState.delete(stateKey(key)); }, [stepState, stateKey]);
+  const stepGuards = useRef(new Set<{ message: string; blockBack: boolean }>());
+  useEffect(() => onCachedResourceScopeChange(() => {
+    stepState.clear();
+    stepGuards.current.clear();
+  }), [stepState]);
+  const previousStepIdentity = useRef(`${kindForSeed}/${userId}`);
+  useEffect(() => {
+    const identity = `${kindForSeed}/${userId}`;
+    if (previousStepIdentity.current === identity) return;
+    previousStepIdentity.current = identity;
+    stepState.clear();
+    stepGuards.current.clear();
+  }, [kindForSeed, userId, stepState]);
+  const registerStepLeaveGuard = useCallback((message: string, blockBack = true) => {
+    const guard = { message, blockBack };
+    stepGuards.current.add(guard);
+    return () => { stepGuards.current.delete(guard); };
+  }, []);
+  const stepLeaveMessage = useCallback((forward = false) =>
+    [...stepGuards.current].find(guard => forward || guard.blockBack)?.message ?? null, []);
   const importTarget = useRef(`${kindForSeed}/${userId}`);
   importTarget.current = `${kindForSeed}/${userId}`;
   /**
@@ -538,13 +565,29 @@ export function WizardProvider({
     radarImpact, suitability.state?.selectedProgramme || modules.data?.selectedProgramme),
     [managedRadar, referenceRadarGrouping, radarProfile, programmeName, radarImpact, suitability.state?.selectedProgramme, modules.data?.selectedProgramme]);
   const learningRefreshRef = useRef(() => {});
+  const lastLearningEntry = useRef({
+    key: `${kind}:${userId}:${programmeName}:${suitability.state?.selectedProgramme ?? ''}:${draft.programmeChangeRevision ?? ''}`,
+    at: Date.now(),
+  });
   learningRefreshRef.current = () => {
+    const key = `${kind}:${userId}:${programmeName}:${suitability.state?.selectedProgramme ?? ''}:${draft.programmeChangeRevision ?? ''}`;
+    const now = Date.now();
+    if (lastLearningEntry.current.key === key && now - lastLearningEntry.current.at < 30_000) return;
+    lastLearningEntry.current = { key, at: now };
     // Configuration reads already in flight can finish on the first entry.
     if (modules.data || modules.error) modules.retry();
     if (radarCatalogue.enabled && !radarCatalogue.loading) setCatalogueRetry(value => value + 1);
     if (impactEnabled) setImpactRetry(value => value + 1);
   };
   const refreshLearningStep = useCallback(() => learningRefreshRef.current(), []);
+  const learningDependency = `${kind}:${userId}:${programmeName}:${suitability.state?.selectedProgramme ?? ''}:${draft.programmeChangeRevision ?? ''}`;
+  const priorLearningDependency = useRef(learningDependency);
+  useEffect(() => {
+    if (priorLearningDependency.current === learningDependency) return;
+    priorLearningDependency.current = learningDependency;
+    invalidateWizardLearningReads(kind, userId);
+    lastLearningEntry.current.at = 0;
+  }, [learningDependency, kind, userId]);
   const effectiveRadarIds = useMemo(() => {
     if (radarGrouping?.status !== 'ready' || !impactSettled) return undefined;
     const selectedProgramme = suitability.state?.selectedProgramme || (apmStaffReview ? radarModulesData : modules.data)?.selectedProgramme;
@@ -720,6 +763,7 @@ export function WizardProvider({
           ...(effectiveRadarIds ? { programmeKsbIds: effectiveRadarIds } : {}),
           configurationError: radarGrouping.status === 'ready' ? undefined : radarGrouping.message } : draft.skillsRadar,
       },
+      savedRadarAssessments: lastSavedDraft.current?.skillsRadar.assessments,
       radarCatalogue,
       radarImpact,
       radarBoundModules: radarGrouping?.status === 'ready' ? bindImpactModules(radarGrouping.modules, radarGrouping.questions,
@@ -728,6 +772,9 @@ export function WizardProvider({
       radarImpactLoading: impactNeeded && !impactSettled,
       retryRadarImpact: () => setImpactRetry((value) => value + 1),
       refreshLearningStep,
+      getStepState, setStepState, clearStepState, registerStepLeaveGuard, stepLeaveMessage,
+      canPrefetchLearningStep: hydrated && !ilrSaving && Boolean(lastSavedDraft.current &&
+        samePersistedWizardDraft(draft, lastSavedDraft.current, Boolean(ilrFinalisedAt || ilrLegacyReadOnly))),
       importPlrPdf: (file, enteredUln, signal) => {
         if (!canEditUln || draft.plr.loadError) return Promise.reject(new Error('PLR import is not available right now.'));
         const target = `${kind}/${userId}`;
@@ -785,6 +832,7 @@ export function WizardProvider({
         if (readOnlyLearnerSteps || !hydrated || !modules.data) throw new Error('Module settings are still loading. Please retry.');
         const editing = moduleEditRef.current;
         const committed = await saveModuleSelection(kind, userId, selection, moduleRevisionRef.current);
+        invalidateWizardLearningReads(kind, userId);
         moduleRevisionRef.current = Math.max(moduleRevisionRef.current, committed.selectionRevision);
         moduleSavedEditRef.current = editing;
         setSavedModuleChoice(committed.selection);
@@ -899,6 +947,10 @@ export function WizardProvider({
               ...(ulnUpdate ? { ulnUpdate } : {}),
               ...(options.plrRecordChange ? { plrRecordChange: options.plrRecordChange } : {}),
             });
+            if (academicChanged || options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.submitted) {
+              invalidateWizardLearningReads(kind, userId);
+              lastLearningEntry.current.at = 0;
+            }
             lastSavedDraft.current = saving;
             if (res.draft && 'yourModulesProposal' in res.draft &&
                 JSON.stringify(res.draft.yourModulesProposal) !== JSON.stringify(saving.yourModulesProposal)) {
@@ -972,7 +1024,16 @@ export function WizardProvider({
       inclusionCheck,
       plrCheck,
     }),
-    [ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved, readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed, kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly, hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck, suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue, radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData, radarModulesError, registerPathwayNavigation, preparePathwayNavigation]
+    [
+      ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
+      readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
+      kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,
+      hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionSettled, inclusionCheck, plrCheck,
+      suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue,
+      radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData,
+      radarModulesError, registerPathwayNavigation, preparePathwayNavigation,
+      getStepState, setStepState, clearStepState, registerStepLeaveGuard, stepLeaveMessage,
+    ]
   );
   moduleWriter.current = value.saveModules;
 

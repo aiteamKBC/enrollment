@@ -1,43 +1,36 @@
 import { lazy, Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CalendarSkeleton, CardGridSkeleton, DashboardSkeleton, FormPageSkeleton, FormSkeleton, PageSkeleton, PanelSkeleton, ProfileSkeleton, SkeletonBlock, SkeletonRegion, TablePanelSkeleton } from './Skeletons';
+import { useDelayedSkeleton } from './useDelayedSkeleton';
 
 const RecordPageSkeleton = lazy(() => import('@/features/old-otjh/RecordSkeletons')
   .then(module => ({ default: module.RecordPageSkeleton })));
 
-/** The Users route has its own portal chrome; keep its cold fallback small and shaped like that page. */
-function UsersRouteSkeleton() {
-  return <div className="min-h-screen bg-[#f5edf9]">
-    <div className="flex h-[60px] items-center justify-between bg-[#49205f] px-4">
-      <SkeletonBlock className="h-7 w-32 bg-white/15" />
-      <SkeletonBlock className="h-9 w-9 rounded-full bg-white/15" />
+/** Content-only fallback; the authorized WorkspaceShell is owned by the route. */
+export function UsersRouteContentSkeleton() {
+  const revealed = useDelayedSkeleton(true, 'users-route');
+  return <SkeletonRegion label="Loading users" className="up-page min-w-0 space-y-4 p-3 md:p-6">
+    <div className="min-h-[116px] rounded-2xl bg-[#49205f] p-5" aria-hidden="true">
+      {revealed && <><SkeletonBlock className="h-7 w-52 bg-white/15" /><SkeletonBlock className="mt-3 h-3 w-64 max-w-full bg-white/15" /></>}
     </div>
-    <div className="md:flex">
-      <div className="hidden w-56 shrink-0 space-y-4 bg-[#49205f] p-5 md:block" aria-hidden="true">
-        <SkeletonBlock className="h-10 w-32 bg-white/15" />
-        <SkeletonBlock className="h-8 w-full bg-white/15" />
-        <SkeletonBlock className="h-8 w-full bg-white/15" />
-      </div>
-      <SkeletonRegion label="Loading users" className="min-w-0 flex-1 space-y-4 p-3 sm:p-6">
-        <SkeletonBlock className="h-8 w-44" />
-        <div className="min-h-[242px] rounded-2xl bg-[#622c7d] p-5 sm:min-h-[116px]">
-          <SkeletonBlock className="h-7 w-52 bg-white/20" />
-          <SkeletonBlock className="mt-3 h-3 w-64 max-w-full bg-white/20" />
-          <SkeletonBlock className="mt-6 h-10 w-full bg-white/20 sm:w-48" />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map(index => <div key={index} className="h-[94px] rounded-2xl bg-white p-4"><SkeletonBlock className="h-6 w-20" /><SkeletonBlock className="mt-3 h-3 w-32" /></div>)}
-        </div>
-        <div className="rounded-2xl bg-white p-4"><SkeletonBlock className="h-6 w-32" /><SkeletonBlock className="mt-4 h-10 w-full" /></div>
-      </SkeletonRegion>
+    <div className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {[0, 1, 2].map(index => <div key={index} className="min-h-[92px] rounded-2xl bg-white p-4" aria-hidden="true">
+        {revealed && <><SkeletonBlock className="h-5 w-20" /><SkeletonBlock className="mt-3 h-3 w-32" /></>}
+      </div>)}
     </div>
-  </div>;
+    <div className="min-h-[220px] rounded-2xl bg-white p-4" aria-hidden="true">
+      {revealed && <><SkeletonBlock className="h-6 w-32" /><SkeletonBlock className="mt-4 h-7 w-full" /></>}
+    </div>
+    <div className="min-h-[360px] rounded-2xl bg-white p-4" aria-hidden="true">
+      {revealed && <><SkeletonBlock className="h-6 w-32" /><SkeletonBlock className="mt-4 h-8 w-full" /></>}
+    </div>
+  </SkeletonRegion>;
 }
 
 /** Preserve the destination's shell during both session and route loading. */
 export function RouteLoadingSkeleton() {
   const { pathname } = useLocation();
-  if (pathname === '/users') return <UsersRouteSkeleton />;
+  if (pathname === '/users') return <UsersRouteContentSkeleton />;
   if (['/login', '/forgot-password', '/set-password', '/reset-password', '/apprenticeship_application', '/lms-introduction'].includes(pathname)
     || pathname.startsWith('/coach-booking/') || pathname.startsWith('/contract-invitation/') || pathname.startsWith('/contract-provider/')) {
     return <main className="flex min-h-screen items-center justify-center bg-background-200 p-6"><SkeletonRegion label="Loading form" className="w-full max-w-md rounded-2xl border border-foreground-200 bg-background-50 p-6"><FormSkeleton fields={2} columns={1} /></SkeletonRegion></main>;

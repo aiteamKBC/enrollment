@@ -1,5 +1,5 @@
 import type { LearnerKind } from '@/api/learnerDetail';
-import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
+import { invalidateWizardLearningReads, prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 import type { YourModulesData, YourModulesProposal, ProposalContext, Offering } from '@/features/programme-suitability/your-modules/model';
 
 export interface RplCalculation {
@@ -342,11 +342,13 @@ export async function fetchSuitabilityRplReport(kind: LearnerKind, learnerId: st
 
 export async function saveSuitabilityRplReport(kind: LearnerKind, learnerId: string, payload: SuitabilityRplSavePayload) {
   const { csrfToken } = await prefetchAssessmentSecurity();
-  return readJson<{ report: SuitabilityRplReport } & Pick<SuitabilityRplState, 'history' | 'aiEnabled'>>(await fetch(base(kind, learnerId), {
+  const result = await readJson<{ report: SuitabilityRplReport } & Pick<SuitabilityRplState, 'history' | 'aiEnabled'>>(await fetch(base(kind, learnerId), {
     method: 'PUT', credentials: 'include', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
     body: JSON.stringify(payload),
   }));
+  invalidateWizardLearningReads(kind, learnerId);
+  return result;
 }
 
 export async function previewSuitabilityRplReport(
@@ -391,11 +393,13 @@ export async function issueSuitabilityRplReport(
   payload: { reportId: string; reportVersion: number; reportRevision: number },
 ) {
   const { csrfToken } = await prefetchAssessmentSecurity();
-  return readJson<{ issued: boolean; issueId: string; sha256: string; alreadyIssued: boolean; signingEnabled: boolean }>(await fetch(`${base(kind, learnerId)}issue/`, {
+  const result = await readJson<{ issued: boolean; issueId: string; sha256: string; alreadyIssued: boolean; signingEnabled: boolean }>(await fetch(`${base(kind, learnerId)}issue/`, {
     method: 'POST', credentials: 'include', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
     body: JSON.stringify(payload),
   }));
+  invalidateWizardLearningReads(kind, learnerId);
+  return result;
 }
 
 export async function fetchSuitabilityRplSignatures(

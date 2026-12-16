@@ -14,9 +14,9 @@ export type IdentityChanges = {
   reason: string;
 };
 
-export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, postcode, uln, verification, canEditVerification,
+export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, reference, ukprn, postcode, uln, verification, canEditVerification,
   onClose, onSave, busy, error }: {
-  learnerId: string; year: string; reference: string; ukprn: number | null;
+  entryUlnPermission?: boolean; learnerId: string; year: string; reference: string; ukprn: number | null;
   postcode: string; uln: string; verification: { verified: boolean; verification_date: string | null; details: string };
   canEditVerification: boolean; onClose: () => void;
   onSave: (changes: IdentityChanges) => Promise<void>; busy: boolean; error: string;
@@ -42,6 +42,7 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
     return () => { if (element?.open) element.close(); };
   }, []);
   useEffect(() => {
+    if (entryUlnPermission !== undefined) { setSourceCanEdit(entryUlnPermission); return; }
     let live = true;
     void fetchReportingBatchPreview(learnerId, year).then(preview => {
       if (!live) return;
@@ -68,7 +69,7 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
       else setSourceError('Only an authorized enrolment Admin can edit the ULN.');
     }).catch(() => { if (live) setSourceError('The authoritative ULN source is unavailable.'); });
     return () => { live = false; };
-  }, [learnerId, year, uln]);
+  }, [learnerId, year, uln, entryUlnPermission]);
 
   const verificationChanged = idVerified !== verification.verified
     || (idVerified ? verificationDate : '') !== (verification.verification_date || '')
@@ -100,20 +101,20 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
           <h3><UsersRound size={23} aria-hidden /> Learner reporting identity</h3>
           <div className={styles.sectionBody}>
             <div className={styles.grid}>
-              <label>Qualification delivery location postcode <b>*</b>
-                <input required maxLength={8} autoComplete="postal-code" value={deliveryPostcode}
+              <label>Qualification delivery location postcode {entryUlnPermission === undefined && <b>*</b>}
+                <input required={entryUlnPermission === undefined} maxLength={8} autoComplete="postal-code" value={deliveryPostcode}
                   onChange={event => setDeliveryPostcode(event.target.value)} /></label>
               <label>Learner reference number <b>*</b>
                 <input readOnly aria-readonly="true" className={styles.readonly} value={reference} /></label>
-              <label>ULN <b>*</b>
-                <input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={editedUln}
+              <label>ULN {entryUlnPermission === undefined && <b>*</b>}
+                <input required={entryUlnPermission === undefined} inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={editedUln}
                   readOnly={!sourceCanEdit} aria-readonly={!sourceCanEdit}
                   onChange={event => setEditedUln(event.target.value.replace(/[^0-9]/g, '').slice(0, 10))} /></label>
               <label>UKPRN <b>*</b>
                 <input readOnly aria-readonly="true" className={styles.readonly} value={ukprn || ''} /></label>
             </div>
             {sourceError && <p role="status" className={styles.note}>{sourceError}</p>}
-            <div className={styles.inclusionGroup}>
+            {entryUlnPermission === undefined && <div className={styles.inclusionGroup}>
               <fieldset className={styles.inclusionChoices} disabled={!batchReady}>
                 <legend>Batch inclusion</legend>
                 <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="default"
@@ -140,7 +141,7 @@ export function ReportingIdentityDialog({ learnerId, year, reference, ukprn, pos
                 </div>
               </fieldset>
               {!supportedYears.includes(year) && <p className={styles.note}>This reporting profile has no supported collection-year schema for a batch decision.</p>}
-            </div>
+            </div>}
             {batchError && <p role="status" className={styles.note}>{batchError}</p>}
           </div>
         </section>

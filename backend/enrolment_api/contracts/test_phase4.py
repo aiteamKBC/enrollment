@@ -281,7 +281,7 @@ class Phase4Tests(SimpleTestCase):
         answers['declarations'] = {'terms_version': 'v1'}
         contract = SimpleNamespace(pk='contract-1', organisation_id=20, status='ready_to_issue',
             revision=3, provider_signature_required=True,
-            template_version_id='template-1', draft_answers=answers)
+            template_version_id='template-1', draft_answers=answers, draft_source={})
         snapshot = build_issue_snapshot(contract, version)
         issue = SimpleNamespace(version_id='template-1', template_snapshot=snapshot)
         self.assertTrue(issued_binding_matches(contract, issue, approved))

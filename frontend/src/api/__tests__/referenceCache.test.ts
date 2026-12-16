@@ -25,6 +25,11 @@ it('keys curriculum lists by programme and cohort and invalidates them after cat
   expect(calls).toHaveLength(6);
 });
 
+it('rejects an invalid curriculum reference list before it reaches a page render', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })));
+  await expect(fetchProgrammes()).rejects.toThrow('curriculum reference response is invalid');
+});
+
 it('keeps search and page results separate and refreshes organisation/employer lists after writes', async () => {
   const gets: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {

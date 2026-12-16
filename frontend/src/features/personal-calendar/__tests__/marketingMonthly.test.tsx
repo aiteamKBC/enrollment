@@ -118,7 +118,7 @@ it.each([['time only',undefined,'13:00','2027-02-25'],['date only','2027-02-22',
  const value=fixture(),save=vi.fn().mockResolvedValue(undefined);
  const changed={date:expectedDate!,time:time??'11:00',status:'unverified_preference'};
  const next={...value.preferences,'coaching:2027-02':changed};
- const preview=vi.fn().mockResolvedValue({complete:true,ownershipReady:true,preferences:next,issues:[],recurring:{}} as RecurringPreview);
+ const preview=vi.fn().mockResolvedValue({complete:true,ownershipReady:true,preferences:next,issues:[],recurring:{},status:'provisional_unverified'} satisfies RecurringPreview);
  render(<SupportPreferences {...props} data={value} onSave={save} onPreview={preview} availability={checked}/>);
  fireEvent.click(screen.getByText('Review monthly meeting dates'));
  fireEvent.click(screen.getByRole('button',{name:'Change February 2027 meeting'}));
@@ -160,8 +160,8 @@ it('keeps a recurring day with a missing date selectable and identifies that mon
 it('uses clean recurring times and disables times unavailable for every month without disabling a partial day',()=>{
  render(<SupportPreferences {...props} data={fixture()} availability={checked}/>);
  const times=within(screen.getByLabelText('Preferred MCM time (UK)'));
- expect(times.getByRole('option',{name:'11:00',exact:true})).toBeEnabled();
- expect(times.getByRole('option',{name:'16:30',exact:true})).toBeDisabled();
+ expect(times.getByRole('option',{name:'11:00'})).toBeEnabled();
+ expect(times.getByRole('option',{name:'16:30'})).toBeDisabled();
  expect(screen.queryByText(/some meetings need another date or time/)).not.toBeInTheDocument();
  expect(within(screen.getByLabelText('Preferred recurring day')).getByRole('option',{name:'Day 31'})).toBeEnabled();
 });
@@ -202,9 +202,9 @@ it('shows disabled named weekends and unavailable weekdays, with only verified n
  expect(dates.getByRole('option',{name:'22 February 2027 — Monday'})).toBeEnabled();
  fireEvent.change(screen.getByLabelText('Meeting date for February 2027'),{target:{value:'2027-02-22'}});
  const times=within(screen.getByLabelText('Meeting time (UK) for February 2027'));
- expect(times.queryByRole('option',{name:'11:00',exact:true})).not.toBeInTheDocument();
- expect(times.getByRole('option',{name:'13:00',exact:true})).toBeEnabled();
- expect(times.queryByRole('option',{name:'14:00',exact:true})).not.toBeInTheDocument();
+ expect(times.queryByRole('option',{name:'11:00'})).not.toBeInTheDocument();
+ expect(times.getByRole('option',{name:'13:00'})).toBeEnabled();
+ expect(times.queryByRole('option',{name:'14:00'})).not.toBeInTheDocument();
  expect(screen.getByLabelText('Meeting time (UK) for February 2027')).toHaveValue('');
  expect(value.preferences['coaching:2027-03'].time).toBe('11:00');
 });

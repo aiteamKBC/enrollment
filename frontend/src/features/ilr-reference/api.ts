@@ -101,7 +101,7 @@ export function searchLarsAims(query: string, context: IlrReferenceContext, sign
   return readLearnerJson<{ year: string; lars_release: string; options: LarsAimOption[] }>(
     `/enrolment_api/ilr-reference/learning-aims/?${queryString({
       q: query, year: context.year, funding_model: context.funding_model,
-      start_date: context.start_date, standard_code: context.standard_code,
+      start_date: context.start_date, standard_code: context.standard_code, programme_type: context.programme_type,
     })}`,
     { signal },
   );

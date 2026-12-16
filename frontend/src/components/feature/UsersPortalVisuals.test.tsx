@@ -26,5 +26,7 @@ describe('UsersPortalBrand', () => {
 
     rerender(<UsersPortalBrand branding={null} drawerOpen />);
     expect(container.querySelector('.up-college-lockup img')).toHaveAttribute('src', '/images/Kent%20logo.png');
+    expect(container.querySelector('.up-college-lockup > img')).toBeInTheDocument();
+    expect(container.querySelector('.up-college-lockup picture')).toBeNull();
   });
 });

@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ActivityType, CalendarEvent } from './types';
 import { addDays, calendarDays, firstOfMonth, isoDate, longDate, monthLabel, parseDate, ukDate, ukTime } from './dates';
 import './personalCalendar.css';
+import { WizardContext } from '@/pages/users/wizard/WizardContext.helpers';
 
 const labels: Record<ActivityType, string> = { teaching: 'Teaching sessions', coaching: 'Monthly coaching', progress: 'Progress reviews' };
 const eventDate = (event: CalendarEvent) => event.start ? ukDate(event.start) : event.date!;
@@ -10,11 +11,16 @@ const eventTime = (event: CalendarEvent) => event.start && event.end && event.ti
   ? `${ukTime(event.start)}–${ukTime(event.end)}` : 'Time unavailable';
 export function LearningCalendarGrid({ events, period }: { events: CalendarEvent[]; period: { start: string; end: string } }) {
   const id = useId();
-  const [view, setView] = useState<'month' | 'week'>('month');
+  const wizard = useContext(WizardContext);
+  const uiKey = `calendar.grid.${period.start}:${period.end}`;
+  const previous = wizard?.getStepState<{ view: 'month' | 'week'; cursor: string; filters: Record<ActivityType, boolean> }>(uiKey);
+  const [view, setView] = useState<'month' | 'week'>(() => previous?.view ?? 'month');
   const start = [...events.map(eventDate), period.start].sort()[0];
   const end = [...events.map(eventEndDate), period.end].sort().at(-1)!;
-  const [cursor, setCursor] = useState(() => parseDate(start));
-  const [filters, setFilters] = useState<Record<ActivityType, boolean>>({ teaching: true, coaching: true, progress: true });
+  const [cursor, setCursor] = useState(() => parseDate(previous?.cursor ?? start));
+  const [filters, setFilters] = useState<Record<ActivityType, boolean>>(() => previous?.filters ?? { teaching: true, coaching: true, progress: true });
+  const setStepState = wizard?.setStepState;
+  useEffect(() => { setStepState?.(uiKey, { view, cursor: isoDate(cursor), filters }); }, [setStepState, uiKey, view, cursor, filters]);
   const [selected, setSelected] = useState<CalendarEvent>();
   const dialog = useRef<HTMLDialogElement>(null);
   const months = useMemo(() => {
@@ -26,7 +32,10 @@ export function LearningCalendarGrid({ events, period }: { events: CalendarEvent
   const visibleCursor = isoDate(cursor) < start ? parseDate(start) : isoDate(cursor) > end ? parseDate(end) : cursor;
   const fullDays = calendarDays(visibleCursor, view);
   // Keep complete Monday–Sunday rows, without empty weeks after this month.
-  const lastInMonth = fullDays.findLastIndex(day => day.getUTCMonth() === visibleCursor.getUTCMonth());
+  let lastInMonth = fullDays.length - 1;
+  while (lastInMonth >= 0 && fullDays[lastInMonth].getUTCMonth() !== visibleCursor.getUTCMonth()) {
+    lastInMonth -= 1;
+  }
   const days = view === 'month' ? fullDays.slice(0, Math.ceil((lastInMonth + 1) / 7) * 7) : fullDays;
   function move(direction: number) {
     const next = view === 'week' ? addDays(visibleCursor, direction * 7)

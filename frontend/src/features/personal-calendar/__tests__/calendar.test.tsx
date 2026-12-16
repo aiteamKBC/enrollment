@@ -6,7 +6,10 @@ import { PersonalLearningCalendar, CalendarContent } from '../PersonalLearningCa
 import type { CalendarData, CalendarEvent } from '../types';
 import { calendarDays, parseDate, ukDate, ukTime } from '../dates';
 
-const api = vi.hoisted(() => ({ getCalendar: vi.fn(), savePreferences: vi.fn(), reconcileCalendar: vi.fn(), syncSessions: vi.fn(), previewRecurring: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getCalendar: vi.fn(), peekCalendar: vi.fn(), savePreferences: vi.fn(),
+  reconcileCalendar: vi.fn(), syncSessions: vi.fn(), previewRecurring: vi.fn(),
+}));
 vi.mock('../api', async importOriginal => ({...await importOriginal<typeof import('../api')>(),...api,MEETING_SCHEDULE_CHANGED:'enrolment:meeting-schedule-changed'}));
 const event: CalendarEvent = { id: 'actual-occurrence', title: 'Real module session', type: 'teaching', status: 'provisional',
   start: '2027-02-20T09:00:00Z', end: '2027-02-20T11:00:00Z', cohortName: 'Home cohort', groupName: 'G1', organiser: { email: 'tutor@example.invalid' } };
@@ -26,9 +29,33 @@ function data(): CalendarData {
     changeSummary: { restoredModules: [], changedDeliveries: [], preserved: [], affected: [], added: [], superseded: [] } };
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+});
+
+it.each([false, true])('keeps the cached calendar visible while fresh data gates editing and reconciliation (%s)', async reconciliationRequired => {
+  const previous = { ...data(), reconciliationRequired: true };
+  const fresh = { ...data(), revision: 1, reconciliationRequired, events: [{ ...event, title: 'Updated module session' }] };
+  api.peekCalendar.mockReturnValue(previous);
+  api.reconcileCalendar.mockResolvedValue({ ...fresh, revision: 2, reconciliationRequired: false });
+  let resolveCurrent!: (value: CalendarData) => void;
+  api.getCalendar.mockReturnValue(new Promise<CalendarData>(resolve => { resolveCurrent = resolve; }));
+  render(<PersonalLearningCalendar kind="apprenticeship" learnerId="5" />);
+  expect(screen.getByText('Real module session')).toBeInTheDocument();
+  expect(screen.getByLabelText('Preferred recurring day')).toBeDisabled();
+  expect(api.reconcileCalendar).not.toHaveBeenCalled();
+  expect(api.savePreferences).not.toHaveBeenCalled();
+  expect(api.getCalendar).toHaveBeenCalledExactlyOnceWith('apprenticeship', '5', expect.any(AbortSignal), true);
+
+  await act(async () => resolveCurrent(fresh));
+  expect(screen.getByText('Updated module session')).toBeInTheDocument();
+  expect(screen.getByLabelText('Preferred recurring day')).toBeEnabled();
+  if (reconciliationRequired) {
+    expect(api.reconcileCalendar).toHaveBeenCalledExactlyOnceWith('apprenticeship', '5', fresh);
+  } else {
+    expect(api.reconcileCalendar).not.toHaveBeenCalled();
+  }
 });
 
 it('hides the prior learner calendar during a rapid learner switch', async () => {
@@ -329,7 +356,7 @@ it.each(['ME_L4','MM_L6','APM_L4','PCP_L6'])('does not request acknowledgement o
 
 it('keeps real rescheduling issues and additional academic reviews without showing a historical acknowledgement',()=>{
  const current=fourReviewData();current.preferences['progress:module:0']={date:'2027-03-01',time:'13:00',status:'needs_rescheduling'};
- current.recurringIssues=[{id:'progress:module:0',title:'Planning 1',reason:'Choose another available time for this review.'}];
+ current.recurringIssues=[{id:'progress:module:0',title:'Planning 1',reason:'Choose another available time for this review.',alternativeTimes:[]}];
  render(<CalendarContent data={current} onSave={vi.fn()} onPreview={vi.fn()}/>);
  expect(screen.getByText('Your recurring schedule needs review.')).toBeInTheDocument();
  expect(screen.getByText(/Choose another available time for this review/)).toBeInTheDocument();
@@ -358,7 +385,7 @@ it('keeps the unavailable layout stable and exposes one working retry action',()
  expect(screen.getByRole('heading',{name:'Monthly Coaching Meetings'})).toBeVisible();
  expect(screen.getByRole('heading',{name:'Progress Reviews'})).toBeVisible();
  expect(screen.getByRole('button',{name:'Save meeting preferences'})).toBeDisabled();
- fireEvent.click(screen.getByRole('button',{name:'Retry',exact:true}));expect(retry).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole('button',{name:'Retry'}));expect(retry).toHaveBeenCalledTimes(1);
 });
 
 it('retains detailed scheduling diagnostics for the staff presentation',()=>{

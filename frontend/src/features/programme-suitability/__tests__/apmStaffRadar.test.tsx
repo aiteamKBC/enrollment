@@ -9,13 +9,16 @@ import type { AssessmentState } from '../types';
 import { fresh } from './fixtures';
 import { confirmedApm, apmModules, apmProfile } from './apmRadarFixtures';
 
+import { radarProgress } from './radarUiAssertions';
+
 const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), profile: vi.fn(), modules: vi.fn(), layout: vi.fn(), assessment: vi.fn(), impact: vi.fn() }));
 vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: api.read, peekExtendedIlr: () => undefined, saveExtendedIlr: api.write }));
 vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: api.profile, peekKsbProfile: () => undefined }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ peekWizardLayout: () => undefined, fetchWizardLayout: api.layout }));
-vi.mock('../api', () => ({ getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined,
+vi.mock('../api', () => ({ peekCohortReview: () => undefined, invalidateWizardLearningReads: vi.fn(),
+  getCohortReview: async () => null, acknowledgeCohortReview: vi.fn(), getAssessment: api.assessment, peekAssessment: () => undefined,
   prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }), primeAssessment: vi.fn() }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: vi.fn() }));
 vi.mock('../skills-radar/catalogue/api', () => ({ getModuleImpact: api.impact }));
@@ -41,14 +44,14 @@ beforeEach(() => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-it('shows published 42/20 modules for staff before Step 6, preserving read-only answers without confirmation or writes', async () => {
+it('shows published APM modules for staff before Step 6, preserving read-only answers without confirmation or writes', async () => {
   render(page());
   const nav = await screen.findByRole('region', { name: 'Your prior knowledge by module' });
-  expect(within(nav).getByRole('button', { name: 'About your scores' })).toBeVisible();
-  expect(within(nav).getByText('1 of 42 KSBs assessed')).toBeVisible();
-  expect(within(nav).getByText('0 of 20 KSBs assessed')).toBeVisible();
-  expect(screen.getByText('1 of 62')).toBeVisible();
-  expect(screen.getAllByRole('button', { name: /^View [KSB]\d+$/ })).toHaveLength(62);
+  for (const module of apmModules().configuration.programmes.find(programme => programme.id === 'APM_L4')!.modules) {
+    const card = within(nav).getByRole('heading', { name: module.title }).closest('article')!;
+    expect(await within(card).findByText('Not available yet')).toBeVisible();
+  }
+  radarProgress(1, apmProfile);
   const calls = api.profile.mock.calls.length;
   await userEvent.click(screen.getByRole('button', { name: 'View K1' }));
   const dialog = within(screen.getByRole('dialog'));
@@ -91,8 +94,8 @@ it('reviews an assigned APM programme when the published wizard has no assessmen
   api.layout.mockResolvedValue({ version: 11, layout: { steps: [], programmeModules: apmModules().configuration } });
   render(page());
   const nav = await screen.findByRole('region', { name: 'Your prior knowledge by module' });
-  expect(within(nav).getByRole('button', { name: 'About your scores' })).toBeVisible();
-  expect(within(nav).getAllByText(/\d+ of \d+ KSBs assessed/)).toHaveLength(2);
+  expect(within(nav).getByRole('heading', { name: 'Project Management Professional' })).toBeVisible();
+  radarProgress(1, apmProfile);
   expect(api.assessment).not.toHaveBeenCalled();
   expect(api.modules).not.toHaveBeenCalled(); expect(api.write).not.toHaveBeenCalled();
 });

@@ -5,7 +5,7 @@ vi.mock('@/features/programme-suitability/api', () => ({
   prefetchAssessmentSecurity: vi.fn(async () => ({ csrfToken: 'synthetic-csrf' })),
 }));
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const json = (body: object, status: number) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
@@ -39,12 +39,11 @@ it('does not repeat an accepted export when its worker or ledger becomes unavail
     ? json({ id: 'synthetic-job', status: 'queued' }, 202)
     : json({ code: 'job_ledger_unavailable' }, 503));
   vi.stubGlobal('fetch', fetcher);
-  vi.spyOn(window, 'setTimeout').mockImplementation((callback) => {
-    queueMicrotask(() => (callback as () => void)());
-    return 1;
-  });
+  vi.useFakeTimers();
   const states: string[] = [];
-  await expect(exportOrganisationsInBackground({}, state => states.push(state))).rejects.toThrow('was accepted');
+  const result = expect(exportOrganisationsInBackground({}, state => states.push(state))).rejects.toThrow('was accepted');
+  await vi.runAllTimersAsync();
+  await result;
   expect(states).toEqual(['queued']);
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/organisations/export/'))).toBe(false);
@@ -55,11 +54,10 @@ it('leaves an accepted job pending when the worker does not claim it', async () 
     ? json({ id: 'synthetic-job', status: 'queued' }, 202)
     : json({ status: 'queued', resultReady: false }, 200));
   vi.stubGlobal('fetch', fetcher);
-  vi.spyOn(window, 'setTimeout').mockImplementation((callback) => {
-    queueMicrotask(() => (callback as () => void)());
-    return 1;
-  });
-  await expect(exportOrganisationsInBackground({}, vi.fn())).rejects.toThrow('still pending');
+  vi.useFakeTimers();
+  const result = expect(exportOrganisationsInBackground({}, vi.fn())).rejects.toThrow('still pending');
+  await vi.runAllTimersAsync();
+  await result;
   expect(fetcher).toHaveBeenCalledTimes(241);
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/organisations/export/'))).toBe(false);
 });

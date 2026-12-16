@@ -47,6 +47,7 @@ export interface WizardContextValue {
   canEditUln?: boolean;
   plrCheck?: { checking: boolean; refresh: () => void };
   radarCatalogue?: import('@/features/programme-suitability/skills-radar/catalogue/types').ManagedRadar;
+  savedRadarAssessments?: WizardDraft['skillsRadar']['assessments'];
   radarImpact?: import('@/features/programme-suitability/skills-radar/moduleImpact').ModuleImpact | null;
   radarBoundModules?: import('@/features/programme-suitability/skills-radar/moduleImpact').BoundModule[];
   radarImpactError?: string;
@@ -54,6 +55,14 @@ export interface WizardContextValue {
   retryRadarImpact?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
+  /** Only prefetch academic data when the answers it depends on are saved. */
+  canPrefetchLearningStep?: boolean;
+  /** Unsaved interaction state lives only for this mounted learner wizard. */
+  getStepState: <T>(key: string) => T | undefined;
+  setStepState: (key: string, value: unknown) => void;
+  clearStepState: (key: string) => void;
+  registerStepLeaveGuard: (message: string, blockBack?: boolean) => () => void;
+  stepLeaveMessage: (forward?: boolean) => string | null;
   /** Save complete PCP preferences before leaving Programme Suitability forwards. */
   registerPathwayNavigation?: (handler: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>) => () => void;
   preparePathwayNavigation?: (targetSlug: string, afterSave?: () => Promise<void>) => Promise<boolean>;

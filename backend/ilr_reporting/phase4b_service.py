@@ -77,16 +77,27 @@ def _aliases():
     if 'enrolment' not in connections or connections['default'].vendor != 'postgresql':
         fail('database_boundary', 'Phase 4B requires one PostgreSQL database', 503)
     a, b = connections['default'].settings_dict, connections['enrolment'].settings_dict
-    if any(str(a.get(key) or '') != str(b.get(key) or '') for key in ('ENGINE', 'NAME', 'HOST', 'PORT', 'USER')):
+    # Django's default alias stores the implicit PostgreSQL port as "5432";
+    # database_from_url stores it as "" when the URL omits an explicit port.
+    # Both connect to port 5432, so compare their effective values.
+    if (any(str(a.get(key) or '') != str(b.get(key) or '')
+            for key in ('ENGINE', 'NAME', 'HOST', 'USER'))
+            or str(a.get('PORT') or '5432') != str(b.get('PORT') or '5432')):
         fail('database_boundary', 'Managed reporting and learner storage must be colocated', 503)
 
 
 def _lock(learner_id, provider_id):
+    _lock_learners([learner_id], provider_id)
+
+
+def _lock_learners(learner_ids, provider_id):
+    ids = sorted(set(learner_ids))
+    keys = [f'ilr-report:{provider_id}:{learner_id}' for learner_id in ids]
     with connections['default'].cursor() as cursor:
-        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
-                       [f'ilr-report:{provider_id}:{learner_id}'])
-        cursor.execute('SELECT id FROM enrolment."Created_users" WHERE id = %s FOR SHARE', [learner_id])
-        if cursor.fetchone() is None:
+        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) '
+                       'FROM unnest(%s::text[]) WITH ORDINALITY AS locks(k, n) ORDER BY n', [keys])
+        cursor.execute('SELECT id FROM enrolment."Created_users" WHERE id = ANY(%s) ORDER BY id FOR SHARE', [ids])
+        if len(cursor.fetchall()) != len(ids):
             fail('learner_identity', 'Learner source row is unavailable', 404)
 
 
@@ -230,6 +241,14 @@ def approve_provider_config(config_id, *, expected_revision, actor, reason, requ
 def create_profile(learner_id, *, provider_id, year, reporting_date, actor, reason,
                    request_key=None):
     _aliases()
+    approved_ids = list(IlrProviderIdentity.objects.filter(status='approved')
+                        .values_list('id', flat=True)[:2])
+    if not approved_ids:
+        fail('provider_unavailable', 'An approved reporting identity is required')
+    if len(approved_ids) != 1:
+        fail('provider_ambiguous', 'More than one approved reporting identity needs review')
+    if approved_ids[0] != provider_id:
+        fail('provider_conflict', 'Reporting identity differs from the approved identity')
     _lock(learner_id, provider_id)
     provider = IlrProviderIdentity.objects.get(pk=provider_id, status='approved')
     learner = _learner(learner_id)
@@ -389,6 +408,36 @@ def _source_projection(learner_id, *, prepared=None):
         fail('learner_identity', 'Learner identity and reference are required', 404)
     if str(learner_row.learner_type or '').casefold() != 'apprenticeship':
         fail('learner_scope', 'This reporting workflow requires an apprenticeship learner', 422)
+    fields = _learner_reporting_fields(learner_id, learner_row, prepared=prepared)
+    manifest = fields['source_manifest']
+    assessment = prepared['assessment'] if prepared is not None else Assessment.objects.filter(learner_id=learner_id,
+        learner_kind='apprenticeship').values().first()
+    reports = prepared['reports'] if prepared is not None else list(SuitabilityRplReport.objects.filter(learner_id=learner_id,
+        learner_kind='apprenticeship').order_by('id').values())
+    if prepared is not None:
+        reductions = prepared['reductions']
+    else:
+        report_ids = [row['id'] for row in reports]
+        reductions = list(SuitabilityRplReduction.objects.filter(report_id__in=report_ids)
+                          .order_by('report_id', 'id').values())
+    signatures = prepared['signatures'] if prepared is not None else list(SuitabilityRplDocumentSignature.objects.filter(
+        learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
+    manifest['confirmed_assessment'] = _source_hash(assessment)
+    manifest['suitability_rpl'] = _source_hash(reports)
+    manifest['suitability_rpl_reductions'] = _source_hash(reductions)
+    manifest['suitability_rpl_signatures'] = _source_hash(signatures)
+    for name, model in (('signed_ilr_document', IlrDocument),
+                        ('signed_agreement', ApprenticeshipAgreement),
+                        ('signed_training_plan', TrainingPlanDocument)):
+        rows = prepared['documents'][name] if prepared is not None else (list(model.objects.using('default').filter(
+            learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
+            if _table_exists(model) else None)
+        manifest[name] = _source_hash(rows)
+    return fields, _digest(manifest)
+
+
+def _learner_reporting_fields(learner_id, learner_row, *, prepared=None):
+    """Project the same source fields for readiness and for immutable reporting."""
     details = prepared['details'] if prepared is not None else (WizardIlrLearnerDetails.objects.using('default')
                .filter(learner_id=learner_id).first())
     personal = prepared['personal'] if prepared is not None else (WizardPersonalDetails.objects.using('default')
@@ -450,38 +499,17 @@ def _source_projection(learner_id, *, prepared=None):
                 'plr_uln': _digest({'id': plr.pk, 'uln': plr.uln} if plr else None),
                 'learner_identity_fields': _source_hash(learner_fields),
                 'identity_conflicts': identity_conflicts}
-    assessment = prepared['assessment'] if prepared is not None else Assessment.objects.filter(learner_id=learner_id,
-        learner_kind='apprenticeship').values().first()
-    reports = prepared['reports'] if prepared is not None else list(SuitabilityRplReport.objects.filter(learner_id=learner_id,
-        learner_kind='apprenticeship').order_by('id').values())
-    if prepared is not None:
-        reductions = prepared['reductions']
-    else:
-        report_ids = [row['id'] for row in reports]
-        reductions = list(SuitabilityRplReduction.objects.filter(report_id__in=report_ids)
-                          .order_by('report_id', 'id').values())
-    signatures = prepared['signatures'] if prepared is not None else list(SuitabilityRplDocumentSignature.objects.filter(
-        learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
-    manifest['confirmed_assessment'] = _source_hash(assessment)
-    manifest['suitability_rpl'] = _source_hash(reports)
-    manifest['suitability_rpl_reductions'] = _source_hash(reductions)
-    manifest['suitability_rpl_signatures'] = _source_hash(signatures)
-    for name, model in (('signed_ilr_document', IlrDocument),
-                        ('signed_agreement', ApprenticeshipAgreement),
-                        ('signed_training_plan', TrainingPlanDocument)):
-        rows = prepared['documents'][name] if prepared is not None else (list(model.objects.using('default').filter(
-            learner_id=learner_id, learner_kind='apprenticeship').order_by('id').values())
-            if _table_exists(model) else None)
-        manifest[name] = _source_hash(rows)
     return {'employment_records': employment, 'health_records': health,
             'prior_attainment': prior, 'uln': plr.uln if plr else '',
             'learner_fields': learner_fields,
-            'source_manifest': manifest}, _digest(manifest)
+            'source_manifest': manifest}
 
 
 def _base_projection(profile, source):
     episodes = []
     for episode in IlrLearnerEpisode.objects.filter(learner_id=profile.learner_id).order_by('episode_number'):
+        if not episode.learning_start_date:
+            fail('commencement_required', 'Confirm actual commencement before opening a reporting revision.', 422)
         if episode.learner_uuid != profile.learner_uuid or episode.status != 'draft':
             fail('base_history', 'Reported or mismatched base episode requires reconciliation')
         aims = []
@@ -493,18 +521,31 @@ def _base_projection(profile, source):
                          'restart_of_id': None, 'transfer_of_id': None,
                          'continuing_component_ids': [], 'fields': {'learning_start_date': episode.learning_start_date.isoformat()},
                          'aims': aims})
-    return {'provider': str(profile.provider_id), 'collection_year': profile.collection_year,
-            'learner': {'learner_uuid': str(profile.learner_uuid),
-                        'learn_ref_number': profile.initial_reference.value,
+        if episode.source_placement.get('administrative_entry'):
+            from .administration import entry_issues
+            blockers = entry_issues([{'learning_start_date': episode.learning_start_date, 'aims': aims}], profile.collection_year)
+            if blockers:
+                fail('incomplete', blockers[0], 422)
+    if not episodes:
+        fail('commencement_required', 'Confirm actual learning commencement before reporting.', 422)
+    return _learner_snapshot(profile, source, episodes, provider_id=profile.provider_id,
+                             year=profile.collection_year, learner_uuid=profile.learner_uuid,
+                             reference=profile.initial_reference.value)
+
+
+def _learner_snapshot(profile, source, episodes, *, provider_id, year, learner_uuid, reference):
+    return {'provider': str(provider_id), 'collection_year': year,
+            'learner': {'learner_uuid': str(learner_uuid),
+                        'learn_ref_number': reference,
                         'uln': source['uln'], **source['learner_fields']},
             'learner_fam_records': [
                 {'id': str(row.id), 'type': row.fam_type, 'code': row.fam_code,
                  'source': row.source, 'evidence': row.evidence}
-                for row in IlrLearnerFam.objects.filter(profile=profile)],
+                for row in IlrLearnerFam.objects.filter(profile=profile)] if profile else [],
             'provider_learner_monitoring_records': [
                 {'id': str(row.id), 'occurrence': row.occurrence, 'value': row.value,
                  'source': row.source, 'evidence': row.evidence}
-                for row in IlrProviderSpecLearnerMonitoring.objects.filter(profile=profile)],
+                for row in IlrProviderSpecLearnerMonitoring.objects.filter(profile=profile)] if profile else [],
             'prior_attainment_records': [],
             **{key: value for key, value in source.items() if key not in {'uln', 'learner_fields'}},
             'episodes': episodes}
@@ -512,6 +553,8 @@ def _base_projection(profile, source):
 
 def _register_base(profile):
     for episode in IlrLearnerEpisode.objects.select_for_update(nowait=True).filter(learner_id=profile.learner_id).order_by('id'):
+        if not episode.learning_start_date or not episode.template_version_id or not episode.confirmed_cohort_id:
+            fail('commencement_required', 'Confirm actual learning commencement before sealing.', 422)
         if episode.learner_uuid != profile.learner_uuid or episode.collection_year != profile.collection_year:
             fail('base_scope', 'Base episode is outside this learner collection year')
         IlrLogicalEpisode.objects.get_or_create(
@@ -1030,6 +1073,18 @@ def seal_correction(draft_id, *, expected_revision, expected_candidate, reviewed
     snapshot = copy.deepcopy(draft.changes['snapshot'])
     snapshot['source_manifest'] = source['source_manifest']
     _assign_correction_identities(profile, snapshot, actor, reason)
+    if IlrLearnerEpisode.objects.filter(learner_id=profile.learner_id, collection_year=profile.collection_year,
+                                        source_placement__administrative_entry=True).exists():
+        from .phase5_validation import validate_reporting_snapshot
+        from .administration import entry_issues
+        blockers = entry_issues([{**ep, 'learning_start_date': ep['fields'].get('learning_start_date')}
+                                 for ep in snapshot['episodes']], profile.collection_year)
+        if blockers:
+            fail('incomplete', blockers[0], 422)
+        checks = validate_reporting_snapshot(snapshot, ukprn=profile.provider.ukprn,
+            reference=profile.initial_reference.value, source_current=True, config_current=True, releases_current=True)
+        if not checks['ready_for_qa']:
+            fail('incomplete', next(item['message'] for item in checks['issues'] if item['severity'] != 'warning'), 422)
     previous = json.loads(latest.canonical_snapshot) if latest else None
     if previous:
         old_aims = {row['logical_aim_id']: row for episode in previous['episodes'] for row in episode['aims']}

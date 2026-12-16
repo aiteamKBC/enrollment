@@ -37,7 +37,13 @@ const qs = (params: Record<string, string>) =>
   new URLSearchParams(params).toString();
 
 const referenceLists = createCachedResource<string[]>('curriculum-reference-lists',
-  async url => (await request<{ results: string[] }>(url)).results, 30_000);
+  async url => {
+    const response = await request<{ results?: unknown }>(url);
+    if (!Array.isArray(response?.results) || !response.results.every(value => typeof value === 'string')) {
+      throw new Error('The curriculum reference response is invalid.');
+    }
+    return response.results as string[];
+  }, 30_000);
 
 /** Drop reference lists after programme/cohort/group catalogue writes. */
 export function invalidateCurriculumLookups(): void {

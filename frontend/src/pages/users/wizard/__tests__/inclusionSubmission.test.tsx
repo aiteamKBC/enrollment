@@ -52,6 +52,7 @@ it('records the final page review and allows Submit while the Inclusion rail sta
   });
   fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
     steps: layout.steps, isCommercial: false, setSection, saveIlr: vi.fn(),
+    board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
     draft: { ...fixture.wizard.draft, completedContentSteps: {} } };
   const onFinish = vi.fn(async () => {});
   const shell = <WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish} finishLabel="Submit enrolment" />;

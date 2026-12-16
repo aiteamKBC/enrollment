@@ -16,7 +16,7 @@ beforeEach(() => {
     ...layout.steps.find(s => s.slug === slug)!, items: [], hidden: false,
   }));
   layout.programmeSuitability = { ...layout.programmeSuitability, enabled: false };
-  state.wizard = { layout, steps: visibleSteps(layout), ready: true, hydrated: true, layoutReady: true,
+  state.wizard = { stepLeaveMessage: () => null, board: { programme: { name: '', cohort: '' } }, layout, steps: visibleSteps(layout), ready: true, hydrated: true, layoutReady: true,
     draft: { plr: {}, skillsRadar: { assessments: {} }, programmeChangeRevision: 1 },
     setSection: vi.fn((key: string, value: unknown) => { state.wizard.draft = { ...state.wizard.draft, [key]: value }; }),
     saveIlr: vi.fn(async (options: { completedStep?: string } = {}) => {

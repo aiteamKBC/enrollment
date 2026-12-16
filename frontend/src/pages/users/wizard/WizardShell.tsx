@@ -22,6 +22,9 @@ import { Check } from 'lucide-react';
 import { LearnerStepContent } from '@/features/learner-enrolment/LearnerStepContent';
 import { EnrolmentSupportCard } from '@/features/learner-enrolment/EnrolmentSupportCard';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { getCohortReview, getYourModules } from '@/features/programme-suitability/api';
+import { yourModulesCacheContext } from '@/features/programme-suitability/your-modules/cacheContext';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
 
 /**
  * The step bodies are mode-agnostic — every one reads and writes only through
@@ -95,7 +98,8 @@ export function WizardShell({
   header?: ReactNode;
   sidebar?: ReactNode;
 }) {
-  const { draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, preparePathwayNavigation, readOnly } = useWizard();
+  const wizard = useWizard();
+  const { userId, draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, canPrefetchLearningStep, preparePathwayNavigation, stepLeaveMessage, readOnly } = wizard;
   const learningStepSlug = steps[currentIndex]?.slug;
   const [renderedStepSlug, setRenderedStepSlug] = useState<string | null>(null);
   const bodyReady = renderedStepSlug === learningStepSlug;
@@ -141,6 +145,8 @@ export function WizardShell({
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, currentIndex]);
   const nextSlug = nextWizardStepSlug(steps, currentIndex);
   const nextStep = steps[currentIndex + 1];
+  const modulesPrefetchDependency = nextSlug === 'your-modules' && canPrefetchLearningStep
+    ? yourModulesCacheContext(wizard).dependency : undefined;
   const nextBodySlugs = useMemo(() => {
     if (mode !== 'learner' || !nextStep) return [];
     const bodies = new Set<string>();
@@ -168,6 +174,14 @@ export function WizardShell({
     const timer = window.setTimeout(() => {
       if (!mayPrefetchWizardStep()) return;
       for (const slug of prefetchSlugs) void preloadWizardStepBody(slug).catch(() => {});
+      if (nextSlug === 'your-modules') {
+        // The cohort marker is independent. The module calculation uses saved
+        // Radar/pathway answers, so never warm it while those answers are dirty.
+        if (!isCommercial) void getCohortReview(userId).catch(() => {});
+        if (modulesPrefetchDependency) {
+          void getYourModules(isCommercial ? 'commercial' : 'apprenticeship', userId, modulesPrefetchDependency).catch(() => {});
+        }
+      }
       // Do not preload Initial Assessments data: its status GET can update a
       // contract prerequisite while checking eligibility in active rollouts.
       if (prefetchSlugs.includes('next-steps')) {
@@ -178,12 +192,17 @@ export function WizardShell({
         document.head.appendChild(asset);
       }
     }, 0);
-    return () => {
+    const stopPrefetch = () => {
       window.clearTimeout(timer);
       asset?.remove();
     };
+    const unsubscribe = onCachedResourceScopeChange(stopPrefetch);
+    return () => {
+      unsubscribe();
+      stopPrefetch();
+    };
   }, [mode, ready, layoutReady, bodyReady, learningStepSlug, nextSlug,
-    draft.programmeChangeRevision, nextBodyKey]);
+    nextBodyKey, modulesPrefetchDependency, isCommercial, userId]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
@@ -290,6 +309,8 @@ export function WizardShell({
   const [advancing, setAdvancing] = useState(false);
   const navigateTo = useCallback(async (target: number, viaNext = false) => {
     if (target < 0 || target >= steps.length) return;
+    const unfinished = mode === 'learner' ? stepLeaveMessage(target > currentIndex) : null;
+    if (unfinished) { error('Finish this step first', unfinished); return; }
     if (navigatingSignature.current) return;
     if (mode === 'learner' && target > currentIndex && !bodyReady) return;
     if (mode === 'learner' && viaNext && !ready) {
@@ -416,7 +437,7 @@ export function WizardShell({
     }
 
     await leaveStep();
-  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation]);
+  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation, stepLeaveMessage]);
 
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
   const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? getWizardStepBody(currentStep.slug) : undefined;
@@ -449,6 +470,8 @@ export function WizardShell({
 
   const finish = useCallback(async () => {
     if (mode === 'learner' && !bodyReady) return;
+    const unfinished = mode === 'learner' ? stepLeaveMessage(true) : null;
+    if (unfinished) { error('Finish this step first', unfinished); return; }
     setSubmitting(true);
     try {
       if (mode === 'learner' && assessmentMissing && assessmentIndex >= 0) {
@@ -468,7 +491,7 @@ export function WizardShell({
     } finally {
       setSubmitting(false);
     }
-  }, [mode, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish]);
+  }, [mode, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish, stepLeaveMessage]);
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.

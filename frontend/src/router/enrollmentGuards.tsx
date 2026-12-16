@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { mayAccessRoute } from '@/lib/routeAccess';
@@ -13,8 +13,19 @@ import {ManagerScheduleGate} from '@/features/personal-calendar/ManagerScheduleG
 export function AccessGate() {
   const { auth, isInitialized, initializationError, retryInitialization } = useAuth();
   const { pathname, search, hash } = useLocation();
-  if (!isInitialized) return <p role="status" className="p-6">Checking your session…</p>;
-  if (initializationError) return <div role="alert" className="p-6"><p>{initializationError}</p><button onClick={retryInitialization}>Try again</button></div>;
+  const [bootOffset] = useState(() => {
+    const started = (window as Window & { __kbcBootStartedAt?: number }).__kbcBootStartedAt;
+    return started === undefined ? 0 : Math.max(0, performance.now() - started);
+  });
+  if (!isInitialized || initializationError) return <div className="app-startup" role={initializationError ? 'alert' : 'status'} aria-live="polite" style={{ '--app-boot-offset': `-${bootOffset}ms` } as CSSProperties}>
+    <div className="app-startup-content">
+      <div className="app-startup-logo-entry"><img className="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College" width="438" height="201" fetchPriority="high" /></div>
+      <p className="app-startup-message">{initializationError || 'Checking your session…'}</p>
+      {initializationError
+        ? <button type="button" onClick={retryInitialization} className="mt-5 rounded-lg border border-[#dcb85d] bg-[#49205f] px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#49205f]">Try again</button>
+        : <div className="app-startup-line" aria-hidden="true" />}
+    </div>
+  </div>;
   if (!auth.account) return <Navigate to="/login" replace state={{ returnTo: `${pathname}${search}${hash}` }} />;
   const isStaff = ['admin', 'staff'].includes(auth.account.role);
   const manages = canManageEnrolment(auth.account);

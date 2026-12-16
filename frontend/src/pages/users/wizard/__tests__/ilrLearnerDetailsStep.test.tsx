@@ -13,6 +13,7 @@ import { DEFAULT_LAYOUT } from '../layout/resolve';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
 import { StepErrorsContext } from '../stepErrors.helpers';
+import { clearAllCachedResources } from '@/api/cachedRequest';
 
 const RECORD = {
   familyName: 'Learner', givenNames: 'Test', dateOfBirth: '1991-06-12', currentPostcode: 'BR8 7EU',
@@ -45,6 +46,12 @@ const wizard = vi.hoisted(() => ({
   finalisedAt: undefined as string | undefined,
   setSection: vi.fn(),
 }));
+const ilrFieldPolicy = { version: 1, fields: Object.fromEntries(['firstName', 'lastName', 'dob', 'email', 'phone', 'country', 'currentPostcode', 'addressLine1', 'addressLine2', 'addressLine3', 'addressLine4'].map(key => [`personalDetails.${key}`, { source: 'eligibility', readOnly: true }])) };
+const verifyIlr = vi.hoisted(() => vi.fn());
+vi.mock('@/api/extendedIlr', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/extendedIlr')>(),
+  fetchExtendedIlr: verifyIlr,
+}));
 vi.mock("../WizardContext.helpers", async (importOriginal) => ({
   ...(await importOriginal<typeof import('../WizardContext')>()),
   useWizard: () => ({
@@ -54,7 +61,7 @@ vi.mock("../WizardContext.helpers", async (importOriginal) => ({
     setSection: wizard.setSection,
     board: { contact: { savedSignature: undefined } },
     ilrFinalisedAt: wizard.finalisedAt,
-    ilrFieldPolicy: { version: 1, fields: Object.fromEntries(['firstName', 'lastName', 'dob', 'email', 'phone', 'country', 'currentPostcode', 'addressLine1', 'addressLine2', 'addressLine3', 'addressLine4'].map(key => [`personalDetails.${key}`, { source: 'eligibility', readOnly: true }])) },
+    ilrFieldPolicy,
     readOnly: false,
   }),
 }));
@@ -63,6 +70,7 @@ import IlrLearnerDetails from '../steps/IlrLearnerDetails';
 import { ageFromDob } from "../WizardContext.helpers";
 
 beforeEach(() => {
+  clearAllCachedResources();
   vi.clearAllMocks();
   vi.stubGlobal('AppIcon', AppIcon);
   wizard.details = { ...BLANK };
@@ -74,6 +82,7 @@ beforeEach(() => {
   authState.role = 'learner';
   authState.isAdmin = false;
   fetchIlrLearnerRecord.mockResolvedValue(RECORD);
+  verifyIlr.mockResolvedValue({ meta: { ilrFieldPolicy } });
 });
 
 describe('ILR Learner Details step', () => {

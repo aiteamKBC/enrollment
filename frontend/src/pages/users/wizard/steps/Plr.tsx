@@ -6,11 +6,11 @@ import { useToast } from "@/hooks/useToast.helpers";
 import type { LearnerKind } from '@/api/extendedIlr';
 import {
   deletePlrEvidence,
-  fetchPlrEvidence,
   getPlrEvidenceUrl,
   uploadPlrEvidence,
   type PlrEvidenceFile,
 } from '@/api/plrEvidence';
+import { plrEvidenceSnapshot } from '../stepSnapshots';
 import type { PlrRecord } from '../../types';
 import { Modal } from '../../components/Modal';
 import { Table, Pagination, inputClass, btnPrimary, btnSecondary, iconBtn } from '../../components/ui';
@@ -34,12 +34,12 @@ const fmtDate = (iso?: string) => {
 /** Every entry's certificate/evidence files, loaded once for the step. */
 function usePlrEvidence(kind: LearnerKind, learnerId: string) {
   const { error } = useToast();
-  const [files, setFiles] = useState<PlrEvidenceFile[]>([]);
+  const [files, setFiles] = useState<PlrEvidenceFile[]>(() => plrEvidenceSnapshot.peek(kind, learnerId) ?? []);
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    fetchPlrEvidence(kind, learnerId)
+    plrEvidenceSnapshot.read(kind, learnerId)
       .then((res) => { if (!cancelled) setFiles(res); })
       .catch((e) => { if (!cancelled) error('Could not load certificates', e instanceof Error ? e.message : 'Unexpected error'); });
     return () => { cancelled = true; };
@@ -53,6 +53,7 @@ function usePlrEvidence(kind: LearnerKind, learnerId: string) {
       for (const file of picked) {
         try {
           const f = await uploadPlrEvidence(kind, learnerId, recordRef, file);
+          plrEvidenceSnapshot.invalidate(kind, learnerId);
           saved.push(f);
           setFiles((prev) => [...prev, f]);
         } catch (e) {
@@ -68,6 +69,7 @@ function usePlrEvidence(kind: LearnerKind, learnerId: string) {
   const remove = async (file: PlrEvidenceFile) => {
     try {
       await deletePlrEvidence(kind, learnerId, file.id);
+      plrEvidenceSnapshot.invalidate(kind, learnerId);
       setFiles((prev) => prev.filter((f) => f.id !== file.id));
     } catch (e) {
       error(`Could not remove ${file.filename}`, e instanceof Error ? e.message : 'Unexpected error');
@@ -154,7 +156,9 @@ function PlrForm({
   onSave: (r: PlrRecord) => void | Promise<void>;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<FormState>(() => toForm(record));
+  const { getStepState, setStepState, clearStepState } = useWizard();
+  const formKey = `plr.form.${record.id}`;
+  const [form, setForm] = useState<FormState>(() => getStepState<FormState>(formKey) ?? toForm(record));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -162,7 +166,11 @@ function PlrForm({
   // takes back the ones picked for it, so nothing is left behind for an entry
   // that was never added.
   const [pickedHere, setPickedHere] = useState<PlrEvidenceFile[]>([]);
-  const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<FormState>) => setForm((f) => {
+    const next = { ...f, ...patch };
+    setStepState(formKey, next);
+    return next;
+  });
   const allowMissing = !isNew && record.recordType === 'Imported';
   const errors = tried ? formErrors(form, allowMissing) : {};
   const files = evidence.files.filter((f) => f.recordRef === record.id);
@@ -170,6 +178,7 @@ function PlrForm({
 
   const cancel = () => {
     if (isNew) pickedHere.forEach((f) => void evidence.remove(f));
+    clearStepState(formKey);
     onClose();
   };
 
@@ -188,7 +197,7 @@ function PlrForm({
       awardDate: form.awardDate,
       credits: form.credits.trim() ? Number(form.credits.trim()) : record.recordType === 'Imported' ? null : 0,
       grade: form.grade.trim(),
-    }); } catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not save this record.'); }
+    }); clearStepState(formKey); } catch (e) { setSaveError(e instanceof Error ? e.message : 'Could not save this record.'); }
     finally { setSaving(false); }
   };
 
@@ -284,17 +293,34 @@ function PlrForm({
 }
 
 export default function Plr() {
-  const { draft, setSection, userId, isCommercial, plrCheck, canEditUln, saveIlr, importPlrPdf } = useWizard();
+  const { draft, setSection, userId, isCommercial, plrCheck, canEditUln, saveIlr, importPlrPdf,
+    getStepState, setStepState, clearStepState, registerStepLeaveGuard } = useWizard();
   const t = useText();
   const plr = draft.plr;
   const kind: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
   const evidence = usePlrEvidence(kind, userId);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(PAGE_SIZES[0]);
-  const [editing, setEditing] = useState<{ record: PlrRecord; isNew: boolean } | null>(null);
+  type Editing = { record: PlrRecord; isNew: boolean } | null;
+  const [editing, setEditingState] = useState<Editing>(() => getStepState<Editing>('plr.editing') ?? null);
+  const setEditing = (next: Editing) => {
+    if (next) setStepState('plr.editing', next);
+    else clearStepState('plr.editing');
+    setEditingState(next);
+  };
   const [removing, setRemoving] = useState<PlrRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  useEffect(() => {
+    if (!editing && !evidence.uploading && !deleting) return;
+    return registerStepLeaveGuard('Save or cancel the open PLR record and wait for file operations before leaving.');
+  }, [editing, evidence.uploading, deleting, registerStepLeaveGuard]);
+  useEffect(() => {
+    if (!editing && !evidence.uploading && !deleting) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [editing, evidence.uploading, deleting]);
 
   const setRecords = (records: PlrRecord[]) => { if (!plr.loadError) setSection('plr', { ...plr, records }); };
   const add = () =>
