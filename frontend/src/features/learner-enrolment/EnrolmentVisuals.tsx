@@ -39,7 +39,7 @@ export function EnrolmentHero() {
       <svg className={styles.heroWaves} viewBox="0 0 1400 150" preserveAspectRatio="none"><path d="M630 0H1400V150H1110C870 166 881 18 630 0Z" fill="white" opacity=".2"/><path d="M730 0H840C1010 146 1120 187 1400 86V150H1110C956 145 937 40 730 0Z" fill="#e6b5ff" opacity=".5"/></svg>
     </div>
     <div className={styles.heroContent}><span className={styles.heroIcon}><GraduationCap size={38} strokeWidth={1.7} aria-hidden="true" /></span>
-      <div><h2 id="enrolment-hero-title">Your enrolment</h2><p>Please complete every step and sign where asked. Your answers save as you go, and the enrolment team will review them once you submit.</p></div>
+      <div><h2 id="enrolment-hero-title">Your enrolment</h2><p>Please complete all required steps and sign where asked. Your answers save as you go, and the enrolment team will review them once you submit.</p></div>
     </div>
   </section>;
 }

@@ -154,6 +154,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('learner step gating', () => {
+  it('does not wait for the optional Inclusion status service before opening the wizard', async () => {
+    let controls!: ReturnType<typeof useWizard>;
+    function Probe() { controls = useWizard(); return null; }
+    vi.mocked(fetchInclusionStatus).mockImplementationOnce(() => new Promise(() => {}));
+    renderShell('learner', vi.fn(), <Probe />);
+    await waitFor(() => expect(fetchInclusionStatus).toHaveBeenCalled());
+    await waitFor(() => expect(controls.ready).toBe(true));
+    expect(controls.inclusionCheck.checking).toBe(true);
+  });
+
   it('never opens a learner correction or changes a finalised ILR', async () => {
     let controls!: ReturnType<typeof useWizard>;
     function Probe() { controls = useWizard(); return null; }
@@ -230,9 +240,9 @@ describe('learner step gating', () => {
 
   it('counts only the two reviewed guidance pages for a newly created learner', async () => {
     renderShell('learner');
-    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
-    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('15%')).toBeInTheDocument();
-    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
+    await waitFor(() => expect(screen.getAllByText('2 of 12 required steps complete')[0]).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('17%')).toBeInTheDocument();
+    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion, optional']) {
       const tab = screen.getByRole('tab', { name });
       expect(within(tab).getByText('Locked')).toBeInTheDocument();
       expect(within(tab).queryByText('Complete')).not.toBeInTheDocument();
@@ -551,8 +561,8 @@ describe('learner step gating', () => {
 
     // The learner may proceed, but the external assessment remains outstanding.
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Policies' })).not.toHaveAttribute('aria-disabled'));
-    expect(screen.getByRole('tab', { name: 'Inclusion' })).not.toHaveAttribute('aria-disabled');
-    expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Inclusion, optional' })).not.toHaveAttribute('aria-disabled');
+    expect(within(screen.getByRole('tab', { name: 'Inclusion, optional' })).queryByText('Complete')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Policies' }));
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(10));
   });
@@ -577,8 +587,8 @@ describe('learner step gating', () => {
     const onNavigateStep = renderShell('learner');
 
     // A completed external response counts once the draft and status settle.
-    await waitFor(() => expect(within(screen.getByRole('tab', { name: 'Inclusion' })).getByText('Complete')).toBeInTheDocument());
-    expect(screen.queryByText('0 of 13 steps complete')).toBeNull();
+    await waitFor(() => expect(within(screen.getByRole('tab', { name: 'Inclusion, optional' })).getByText('Complete')).toBeInTheDocument());
+    expect(screen.queryByText('0 of 12 required steps complete')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Policies' })).not.toHaveAttribute('aria-disabled');
     await userEvent.click(screen.getByRole('tab', { name: 'Policies' }));
     await waitFor(() => expect(onNavigateStep).toHaveBeenCalledWith(10));
@@ -612,8 +622,8 @@ describe('learner step gating', () => {
     release();
 
     // Prefilled/signed answers count, while empty content steps remain outstanding.
-    await waitFor(() => expect(screen.getByText(/3 of 13 steps complete/i)).toBeInTheDocument());
-    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('23%')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/3 of 12 required steps complete/i)[0]).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('25%')).toBeInTheDocument();
   });
 
   it('claims no progress until the programme competencies have seeded either', async () => {
@@ -650,8 +660,8 @@ describe('learner step gating', () => {
     releaseKsbs();
 
     // Now measurable: the unrated Skills Radar and unreviewed pages stay outstanding.
-    await waitFor(() => expect(screen.getByText(/3 of 13 steps complete/i)).toBeInTheDocument());
-    expect(screen.queryByText(/4 of 13 steps complete/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/3 of 12 required steps complete/i)[0]).toBeInTheDocument());
+    expect(screen.queryByText(/4 of 12 required steps complete/i)).not.toBeInTheDocument();
   });
 
   it('does not gate the staff wizard, and keeps its Save progress button', async () => {

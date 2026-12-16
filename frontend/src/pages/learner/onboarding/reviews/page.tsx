@@ -231,19 +231,26 @@ export default function OnboardingReviewsPage() {
         navItems={ONBOARDING_NAV_ITEMS}
         workspaceLabel={learnerNav.workspaceLabel}
         pageTitle="Reviews"
-        pageSubtitle="Available once you submit your enrolment"
+        pageSubtitle={submitted === 'unavailable' ? 'Enrolment status temporarily unavailable' : 'Available once you submit your enrolment'}
         userName="Learner"
         userRole="Learner"
       >
         <main className="page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6">
           {submitted === null ? (
             <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5"><RowsSkeleton rows={3} /></div>
+          ) : submitted === 'unavailable' ? (
+            <div className="mx-auto max-w-2xl rounded-2xl border border-foreground-200/60 bg-background-50 p-8 text-center">
+              <i className="ri-information-line text-3xl text-primary-600" aria-hidden="true" />
+              <h2 className="mt-3 text-lg font-heading font-semibold text-foreground-900">We couldn't check your enrolment status</h2>
+              <p className="mt-2 text-[13px] leading-relaxed text-foreground-600">Please try again shortly. Your enrolment and any reviews are unaffected.</p>
+              <button className={`${btnPrimary} mt-5`} onClick={() => window.location.reload()}>Retry</button>
+            </div>
           ) : (
             <div className="mx-auto max-w-2xl rounded-2xl border border-foreground-200/60 bg-background-50 p-8 text-center">
               <i className="ri-lock-line text-3xl text-primary-600" aria-hidden="true" />
               <h2 className="mt-3 text-lg font-heading font-semibold text-foreground-900">Reviews open once your enrolment is submitted</h2>
               <p className="mt-2 text-[13px] leading-relaxed text-foreground-600">
-                Please complete every step of your enrolment and press Submit enrolment. Your enrolment officer will
+                Please complete all required steps of your enrolment and press Submit enrolment. Your enrolment officer will
                 then issue your four enrolment reviews here.
               </p>
               <button className={`${btnPrimary} mt-5`} onClick={() => navigate(ONBOARDING_ROUTE)}>
@@ -269,6 +276,10 @@ export default function OnboardingReviewsPage() {
     >
       <main className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${styles.page}`}>
         <ReviewsBanner completed={completedCount} total={total} />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground-200/60 bg-background-50 px-4 py-3">
+          <p className="text-[12px] text-foreground-600">The optional inclusion assessment is still available whenever you’re ready.</p>
+          <button type="button" className={btnSecondary} onClick={() => navigate('/learner/onboarding/inclusion')}>Return to inclusion assessment</button>
+        </div>
         {!loading && !error && data && <ReviewStatusSummary reviews={data.reviews} />}
 
         {loading && (

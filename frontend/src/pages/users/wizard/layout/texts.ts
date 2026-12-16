@@ -150,8 +150,8 @@ const SLOTS: Record<string, Def[]> = {
     ['block.skillsRadar.upload', 'Evidence label', 'line', 'Upload evidence:'],
   ],
   'block.inclusion': [
-    ['block.inclusion.title', 'Heading', 'line', 'Inclusion'],
-    ['block.inclusion.body', 'Instructions', 'paragraph', 'Before you read our policies, please complete the inclusion assessment. It helps us understand any support you may need during your apprenticeship. It opens on our Safeguarding site in a new tab; when you have finished, come back to this tab to continue.'],
+    ['block.inclusion.title', 'Heading', 'line', "We're here to support you"],
+    ['block.inclusion.body', 'Instructions', 'paragraph', 'Your apprenticeship journey is unique to you. The inclusion assessment helps us understand your individual needs and identify any additional support that could help you succeed.\n\nThis assessment is entirely optional and does not affect your ability to complete your enrolment. You can complete it now or return to it later.'],
     ['block.inclusion.start', 'Button', 'line', 'Start inclusion assessment'],
     ['block.inclusion.done', 'Shown once completed', 'line', 'Thank you, we have received your inclusion assessment.'],
   ],

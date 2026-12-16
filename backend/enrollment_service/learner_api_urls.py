@@ -76,6 +76,7 @@ urlpatterns = [
     path('employer-portal/<int:employer_id>/learner/<str:kind>/<int:learner_id>/reviews/<path:event_key>/', employer_portal.employer_enrolment_review, name='employer-enrolment-review'),
     path('employers/<int:pk>/', employers.employer_detail, name='employer-detail'),
     path('learner-detail/<str:kind>/<int:pk>/', learner_detail.learner_detail, name='learner-detail'),
+    path('learner-summary/<str:kind>/<int:pk>/', learner_detail.learner_summary, name='learner-summary'),
     path('learners/<int:pk>/coach/', views.learner_coach, name='learner-coach'),
     path('curriculum/programmes/', curriculum.programmes, name='curriculum-programmes'),
     path('curriculum/cohorts/', curriculum.cohorts, name='curriculum-cohorts'),

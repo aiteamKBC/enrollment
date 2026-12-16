@@ -3,8 +3,8 @@ import { SAFEGUARDING_URL } from '@/api/wizardInclusion';
 import { formatSystemTimestamp } from '@/lib/format';
 import { btnPrimary, btnSecondary } from '../../components/ui';
 import { useWizard } from "../WizardContext.helpers";
-import { StepHeading } from './fields';
 import { useText } from '../layout/textsContext';
+import { useInclusionNext } from '../InclusionNavigation';
 
 /**
  * The Inclusion step (apprenticeship learners only): the learner takes the
@@ -19,6 +19,7 @@ import { useText } from '../layout/textsContext';
 export default function Inclusion() {
   const { draft, readOnly, inclusionCheck } = useWizard();
   const t = useText();
+  const goToNext = useInclusionNext();
   const { checking, error, refresh } = inclusionCheck;
   const status = draft.inclusion;
   const done = Boolean(status?.completed);
@@ -30,8 +31,10 @@ export default function Inclusion() {
 
   return (
     <div className="max-w-3xl">
-      <StepHeading title={t('block.inclusion.title')} />
-      <p className="text-[13px] leading-relaxed text-foreground-700">{t('block.inclusion.body')}</p>
+      <h2 className="mb-4 font-heading text-lg font-semibold tracking-tight text-foreground-900 sm:text-[20px]">{t('block.inclusion.title')}</h2>
+      <div className="space-y-3 text-[13px] leading-relaxed text-foreground-700">
+        {t('block.inclusion.body').split(/\n\s*\n/).filter(Boolean).map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+      </div>
 
       <div className={`mt-4 rounded-xl border p-4 ${tone}`}>
         <div role="status" aria-live="polite" className="text-[13px]">
@@ -45,7 +48,9 @@ export default function Inclusion() {
             // Not looked up yet (the check waits for the saved answers), or under way.
             <p className="text-foreground-500"><AppIcon className="ri-loader-4-line mr-1.5 inline animate-spin" />Checking the inclusion assessment…</p>
           ) : error ? (
-            <p className="text-red-700"><AppIcon className="ri-error-warning-line mr-1.5 inline" />{error}</p>
+            <p className="text-foreground-600">{readOnly
+              ? 'We cannot check the learner’s assessment status right now. Please try again later.'
+              : 'We cannot check your assessment status right now. You can continue your enrolment and check again later.'}</p>
           ) : (
             <p className="text-foreground-700">
               {readOnly ? 'The learner has not completed the inclusion assessment yet.' : 'You have not completed the inclusion assessment yet.'}
@@ -53,21 +58,19 @@ export default function Inclusion() {
           )}
         </div>
 
-        {!done && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {!readOnly && (
-              <a href={SAFEGUARDING_URL} target="_blank" rel="noopener noreferrer" className={btnPrimary}>
-                <AppIcon className="ri-external-link-line" />{t('block.inclusion.start')}
-              </a>
-            )}
-            <button type="button" className={btnSecondary} onClick={refresh} disabled={checking}>
-              <AppIcon className={checking ? 'ri-loader-4-line animate-spin' : 'ri-refresh-line'} />
-              {checking ? 'Checking…' : readOnly ? 'Check again' : 'I have finished — check again'}
-            </button>
+        {!done && !readOnly && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a href={SAFEGUARDING_URL} target="_blank" rel="noopener noreferrer" className={btnPrimary}>
+              <AppIcon className="ri-external-link-line" />{t('block.inclusion.start')}
+            </a>
+            {goToNext && <button type="button" className={btnSecondary} onClick={goToNext}>I'll do this later</button>}
           </div>
         )}
-        {!readOnly && !done && (
-          <p className="mt-3 text-[12px] text-foreground-600">You can submit your enrolment without completing the inclusion assessment.</p>
+        {!done && (
+          <button type="button" className="mt-3 inline-flex items-center gap-1.5 rounded-md text-[12px] font-medium text-primary-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-50" onClick={refresh} disabled={checking}>
+            <AppIcon className={checking ? 'ri-loader-4-line animate-spin' : 'ri-refresh-line'} />
+            {checking ? 'Checking…' : 'Check assessment status'}
+          </button>
         )}
         {readOnly && !done && (
           <p className="mt-2 text-[11.5px] text-foreground-500">The learner starts the assessment from their own enrolment.</p>

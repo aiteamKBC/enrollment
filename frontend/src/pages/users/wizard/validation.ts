@@ -48,12 +48,11 @@ export function isStepPassable(stepIndex: number, draft: WizardDraft, layout: Wi
   return missingForProgression(stepIndex, draft, layout).length === 0;
 }
 
-/** Only the external Inclusion response is non-blocking, not custom required answers. */
+/** Only the external Inclusion response is non-blocking, even if its block was moved. */
 export function missingForProgression(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): string[] {
   const missing = missingForStep(stepIndex, draft, layout);
-  return visibleSteps(layout)[stepIndex]?.slug === 'inclusion'
-    ? missing.filter(label => label !== INCLUSION_ASSESSMENT_LABEL)
-    : missing;
+  const hasInclusion = visibleSteps(layout)[stepIndex]?.items.some(item => item.builtin && item.key === 'block.inclusion');
+  return hasInclusion ? missing.filter(label => label !== INCLUSION_ASSESSMENT_LABEL) : missing;
 }
 
 /** Content-only steps acquire their completion evidence when Next is pressed. */

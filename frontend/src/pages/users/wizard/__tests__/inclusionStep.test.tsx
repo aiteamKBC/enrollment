@@ -1,8 +1,7 @@
 /**
  * The Inclusion step, between the Skills Radar and the Policies: apprenticeship
  * learners take the inclusion assessment on the Safeguarding site in a new tab,
- * and the Policies stay locked until the Safeguarding database holds a response
- * for one of their emails. Commercial learners never see the step; staff see
+ * and may defer it without changing its real status. Commercial learners never see the step; staff see
  * its status only.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,7 +70,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('the Inclusion step', () => {
-  it('sits after Your Modules and keeps the Policies locked until it is done', async () => {
+  it('sits after Your Modules and keeps its existing position', async () => {
     renderWizard();
     const policies = await screen.findByRole('tab', { name: 'Policies' });
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
@@ -85,6 +84,11 @@ describe('the Inclusion step', () => {
 
   it('opens the Safeguarding site in a new tab, with no email in the link', async () => {
     renderWizard();
+    await screen.findByRole('heading', { name: "We're here to support you" });
+    expect(screen.getAllByRole('heading', { name: 'Inclusion, optional' })).not.toHaveLength(0);
+    expect(screen.getByRole('tab', { name: 'Inclusion, optional' })).toHaveTextContent('Optional');
+    expect(screen.getByText(/Your apprenticeship journey is unique to you/)).toBeInTheDocument();
+    expect(screen.getByText(/This assessment is entirely optional and does not affect your ability to complete your enrolment/)).toBeInTheDocument();
     const start = await screen.findByRole('link', { name: /Start inclusion assessment/ });
     expect(start).toHaveAttribute('href', 'https://safeguarding.example/');
     expect(start).toHaveAttribute('target', '_blank');
@@ -96,10 +100,10 @@ describe('the Inclusion step', () => {
   it('recognizes a valid response as complete without requiring another Next click', async () => {
     renderWizard();
     await screen.findByText('You have not completed the inclusion assessment yet.');
-    const inclusionTab = screen.getByRole('tab', { name: 'Inclusion' });
+    const inclusionTab = screen.getByRole('tab', { name: 'Inclusion, optional' });
     expect(within(inclusionTab).queryByText('Complete')).toBeNull();
     fetchInclusionStatus.mockResolvedValue(DONE);
-    fireEvent.click(screen.getByRole('button', { name: /I have finished — check again/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Check assessment status/ }));
 
     expect(await screen.findByText('Thank you, we have received your inclusion assessment.')).toBeInTheDocument();
     expect(screen.getByText('Received 15 Oct 2026')).toBeInTheDocument();
@@ -117,7 +121,7 @@ describe('the Inclusion step', () => {
     act(() => { window.dispatchEvent(new Event('focus')); });
     expect(fetchInclusionStatus).toHaveBeenCalledTimes(1);
     expect(screen.getByText('You have not completed the inclusion assessment yet.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /check again/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Check assessment status/ }));
     expect(await screen.findByText('Thank you, we have received your inclusion assessment.')).toBeInTheDocument();
     expect(fetchInclusionStatus).toHaveBeenCalledTimes(2);
   });
@@ -125,9 +129,10 @@ describe('the Inclusion step', () => {
   it('shows a failed check and does not count the step as done', async () => {
     fetchInclusionStatus.mockRejectedValue(new Error('We could not check the inclusion assessment just now.'));
     renderWizard();
-    expect(await screen.findByText('We could not check the inclusion assessment just now.')).toBeInTheDocument();
+    expect(await screen.findByText('We cannot check your assessment status right now. You can continue your enrolment and check again later.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Policies' })).toHaveAttribute('aria-disabled', 'true'));
-    expect(screen.getByRole('button', { name: /check again/ })).toBeEnabled();
+    expect(within(screen.getByRole('tab', { name: 'Inclusion, optional' })).getByText('Status unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check assessment status/ })).toBeEnabled();
   });
 
   it('shows staff the status only — the site would sign in the member of staff', async () => {
@@ -142,7 +147,7 @@ describe('the Inclusion step', () => {
     renderWizard({ isCommercial: true, currentIndex: 2 });
     await screen.findByRole('tab', { name: 'Policies' });
     await waitFor(() => expect(fetchInclusionStatus).toHaveBeenCalledWith('commercial', '20'));
-    expect(screen.queryByRole('tab', { name: 'Inclusion' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Inclusion, optional' })).not.toBeInTheDocument();
   });
 
   it('is never written with the saved answers, and a saved status is not trusted', async () => {
@@ -150,12 +155,12 @@ describe('the Inclusion step', () => {
     // A draft written by hand through the API, claiming the assessment is done.
     fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { inclusion: DONE }, meta: { updatedAt: '' } });
     renderWizard();
-    await screen.findByText('unreachable');
+    await screen.findByText('We cannot check your assessment status right now. You can continue your enrolment and check again later.');
     expect(latest!.draft.inclusion).toBeUndefined();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Policies' })).toHaveAttribute('aria-disabled', 'true'));
 
     fetchInclusionStatus.mockResolvedValue(DONE);
-    fireEvent.click(screen.getByRole('button', { name: /check again/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Check assessment status/ }));
     await screen.findByText('Thank you, we have received your inclusion assessment.');
     // An answer of the learner's, so there is something to write.
     act(() => latest!.setSection('policies', { ...latest!.draft.policies, acknowledged: { 'kbc-1': true } }));

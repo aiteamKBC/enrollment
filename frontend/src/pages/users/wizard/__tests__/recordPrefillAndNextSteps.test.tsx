@@ -515,16 +515,16 @@ describe('Next Steps in the step rail', () => {
       completedContentSteps: { introduction: true, 'before-you-begin': true },
     }, meta: { updatedAt: 'saved' } });
     renderWizard(board());
-    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
-    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('15%')).toBeInTheDocument();
-    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
+    await waitFor(() => expect(screen.getAllByText('2 of 12 required steps complete')[0]).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('17%')).toBeInTheDocument();
+    for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion, optional']) {
       expect(within(screen.getByRole('tab', { name })).getByText('Locked')).toBeInTheDocument();
     }
   });
 
   it('keeps the Eligibility prefill path measurable without empty steps counting as done', async () => {
     renderWizard(board(FROM_FIRST_SIGN_IN));
-    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('2 of 12 required steps complete')[0]).toBeInTheDocument());
     expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Locked')).toBeInTheDocument();
   });
 
@@ -537,7 +537,7 @@ describe('Next Steps in the step rail', () => {
       introduction: true, 'before-you-begin': true, plr: true,
       'initial-assessments': true, 'next-steps': true,
     }));
-    expect(within(screen.getByRole('tab', { name: 'Inclusion' })).queryByText('Complete')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('tab', { name: 'Inclusion, optional' })).queryByText('Complete')).not.toBeInTheDocument();
   });
 
   it('is locked and not counted as complete before the earlier steps are done', async () => {
@@ -548,7 +548,7 @@ describe('Next Steps in the step rail', () => {
     expect(within(tab).queryByText('Complete')).toBeNull();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
     // Opening an empty wizard does not complete any content step.
-    expect(screen.getByText('0 of 13 steps complete')).toBeInTheDocument();
+    expect(screen.getAllByText('0 of 12 required steps complete')[0]).toBeInTheDocument();
   });
 
   it('shows its number rather than a tick for staff, who are not gated', async () => {
