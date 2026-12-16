@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CalendarSkeleton, CardGridSkeleton, DashboardSkeleton, FormPageSkeleton, FormSkeleton, PageSkeleton, PanelSkeleton, ProfileSkeleton, SkeletonBlock, SkeletonRegion, TablePanelSkeleton } from './Skeletons';
 import { useDelayedSkeleton } from './useDelayedSkeleton';
+import { WizardLoadingContent } from '@/features/learner-enrolment/WizardLoadingContent';
 
 const RecordPageSkeleton = lazy(() => import('@/features/old-otjh/RecordSkeletons')
   .then(module => ({ default: module.RecordPageSkeleton })));
@@ -30,7 +31,12 @@ export function UsersRouteContentSkeleton() {
 /** Preserve the destination's shell during both session and route loading. */
 export function RouteLoadingSkeleton() {
   const { pathname } = useLocation();
-  if (pathname === '/users') return <UsersRouteContentSkeleton />;
+  if (pathname === '/users') return <PageSkeleton content={<UsersRouteContentSkeleton />} />;
+  if (/^\/learner\/onboarding(?:\/(?!reviews(?:\/|$))[^/]+)?\/?$/.test(pathname)) {
+    return <PageSkeleton workspaceRole="learner" hideBreadcrumb content={<div className="p-3 md:p-6">
+      <WizardLoadingContent plr={/\/plr\/?$/.test(pathname)} />
+    </div>} />;
+  }
   if (['/login', '/forgot-password', '/set-password', '/reset-password', '/apprenticeship_application', '/lms-introduction'].includes(pathname)
     || pathname.startsWith('/coach-booking/') || pathname.startsWith('/contract-invitation/') || pathname.startsWith('/contract-provider/')) {
     return <main className="flex min-h-screen items-center justify-center bg-background-200 p-6"><SkeletonRegion label="Loading form" className="w-full max-w-md rounded-2xl border border-foreground-200 bg-background-50 p-6"><FormSkeleton fields={2} columns={1} /></SkeletonRegion></main>;

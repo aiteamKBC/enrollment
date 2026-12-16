@@ -23,6 +23,7 @@ import { CompactLearnerStepHeaderContext, LearnerEnrolmentVisualContext, enrolme
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
 import { Check } from 'lucide-react';
 import { LearnerStepContent } from '@/features/learner-enrolment/LearnerStepContent';
+import { PlrLoadingContent, WizardLoadingContent } from '@/features/learner-enrolment/WizardLoadingContent';
 import { EnrolmentSupportCard } from '@/features/learner-enrolment/EnrolmentSupportCard';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { getCohortReview, getYourModules } from '@/features/programme-suitability/api';
@@ -573,7 +574,7 @@ export function WizardShell({
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.
-  if (layoutReady === false) return (
+  if (layoutReady === false) return mode === 'learner' ? <WizardLoadingContent plr={hasPlr} /> : (
     <div role="status" className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5 text-sm text-foreground-500">
       Loading enrolment layout…
     </div>
@@ -798,7 +799,7 @@ export function WizardShell({
               <StepErrorsContext.Provider value={{ show: showErrors, missing: currentMissing, attempt: blockedAttempt }}>
                 <CompactLearnerStepHeaderContext.Provider value={mode === 'learner'}>
                   <LearnerEnrolmentVisualContext.Provider value={mode === 'learner' || currentStep?.slug === SUITABILITY_STEP.slug}>
-                    <Suspense fallback={<div role="status" aria-label="Loading enrolment step"><RowsSkeleton rows={4} /></div>}>
+                    <Suspense fallback={hasPlr ? <PlrLoadingContent /> : <div role="status" aria-label="Loading enrolment step"><RowsSkeleton rows={4} /></div>}>
                       <InclusionNextContext.Provider value={mode === 'learner' && !isLast && bodyReady && ready ? () => { void navigateTo(currentIndex + 1, true); } : null}>
                         <StepBodyReady slug={currentStep?.slug ?? ''} onReady={setRenderedStepSlug}>
                           <RadarNavigationContext.Provider value={registerRadarNavigation}>

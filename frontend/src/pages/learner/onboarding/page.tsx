@@ -18,7 +18,7 @@ import { FieldValidationError } from '@/api/fieldValidation';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
 import { isEnrolmentSubmitted, ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { markEnrolmentSubmitted, syncLearnerStatus } from '@/hooks/useLearnerNavGate';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { WizardLoadingContent } from '@/features/learner-enrolment/WizardLoadingContent';
 import { shouldRedirectLearnerWizardStep } from './navigation';
 import { EnrolmentHero } from '@/features/learner-enrolment/EnrolmentVisuals';
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
@@ -223,11 +223,7 @@ export default function LearnerOnboardingPage() {
       {/* w-full, matching the other learner pages — the shell already offsets for
           the collapsed sidebar rail, so an extra centred max-width fought it. */}
       <main ref={topRef} className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${enrolmentStyles.onboardingPage}`}>
-        {loading && (
-          <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
-            <RowsSkeleton rows={5} />
-          </div>
-        )}
+        {loading && <WizardLoadingContent plr={resolvedStepSlug === 'plr'} />}
         {!loading && loadError && (
           <div className="py-20 text-center text-[13px]">
             <p className="text-red-600 mb-3"><AppIcon className="ri-error-warning-line mr-1.5" />{loadError}</p>

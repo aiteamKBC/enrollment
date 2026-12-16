@@ -277,7 +277,7 @@ describe('the enrolment board', () => {
     rplApi.fetch.mockReturnValueOnce(new Promise((resolve) => { resolveReport = resolve; }));
     renderBoard('/users/20?tab=suitability-rpl');
     await screen.findByRole('heading', { name: 'Sam Example' });
-    expect(screen.getByRole('status', { name: 'Loading report evidence' })).toBeVisible();
+    expect(await screen.findByRole('status', { name: 'Loading report evidence' })).toBeVisible();
     expect(screen.queryByText('The report evidence is unavailable.')).not.toBeInTheDocument();
     resolveReport({ report: null, aiEnabled: false, history: [], sourceVersions: {}, context: { key: 'synthetic', programmeId: 'ME-L4', programmeName: 'Marketing Executive Level 4', enrolmentReference: 'SYN-20', practicalStartDate: '2026-09-01' }, evidence: { learner: { id: '20', name: 'Sam Example', reference: 'SYN-20', employer: '', jobTitle: '', responsibilities: [] }, programme: { id: 'ME-L4', name: 'Marketing Executive Level 4', level: '4', startDate: '' }, programmeUnderstanding: [], programmeSuitability: { status: 'available', responses: [] }, skillsRadar: { status: 'available', scaleMaximum: 9, catalogueVersion: '', items: [] }, evidence: { cv: { status: 'not_provided', experience: '', documents: [] }, qualifications: { status: 'not_provided', items: [], documents: [] }, plr: { status: 'not_available', message: 'Not available' } }, trainingPlan: { available: false, source: 'authoritative_training_plan', plannedHours: null, modules: [], message: '' }, limitations: [], capturedAt: '' } });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Suitability assessment' })).toBeVisible());
@@ -710,7 +710,7 @@ describe('the enrolment board', () => {
     expect(screen.queryByRole('heading', { name: 'Employment Status' })).not.toBeInTheDocument();
     fireEvent.click(tab(/^ILR$/));
     expect(location).toBe('/users/20?tab=ilr');
-    const sections = screen.getByRole('tablist', { name: 'ILR sections' });
+    const sections = await screen.findByRole('tablist', { name: 'ILR sections' });
     expect(within(sections).getAllByRole('tab').map(row => row.textContent)).toEqual(['ILR', 'Admin', 'Extended ILR']);
     expect(within(sections).getByRole('tab', { name: 'ILR' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { name: 'ILR learner details' })).toBeVisible();

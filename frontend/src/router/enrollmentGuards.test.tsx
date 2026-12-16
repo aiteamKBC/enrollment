@@ -110,7 +110,7 @@ it('shows only a neutral startup state until session authorization completes', (
   const app = () => <MemoryRouter><Routes><Route element={<AccessGate />}><Route path="/" element={<h1>Protected content</h1>} /></Route></Routes></MemoryRouter>;
   const view = render(app());
   expect(screen.getByRole('status')).toHaveTextContent('Checking your session');
-  expect(screen.getByRole('img', { name: 'Kent Business College' })).toHaveAttribute('src', '/assets/document-branding/kbc-logo.png');
+  expect(screen.getByRole('img', { name: 'Kent Business College' })).toHaveAttribute('src', '/assets/document-branding/kbc-logo.webp');
   expect(screen.queryByText('KBC')).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Protected content' })).not.toBeInTheDocument();
   state.initialized = true;
@@ -120,7 +120,7 @@ it('shows only a neutral startup state until session authorization completes', (
 
 it('uses the same official logo in the pre-React startup markup', () => {
   const startupHtml = readFileSync('index.html', 'utf8');
-  expect(startupHtml).toContain('class="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College"');
+  expect(startupHtml).toContain('class="app-startup-logo" src="/assets/document-branding/kbc-logo.webp" alt="Kent Business College"');
   expect(startupHtml).not.toContain('class="app-startup-mark"');
   expect(startupHtml).toContain('prefers-reduced-motion: reduce');
 });

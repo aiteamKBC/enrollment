@@ -20,7 +20,7 @@ export function OrganisationBanner({ title, subtitle }: { title: string; subtitl
           {subtitle && <div className="od-hero-subtitle">{subtitle}</div>}
         </div>
       </div>
-      <img className="od-hero-image" src="/images/organisations-hero.webp" alt="" />
+      <img className="od-hero-image" src="/images/organisations-hero.webp" width={760} height={380} alt="" />
     </section>
   );
 }

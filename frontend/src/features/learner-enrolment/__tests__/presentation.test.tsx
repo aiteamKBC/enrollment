@@ -84,7 +84,7 @@ describe('strict learner-side scope', () => {
   });
   it.each(['staff', 'admin', 'employer'])('retains the original %s shell without the new learner branding', role => {
     openShell(role, role === 'employer' ? '/employers/42/documents' : '/users');
-    expect(document.querySelector('img[src="/assets/document-branding/kbc-logo.png"]')).toBeNull();
+    expect(document.querySelector('img[src="/assets/document-branding/kbc-logo.webp"]')).toBeNull();
     expect(document.querySelector('[class*="learnerEnrolment"]')).toBeNull();
     if (role !== 'employer') expect(screen.getByRole('link', { name: /Eligibility Applications/i })).toHaveAttribute('href', '/users/eligibility-applications');
   });
@@ -95,7 +95,7 @@ describe('strict learner-side scope', () => {
   });
   it('shows the original logo, configured identity and correct nested-step active state only for the learner', () => {
     openShell('learner');
-    expect(screen.getByRole('img', { name: 'Kent Business College' })).toHaveAttribute('src', '/assets/document-branding/kbc-logo.png');
+    expect(screen.getByRole('img', { name: 'Kent Business College' })).toHaveAttribute('src', '/assets/document-branding/kbc-logo.webp');
     expect(screen.getByRole('link', { name: 'My enrolment' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Actual authenticated learner')).toBeInTheDocument();
     expect(screen.getByText('Complete your onboarding')).toBeInTheDocument();

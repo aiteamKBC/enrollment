@@ -1,4 +1,5 @@
 import { BriefcaseBusiness, ChartColumnIncreasing, CirclePlay, ClipboardList, Files, FileText, GraduationCap, HeartHandshake, House, Layers3, LayoutGrid, LockKeyhole, Monitor, ShieldCheck, Sparkles, Star, Target, UserRound } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { RichTextBlocks } from '@/pages/users/wizard/layout/RichText';
 import { enrolmentAsset, welcomeSections } from './enrolmentPresentation';
 import styles from './learnerEnrolment.module.css';
@@ -18,11 +19,21 @@ export function EnrolmentStepIcon({ slug, locked = false }: { slug: string; lock
   return <Icon size={21} strokeWidth={1.8} aria-hidden="true" />;
 }
 
+const compactSky = () => typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 640px) and (max-resolution: 2dppx)')
+  : undefined;
+const subscribeSky = (notify: () => void) => {
+  const query = compactSky();
+  query?.addEventListener('change', notify);
+  return () => query?.removeEventListener('change', notify);
+};
+
 export function EnrolmentHero() {
+  const compact = useSyncExternalStore(subscribeSky, () => compactSky()?.matches ?? false, () => false);
   return <section className={styles.hero} aria-labelledby="enrolment-hero-title" data-testid="enrolment-hero">
     <div className={styles.heroSky} aria-hidden="true">
       <svg viewBox="0 60 1500 175" preserveAspectRatio="xMinYMax slice">
-        <image href={enrolmentAsset('images/kbc-enrolment-hero.webp')} width="2172" height="724" />
+        <image href={enrolmentAsset(compact ? 'images/kbc-enrolment-hero-sm.webp' : 'images/kbc-enrolment-hero.webp')} width="2172" height="724" />
       </svg>
     </div>
     <div className={styles.heroMedia}>

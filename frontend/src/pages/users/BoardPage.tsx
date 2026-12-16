@@ -1,15 +1,12 @@
 import { useAdminDocumentPreview } from '@/features/compliance-documents/useAdminDocumentPreview';
-import { LearnerContractTab } from '@/features/contracts/admin/LearnerContractTab';
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
 import { ApprovedPlanModules } from '@/features/programme-suitability/modules/ApprovedPlanModules';
-import { PersonalLearningCalendar } from '@/features/personal-calendar/PersonalLearningCalendar';
 import { FunctionalSkillsSummary } from '@/features/learner-enrolment/FunctionalSkillsSummary';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { DocumentHistory } from '@/features/compliance-documents/DocumentHistory';
-import { downloadOriginalPdf } from '@/features/compliance-documents/persistOriginalPdf';
 import { REVIEW_DOCUMENT_KEYS } from '@/features/compliance-documents/revisionApi';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { ProfileSkeleton, RowsSkeleton } from '@/components/feature/Skeletons';
@@ -19,7 +16,6 @@ import { fetchEnrolmentBoard, updateEnrolmentUser, finishEnrolment, PROGRAMME_ST
 import { fetchCommercialBoard } from '@/api/commercialUsers';
 import { fetchEnrolmentDocuments, getEnrolmentDocumentUrl, uploadEnrolmentDocument, DOC_SIGNING_PARTIES, type EnrolmentDocument, type EnrolmentDocType } from '@/api/enrolmentDocuments';
 import { fetchAgreement, issueAgreement, type Agreement } from '@/api/apprenticeshipAgreement';
-import { renderAgreementPdf, agreementFilename } from '@/lib/apprenticeshipAgreementPdf';
 import { fetchIlrDocument, issueIlrDocument, type IlrDocument } from '@/api/ilrDocument';
 import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerDatesEditor, LearnerHeaderDates } from './components/LearnerHeaderDates';
@@ -27,26 +23,25 @@ import { ContactFactIcon, EnrolmentProfileArtwork } from './components/Enrolment
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
 import { useAuth } from "@/hooks/useAuth.helpers";
-import { renderIlrPdf, ilrFilename } from '@/lib/ilrDocumentPdf';
 import {
   fetchTrainingPlanDocument,
   issueTrainingPlanDocument,
   type TrainingPlanDocument,
 } from '@/api/trainingPlanDocument';
-import { renderTrainingPlanPdf, trainingPlanFilename } from '@/lib/trainingPlanPdf';
 import {
   fetchWrittenAgreement,
   issueWrittenAgreement,
   type WrittenAgreementDocument,
 } from '@/api/writtenAgreement';
-import { renderWrittenAgreementPdf, writtenAgreementFilename } from '@/lib/writtenAgreementPdf';
 import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
 import { fetchCaseOwners, fetchCoachOptions, type CoachOption } from '@/api/staffUsers';
 
 /** Render the Written Agreement from its record and save it. */
 async function downloadWrittenAgreement(document: WrittenAgreementDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderWrittenAgreementPdf, writtenAgreementFilename } = await import('@/lib/writtenAgreementPdf');
   renderWrittenAgreementPdf(document).save(
     writtenAgreementFilename(document.particulars.apprenticeName || ''),
   );
@@ -54,7 +49,9 @@ async function downloadWrittenAgreement(document: WrittenAgreementDocument, lear
 
 /** Render the Training Plan from its record and save it. */
 async function downloadTrainingPlan(document: TrainingPlanDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderTrainingPlanPdf, trainingPlanFilename } = await import('@/lib/trainingPlanPdf');
   renderTrainingPlanPdf(document).save(
     trainingPlanFilename(document.programme.apprenticeName || ''),
   );
@@ -62,25 +59,45 @@ async function downloadTrainingPlan(document: TrainingPlanDocument, learnerId: s
 
 /** Render the agreement from its record and save it. */
 async function downloadAgreement(agreement: Agreement, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, agreement)) return;
+  const { renderAgreementPdf, agreementFilename } = await import('@/lib/apprenticeshipAgreementPdf');
   renderAgreementPdf(agreement).save(agreementFilename(agreement.particulars.apprenticeName));
 }
 
 /** Likewise for the ILR. */
 async function downloadIlr(document: IlrDocument, learnerId: string) {
+  const { downloadOriginalPdf } = await import('@/features/compliance-documents/persistOriginalPdf');
   if (await downloadOriginalPdf(learnerId, document)) return;
+  const { renderIlrPdf, ilrFilename } = await import('@/lib/ilrDocumentPdf');
   const { givenNames, familyName } = document.learnerDetails;
   renderIlrPdf(document).save(ilrFilename([givenNames, familyName].filter(Boolean).join(' ')));
 }
+
+function BoardPdfDownload({ download, onError }: { download: () => Promise<void>; onError: (message: string) => void }) {
+  const [pending, setPending] = useState(false);
+  const run = async () => {
+    setPending(true);
+    try {
+      await download();
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Could not download the document. Try again.');
+    } finally {
+      setPending(false);
+    }
+  };
+  return <button type="button" disabled={pending} aria-busy={pending} onClick={() => void run()}
+    className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-[12px] text-primary-600 hover:text-primary-700 hover:underline disabled:cursor-wait">
+    <AppIcon className={pending ? 'ri-loader-4-line motion-safe:animate-spin' : 'ri-download-line'} aria-hidden="true" />
+    Download
+  </button>;
+}
 import { fetchOnboardingReviewSlots, fetchReviewForm, issuedLabel, issueOnboardingReview, prepareOnboardingReview, cancelRplReviewDraft, type OnboardingReviewSlot, type ReviewFormResponse, type ReviewSignatures } from '@/api/reviewForm';
 import SignReviewModal from '@/pages/learner/onboarding/reviews/SignReviewModal';
-import { downloadReviewPdf } from '@/pages/learner/onboarding/reviews/reviewDocument';
 import { REVIEW_QUESTION_LABELS } from '@/pages/learner/onboarding/reviews/questions';
 import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigation';
 import type { LearnerKind } from '@/api/extendedIlr';
-import { SuitabilityRplReportTab } from './suitability-rpl/SuitabilityRplReportTab';
 import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
-import { LearnerIlrProfile } from '@/features/learner-ilr/EditIlr';
 import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import type { EnrolmentBoard } from './types';
@@ -93,6 +110,10 @@ import {
 import { Table, EmptyState, ActionLink, StatusBadge, Pagination, btnSecondary } from './components/ui';
 
 const enrolmentNav = roleNavMap.apprentice;
+const LearnerContractTab = lazy(() => import('@/features/contracts/admin/LearnerContractTab').then(module => ({ default: module.LearnerContractTab })));
+const PersonalLearningCalendar = lazy(() => import('@/features/personal-calendar/PersonalLearningCalendar').then(module => ({ default: module.PersonalLearningCalendar })));
+const SuitabilityRplReportTab = lazy(() => import('./suitability-rpl/SuitabilityRplReportTab').then(module => ({ default: module.SuitabilityRplReportTab })));
+const LearnerIlrProfile = lazy(() => import('@/features/learner-ilr/EditIlr').then(module => ({ default: module.LearnerIlrProfile })));
 
 /**
  * Compliance document types, mirroring DOC_TYPES in
@@ -913,14 +934,14 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
     <>
       {adminPreview.dialog}
       <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
-      {err && <p className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
+      {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
       {!loaded && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
       {/* Until the agreement is issued neither party can sign it, and it does
           not appear in the employer's portal — so offer it here. */}
-      {showContract && <LearnerContractTab learnerId={learnerId}
+      {showContract && <Suspense fallback={<RowsSkeleton rows={3} avatar={false} />}><LearnerContractTab learnerId={learnerId}
         legacyDocuments={docs?.filter(d => d.docType === 'contract-of-services') || []}
-        onOpenLegacy={id => { void open(id); }} />}
+        onOpenLegacy={id => { void open(id); }} /></Suspense>}
       {loaded && agreement === null && (
         <div className="flex items-center justify-between gap-3 px-3 py-2 mb-2 border border-dashed border-foreground-200 rounded-lg">
           <span className="text-[12px] text-foreground-500 inline-flex items-center gap-1.5 min-w-0">
@@ -962,11 +983,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
                   downloaded from storage, so it always carries the signatures
                   actually on record and the particulars that were signed. */}
               {adminPreview.button('apprenticeship-agreement', agreement.id)}
-              <ActionLink
-                label="Download"
-                icon="ri-download-line"
-                onClick={() => { void downloadAgreement(agreement, learnerId); }}
-              />
+              <BoardPdfDownload download={() => downloadAgreement(agreement, learnerId)} onError={setErr} />
             </span>
           </div>
           <LearnerDocumentRevisions learnerId={learnerId} documentKey="apprenticeship-agreement" sourceId={agreement.id} historyControl={historyControl} />
@@ -1019,11 +1036,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
                 />
               )}
               {adminPreview.button('ilr', ilr.id)}
-              <ActionLink
-                label="Download"
-                icon="ri-download-line"
-                onClick={() => { void downloadIlr(ilr, learnerId); }}
-              />
+              <BoardPdfDownload download={() => downloadIlr(ilr, learnerId)} onError={setErr} />
             </span>
           </div>
           {/* The Provider/Sub-contractor declaration: confirms identity,
@@ -1090,11 +1103,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
                 />
               )}
               {adminPreview.button('training-plan', plan.id)}
-              <ActionLink
-                label="Download"
-                icon="ri-download-line"
-                onClick={() => { void downloadTrainingPlan(plan, learnerId); }}
-              />
+              <BoardPdfDownload download={() => downloadTrainingPlan(plan, learnerId)} onError={setErr} />
             </span>
           </div>
           {signingPlan && (
@@ -1158,11 +1167,7 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
                 />
               )}
               {adminPreview.button('written-agreement', written.id)}
-              <ActionLink
-                label="Download"
-                icon="ri-download-line"
-                onClick={() => { void downloadWrittenAgreement(written, learnerId); }}
-              />
+              <BoardPdfDownload download={() => downloadWrittenAgreement(written, learnerId)} onError={setErr} />
             </span>
           </div>
           {signingWritten && (
@@ -1308,11 +1313,11 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
     return () => { cancelled = true; };
   }, [kind, learnerId, reload]);
 
-  const withReview = async (eventKey: string, action: (r: ReviewFormResponse) => void) => {
+  const withReview = async (eventKey: string, action: (r: ReviewFormResponse) => void | Promise<void>) => {
     setBusy(eventKey);
     setErr(null);
     try {
-      action(await fetchReviewForm(kind, learnerId, eventKey));
+      await action(await fetchReviewForm(kind, learnerId, eventKey));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not open the review.');
     } finally {
@@ -1425,7 +1430,10 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
                     <ActionLink
                       label="PDF"
                       icon="ri-file-pdf-line"
-                      onClick={() => withReview(r.eventKey!, (form) => downloadReviewPdf(form, REVIEW_QUESTION_LABELS))}
+                      onClick={() => withReview(r.eventKey!, async (form) => {
+                        const { downloadReviewPdf } = await import('@/pages/learner/onboarding/reviews/reviewDocument');
+                        downloadReviewPdf(form, REVIEW_QUESTION_LABELS);
+                      })}
                     />
                   </>
                 )}
@@ -1850,14 +1858,20 @@ function BoardView({
 
         <div role="tabpanel" id={`board-panel-${tab}`} aria-labelledby={`board-tab-${tab}`} className="space-y-4">
           {tab === 'suitability-rpl' && isAdmin && (
-            <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
+            <Suspense fallback={<RowsSkeleton rows={5} avatar={false} />}>
+              <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
+            </Suspense>
           )}
 
-          {tab === 'ilr' && !isCommercial && <LearnerIlrProfile board={board} canEditAdmin={isAdmin} />}
+          {tab === 'ilr' && !isCommercial && <Suspense fallback={<RowsSkeleton rows={5} avatar={false} />}>
+            <LearnerIlrProfile board={board} canEditAdmin={isAdmin} />
+          </Suspense>}
 
           {tab === 'modules' && <>
             {board.trainingPlanReview ? <ApprovedPlanModules board={board} /> : <LmsAssignedModules home={board.programme.homeCohort} />}
-            <PersonalLearningCalendar kind={kind} learnerId={userId} readOnly staff />
+            <Suspense fallback={<RowsSkeleton rows={3} avatar={false} />}>
+              <PersonalLearningCalendar kind={kind} learnerId={userId} readOnly staff />
+            </Suspense>
           </>}
 
           {tab === 'overview' && (

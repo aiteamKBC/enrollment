@@ -1,11 +1,11 @@
 import { request } from './api';
-import { previewPdf } from './previewPdf';
 import type { IssuedTemplate } from './types';
 
 /** The existing generators render the actual issued snapshot, not builder data. */
 export async function persistOriginalPdf(learnerId: string | number, document: Record<string, any> & { template?: IssuedTemplate }) {
   const template = document.template;
   if (!template?.issueId || template.originalPdfVersion !== 1 || Object.values(document.signatures || {}).some((party: any) => party?.signed)) return;
+  const { previewPdf } = await import('./previewPdf');
   const blob = await previewPdf({ template, data: document as any, missingFields: [], previewToken: '', sample: false, notice: '' });
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const chunks: string[] = [];

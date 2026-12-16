@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import { mayAccessRoute } from '@/lib/routeAccess';
@@ -12,8 +12,13 @@ import { selectionConfirmed } from '@/features/programme-suitability/useSuitabil
 import { getModules } from '@/features/programme-suitability/modules/api';
 import { getLearnerCatalogue } from '@/features/programme-suitability/skills-radar/catalogue/api';
 import { canManageEnrolment, hasOwnEnrolment } from '@/lib/enrollmentAccess';
-import {MeetingReservationGate} from '@/features/personal-calendar/MeetingReservationGate';
-import {ManagerScheduleGate} from '@/features/personal-calendar/ManagerScheduleGate';
+import { PageSkeleton } from '@/components/feature/Skeletons';
+import { WizardLoadingContent } from '@/features/learner-enrolment/WizardLoadingContent';
+const MeetingReservationGate = import.meta.env.VITE_MEETING_RESERVATIONS_ENABLED === 'true'
+  ? lazy(() => import('@/features/personal-calendar/MeetingReservationGate').then(module => ({ default: module.MeetingReservationGate })))
+  : null;
+const ManagerScheduleGate = lazy(() => import('@/features/personal-calendar/ManagerScheduleGate')
+  .then(module => ({ default: module.ManagerScheduleGate })));
 
 
 export function AccessGate() {
@@ -25,7 +30,7 @@ export function AccessGate() {
   });
   if (!isInitialized || initializationError) return <div className="app-startup" role={initializationError ? 'alert' : 'status'} aria-live="polite" style={{ '--app-boot-offset': `-${bootOffset}ms` } as CSSProperties}>
     <div className="app-startup-content">
-      <div className="app-startup-logo-entry"><img className="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College" width="438" height="201" fetchPriority="high" /></div>
+      <div className="app-startup-logo-entry"><img className="app-startup-logo" src="/assets/document-branding/kbc-logo.webp" alt="Kent Business College" width="438" height="201" fetchPriority="high" /></div>
       <p className="app-startup-message">{initializationError || 'Checking your session…'}</p>
       {initializationError
         ? <button type="button" onClick={retryInitialization} className="mt-5 rounded-lg border border-[#dcb85d] bg-[#49205f] px-4 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#49205f]">Try again</button>
@@ -49,7 +54,13 @@ export function AccessGate() {
     auth.account.learnerRecordId, auth.account.learnerRecordKind,
     [...(auth.account.accesses || [])].sort(), [...(auth.account.permissions || [])].sort(),
     [...(auth.account.organisationIds || [])].sort((a, b) => a - b)]);
-  return <Fragment key={accountKey}><Outlet /><MeetingReservationGate /><ManagerScheduleGate /></Fragment>;
+  return <Fragment key={accountKey}>
+    <Outlet />
+    <Suspense fallback={null}>
+      {MeetingReservationGate && auth.account.role === 'learner' && <MeetingReservationGate />}
+      {auth.account.role === 'employer' && <ManagerScheduleGate />}
+    </Suspense>
+  </Fragment>;
 }
 
 export function LearnerStart() {
@@ -80,7 +91,7 @@ export function LearnerStart() {
 }
 
 /** A direct wizard URL must wait for the same live status check as LearnerStart. */
-export function LearnerOnboardingGate({ children }: { children: ReactNode }) {
+export function LearnerOnboardingGate({ children, preload }: { children: ReactNode; preload?: () => Promise<unknown> }) {
   const { auth } = useAuth();
   const { kind, id } = useMyLearner();
   const { pathname } = useLocation();
@@ -95,6 +106,7 @@ export function LearnerOnboardingGate({ children }: { children: ReactNode }) {
     setState('checking');
     const boardRead = wizardRoute ? fetchWizardBootstrap(kind, id, { force: attempt > 0 }).then(data => data.board) : fetchEnrolmentBoard(id);
     if (wizardRoute) {
+      void preload?.().catch(() => {});
       void fetchWizardLayout({ kind, learnerId: id }).then(result => {
         if (cancelled) return;
         if (result.layout?.skillsRadarCatalogues) void getLearnerCatalogue(kind, id).catch(() => {});
@@ -107,10 +119,14 @@ export function LearnerOnboardingGate({ children }: { children: ReactNode }) {
       if (!cancelled) setState((board.programme.status || '').toLowerCase() === 'fresh user' && !board.programme.onboardingAuthorized ? 'pending' : 'allowed');
     }).catch(reason => { if (!cancelled) setState(reason?.code === 'onboarding_not_available' ? 'pending' : 'error'); });
     return () => { cancelled = true; };
-  }, [auth.account?.role, kind, id, wizardRoute, attempt]);
+  }, [auth.account?.role, kind, id, wizardRoute, attempt, preload]);
   if (state === 'pending') return <Navigate to="/learner/pending" replace />;
   if (state === 'error') return <div role="alert" className="p-6">Could not load your enrolment. <button onClick={() => setAttempt(n => n + 1)}>Try again</button></div>;
-  return state === 'allowed' ? children : <p role="status" className="p-6">Checking your enrolment…</p>;
+  if (state === 'allowed') return children;
+  if (wizardRoute) return <PageSkeleton workspaceRole="learner" hideBreadcrumb content={<div className="p-3 md:p-6">
+    <WizardLoadingContent plr={/\/plr\/?$/.test(pathname)} />
+  </div>} />;
+  return <p role="status" className="p-6">Checking your enrolment…</p>;
 }
 
 /** Old Welcome bookmarks follow the same authenticated start/resume resolver. */
