@@ -162,6 +162,7 @@ export function YesNoRadio({
   onChange,
   name,
   error,
+  required = false,
 }: {
   legend: string;
   value: boolean | null;
@@ -169,12 +170,13 @@ export function YesNoRadio({
   name: string;
   /** Shown under the row, with the choices outlined in red, when the question still needs an answer. */
   error?: string;
+  required?: boolean;
 }) {
   const errorId = useId();
   return (
     <fieldset data-enrolment-yesno="" className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0 sm:items-center">
       <legend className="sr-only">{legend}</legend>
-      <span className="text-[12px] text-foreground-700">{legend}</span>
+      <span className="text-[12px] text-foreground-700">{legend}{required && <span aria-hidden="true" className="text-red-500 ml-0.5">*</span>}</span>
       <div className={`flex items-center gap-5 shrink-0${error ? ' rounded-lg border border-red-500 px-2.5 py-1' : ''}`}>
         {[
           { v: true, l: 'Yes' },

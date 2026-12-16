@@ -87,6 +87,9 @@ def requirement_for(learner_id):
     """Persist a once-only rollout decision; missing covered records fail closed."""
     if not enabled():
         return None
+    row = ContractRequirement.objects.using(DB).filter(pk=learner_id).first()
+    if row is not None:
+        return row
     with transaction.atomic(using=DB):
         with connections[DB].cursor() as cursor:
             cursor.execute('SELECT pg_advisory_xact_lock(%s)', [int(learner_id)])
@@ -116,7 +119,7 @@ def _onboarding_scope(learner, programme_ref):
         if ContractCorrection.objects.using(DB).filter(
                 contract=contract, status__in=['pending', 'approved', 'stale']).exists():
             continue
-        if issuance_missing(contract.draft_answers, False, verified_email=True):
+        if issuance_missing(contract.draft_answers, False, verified_email=True, form_layout=services._contract_layout(contract)):
             continue
         if services._missing_section_confirmations(contract):
             continue

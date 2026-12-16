@@ -10,7 +10,6 @@ const eagerBodies: Record<string, ComponentType> = {
   'before-you-begin': BeforeYouBegin,
 };
 const loaders: Record<string, () => Promise<{ default: ComponentType }>> = {
-  'personal-details': () => import('./steps/PersonalDetails'),
   'ilr-details': () => import('./steps/IlrLearnerDetails'),
   ilr: () => import('./steps/Ilr'),
   'programme-suitability': () => import('@/features/programme-suitability/ProgrammeSuitabilityStep'),

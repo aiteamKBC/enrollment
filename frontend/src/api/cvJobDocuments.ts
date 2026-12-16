@@ -28,8 +28,22 @@ async function send<T>(url: string, init?: Parameters<typeof fetch>[1]): Promise
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Backend/proxy failures can return HTML. Never show that private body or
+    // replace the useful HTTP status with a JSON parsing exception.
+  }
+  if (!res.ok) {
+    const message = data && typeof data === 'object' && 'error' in data ? data.error : null;
+    throw new Error(typeof message === 'string' && message.trim()
+      ? message
+      : `Request failed (${res.status}). Refresh the page and check your documents before trying again.`);
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('The server returned an unexpected response. Refresh the page and check your documents before trying again.');
+  }
   return data as T;
 }
 

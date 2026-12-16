@@ -18,7 +18,6 @@ from .models import (
     WizardCvJob,
     WizardIlrLearnerDetails,
     WizardKsbAssessment,
-    WizardPersonalDetails,
     WizardPlr,
     WizardPlrRecord,
     WizardPolicyAck,
@@ -170,7 +169,7 @@ def _project_row(model, *, defaults, **scope):
         return row, created
 
 
-def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_types=None):
+def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_types=None, personal_stored=False):
     """Write `draft` into the per-step tables for one learner.
 
     Absent sections are skipped, not cleared: a client that only sends
@@ -179,25 +178,9 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
     draft = _dict(draft)
     scope = {"learner_kind": kind, "learner_id": learner_id}
 
-    if "personalDetails" in draft:
-        pd = _dict(draft["personalDetails"])
-        sig = _s(pd.get("signature"))
-        _project_row(WizardPersonalDetails,
-            **scope,
-            defaults={
-                "first_name": _s(pd.get("firstName")),
-                "last_name": _s(pd.get("lastName")),
-                "email": _s(pd.get("email")),
-                "phone": _s(pd.get("phone")),
-                "address": _s(pd.get("address")),
-                "date_of_birth": _date(pd.get("dob")),
-                "age": _int(pd.get("age")),
-                "sex": _s(pd.get("sex")),
-                "signature": sig,
-                # Stamp the signing date when one wasn't supplied but a signature was.
-                "signature_date": _date(pd.get("signatureDate")),
-            },
-        )
+    if "personalDetails" in draft and not personal_stored:
+        from .personal_details import save_personal_answers
+        save_personal_answers(kind, learner_id, _dict(draft["personalDetails"]))
 
     if ILR_DETAILS_KEY in draft:
         d = _dict(draft[ILR_DETAILS_KEY])
@@ -419,20 +402,10 @@ def read_projection(kind, learner_id):
     scope = {"learner_kind": kind, "learner_id": learner_id}
     out = {}
 
-    pd = WizardPersonalDetails.objects.filter(**scope).first()
-    if pd:
-        out["personalDetails"] = {
-            "firstName": pd.first_name or "",
-            "lastName": pd.last_name or "",
-            "email": pd.email or "",
-            "phone": pd.phone or "",
-            "address": pd.address or "",
-            "dob": str(pd.date_of_birth) if pd.date_of_birth else "",
-            "age": pd.age,
-            "sex": pd.sex or "",
-            "signature": pd.signature or None,
-            "signatureDate": str(pd.signature_date) if pd.signature_date else "",
-        }
+    from .personal_details import personal_answers
+    personal = personal_answers(kind, learner_id)
+    if personal:
+        out["personalDetails"] = personal
 
     ilr_details = WizardIlrLearnerDetails.objects.filter(**scope).first()
     if ilr_details:

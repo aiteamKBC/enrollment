@@ -838,7 +838,6 @@ def register_enrolment_wizard_records():
             ExtendedIlr,
             WizardCvJob,
             WizardKsbAssessment,
-            WizardPersonalDetails,
             WizardPlr,
             WizardPlrRecord,
             WizardPolicyAck,
@@ -869,30 +868,6 @@ def register_enrolment_wizard_records():
             'provider_signed', 'provider_signed_date',
             'completed',
         ),
-    )
-
-    register_model(
-        WizardPersonalDetails,
-        workspace='admin',
-        entity_type='wizard_personal_details',
-        timestamps=ROW_TIMESTAMPS,
-        label='Enrolment: personal details',
-        href='/users',
-        key='id',
-        title=('first_name', 'last_name'),
-        title_fallback='email',
-        context=('email', 'signature_date'),
-        parent='learner_id',
-        using='enrolment',
-        columns=(
-            'id', 'learner_kind', 'learner_id',
-            'first_name', 'last_name', 'email', 'signature_date',
-            'phone', 'address', 'date_of_birth', 'age', 'sex',
-        ),
-        # The same set `learner_record` redacts, for the same reason: this table
-        # is where a learner types them in the first place, so recording the
-        # values here would defeat redacting them there.
-        redact=('phone', 'address', 'date_of_birth', 'age', 'sex'),
     )
 
     register_model(
@@ -1049,7 +1024,6 @@ def register_enrolment_wizard_records():
 
     for model, entity in (
         (ExtendedIlr, 'extended_ilr'),
-        (WizardPersonalDetails, 'wizard_personal_details'),
         (WizardSkillsRadar, 'wizard_skills_radar'),
         (WizardKsbAssessment, 'wizard_ksb_assessment'),
         (WizardPlr, 'wizard_plr'),

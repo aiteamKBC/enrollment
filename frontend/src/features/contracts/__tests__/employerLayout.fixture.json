@@ -1,0 +1,652 @@
+[
+  {
+    "key": "agreement",
+    "title": "Agreement & Parties",
+    "description": "Review the provider, employer, representative, apprentice and agreement particulars.",
+    "fields": [
+      {
+        "path": "organisation.name",
+        "label": "Organisation name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.address_1",
+        "label": "Address line 1",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.address_2",
+        "label": "Address line 2",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.city",
+        "label": "Town or city",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.county",
+        "label": "County",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.postcode",
+        "label": "Postcode",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.company_registration_number",
+        "label": "Company Registration Number, if applicable",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.size",
+        "label": "Number of employees",
+        "description": "",
+        "kind": "integer",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.levy_status",
+        "label": "Levy status",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.email",
+        "label": "Work email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "representative.position",
+        "label": "Position",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "learner.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "learner.email",
+        "label": "Email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "learner.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "organisation.agreement_type",
+        "label": "Agreement type",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "fixed",
+            "label": "Fixed programme"
+          },
+          {
+            "value": "multiple",
+            "label": "Multiple programmes — staff review required"
+          }
+        ]
+      },
+      {
+        "path": "organisation.agreement_expiry_rule",
+        "label": "Agreement expiry rule",
+        "description": "The apprenticeship programme period includes training, EPA preparation and the end-point assessment period.",
+        "kind": "select",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "no_expiry",
+            "label": "No Expiry Date – Termination is based on either party's request."
+          },
+          {
+            "value": "full_programme",
+            "label": "Effective for the full duration of the apprenticeship programme."
+          }
+        ]
+      },
+      {
+        "path": "organisation.agreement_expires_at",
+        "label": "Agreement expiry date",
+        "description": "",
+        "kind": "date",
+        "required": false,
+        "visible": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "programme",
+    "title": "Apprenticeship Programme & Modules",
+    "description": "Review the assigned programme, modules, dates and cost.",
+    "fields": [
+      {
+        "path": "programme.title",
+        "label": "Apprenticeship Programme Name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.level",
+        "label": "Programme level",
+        "description": "",
+        "kind": "integer",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.schedule",
+        "label": "Assigned programme modules",
+        "description": "",
+        "kind": "object",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.planned_start_date",
+        "label": "Planned Start Date",
+        "description": "",
+        "kind": "date",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.planned_end_date",
+        "label": "Planned End Date",
+        "description": "",
+        "kind": "date",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.duration_months",
+        "label": "Programme Duration",
+        "description": "",
+        "kind": "integer",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.total_cost",
+        "label": "Total Programme Cost",
+        "description": "Indicative total, subject to Initial Assessment and Recognition of Prior Learning.",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.standard_sequence_shared",
+        "label": "I confirm that the Apprenticeship Standard content and proposed training sequence have been shared with me.",
+        "description": "This confirms sharing of the Standard content and proposed sequence; it is separate from accepting the indicative programme.",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.accepted",
+        "label": "I accept the programme and assigned modules shown above",
+        "description": "Confirm the actual programme and modules shown above.",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "programme.programme_ref",
+        "label": "Programme reference",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "programme.schedule_version",
+        "label": "Published schedule version",
+        "description": "",
+        "kind": "integer",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "programme.delivery_model",
+        "label": "Delivery model",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "funding",
+    "title": "Funding Arrangement & Eligibility",
+    "description": "Choose the funding arrangement and confirm the eligibility criteria.",
+    "fields": [
+      {
+        "path": "funding.option",
+        "label": "Funding & Payment",
+        "description": "",
+        "kind": "select",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "levy",
+            "label": "Levy Employer",
+            "description": "Funded through your organisation's apprenticeship levy account, subject to available funds. Original pay-bill threshold: above £3 million; funding-band limits apply."
+          },
+          {
+            "value": "non_levy",
+            "label": "Non-Levy Employer",
+            "description": "Government-supported funding with an employer contribution where applicable. Original pay-bill threshold: below £3 million; co-investment may apply."
+          },
+          {
+            "value": "levy_transfer",
+            "label": "Levy Transfer",
+            "description": "Funded through a transfer of apprenticeship levy funds from another employer."
+          }
+        ]
+      },
+      {
+        "path": "funding.transfer_subsidy",
+        "label": "Subsidy received in the previous three-year period",
+        "description": "Confirm the subsidy position against the original £315,000 threshold over the previous three-year period. The exact boundary requires legal review.",
+        "kind": "select",
+        "required": true,
+        "visible": true,
+        "options": [
+          {
+            "value": "under_315000",
+            "label": "Under £315,000."
+          },
+          {
+            "value": "over_315000",
+            "label": "More than £315,000."
+          }
+        ],
+        "when": {
+          "path": "funding.option",
+          "equals": "levy_transfer"
+        }
+      },
+      {
+        "path": "funding.sending_employer_name",
+        "label": "Sending Employer company name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": [],
+        "when": {
+          "path": "funding.option",
+          "equals": "levy_transfer"
+        }
+      },
+      {
+        "path": "funding.eligibility_confirmed",
+        "label": "I confirm the seven funding eligibility criteria above",
+        "description": "1. The apprentice is at least 16 years old.\n2. The apprentice is not in full-time education at the apprenticeship start.\n3. A student loan is not used to fund this apprenticeship.\n4. The apprentice is not taking another government-funded programme or apprenticeship at the same time.\n5. The apprentice meets applicable UK residency and immigration requirements, including residence and work rights.\n6. The apprentice has the right to work and paid PAYE employment in England.\n7. At least 50% of the apprentice’s working hours are in England.",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "manager",
+    "title": "Line Manager & Functional Skills",
+    "description": "Nominate a Line Manager and decide on additional Functional Skills.",
+    "fields": [
+      {
+        "path": "line_manager.same_as_representative",
+        "label": "I am also the learner's Line Manager",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.first_name",
+        "label": "First name",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.surname",
+        "label": "Surname",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.email",
+        "label": "Work email",
+        "description": "",
+        "kind": "email",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.phone",
+        "label": "Phone",
+        "description": "",
+        "kind": "text",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "line_manager.confirmed",
+        "label": "I confirm this Line Manager nomination",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "functional_skills.opt_in",
+        "label": "Would you like this learner to undertake an additional Functional Skills programme?",
+        "description": "Yes: additional fully funded English and/or Maths, with two extra hours of classes per week, subject to applicable funding requirements. No: I do not wish to opt in for this learner.",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "functional_skills.english",
+        "label": "English",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": [],
+        "when": {
+          "path": "functional_skills.opt_in",
+          "equals": true
+        }
+      },
+      {
+        "path": "functional_skills.maths",
+        "label": "Maths",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": [],
+        "when": {
+          "path": "functional_skills.opt_in",
+          "equals": true
+        }
+      },
+      {
+        "path": "functional_skills.preferences",
+        "label": "Functional Skills preferences",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "line_manager.name",
+        "label": "Full name",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "line_manager.change_reviewed",
+        "label": "Existing manager change reviewed",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "responsibilities",
+    "title": "Employer Responsibilities",
+    "description": "Review the employer commitments and confirm wage and funding compliance.",
+    "fields": [
+      {
+        "path": "declarations.wage_compliance",
+        "label": "I confirm that I will comply with all applicable Apprenticeship Funding Rules, National Minimum Wage and National Living Wage requirements.",
+        "description": "• Employ and pay the apprentice lawfully throughout the programme.\n• Release the apprentice for planned off-the-job training and provide workplace support and equipment.\n• Support learner development and take part in quarterly progress reviews.\n• Comply with applicable funding requirements and cooperate with training, assessment and audits.\n• Notify Kent Business College about breaks in learning and withdrawals.",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      }
+    ]
+  },
+  {
+    "key": "declarations",
+    "title": "Terms, Privacy & Declarations",
+    "description": "Read the legal terms and make the required declarations and optional choices.",
+    "fields": [
+      {
+        "path": "representative.authority_declared",
+        "label": "I am authorised to sign on behalf of the employer",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.accuracy",
+        "label": "I confirm that the information in this agreement is accurate and complete.",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.employer",
+        "label": "I confirm the employer declaration",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_accepted",
+        "label": "I accept the approved Terms and Conditions",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_part_1_accepted",
+        "label": "I have read and accept Terms and Conditions Part 1",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_part_2_accepted",
+        "label": "I have read and accept Terms and Conditions Part 2",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_part_3_accepted",
+        "label": "I have read and accept Terms and Conditions Part 3",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_part_4_accepted",
+        "label": "I have read and accept Terms and Conditions Part 4",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_part_5_accepted",
+        "label": "I have read and accept Terms and Conditions Part 5",
+        "description": "",
+        "kind": "bool",
+        "required": true,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.marketing_consent",
+        "label": "I agree to receive optional marketing communications from Kent Business College.",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.logo_consent",
+        "label": "Optional: allow use of our company logo in marketing",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": true,
+        "options": []
+      },
+      {
+        "path": "declarations.data_processing_consent",
+        "label": "Data processing consent (inactive)",
+        "description": "",
+        "kind": "bool",
+        "required": false,
+        "visible": false,
+        "options": []
+      },
+      {
+        "path": "declarations.terms_version",
+        "label": "Terms version",
+        "description": "",
+        "kind": "text",
+        "required": false,
+        "visible": false,
+        "options": []
+      }
+    ]
+  }
+]

@@ -5,6 +5,7 @@ import { missingForStep } from '@/pages/users/wizard/validation';
 import type { WizardDraft } from '@/pages/users/types';
 import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 import { deliveryOverlap, moduleResults, nextDeliveryOptions, permittedOfferings, reconcileProposal, type Offering, type YourModulesData } from '../your-modules/model';
+import { invalidateCachedResource } from '@/api/cachedRequest';
 
 const mock = vi.hoisted(() => ({ request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn(), wizard: {} as any,
   cached: undefined as YourModulesData | undefined }));
@@ -27,8 +28,8 @@ it('displays the persisted submitted proposal under review without reconciling o
   await screen.findByText('Training Plan Under Review');
   expect(screen.getByText('Your modules will be assigned once your assessor has reviewed and approved your training plan.')).toBeInTheDocument();
   const card = screen.getByTestId('offering-technology-alternative');
-  expect(card).toHaveAttribute('aria-checked', 'true');
-  expect(card).toHaveAttribute('aria-disabled', 'true');
+  expect(within(card).getByRole('radio')).toHaveAttribute('aria-checked', 'true');
+  expect(within(card).getByRole('radio')).toBeDisabled();
   fireEvent.click(card);
   expect(mock.wizard.setSection).not.toHaveBeenCalledWith('yourModulesProposal', expect.anything());
   expect(screen.queryByText('One delivery option per module')).not.toBeInTheDocument();
@@ -41,7 +42,8 @@ const offering = (id: string, moduleId: string, cohortId: string, start: string)
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  invalidateCachedResource('your-modules-proposal');
+  vi.resetAllMocks();
   mock.cached = undefined;
   mock.cohortReview.mockResolvedValue(null);
   data = { status: 'ready', version: 7, selectedProgramme: 'ME_L4', programmeId: 'programme-uuid',
@@ -61,6 +63,7 @@ beforeEach(() => {
     scheduleReady: true, selectionKnown: true };
   for (const item of data.offerings ?? []) item.end = item.moduleId === 'planning' ? '2027-06-20'
     : item.moduleId === 'social' ? '2027-09-26' : '2028-01-04';
+  for (const item of data.offerings ?? []) if (item.end < item.start) item.end = item.start;
   impact = { status: 'ready', programmeId: 'ME_L4', minimumQualifyingRating: 5, maximumQualifyingRating: 9,
     minimumHighRatedHardKsbs: 2, savedLevels: { 'question-1': 'mastery', 'question-2': 'consistently' },
     modules: data.modules.map(module => ({ id: `academic-${module.id}`, name: module.name,
@@ -72,7 +75,13 @@ beforeEach(() => {
     questions: module.ksbs.map((ksb, index) => ({ id: `question-${index + 1}`, codes: [ksb.code] } as any)) }));
   mock.wizard = { userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact, radarBoundModules: bound,
     board: { programme: { name: 'ME_L4', cohort: 'home' } }, registerStepLeaveGuard: () => () => {},
-    draft: { yourModulesProposal: null }, readOnly: false,
+    draft: {
+      yourModulesProposal: null,
+      skillsRadar: { assessments: Object.fromEntries(
+        Object.entries(impact.savedLevels!).map(([id, level]) => [id, { level }]),
+      ) },
+    },
+    readOnly: false,
     retryRadarImpact: vi.fn(), suitability: { state: { selectedProgramme: 'ME_L4', recommendedProgramme: 'MM_L6' } },
     setSection: vi.fn(), saveIlr: vi.fn(), saveModules: vi.fn() };
   mock.request.mockResolvedValue(data);
@@ -84,7 +93,8 @@ it('renders an immediate revisit from the module snapshot while the refresh is p
   mock.cohortReview.mockImplementation(() => new Promise(() => {}));
   render(<YourModules />);
   expect(screen.getByTestId('offering-planning-home')).toBeVisible();
-  expect(screen.queryByText('Checking current module information…')).not.toBeInTheDocument();
+  expect(screen.getByText('Checking current module information…')).toBeVisible();
+  for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   expect(mock.request).toHaveBeenCalledTimes(1);
 });
 
@@ -104,10 +114,11 @@ it('requires an explicit review of the new cohort before Finish can continue', a
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm Your Modules review' })).toBeNull());
 });
 
-it('registers fourteen steps with Your Modules immediately after Skills Radar and before Inclusion', () => {
+it('registers Your Modules immediately after Skills Radar and before Inclusion', () => {
   const steps = visibleSteps(layoutForLearner(defaultLayout(), false));
-  expect(steps).toHaveLength(14);
-  expect(steps.slice(8, 11).map(step => step.slug)).toEqual(['skills-radar', 'your-modules', 'inclusion']);
+  expect(steps.some(step => step.slug === 'personal-details')).toBe(false);
+  const radarIndex = steps.findIndex(step => step.slug === 'skills-radar');
+  expect(steps.slice(radarIndex, radarIndex + 3).map(step => step.slug)).toEqual(['skills-radar', 'your-modules', 'inclusion']);
 });
 
 it.each(['none', 'unavailable'] as const)('keeps the home schedule with no proposal or extra confirmation for %s screening', async result => {
@@ -142,11 +153,11 @@ it('keeps old pinned journeys and their progress denominator unchanged until exp
   const old = defaultLayout(); old.steps = old.steps.filter(step => step.slug !== 'your-modules');
   const original = structuredClone(old);
   const resolved = resolveLayout(old);
-  expect(visibleSteps(resolved)).toHaveLength(13);
+  expect(visibleSteps(layoutForLearner(resolved, false)).map(step => step.slug)).not.toContain('your-modules');
   expect(resolved.steps.find(step => step.slug === 'your-modules')?.hidden).toBe(true);
   expect(old).toEqual(original);
   resolved.steps.find(step => step.slug === 'your-modules')!.hidden = false;
-  expect(visibleSteps(resolveLayout(resolved))).toHaveLength(14);
+  expect(visibleSteps(layoutForLearner(resolveLayout(resolved), false)).map(step => step.slug)).toContain('your-modules');
 });
 
 it('reuses the exact existing module-level calculator with saved answers and configured thresholds', () => {
@@ -178,6 +189,7 @@ it('allows eligible alternatives for every applicable module when any module has
 
 it.each(['2027-01-05', '2027-02-01', '2028-01-20'])('includes an alternative starting on %s using actual inclusive dates, not the cohort label', start => {
   data.offerings = [offering('boundary', 'social', 'alternative', start)];
+  data.offerings[0].end = start;
   expect(permittedOfferings(data, 'social', true)).toHaveLength(1);
 });
 
@@ -234,12 +246,32 @@ it('rejects unmapped catalogue alternatives and clears a saved choice when its c
 it('selects a real delivery from the timeline through the same saved wizard proposal', async () => {
   render(<YourModules />);
   const block = await screen.findByTestId('offering-technology-home');
-  fireEvent.click(block);
+  fireEvent.click(within(block).getByRole('radio'));
   expect(mock.wizard.setSection).toHaveBeenCalledWith('yourModulesProposal', {
     contextKey: 'synthetic-context',
     selections: [{ moduleId: 'technology', deliveryId: 'technology-home' }],
     complete: true,
   });
+});
+
+it('refreshes changed saved Radar levels but does not refetch for selection-only saves', async () => {
+  mock.wizard.ilrSavedAt = 'first';
+  mock.wizard.draft.skillsRadar = { assessments: { K1: { level: 'never' } } };
+  mock.wizard.radarImpact = { ...impact, savedLevels: { K1: 'never' } };
+  const view = render(<YourModules />);
+  await screen.findByRole('table', { name: '' });
+  expect(mock.request).toHaveBeenCalledOnce();
+  mock.wizard.draft.skillsRadar.assessments.K1.level = 'mastery';
+  view.rerender(<YourModules />);
+  expect(mock.request).toHaveBeenCalledOnce();
+  mock.wizard.ilrSavedAt = 'second';
+  mock.wizard.savedRadarAssessments = { K1: { level: 'mastery' } };
+  view.rerender(<YourModules />);
+  await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(2));
+  await screen.findByRole('table', { name: '' });
+  mock.wizard.ilrSavedAt = 'third';
+  view.rerender(<YourModules />);
+  expect(mock.request).toHaveBeenCalledTimes(2);
 });
 
 it('explains when all later real deliveries overlap a fixed module', async () => {
@@ -386,6 +418,8 @@ it('ignores a late response from a step that has already been left', async () =>
   mock.request.mockImplementationOnce(() => new Promise(resolve => { finishOldRead = resolve; }));
   const first = render(<YourModules />);
   first.unmount();
+  mock.wizard.suitability.state.selectedProgramme = 'MM_L6';
+  mock.request.mockResolvedValue({ ...data, selectedProgramme: 'MM_L6' });
   render(<YourModules />);
   expect(await screen.findByRole('table', { name: '' })).toBeVisible();
   expect(mock.request).toHaveBeenCalledTimes(2);
@@ -449,24 +483,24 @@ it('selects an unverified cross-identity candidate on the timeline, locks its al
   data.alternativeModules=[{id:'another-catalogue-id',name:'Technology alternative',weeks:14}];
   const view=render(<YourModules />);
   const card=await screen.findByTestId('offering-technology-alternative');
-  expect(card).toHaveAttribute('role','radio');
+  expect(within(card).getByRole('radio')).toBeEnabled();
   expect(card).toHaveTextContent('11-day overlap');
   expect(card).toHaveTextContent('Academic equivalence pending assessor review');
   expect(screen.getByTestId('offering-planning-home')).not.toHaveAttribute('role','radio');
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  fireEvent.click(card);
+  fireEvent.click(within(card).getByRole('radio'));
   const saved=mock.wizard.setSection.mock.calls.filter(([key]: [string])=>key==='yourModulesProposal').at(-1)![1];
   expect(saved).toMatchObject({complete:true,selections:[{moduleId:'technology',deliveryId:alternative.id}]});
   mock.wizard.draft.yourModulesProposal=saved;view.rerender(<YourModules />);
-  expect(card).toHaveAttribute('aria-checked','true');
+  expect(within(card).getByRole('radio')).toHaveAttribute('aria-checked','true');
   await waitFor(() => expect(mock.wizard.saveIlr).toHaveBeenCalledOnce());
-  expect(screen.getByTestId('offering-technology-home')).toHaveAttribute('aria-disabled','true');
+  expect(within(screen.getByTestId('offering-technology-home')).getByRole('radio')).toBeDisabled();
   fireEvent.click(screen.getByTestId('offering-technology-home'));
   expect(mock.wizard.draft.yourModulesProposal).toEqual(saved);
   view.unmount();render(<YourModules />);
   const restored=await screen.findByTestId('offering-technology-alternative');
-  expect(restored).toHaveAttribute('aria-checked','true');
-  fireEvent.click(restored);
+  expect(within(restored).getByRole('radio')).toHaveAttribute('aria-checked','true');
+  fireEvent.click(within(restored).getByRole('radio'));
   const cleared=mock.wizard.setSection.mock.calls.filter(([key]:[string])=>key==='yourModulesProposal').at(-1)![1];
   expect(cleared).toMatchObject({complete:false,selections:[]});
 });

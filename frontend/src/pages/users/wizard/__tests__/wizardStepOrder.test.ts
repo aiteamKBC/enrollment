@@ -5,7 +5,6 @@ import { STEP_BODIES } from '../WizardShell';
 import { preloadWizardStepBody } from '../stepComponents';
 import Introduction from '../steps/Introduction';
 import BeforeYouBegin from '../steps/BeforeYouBegin';
-import PersonalDetails from '../steps/PersonalDetails';
 import IlrLearnerDetails from '../steps/IlrLearnerDetails';
 import Ilr from '../steps/Ilr';
 import ProgrammeSuitabilityStep from '@/features/programme-suitability/ProgrammeSuitabilityStep';
@@ -25,7 +24,6 @@ describe('wizard step order', () => {
     expect(WIZARD_STEPS.map((s) => [s.slug, s.label])).toEqual([
       ['introduction', 'Welcome'],
       ['before-you-begin', 'Before You Begin'],
-      ['personal-details', 'Personal Details'],
       ['ilr-details', 'ILR'],
       ['ilr', 'Extended ILR'],
       ['programme-suitability', 'Programme Suitability & Modules'],
@@ -50,7 +48,7 @@ describe('wizard step order', () => {
     expect(STEP_BODIES).toHaveLength(WIZARD_STEPS.length);
     for (const [slug, component] of [
       ['introduction', Introduction], ['before-you-begin', BeforeYouBegin],
-      ['personal-details', PersonalDetails], ['ilr-details', IlrLearnerDetails],
+      ['ilr-details', IlrLearnerDetails],
       ['ilr', Ilr], ['programme-suitability', ProgrammeSuitabilityStep],
       ['cv-job', CvJob], ['plr', Plr], ['skills-radar', SkillsRadar],
       ['your-modules', YourModules], ['inclusion', Inclusion],

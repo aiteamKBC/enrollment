@@ -2,6 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {clearAllCachedResources} from '@/api/cachedRequest';
 import {getCalendar,getMeetingReservation,getMeetingAvailability,reserveMeetings,MEETING_SCHEDULE_CHANGED,savedMeetingCalendar} from '../api';
 import type {CalendarData} from '../types';
+import {notifyStaffAssignmentChanged,notifyStaffDirectoryChanged} from '@/api/staffDirectoryEvents';
 
 vi.mock('@/features/programme-suitability/api',()=>({prefetchAssessmentSecurity:async()=>({csrfToken:'synthetic'}),invalidateWizardLearningReads:vi.fn()}));
 const fetcher=vi.fn();
@@ -18,6 +19,14 @@ it('shares fresh availability only in this learner interaction and never polls',
  await vi.advanceTimersByTimeAsync(120_000);expect(fetcher).toHaveBeenCalledTimes(2);
  fetcher.mockImplementation(async()=>reply({...value,expiresAt:new Date(Date.now()+60_000).toISOString()}));
  await getMeetingAvailability('apprenticeship','12','ctx');expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('invalidates fresh availability immediately after staff assignments or account eligibility change',async()=>{
+ fetcher.mockImplementation(async()=>reply({expiresAt:new Date(Date.now()+60_000).toISOString(),token:'synthetic'}));
+ await getMeetingAvailability('apprenticeship','12','ctx');
+ await getMeetingAvailability('apprenticeship','12','ctx');expect(fetcher).toHaveBeenCalledTimes(1);
+ notifyStaffAssignmentChanged();await getMeetingAvailability('apprenticeship','12','ctx');expect(fetcher).toHaveBeenCalledTimes(2);
+ notifyStaffDirectoryChanged();await getMeetingAvailability('apprenticeship','12','ctx');expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
 it('deduplicates simultaneous learner-scoped reads without sharing different learners',async()=>{

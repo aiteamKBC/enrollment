@@ -14,15 +14,15 @@ const s = { id: 'unique-s1', codes: ['S1'], title: 'Module A skill', kind: 'Skil
 const b = { id: 'unique-b1', codes: ['B1'], title: 'Module B behaviour', kind: 'Behaviour', theme: 'Existing behaviours' };
 const groups = [{ id: 'a', title: 'Synthetic module A', questions: [k, s] }, { id: 'b', title: 'Synthetic module B', questions: [k, b] }];
 const defaultRule = { minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 2 };
-function Harness({ learner = true, writes, impact, impactError, retry, questions, moduleGroups }: {
+function Harness({ learner = true, writes, impact, impactError, retry, questions, moduleGroups, programmeId = 'PCP_L6' }: {
   learner?: boolean; writes: (data: unknown) => void; impact?: any; impactError?: string; retry?: () => void;
-  questions?: Array<typeof k>; moduleGroups?: typeof groups;
+  questions?: Array<typeof k>; moduleGroups?: typeof groups; programmeId?: string;
 }) {
   const [draft, update] = useState({ skillsRadar: { standardId: 'standard:st0001-v1-0', assessments: { [k.id]: { ksbId: k.id, level: 'never', note: 'Saved note', evidenceFiles: ['saved.pdf'], actionPlan: { text: 'Keep plan' } } } } });
   const value: any = { draft, readOnly: !learner, userId: '41', isCommercial: false, ilrSavedAt: '', radarImpact: impact,
     radarImpactError: impactError, retryRadarImpact: retry,
-    modules: { data: { selectedProgramme: 'PCP_L6', configuration: { programmes: [] } } }, board: { programme: { name: 'Synthetic Programme' } },
-    radarCatalogue: { enabled: true, loading: false, data: { programmeId: 'PCP_L6', catalogue: {} }, grouping: { status: 'ready', modules: moduleGroups ?? groups, questions: questions ?? [k, s, k, b] } },
+    modules: { data: { selectedProgramme: programmeId, configuration: { programmes: [] } } }, board: { programme: { name: 'Synthetic Programme' } },
+    radarCatalogue: { enabled: true, loading: false, data: { programmeId, catalogue: {} }, grouping: { status: 'ready', modules: moduleGroups ?? groups, questions: questions ?? [k, s, k, b] } },
     setSection: (section, data) => { writes(data); update(old => ({ ...old, [section]: data })); },
     getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
   };
@@ -44,8 +44,10 @@ it('keeps the original table and saved answers while filtering one category at a
   const coverage = within(screen.getByRole('region', { name: 'Your prior knowledge by module' }));
   expect(coverage.queryByRole('button')).toBeNull();
   expect(coverage.getAllByText('Not available yet')).toHaveLength(2);
-  expect(within(table.getByRole('button', { name: 'Edit K1' }).closest('[role=row]')!).getByText('Synthetic module A')).toBeVisible();
-  expect(within(table.getByRole('button', { name: 'Edit K1' }).closest('[role=row]')!).getByText('Synthetic module B')).toBeVisible();
+  const unverifiedRow = within(table.getByRole('button', { name: 'Edit K1' }).closest('[role=row]')!);
+  expect(unverifiedRow.getByText('Mapping unavailable')).toBeVisible();
+  expect(unverifiedRow.queryByText('Synthetic module A')).toBeNull();
+  expect(unverifiedRow.queryByText('Synthetic module B')).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Skills' }));
   expect(table.getAllByRole('row')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Assess S1' })).toBeVisible();
@@ -117,7 +119,7 @@ it('sorts each category numerically while keeping global numbers, answers and ma
   expect(descriptions()[3]).toContain('KX KX full description');
   expect(descriptions()[4]).toContain('Missing code');
   const savedRow = within(table).getByRole('button', { name: 'Edit K1' }).closest<HTMLElement>('[role=row]')!;
-  expect(savedRow).toHaveTextContent('Published module');
+  expect(savedRow).toHaveTextContent('Mapping unavailable');
   expect(savedRow).toHaveTextContent('1');
   fireEvent.click(within(savedRow).getByRole('button', { name: 'Edit K1' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('Question 7 of 11');
@@ -312,4 +314,61 @@ it('restores saved ratings and notes when the learner list remounts without writ
   fireEvent.click(screen.getByRole('button', { name: 'Edit K1' }));
   expect(within(screen.getByRole('dialog')).queryByLabelText(/Add a note/)).toBeNull();
   expect(writes).not.toHaveBeenCalled();
+});
+
+it('retains all 42 questions and shows only real multi-module Hard, Soft and Possible coverage', () => {
+  const questions = [['K', 14], ['S', 19], ['B', 9]].flatMap(([prefix, count]) =>
+    Array.from({ length: Number(count) }, (_, i) => ({ ...k, id: `q-${prefix}${i + 1}`,
+      codes: [`${prefix}${i + 1}`], title: `Question ${prefix}${i + 1}`,
+      kind: prefix === 'K' ? 'Knowledge' : prefix === 'S' ? 'Skill' : 'Behaviour' })));
+  const entry = (code: string, hard = 1, soft = 0, possible = 0) => ({ id: `local-${code}`, code,
+    description: code, kind: code.startsWith('B') ? 'Behaviour' : 'Knowledge', standard: 'ST0001', standardVersion: '1.0',
+    weight: { hard_count: hard, hard_weight: String(hard * 40), soft_count: soft, possible_count: possible,
+      mapping_count: hard + soft + possible, total_weight: String(hard * 40 + soft * 20 + possible * 5) } });
+  const impact = { status: 'ready', coverageScope: 'cohort', programmeId: 'MM_L6', ...defaultRule,
+    savedLevels: { 'q-K1': 'mastery', 'q-K2': 'mastery' }, modules: [
+      { id: 'uuid-strategy', name: 'Real Strategy', status: 'ready', revisionId: 'pin-a', ksbs: [entry('K1'), entry('K2'), entry('B1')] },
+      { id: 'uuid-customer', name: 'Real Customer Journey', status: 'ready', revisionId: 'pin-b', ksbs: [entry('K1')] },
+      { id: 'uuid-commercial', name: 'Real Commercial', status: 'ready', revisionId: 'pin-c', ksbs: [entry('B1', 0, 1)] },
+      { id: 'uuid-ai', name: 'Real AI', status: 'ready', revisionId: 'pin-d', ksbs: [entry('K2'), entry('K3', 0, 0, 1)] },
+    ] };
+  const writes = vi.fn();
+  const view = render(<Harness writes={writes} programmeId="MM_L6" impact={impact} questions={questions} />);
+  expect(screen.getByText('0 of 42')).toBeVisible();
+  const row = (code: string) => screen.getByRole('button', { name: `Assess ${code}` }).closest('[role=row]')!;
+  expect(row('K1')).toHaveTextContent('Real Strategy');
+  expect(row('K1')).toHaveTextContent('Real Customer Journey');
+  expect(row('K2')).toHaveTextContent('Real Strategy');
+  expect(row('K2')).toHaveTextContent('Real AI');
+  expect(row('K3')).toHaveTextContent('Real AI');
+  expect(screen.getAllByText('Potential Prior Learning')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Skills' }));
+  expect(row('S15')).toHaveTextContent('Not covered by your selected modules');
+  fireEvent.click(screen.getByRole('tab', { name: 'Behaviours' }));
+  expect(row('B1')).toHaveTextContent('Real Strategy');
+  expect(row('B1')).toHaveTextContent('Real Commercial');
+  expect(row('B2')).toHaveTextContent('Not covered by your selected modules');
+  view.rerender(<Harness writes={writes} programmeId="MM_L6" questions={questions}
+    impact={{ ...impact, status: 'unavailable', reason: 'catalogue_curriculum_inconsistent', modules: [] }} />);
+  expect(row('B2')).toHaveTextContent('Mapping unavailable');
+  expect(screen.getByText('0 of 42')).toBeVisible();
+  expect(writes).not.toHaveBeenCalled();
+});
+
+it('never renders prior-programme coverage while a programme change refresh is pending', () => {
+  const impact = { status: 'ready', coverageScope: 'cohort', programmeId: 'MM_L6', modules: [
+    { id: 'uuid-old', name: 'Previous programme module', status: 'ready', revisionId: 'pin-old', ksbs: [] },
+  ] };
+  render(<Harness writes={vi.fn()} programmeId="APM_L4" impact={impact} />);
+  expect(screen.queryByText('Previous programme module')).toBeNull();
+  expect(screen.getByText('Mapping unavailable')).toBeVisible();
+});
+
+it('keeps the mapping retry available when no module cards could be resolved', () => {
+  const retry = vi.fn();
+  render(<Harness writes={vi.fn()} moduleGroups={[]} impactError="Synthetic read failure" retry={retry} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Your answers are still saved.');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: 'Edit K1' })).toBeVisible();
 });

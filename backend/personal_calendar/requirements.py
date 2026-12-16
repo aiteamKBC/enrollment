@@ -1,8 +1,9 @@
 import calendar
 from datetime import date, timedelta
 
-from .policy import policy
+from .policy import policy, MARKETING_MCM_FIRST_DAY, MARKETING_MCM_WEEKDAYS
 from .recurring import rules as programme_rules, participants
+from .learning_period import resolve as support_periods
 
 
 def month_after(day, offset):
@@ -11,28 +12,17 @@ def month_after(day, offset):
 
 
 def coaching_period(academic):
-    """Only current fixed/selected/final deliveries determine the coaching start.
-
-    Home-cohort, original, omitted and unselected alternative dates are not
-    substitutes when current delivery dates are unavailable.
-    """
-    deliveries = academic.get('deliveries') or []
-    if not deliveries:
-        return None
-    try:
-        starts = [date.fromisoformat(delivery['start']) for delivery in deliveries]
-        end = date.fromisoformat(academic['period']['end'])
-    except (KeyError, TypeError, ValueError):
-        return None
-    start = min(starts)
-    return {'start': start.isoformat(), 'end': end.isoformat()} if start <= end else None
+    return support_periods(academic)['mcmPeriod']
 
 
-def requirements(academic, today):
+def requirements(academic, today, *, boundaries=None):
     """Generate support requirements only; academic assignments are input data."""
-    period = academic.get('period') or {}
-    if not period.get('start') or not period.get('end'):
-        return [], [], [{'code': 'learning_period_unavailable', 'message': 'The authoritative learning period is not available.'}]
+    boundaries = boundaries or support_periods(academic)
+    if boundaries['status'] != 'ready':
+        return [], [], list(academic.get('issues', [])) + boundaries['issues']
+    if boundaries.get('noMeetingsRequired'):
+        return [], [], list(academic.get('issues', []))
+    period = boundaries['learningPeriod']
     begins, ends = date.fromisoformat(period['start']), date.fromisoformat(period['end'])
     rules = policy()
     programme = programme_rules(academic)
@@ -41,39 +31,51 @@ def requirements(academic, today):
     coach = academic.get('coach') or {}
     templates = academic.get('templates') or {}
     result, contingent, issues = [], [], list(academic.get('issues', []))
-    scope = coaching_period(academic)
-    if scope is None and (academic.get('deliveries') or academic.get('status') != 'approved'):
-        issues.append({'code': 'coaching_start_unavailable', 'message': 'Monthly coaching cannot start until the current module delivery start dates are available. No cohort or enrolment date has been substituted.'})
+    scope = boundaries['mcmPeriod']
+    coaching_end = date.fromisoformat(scope['end'])
     coaching_start = date.fromisoformat(scope['start']) if scope else None
     # A previous coaching month can still be fulfilled in the first week of this
     # month. Its stable requirement identity must remain the previous month.
     earliest = month_after(today, -1) if programme['category'] == 'project' else today
     cursor = month_after(max(coaching_start, earliest), 0) if coaching_start else None
-    while cursor is not None and cursor <= ends:
+    while cursor is not None and cursor <= coaching_end:
         final = date(cursor.year, cursor.month, calendar.monthrange(cursor.year, cursor.month)[1])
         window_end = month_after(cursor, 1) + timedelta(days=6) if programme['category'] == 'project' else final
-        first, last = max(coaching_start, begins, today, final - timedelta(days=6)), min(ends, window_end)
-        if window_end >= today and cursor <= ends:
+        window_start = date(cursor.year, cursor.month, MARKETING_MCM_FIRST_DAY) if programme['category'] == 'marketing' else final - timedelta(days=6)
+        # Structural eligibility is independent of staff availability and today.
+        # A partial boundary month with no permissible weekday is not a booking.
+        structural_first, structural_last = max(coaching_start, window_start), min(coaching_end, window_end)
+        weekdays = programme['weekdays'] if programme['category'] == 'project' else MARKETING_MCM_WEEKDAYS
+        structural = [structural_first + timedelta(days=i) for i in range(max(0, (structural_last-structural_first).days+1))
+                      if (structural_first+timedelta(days=i)).weekday() in weekdays]
+        first, last = max(coaching_start, begins, today, window_start), min(coaching_end, window_end)
+        if structural and window_end >= today and cursor <= coaching_end:
             valid = [(first + timedelta(days=i)).isoformat() for i in range(max(0, (last - first).days + 1))
                      if programme['category'] != 'project' or (first + timedelta(days=i)).weekday() in programme['weekdays']]
             key = f'coaching:{cursor:%Y-%m}'
             result.append({'id': key, 'type': 'coaching', 'title': f'Monthly Coaching Meeting — {cursor:%B %Y}',
                            'month': f'{cursor:%Y-%m}', 'dates': valid, 'minutes': rules['meeting_minutes'], 'organiser': coach,
                            'template': templates.get('coaching'), 'required': True, 'participants': participants('coaching', programme['category']),
-                           'windowStart': (final - timedelta(days=6)).isoformat(), 'windowEnd': window_end.isoformat()})
-            if not valid:
+                           **({'allowedWeekdays': list(MARKETING_MCM_WEEKDAYS)} if programme['category']=='marketing' else {}),
+                           'windowStart': window_start.isoformat(), 'windowEnd': window_end.isoformat()})
+            if not valid or programme['category']=='marketing' and not any(date.fromisoformat(day).weekday() in MARKETING_MCM_WEEKDAYS for day in valid):
                 issues.append({'code': 'monthly_date_exception', 'requirementId': key, 'message': f'{cursor:%B %Y} has no eligible future date in its programme-specific window inside the learning period. Staff review is required.'})
         cursor = month_after(cursor, 1)
     for delivery, required in [(d, True) for d in academic.get('deliveries', [])] + [(d, False) for d in academic.get('contingentDeliveries', [])]:
         module_start, module_end = date.fromisoformat(delivery['start']), date.fromisoformat(delivery['end'])
         for ordinal, offset in ((1, 1), (2, 3)):
             first_month = month_after(module_start, offset)
-            first, last = max(first_month, begins, module_start, today), min(first_month + timedelta(days=13), ends, module_end)
-            dates = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)
-                     if (first + timedelta(days=i)).weekday() in programme['weekdays']] if first <= last else []
+            # Contingent reviews keep their original academic boundaries, not
+            # the shortened active proposal from which they were omitted.
+            review_period = academic['period'] if not required else period
+            review_start, review_end = date.fromisoformat(review_period['start']), date.fromisoformat(review_period['end'])
+            first, last = max(first_month, review_start, module_start, today), min(first_month + timedelta(days=13), review_end, module_end)
+            calendar_dates = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)] if first <= last else []
+            dates = [day for day in calendar_dates if date.fromisoformat(day).weekday() in programme['reviewWeekdays']]
             key = f'progress:{delivery["academicModuleId"]}:{ordinal}'
             item = {'id': key, 'type': 'progress', 'title': f'{delivery["name"]} — Progress Review {ordinal}',
-                    'dates': dates, 'windowStart': first_month.isoformat(), 'windowEnd': (first_month + timedelta(days=13)).isoformat(),
+                    'dates': dates, 'calendarDates':calendar_dates, 'allowedWeekdays':programme['reviewWeekdays'],
+                    'windowStart': first_month.isoformat(), 'windowEnd': (first_month + timedelta(days=13)).isoformat(),
                     'minutes': rules['meeting_minutes'], 'organiser': coach, 'template': templates.get('progress'),
                     'deliveryId': delivery['id'], 'moduleId': delivery['academicModuleId'], 'required': required,
                     'moduleName': delivery['name'], 'reviewNumber': ordinal, 'participants': participants('progress', programme['category']),

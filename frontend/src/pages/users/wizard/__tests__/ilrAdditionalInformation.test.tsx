@@ -17,14 +17,14 @@ const COMPLETE = {
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
     employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
-    residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: false, evidenceDescription: '', evidenceFiles: [],
+    residentPrev3Years: true, yearsInUk: undefined, requiresWorkPermit: false, evidenceDescription: 'Synthetic identification evidence', evidenceFiles: [],
   },
   employer: {
     organisationName: 'Employer Ltd', postcode: 'CT1 1AA', address: '1 Office Park', city: 'Canterbury',
     lineManagerName: 'Line Manager', lineManagerEmail: 'manager@example.com', lineManagerPhone: '07123456781',
   },
   otherTraining: { attended12m: false, completedWhen: '' },
-  circumstances: { caringResponsibilities: 'None', other: '', careLeaver: false },
+  circumstances: { caringResponsibilities: 'None', other: 'None', careLeaver: false },
   understanding: { programmeUnderstanding: 'Marketing', careerProgression: 'Manager' },
   additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', ehcp: 'No', otherNames: '' },
   // Legacy sections, no longer asked: left unanswered on purpose.

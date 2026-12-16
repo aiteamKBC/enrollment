@@ -894,6 +894,8 @@ def _create_enrolment_user(request, fields, *, require_account=False,
         ))
     owner_contact = case_owner_coach(fields.get("case_owner", ""))
     user = EnrolmentUser.all_learners.create(**fields)
+    from enrolment_api.ilr_field_policy import record_staff_profile
+    record_staff_profile(user, fields, request, creating=True)
 
     # Commercial learners are date-driven from the moment they are
     # created: before the start date they are Delivery, and on/after it
@@ -967,6 +969,7 @@ def enrolment_user_options(request):
 # is not permission to set programmeStatus on it.
 @staff_only(allow_own_learner="pk")  # A4: staff, or the learner reading their own.
 def enrolment_user_detail(request, pk):
+    from enrolment_api import ilr_field_policy
     try:
         # all_learners, not objects: `objects` is scoped to apprenticeship rows, so
         # looking a learner up by id must span both kinds or a commercial learner
@@ -1109,6 +1112,11 @@ def enrolment_user_detail(request, pk):
                     return _error('Use the controlled learner allocation action for placement or withdrawal.', 409)
         try:
             with transaction.atomic(using="enrolment"):
+                from enrolment_api.ilr_field_policy import record_values, MODEL_PATHS, record_staff_profile
+                identity_change = bool(MODEL_PATHS.keys() & fields.keys())
+                if identity_change:
+                    user = EnrolmentUser.all_learners.select_for_update().get(pk=pk)
+                identity_before = record_values(user) if identity_change else {}
                 if "learning_provider_id" in fields:
                     from .learning_providers import validate_provider_assignment
                     validate_provider_assignment(fields)
@@ -1136,6 +1144,8 @@ def enrolment_user_detail(request, pk):
                     setattr(user, attr, value)
                 if fields:
                     handover = save_enrolment_fields(user, fields)
+                    if identity_change and not getattr(request, 'learner_self_write', False):
+                        record_staff_profile(user, fields, request, before=identity_before)
                     # The address and name on this row ARE the sign-in identity, and
                     # the login account keeps its own copy — which is what an
                     # invitation is sent to. Correcting an email here without this
@@ -1161,6 +1171,8 @@ def enrolment_user_detail(request, pk):
                         # hook cannot notice Active -> Active, leaving the profile
                         # in Delivery and hiding coach/review/calendar records.
                         sync_active_user(user)
+        except ilr_field_policy.PolicyError as exc:
+            return _error(str(exc), 403)
         except FinishModulesError as exc:
             return _error(str(exc), 409)
         except ValidationError as exc:

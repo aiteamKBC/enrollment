@@ -1,16 +1,15 @@
-"""Disabled-route service interface for contract-only employer invitations.
-
-No URL imports this module. Callers must keep the returned share link private and
-set verified sessions as Secure, HttpOnly, SameSite=Strict cookies when routed.
-"""
+"""Contract-only invitations; share links stay private and always require OTP."""
 import hashlib
 import hmac
+import logging
 import os
+import re
 import secrets
+import time
 from copy import deepcopy
 from datetime import timedelta
 from html import escape
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from django.conf import settings
 from django.core import signing
@@ -35,6 +34,8 @@ MAX_INVITATIONS_PER_DAY = 5
 MAX_OTPS_PER_HOUR = 5
 MAX_OTP_ATTEMPTS = 5
 SESSION_SALT = 'contract-representative-v1'
+SHARE_SALT = 'contract-invitation-share-v1'
+logger = logging.getLogger(__name__)
 
 
 def _token_hash(token):
@@ -48,13 +49,46 @@ def _otp_hash(invitation_id, code):
         f'contract-otp:{invitation_id}:{code}'.encode(), hashlib.sha256).hexdigest()
 
 
+def _frontend_url(frontend_url=None):
+    from login.invitations import frontend_base_url
+    base = (frontend_url or os.environ.get('CONTRACT_FRONTEND_URL') or frontend_base_url()).rstrip('/')
+    try:
+        parsed = urlsplit(base)
+        port = parsed.port
+        local = parsed.scheme == 'http' and parsed.hostname == 'localhost' and port is not None
+        valid = (bool(parsed.hostname) and (parsed.scheme == 'https' or local)
+                 and not parsed.username and not parsed.password and not parsed.query and not parsed.fragment
+                 and not any(ord(char) < 33 for char in base))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ContractConflict('A secure frontend URL is required for invitations.')
+    return base
+
+
 def share_link(invitation_id, token, *, frontend_url=None):
     """The secret stays in a fragment, outside HTTP request lines and referrers."""
-    from login.invitations import frontend_base_url
-    base = (frontend_url or frontend_base_url()).rstrip('/')
-    if not base.startswith('https://') and not base.startswith('http://localhost:'):
-        raise ContractConflict('A secure frontend URL is required for invitations.')
+    base = _frontend_url(frontend_url)
     return f'{base}/contract-invitation/{invitation_id}#t={quote(token, safe="")}'
+
+
+def _share_token(invitation, *, key=None):
+    """Recoverable signed capability bound to the existing, revocable token generation.
+
+    No plaintext token is stored or recovered. Legacy random links remain valid;
+    successful OTP rotates token_hash and invalidates both forms of the old link.
+    """
+    identity = ':'.join(str(value) for value in (invitation.pk, invitation.contract_id,
+        invitation.scope_id, normalize_email(invitation.recipient_email), invitation.token_hash,
+        invitation.expires_at.timestamp()))
+    return signing.Signer(key=key, salt=SHARE_SALT).signature(identity)
+
+
+def _valid_link_token(invitation, token):
+    if hmac.compare_digest(invitation.token_hash, _token_hash(token)):
+        return True
+    return any(hmac.compare_digest(_share_token(invitation, key=key), token)
+               for key in [settings.SECRET_KEY, *getattr(settings, 'SECRET_KEY_FALLBACKS', [])])
 
 
 def _actor(actor_account_id, learner_id):
@@ -76,7 +110,7 @@ def _locked_contract(contract_id, learner_id, actor_account_id, *, require_invit
     try:
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
         scope = ContractScope.objects.using(DB).get(contract=contract, learner_id=learner_id, status='active')
-        learner = EnrolmentUser.all_learners.using(DB).get(pk=scope.learner_id)
+        learner = EnrolmentUser.all_learners.using(DB).only('id','organisation_id').get(pk=scope.learner_id)
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Contract invitation is unavailable.') from exc
     if require_invitable and contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}:
@@ -139,17 +173,21 @@ def _issue(contract_id, learner_id, actor_account_id, *, force):
 
 
 def create_or_retrieve(contract_id, *, learner_id, actor_account_id):
-    """Return an active invitation or a newly minted one-time share link."""
-    invitation, token = _issue(contract_id, learner_id, actor_account_id, force=False)
+    """Retrieve the same active link without email, token rotation or deadline changes."""
+    _frontend_url()  # Reject bad configuration before persisting an invitation.
+    invitation, _token = _issue(contract_id, learner_id, actor_account_id, force=False)
+    if invitation.email_verified_at:
+        raise ContractConflict('This invitation has already been verified. Use the existing employer access workflow.')
     return {'invitation_id': str(invitation.pk), 'status': invitation_status(invitation),
-            'share_link': share_link(invitation.pk, token) if token else None}
+            'share_link': share_link(invitation.pk, _share_token(invitation))}
 
 
 def regenerate(contract_id, *, learner_id, actor_account_id):
     """Revoke all older tokens and sessions, then return a new link once."""
-    invitation, token = _issue(contract_id, learner_id, actor_account_id, force=True)
+    _frontend_url()
+    invitation, _token = _issue(contract_id, learner_id, actor_account_id, force=True)
     return {'invitation_id': str(invitation.pk), 'status': 'pending',
-            'share_link': share_link(invitation.pk, token)}
+            'share_link': share_link(invitation.pk, _share_token(invitation))}
 
 
 def invitation_status(invitation):
@@ -192,21 +230,50 @@ def revoke(contract_id, invitation_id, *, learner_id, actor_account_id):
         return invitation
 
 
-def _mail(to, message):
+def _mail(to, message, *, diagnostics=None):
     """Never invoke the existing DEBUG transport fallback that logs token bodies."""
     from django.conf import settings
-    if (getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False)
-            or os.environ.get('CONTRACT_EMAIL_DELIVERY_ENABLED') != '1'):
+    details = diagnostics if diagnostics is not None else {}
+    def failure(reason, **safe_details):
+        details.update(reason=reason, **safe_details)
+        logger.warning('Contract email not submitted: reason=%s http_status=%s error_type=%s',
+            reason, safe_details.get('http_status'), safe_details.get('error_type'))
         return False
+    if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False):
+        return failure('suppressed_in_isolated_development')
+    if os.environ.get('CONTRACT_EMAIL_DELIVERY_ENABLED') != '1':
+        return failure('delivery_disabled')
     from login import email_azure
     if not email_azure.is_configured():
-        return False
+        return failure('mail_not_configured')
     try:
-        sent, _detail = email_azure.send_mail(to=to, subject=message[0],
+        sent, detail = email_azure.send_mail(to=to, subject=message[0],
             html_body=message[1], text_body=message[2], save_to_sent=False)
-        return bool(sent)
-    except Exception:
-        return False
+        if sent:
+            return True
+        status = re.search(r'(?:graph |token request failed \()(\d{3})', str(detail))
+        code = re.search(r'"code"\s*:\s*"([A-Za-z0-9_.-]{1,80})"', str(detail))
+        return failure('provider_rejected' if status else 'delivery_unconfirmed',
+            **({'http_status': int(status.group(1))} if status else {}),
+            **({'provider_error_code': code.group(1)} if code else {}))
+    except Exception as exc:
+        # Do not persist exception strings, token-bearing messages or provider bodies.
+        import traceback
+        frames = [{'file': os.path.basename(frame.filename), 'line': frame.lineno, 'function': frame.name}
+                  for frame in traceback.extract_tb(exc.__traceback__)[-6:]]
+        return failure('delivery_unconfirmed', error_type=type(exc).__name__, traceback=frames)
+
+
+def delivery_state(delivery, attempt, *, now=None):
+    """The latest attempt wins; an interrupted send is never reported as delivered."""
+    attempted_at = getattr(attempt, 'occurred_at', None)
+    delivered_at = getattr(delivery, 'occurred_at', None)
+    pending = attempt and (not delivery or attempted_at and delivered_at and attempted_at > delivered_at)
+    if pending:
+        return 'unconfirmed' if attempted_at and (now or timezone.now()) - attempted_at >= timedelta(minutes=5) else 'queued'
+    if delivery:
+        return 'sent' if delivery.details.get('sent') else 'unconfirmed' if delivery.details.get('reason') == 'delivery_unconfirmed' else 'retry_available'
+    return 'created'
 
 
 def invitation_message(link, *, resend=False):
@@ -227,33 +294,57 @@ def otp_message(code):
     return subject, html, text
 
 
-def send(contract_id, *, learner_id, actor_account_id, resend=False):
+def send(contract_id, *, learner_id, actor_account_id, resend=False, request_id=None):
     """Deliver a single invitation; resends rotate the link without revising the contract."""
+    started = time.perf_counter()
+    _frontend_url()
     with transaction.atomic(using=DB):
         contract, _scope, _email = _locked_contract(contract_id, learner_id, actor_account_id)
+        if request_id is not None:
+            # A worker lease may expire while an older worker is still alive.
+            # The provider-attempt claim, under this lock, remains the final
+            # duplicate barrier even for explicit link-regenerating resends.
+            prior = ContractEvent.objects.using(DB).filter(contract=contract,
+                event_type='invitation_delivery', details__request_id=str(request_id)).order_by('-occurred_at').first()
+            claim = ContractEvent.objects.using(DB).filter(contract=contract,
+                event_type='invitation_delivery_attempted', details__request_id=str(request_id)).exists()
+            if prior or claim:
+                return {'delivery': 'sent' if prior and prior.details.get('sent') else 'unconfirmed'}
         active = _active(contract, timezone.now())
         if active:
             delivery = ContractEvent.objects.using(DB).filter(contract=contract,
                 event_type='invitation_delivery', details__invitation_id=str(active.pk)).order_by('-occurred_at').first()
             claim = ContractEvent.objects.using(DB).filter(contract=contract,
                 event_type='invitation_delivery_attempted', details__invitation_id=str(active.pk)).order_by('-occurred_at').first()
-            if (claim and (not delivery or delivery.occurred_at < claim.occurred_at)
-                    and claim.occurred_at > timezone.now() - timedelta(minutes=5)):
-                return {'invitation_id': str(active.pk), 'delivery': 'in_progress'}
+            state = delivery_state(delivery, claim)
+            if state in {'queued', 'unconfirmed'}:
+                return {'invitation_id': str(active.pk), 'delivery': 'in_progress' if state == 'queued' else state}
             if not resend and delivery and delivery.details.get('sent'):
                 return {'invitation_id': str(active.pk), 'delivery': 'sent', 'already_sent': True}
-        invitation, token = _issue(contract_id, learner_id, actor_account_id, force=True)
+            if delivery and ContractEvent.objects.using(DB).filter(contract=contract,
+                    event_type='invitation_delivery_attempted',
+                    occurred_at__gte=timezone.now() - timedelta(days=1)).count() >= MAX_INVITATIONS_PER_DAY:
+                raise ContractConflict('Invitation rate limit reached.')
+        invitation, _token = _issue(contract_id, learner_id, actor_account_id, force=resend)
+        link = share_link(invitation.pk, _share_token(invitation))
         _event(contract, 'invitation_delivery_attempted', actor_account_id=actor_account_id,
             details={'invitation_id': str(invitation.pk), 'resend': resend,
-                     'recipient': invitation.recipient_email})
-    sent = _mail(invitation.recipient_email,
-        invitation_message(share_link(invitation.pk, token), resend=resend))
+                     'recipient': invitation.recipient_email,
+                     **({'request_id': str(request_id)} if request_id is not None else {})})
+    diagnostics = {}
+    prepared_ms = round((time.perf_counter()-started)*1000, 3)
+    provider_started = time.perf_counter()
+    sent = _mail(invitation.recipient_email, invitation_message(link, resend=resend), diagnostics=diagnostics)
     _event(invitation.contract, 'invitation_delivery', actor_account_id=actor_account_id,
         details={'invitation_id': str(invitation.pk), 'sent': sent, 'resend': resend,
                  'recipient': invitation.recipient_email,
-                 'provider_confirmed_submission': sent})
-    return {'invitation_id': str(invitation.pk), 'delivery': 'sent' if sent else 'not_sent',
-            'share_link': share_link(invitation.pk, token) if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False) else None}
+                 **({'request_id': str(request_id)} if request_id is not None else {}),
+                 'provider_confirmed_submission': sent,
+                 'invitation_preparation_ms': prepared_ms,
+                 'provider_submission_ms': round((time.perf_counter()-provider_started)*1000, 3), **diagnostics})
+    return {'invitation_id': str(invitation.pk),
+            'delivery': 'sent' if sent else 'unconfirmed' if diagnostics.get('reason') == 'delivery_unconfirmed' else 'not_sent',
+            'share_link': link if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False) else None}
 
 
 def _load_invitation_for_token(invitation_id, token, *, lock=False):
@@ -267,9 +358,9 @@ def _load_invitation_for_token(invitation_id, token, *, lock=False):
         invitation = query.select_for_update().get(pk=invitation_id, contract=contract) if lock else initial
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Contract invitation is invalid.') from exc
-    if (invitation.revoked_at or invitation.used_at or invitation.expires_at <= timezone.now()
+    if (invitation.revoked_at or invitation.used_at or invitation.email_verified_at or invitation.expires_at <= timezone.now()
             or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}
-            or not token or not hmac.compare_digest(invitation.token_hash, _token_hash(token))
+            or not token or not _valid_link_token(invitation, token)
             or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
         raise ContractConflict('Contract invitation is invalid.')
     try:
@@ -323,8 +414,9 @@ def request_resume_otp(invitation_id):
         now = timezone.now()
         previously_verified = ContractEvent.objects.using(DB).filter(contract=contract,
             event_type='otp_verified', details__invitation_id=str(invitation.pk)).exists()
-        if (not previously_verified or invitation.revoked_at or invitation.used_at
-                or invitation.expires_at <= now or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}
+        if (not previously_verified or invitation.revoked_at
+                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}))
+                or invitation.expires_at <= now
                 or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
             raise ContractConflict('Contract invitation is invalid.')
         try:
@@ -393,8 +485,8 @@ def verify_resume_otp(invitation_id, *, code):
         now = timezone.now()
         if (not ContractEvent.objects.using(DB).filter(contract=contract, event_type='otp_verified',
                     details__invitation_id=str(invitation.pk)).exists()
-                or invitation.revoked_at or invitation.used_at or invitation.expires_at <= now
-                or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}
+                or invitation.revoked_at or invitation.expires_at <= now
+                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}))
                 or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
             raise ContractConflict('Contract invitation is invalid.')
         try:
@@ -426,7 +518,17 @@ def verify_resume_otp(invitation_id, *, code):
     return signing.dumps(payload, salt=SESSION_SALT, compress=True)
 
 
-def _verified_context(session_token, *, contract_id=None, lock=False):
+def _signed_read_allowed(contract, invitation):
+    """A consumed invitation grants document reading only, never another write."""
+    from .models import ContractSignature
+    return (contract.status in {'awaiting_provider_signature', 'completed'}
+        and bool(invitation.used_at) and bool(contract.current_issue_id)
+        and ContractSignature.objects.using(DB).filter(contract=contract,
+            issue_id=contract.current_issue_id, signer_party='employer_representative',
+            verified_email=normalize_email(invitation.recipient_email)).exists())
+
+
+def _verified_context(session_token, *, contract_id=None, lock=False, read_signed=False):
     try:
         payload = signing.loads(session_token, salt=SESSION_SALT, max_age=SESSION_SECONDS)
     except (signing.BadSignature, signing.SignatureExpired, TypeError) as exc:
@@ -440,8 +542,9 @@ def _verified_context(session_token, *, contract_id=None, lock=False):
         invitation = (query.select_for_update() if lock else query).get(pk=payload.get('invitation'), contract=contract)
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Verified contract session is no longer valid.') from exc
-    if (contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}
-            or invitation.revoked_at or invitation.used_at or invitation.expires_at <= timezone.now()
+    signed_read = read_signed and not lock and _signed_read_allowed(contract, invitation)
+    if ((not signed_read and (contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'} or invitation.used_at))
+            or invitation.revoked_at or invitation.expires_at <= timezone.now()
             or not invitation.email_verified_at
             or invitation.email_verified_at.isoformat() != payload.get('verified_at')
             or invitation.token_hash != payload.get('generation')
@@ -449,7 +552,7 @@ def _verified_context(session_token, *, contract_id=None, lock=False):
         raise ContractConflict('Verified contract session is no longer valid.')
     try:
         scope = ContractScope.objects.using(DB).get(pk=invitation.scope_id, contract=contract, status='active')
-        learner = EnrolmentUser.all_learners.using(DB).get(pk=scope.learner_id)
+        learner = EnrolmentUser.all_learners.using(DB).only('id', 'organisation_id').get(pk=scope.learner_id)
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Verified contract session is no longer valid.') from exc
     if learner.organisation_id != contract.organisation_id:
@@ -464,7 +567,7 @@ def verified_draft(session_token):
             'answers': contract.draft_answers, 'source': contract.draft_source}
 
 
-def save_verified_draft(session_token, contract_id, patch, *, expected_revision, progress=None):
+def save_verified_draft(session_token, contract_id, patch, *, expected_revision, progress=None, advance_from=None, return_contract=False):
     """Lock and recheck session before any draft write, including revocation."""
     with transaction.atomic(using=DB):
         contract, invitation = _verified_context(session_token, contract_id=contract_id, lock=True)
@@ -489,9 +592,22 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
         elif acceptance is False:
             result = save_draft(contract.pk, {'declarations': {'terms_accepted': False}},
                                 expected_revision=result.revision)
+        if advance_from is not None:
+            from .services import _contract_layout, _missing_section_confirmations
+            from .domain import issuance_missing
+            layout = [row for row in _contract_layout(result) if row.get('visible', True)]
+            if (type(advance_from) is not int or not 0 <= advance_from < len(layout)
+                    or not isinstance(progress, dict) or progress.get('lastSection') != advance_from + 1):
+                raise ValueError('Provide the current section and next section progress.')
+            section = layout[advance_from]
+            paths = {item['path'] for item in section['fields']}
+            missing = issuance_missing(result.draft_answers, False, verified_email=True, form_layout=layout)
+            if (any(item == f'{path}_missing' for item in missing for path in paths)
+                    or f'{section["key"]}_section_confirmation' in _missing_section_confirmations(result)):
+                raise ValueError('Complete and confirm this section before continuing.')
         if progress is not None:
             result = save_representative_progress(contract.pk, progress,
                                                   expected_revision=result.revision)
         _event(contract, 'verified_draft_saved', actor_email=invitation.recipient_email,
             details={'invitation_id': str(invitation.pk), 'revision': result.revision})
-        return {'contract_id': str(contract.pk), 'revision': result.revision}
+        return result if return_contract else {'contract_id': str(contract.pk), 'revision': result.revision}

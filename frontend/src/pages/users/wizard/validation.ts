@@ -1,6 +1,6 @@
 /**
- * Wizard completeness rules — every step must be filled before the enrolment
- * can be submitted.
+ * Wizard completeness rules — required answers must be filled before the
+ * enrolment can be submitted. The external Inclusion assessment may be deferred.
  *
  * "Required" here means *everything the learner can actually answer*. Purely
  * conditional follow-ups are skipped when their trigger answer wasn't given
@@ -16,7 +16,7 @@
  * Steps are validated by index into the layout's visible steps (for the
  * default layout, the same order as WIZARD_STEPS).
  */
-import { ILR_SIGNATURE_LABEL } from './layout/registry';
+import { ILR_SIGNATURE_LABEL, INCLUSION_ASSESSMENT_LABEL } from './layout/registry';
 import { DEFAULT_LAYOUT, missingForLayoutStep, visibleSteps } from './layout/resolve';
 import type { WizardLayout } from './layout/types';
 import type { WizardDraft } from '../types';
@@ -43,11 +43,17 @@ function reviewed(slug: string, draft: WizardDraft): boolean {
   return draft.completedContentSteps?.[slug] === true || hasLaterEvidence(slug, draft);
 }
 
-/** An optional Inclusion response may be deferred, but remains outstanding at Finish. */
+/** Next and Submit share the same requirements; Inclusion keeps its real completion state. */
 export function isStepPassable(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): boolean {
-  const step = visibleSteps(layout)[stepIndex];
-  if (step?.slug === 'inclusion') return missingForStep(stepIndex, draft, layout).every(label => label === 'Inclusion assessment not yet completed');
-  return isStepComplete(stepIndex, draft, layout);
+  return missingForProgression(stepIndex, draft, layout).length === 0;
+}
+
+/** Only the external Inclusion response is non-blocking, not custom required answers. */
+export function missingForProgression(stepIndex: number, draft: WizardDraft, layout: WizardLayout = DEFAULT_LAYOUT): string[] {
+  const missing = missingForStep(stepIndex, draft, layout);
+  return visibleSteps(layout)[stepIndex]?.slug === 'inclusion'
+    ? missing.filter(label => label !== INCLUSION_ASSESSMENT_LABEL)
+    : missing;
 }
 
 /** Content-only steps acquire their completion evidence when Next is pressed. */
@@ -123,7 +129,7 @@ export function isStepComplete(stepIndex: number, draft: WizardDraft, layout: Wi
 
 /**
  * First step that cannot yet be passed, or -1 when navigation can reach the end.
- * Inclusion may be passed while outstanding; missingAcrossWizard still blocks Finish.
+ * Inclusion may remain outstanding during navigation and final submission.
  */
 export function firstIncompleteStep(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT): number {
   for (let i = 0; i < stepCount; i++) {
@@ -143,11 +149,11 @@ export function maxReachableStep(draft: WizardDraft, stepCount: number, layout: 
   return !ilrFinalised && ilrIndex >= 0 ? Math.min(reachable, ilrIndex) : reachable;
 }
 
-/** Every unfilled field across the whole wizard, in step order. */
+/** Every blocking unfilled field across the whole wizard, in step order. */
 export function missingAcrossWizard(draft: WizardDraft, stepCount: number, layout: WizardLayout = DEFAULT_LAYOUT): MissingField[] {
   const out: MissingField[] = [];
   for (let i = 0; i < stepCount; i++) {
-    for (const label of missingForStep(i, draft, layout)) out.push({ stepIndex: i, label });
+    for (const label of missingForProgression(i, draft, layout)) out.push({ stepIndex: i, label });
   }
   return out;
 }

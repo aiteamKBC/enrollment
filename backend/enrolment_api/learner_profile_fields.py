@@ -24,20 +24,24 @@ def valid_date_of_birth(value):
     return 0 <= age <= 120 and birth < today
 
 
-def clean_profile(personal, learner):
+def clean_profile(personal, learner, *, editable_dob=False, allow_owned_clears=False):
     from .eligibility_form import COUNTRY_OPTIONS
     from .postcode_lookup import is_valid, formatted
     values = {}
     if 'dob' in personal:
         birth = personal['dob']
+        if not isinstance(birth, str):
+            raise ValueError('Enter a valid date of birth in the past.')
         stored = str(getattr(learner, 'date_of_birth', '') or '').strip()
-        if stored:
+        if stored and not editable_dob:
             if birth and birth != stored:
                 raise ValueError('Date of birth is already recorded and cannot be changed here.')
         elif birth:
             if not valid_date_of_birth(birth):
                 raise ValueError('Enter a valid date of birth in the past.')
             values['date_of_birth'] = birth
+        elif editable_dob:
+            values['date_of_birth'] = ''
     for key, (attribute, limit) in PROFILE_FIELDS.items():
         if key not in personal:
             continue
@@ -51,7 +55,7 @@ def clean_profile(personal, learner):
     if 'country' in values and country and country not in COUNTRY_OPTIONS and country != getattr(learner, 'country', ''):
         raise ValueError('Choose a listed country.')
     postcode = values.get('current_postcode')
-    if 'currentPostcode' in personal and not postcode:
+    if 'currentPostcode' in personal and not postcode and not allow_owned_clears:
         # The wizard posts its full draft on every Next, including the empty
         # postcode seeded before the learner reaches ILR. Leave an existing
         # profile value alone and require an answer when ILR is finalised.

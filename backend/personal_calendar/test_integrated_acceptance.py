@@ -201,9 +201,9 @@ class ApprovedWorkflowTests(TransactionTestCase):
         super().setUpClass()
         if connection.settings_dict['HOST']!='127.0.0.1' or not connection.settings_dict['NAME'].startswith('occurrence_suite_'):
             raise RuntimeError('Disposable PostgreSQL required.')
-        from enrolment_api.models import ExtendedIlr
+        from enrolment_api.models import ExtendedIlr, WizardKsbAssessment
         from learner_api.models import LearnerTrainingPlanModule,LearnerTrainingPlanWeek,LearnerTrainingPlanComponent
-        for model in (LoginSession,ExtendedIlr,LearnerTrainingPlanModule,LearnerTrainingPlanWeek,LearnerTrainingPlanComponent):
+        for model in (LoginSession,ExtendedIlr,WizardKsbAssessment,LearnerTrainingPlanModule,LearnerTrainingPlanWeek,LearnerTrainingPlanComponent):
             with connection.cursor() as cursor:
                 cursor.execute('SELECT to_regclass(%s)',[connection.ops.quote_name(model._meta.db_table)])
                 exists=cursor.fetchone()[0]

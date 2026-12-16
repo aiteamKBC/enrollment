@@ -110,7 +110,7 @@ it.each([false, true])('does not invent a result or allow staff writes for an in
   learner.unmount(); render(<Harness initial={state} staff />);
   expect(screen.queryByText('Assessment Completed')).toBeNull();
   expect(screen.getByText(started ? 'Assessment in progress' : 'Assessment not started')).toBeVisible();
-  expect(screen.queryByRole('button', { name: /Start Assessment|Resume Assessment|Submit Assessment/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Start Assessment|Resume Assessment|Save and Submit/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Programme Modules' })).toBeNull();
   expect(saveAssessment).not.toHaveBeenCalled(); expect(saveReview).not.toHaveBeenCalled(); expect(saveModules).not.toHaveBeenCalled();
 });
@@ -121,7 +121,7 @@ it('lets staff inspect a pending-confirmation result and its saved answers witho
   await userEvent.click(screen.getByRole('button', { name: 'Preview Assessment' }));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByRole('region', { name: 'Assessment recommendation result' })).toBeVisible();
-  expect(dialog.queryByRole('button', { name: /Choose|Continue to Next Step|Submit/ })).toBeNull();
+  expect(dialog.queryByRole('button', { name: /Choose|Confirm|Submit/ })).toBeNull();
   await userEvent.click(dialog.getByRole('button', { name: 'Show Answers' }));
   expect(dialog.getByLabelText('marketing answer D')).toBeChecked();
   expect(dialog.getByLabelText('marketing answer D')).toBeDisabled();

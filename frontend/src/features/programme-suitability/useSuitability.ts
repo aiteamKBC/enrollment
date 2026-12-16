@@ -19,7 +19,7 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
   const [loading, setLoading] = useState(enabled && !snapshot.state);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
-  const [continueToken, setContinueToken] = useState(0);
+  const [continueToken] = useState(0);
   const state = snapshot.key === key ? snapshot.state : null;
   const accept = useCallback((saved: AssessmentState) => {
     primeAssessment(kind, learnerId, version, saved);
@@ -51,7 +51,7 @@ export function useSuitability(kind: LearnerKind, learnerId: string, enabled: bo
     required: enabled && !legacyComplete && (state?.required ?? true), status: completion(state), selectionConfirmed: selectionConfirmed(state),
     refresh, accept, start: () => { void prefetchAssessmentSecurity().catch(() => {}); setOpen(true); }, close: () => setOpen(false),
     submitted: accept,
-    continued: (saved: AssessmentState) => { accept(saved); if (selectionConfirmed(saved)) { setOpen(false); setContinueToken((n) => n + 1); } },
+    continued: (saved: AssessmentState) => { accept(saved); if (selectionConfirmed(saved)) setOpen(false); },
   }), [state, loading, error, open, continueToken, enabled, legacyComplete, refresh, accept]);
 }
 

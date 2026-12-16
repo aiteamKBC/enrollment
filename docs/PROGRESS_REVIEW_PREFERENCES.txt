@@ -1,0 +1,294 @@
+PROGRESS REVIEW WEEK / WEEKDAY / INDIVIDUAL PREFERENCES
+Implemented and verified 14 December 2026
+
+Scope: ME_L4, MM_L6, APM_L4 and PCP_L6. This is a continuation of the approved
+implementation, not a new numbered phase. All pre-existing uncommitted work is
+preserved, including the recently completed Marketing weekday-based MCM controls.
+
+AUTHORITATIVE WEEKDAY FINDINGS
+
+Programme             Before this change                         Enhanced PR
+ME_L4 / MM_L6         Python weekdays 0-6 as candidate days,       Monday-Friday;
+                      then actual Coach working hours/free-busy  weekends disabled
+APM_L4 / PCP_L6       Wednesday, Thursday, Friday (2,3,4),        Same Wed/Thu/Fri;
+                      then actual module Tutor working hours     no expansion
+
+Sources: personal_calendar.recurring.rules()/PROJECT_MEETING_WEEKDAYS,
+requirements.requirements(), scheduling.options(), graph_availability.Observation.free().
+
+Marketing's explicit weekend exclusion is the narrowing required by the attached
+instructions; the previous code did not have a separate static PR weekend ban.
+No programme gained any permitted weekdays. review_weekdays() intersects the
+existing programme restriction with weekend exclusion. It does not borrow the
+Marketing MCM preference rule for project programmes. Actual staff working days
+and hours can further narrow the programme days; they cannot expand them.
+
+MCM rules, windows and rule versions remain unchanged: Marketing version 6,
+project version 4. New reviewPreferenceMode/reviewPreferenceVersion/reviewWeekdays
+metadata describes PR controls separately and refreshes the normal context digest.
+
+RESULTING BEHAVIOUR
+
+- PR1 remains days 1-14 of the second calendar month of the actual delivery;
+  PR2 remains days 1-14 of its fourth month. Study/module boundaries and 50-minute
+  duration are unchanged. Alternative delivery dates determine review months.
+- Preferred review week is First week (1-7) or Second week (8-14), followed by
+  preferred weekday with actual reference date and UK start time.
+- The first applicable unconfirmed/non-historical review supplies the reference.
+  Its calendarDates retains dates before weekday filtering so ineligible days
+  can be displayed disabled. Actual eligibility continues to use dates.
+- A new week/weekday preference proposes exactly one date per review, before
+  checking availability. A busy first-week Wednesday never silently becomes a
+  second-week Wednesday or a different time. Other valid appointments remain.
+- Marketing's illustrative Tuesday examples are 2 March / 4 May for week 1 and
+  9 March / 11 May for week 2. Project programmes reject Tuesday regardless of
+  staff availability; Wednesday examples are 3 March / 5 May and 10 March / 12 May.
+- Any individual unconfirmed PR can change week, date, time or date+time. Its
+  editor spans either week of the original window, with ineligible weekdays and
+  weekends visibly disabled. Only verified slots for that date are offered.
+- Changing an individual week chooses the same weekday in that week, not an
+  availability-based substitute. If that date is outside the bounded window,
+  the learner must explicitly select an eligible date; nothing is booked.
+- Global PR edits clear the PR draft exceptions and recalculate unconfirmed PRs.
+  Individual edits retain other PRs and all MCM choices. Global MCM rules were
+  not changed. Current/historical confirmed appointments remain protected.
+- The interface automatically previews dates, identifies the module and PR1/PR2,
+  shows Available / Needs a change, resolved staff and required attendees, and
+  uses the existing KBC design. Weekday/time labels have no repetitive suffixes.
+- Missing staff, incomplete/failed calendar coverage and stale contexts still
+  fail closed. A partial plan cannot start a complete-schedule reservation.
+
+STORAGE / API COMPATIBILITY
+
+No model, table, index or migration change is necessary. Existing recurrence JSON
+and existing preferences bodies are reused:
+
+  progress: {
+    key: "week:2:2",     // week 2, Python weekday 2 (Wednesday)
+    time: "13:00",
+    exceptions: {
+      "progress:<academic-module-uuid>:1": {date:"2027-03-11",time:"14:00"}
+    }
+  }
+
+Numeric legacy PR keys retain their original weekday meaning ("2" means
+Wednesday, not week 2), including their earlier flexible 1-14 semantics. Reads do
+not convert keys or rewrite historical appointment dates. The current UI labels
+legacy schedules and requires an explicit week/weekday choice for a new global
+proposal. Individual edits pin the remaining current dates rather than allowing
+legacy recurrence search to move them. Existing time-only exception strings remain
+supported. Weekend/ineligible unconfirmed preferences require review; historical
+and confirmed records retain their existing dates and evidence.
+
+PR date/time exceptions are now accepted for both programme categories and are
+validated against that exact review's delivery-derived dates. Project MCM date
+exceptions remain forbidden. Retained selections are validated against the
+current learner's exact requirement IDs and date/time fields; no staff identity
+or assignment can be supplied through these controls.
+
+Occurrence identities remain progress:<academic-module-id>:<ordinal>. Existing
+UUIDs, learner FKs, reservation relationships and three-table architecture remain.
+Saved week keys, dates and overrides were independently reloaded from PostgreSQL.
+
+OWNERSHIP / MANAGER / RESERVATION SAFETY
+
+Marketing uses the original home-group Skills Coach. Project PRs use the exact
+review delivery's Tutor, independently of any other module active on the date.
+No owner resolution, academic allocation, PPL, RPL, Timeline or Training Plan
+approval/signature implementation was replaced or modified.
+
+Staff display reuses the already resolved requirement.organiser when a failed
+preview has no preference record. It does not infer a new historical owner when
+old ownership evidence is missing. Working hours and Graph observations remain
+authoritative for available slots; programme days are an additional restriction.
+
+Manager preview previously called the strict replacement validator, which rejected
+an incomplete plan before the UI could identify individual issues. Preview now
+returns the existing partial service.preview projection. Actual reschedule still
+uses candidates() and requires complete owned availability under the same locks.
+Manager availability, identity checks, approval, expiry and signature workflows
+are unchanged. Manager calendar availability remains the existing not_checked
+behaviour; no new Manager calendar queries/integration were introduced.
+
+Individual edits encode other retained PR choices in existing exception JSON too,
+because the Manager replacement endpoint consumes recurrence JSON rather than
+the learner preference draft. Equivalent parent JSON objects no longer clear a
+fresh preview; the reset effect compares recurrence values. Manager availability
+controls require status=ready, not merely the existence of a response object.
+
+The strict original 48-hour deadline is never restarted by preference edits or
+Manager confirmation. Atomic reservation, cross-type/staff conflicts, expiry,
+rebooking, both required signatures, issued-document version checks, Outlook holds,
+Teams/invitation workflows and historical protections retain their existing code.
+
+TEST RESULTS
+
+122 focused backend tests passed:
+  test_review_preferences; test_recurring; test_marketing_mcm;
+  test_marketing_weekdays; personal_calendar.tests; test_graph_availability.
+
+110 PostgreSQL test cases passed in isolated local databases:
+  69 initially across review persistence, Marketing persistence, reservations,
+  Manager temporary lifecycle, support ownership, on-demand and ownership suites;
+  1 new Manager week/individual replacement lifecycle case;
+  39 existing Manager review cases after the preview-only change;
+  1 targeted Tutor working-day intersection case.
+
+The Tutor case used real local staff FKs and the production Graph availability
+reader with synthetic transport: one Tutor works Wednesday only; another works
+Tuesday/Thursday. PCP still offers only Thursday for the second Tutor, never its
+working Tuesday. A Wednesday global preference requires explicit PR exceptions.
+
+The new Manager case verifies a partial week-2 preview, then one explicit PR
+replacement with unchanged MCMs, unaffected PRs/hold identities, original deadline,
+temporary status, no attendees and no Teams before required signatures. Existing
+approval, Training Plan and signature checks were not bypassed.
+
+Other cases cover all four programmes, first/second weeks, exact disabled days,
+actual/alternative delivery windows, DST, 50-minute overlap, no hidden week
+fallback, individual/global changes, malformed patterns, foreign/out-of-window
+overrides, legacy keys, protected history, stable UUID/FK/staff identity and reload.
+Existing assertions that expected Marketing weekend PR candidates or rejected all
+PR date exceptions were updated to the explicitly approved requirements.
+
+93 frontend tests passed. They include all four programme controls, unchanged MCM,
+week/date/time/both edits, other-appointment retention, disabled project weekdays,
+weekends, verified slots, historical ownership protection, active holds, Manager
+scope, legacy adoption, partial schedules, no automatic save or refetch loop.
+TypeScript passed. Production build passed; the existing plugin-timing advisory
+remains visible in .cache/progress-review-build.log.
+
+ACTUAL BROWSER VERIFICATION — ALL FOUR PROGRAMMES
+
+The running Vite React interface, real calendar view handlers and actual database
+router were exercised using synthetic identities, disposable PostgreSQL and
+mocked Graph transport. Academic resolution is supplied at the existing fixture
+boundary; no real learner record was used. External HTTP is blocked. This is
+isolated integrated acceptance, not real Outlook booking/invitation acceptance.
+
+For ME_L4, MM_L6, APM_L4 and PCP_L6, verified:
+- Actual reference weekday/date options and correct disabled-day sets.
+- First-week Wednesday dates 3 March / 5 May and second-week 10 March / 12 May.
+- A synthetic Busy interval on 10 March 13:00 caused only PR1 to need a change,
+  never an automatic move to week 1. Other PRs and MCMs remained selected.
+- Individual week-only, date-only, time-only and combined edits.
+- Correct original Coach or exact module Tutor UUID and delivery identity.
+- Full global week/weekday/time changes without modifying the four MCM rows.
+- One isolated reservation persisted four MCM plus two PR records, all 50 minutes,
+  retaining the original six UUIDs. Reload restored week/overrides and the same
+  reservation deadline. Active hold controls stayed protected.
+- Desktop/mobile passed with no overflow, browser errors or failed API responses.
+
+Per complete browser scenario, including a deliberate full reload:
+  2 calendar GETs; 2 availability GETs (one per page load);
+  11 explicit/debounced preview POSTs; 1 isolated reservation POST.
+  Mock Graph: four monthly reads initially, four for mandatory reservation
+  revalidation, four after reload. Zero live Graph calls/event writes in browsers.
+No per-review staff/calendar request, timer polling, new shared persistent cache
+or additional infrastructure was introduced.
+
+ISOLATED PERFORMANCE MEASUREMENTS
+
+                        Marketing                 APM / PCP
+Base calendar           26 SQL, 103-247 ms         21 SQL, 80-147 ms
+Availability            26 SQL, 161-195 ms         21 SQL, 122-147 ms
+Preview                 28 SQL, 111-142 ms         23 SQL, 85-117 ms
+Atomic reservation      143 SQL, 535-552 ms        124 SQL, 395-417 ms
+Availability payload    ~30 KB                    ~21 KB
+Preview payload         ~7.4-7.7 KB               ~7.0-7.5 KB
+
+These are loopback PostgreSQL/synthetic academic-data measurements, not Neon or
+production-scale speed claims. Reservation queries include existing mandatory
+freshness, locking, validation and persistence. No arbitrary query-count target
+or new academic caching architecture was introduced.
+
+ACTUAL READ-ONLY AVAILABILITY AND PERFORMANCE
+
+The configured Enrolment neondb/router was inspected with both aliases enforcing
+transaction_read_only=on and service.build(...,reservation=None), avoiding expiry
+or reconciliation writes. The diagnostic transport allowed only the exact token
+URL and the resolved original Coach's calendar/getSchedule URL/schedules identity.
+No event titles, descriptions or attendee content were retained or reported.
+
+Existing MM_L6 learner 1631 served only as a diagnostic example. All six actual
+PRs were verified available for week-2 Wednesday at 13:00, with their actual
+delivery/module IDs and original home Coach. Dates: 10 March, 12 May, 14 July,
+8 September, 13 October and 8 December 2027. The combined proposal with the
+unchanged Tuesday MCM recurrence was complete and ownership-resolved.
+
+Graph: one mailbox, 17 month-scoped getSchedule reads, one token request and
+16 token reuses, zero retries/errors. Availability phase: 3,847 ms. No live event,
+Teams or invitation operation was performed. Live verification did not enumerate
+or certify all real Tutor mailboxes; those remain assignment/access dependent.
+
+Academic base retrieval used the same 46 SQL queries as the previous measurement,
+but took 52,373 ms in that run. A targeted read-only follow-up WITHOUT Graph took
+8,656 ms for the same 46 queries, including 8,225 ms measured SQL execution.
+The earlier 52-second outlier's exact cause was not reconstructed. Database/network
+latency remains an unresolved operational/performance limitation; no speedup or
+root cause is invented. No extra per-review academic read was introduced.
+Query timings/row counts are retained; unreliable table-label classification from
+the diagnostic probe is explicitly excluded from interpretation.
+
+EVIDENCE / SCREENSHOTS
+
+private/progress-review-preferences/actual-availability.json
+private/progress-review-preferences/base-query-measurement.json
+private/progress-review-preferences/base-query-measurement.raw.json
+private/progress-review-preferences/browser-performance-summary.json
+
+Each programme directory under private/progress-review-preferences/ contains:
+  01-first-week-and-authoritative-days.png
+  02-unavailable-review-and-individual-editor.png
+  03-complete-review-proposal.png
+  04-restored-reservation.png
+  05-mobile.png
+  browser-results.json
+
+Screenshots contain synthetic records. Native disabled dropdown options were
+also verified directly in the actual browser DOM. All fixture servers/databases
+were stopped/dropped afterwards. Private evidence and caches are ignored by Git.
+
+FILES CHANGED IN THIS FOLLOW-UP
+
+Production:
+  backend/personal_calendar/recurring.py
+  backend/personal_calendar/requirements.py
+  backend/personal_calendar/on_demand.py
+  backend/personal_calendar/manager_review.py
+  frontend/src/features/personal-calendar/types.ts
+  frontend/src/features/personal-calendar/SupportPreferences.tsx
+  frontend/src/features/personal-calendar/ReviewAppointmentEditor.tsx (new)
+  frontend/src/features/personal-calendar/reviewRecurrence.ts (new)
+  frontend/src/features/personal-calendar/ManagerScheduleGate.tsx
+  frontend/src/features/personal-calendar/personalCalendar.css
+
+Regression coverage:
+  backend/personal_calendar/test_review_preferences.py (new)
+  backend/personal_calendar/test_review_preferences_persistence.py (new)
+  backend/personal_calendar/test_recurring.py
+  backend/personal_calendar/test_marketing_mcm.py
+  backend/personal_calendar/tests.py
+  backend/personal_calendar/test_manager_temporary_lifecycle.py
+  frontend/src/features/personal-calendar/__tests__/reviewPreferences.test.tsx (new)
+
+Verification / report:
+  tools/marketing_mcm_browser_fixture.py
+  tools/verify_progress_reviews_browser.mjs (new)
+  tools/verify_marketing_weekdays_browser.mjs (updated PR control binding)
+  docs/PROGRESS_REVIEW_PREFERENCES.txt (new)
+
+SAFETY / FINAL STATUS
+
+No new migration is required or prepared. No actual learner/staff data, curriculum,
+LMS, live database schema, feature flags, scheduler, Outlook/Teams events or
+invitations were modified. No deployment, commit, push or merge was performed.
+The existing three-table structure and all unrelated uncommitted work remain.
+
+The local development API was restarted only after active connections cleared,
+with curriculum/holiday background warming disabled. No authenticated real learner
+operation was exercised. Vite serves the frontend changes.
+
+No demonstrated implementation defect remains. The variable existing academic
+database latency and real staff/mailbox configuration are the practical remaining
+limitations; full real booking acceptance was deliberately not repeated.

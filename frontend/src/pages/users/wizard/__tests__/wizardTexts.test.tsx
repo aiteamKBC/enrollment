@@ -6,6 +6,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'admin' } }, isAdmin: true }) }));
+
 const fetchWizardLayout = vi.fn();
 vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: vi.fn().mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } }),
@@ -70,7 +72,7 @@ describe('the formatting language', () => {
 describe('published wording', () => {
   it('describes the apprenticeship employer section as a company address', async () => {
     render(<ToastProvider><WizardProvider userId="20" board={BOARD} layout={defaultLayout()}>
-      <WizardShell currentIndex={4} mode="staff" onNavigateStep={vi.fn()} onFinish={vi.fn()} />
+      <WizardShell currentIndex={3} mode="staff" onNavigateStep={vi.fn()} onFinish={vi.fn()} />
     </WizardProvider></ToastProvider>);
     expect(await screen.findByText("Please provide your employer's company address:", {}, { timeout: 5000 })).toBeInTheDocument();
   });
@@ -78,7 +80,7 @@ describe('published wording', () => {
   it('preserves a published custom employer section intro', async () => {
     const layout={...defaultLayout(),texts:{'xilr.h.employer.intro':'Published company instructions'}};
     render(<ToastProvider><WizardProvider userId="20" board={BOARD} layout={layout}>
-      <WizardShell currentIndex={4} mode="staff" onNavigateStep={vi.fn()} onFinish={vi.fn()} />
+      <WizardShell currentIndex={3} mode="staff" onNavigateStep={vi.fn()} onFinish={vi.fn()} />
     </WizardProvider></ToastProvider>);
     expect(await screen.findByText('Published company instructions')).toBeInTheDocument();
     expect(screen.queryByText("Please provide your employer's company address:")).not.toBeInTheDocument();

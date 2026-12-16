@@ -6,7 +6,13 @@ import type { LearnerKind } from './learnerDetail';
  * name, DOB, current address, phone, email — straight from
  * enrolment."Created_users". See backend/enrolment_api/ilr_learner_record.py.
  */
+export interface IlrFieldPolicy {
+  version: 1;
+  fields: Record<string, { source: 'eligibility' | 'administrator' | 'staff' | 'learner' | 'unverified'; readOnly: boolean }>;
+}
+
 export interface IlrLearnerRecord {
+  ilrFieldPolicy?: IlrFieldPolicy;
   title?: string;
   country?: string;
   familyName: string;

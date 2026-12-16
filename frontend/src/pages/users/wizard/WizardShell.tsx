@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Compo
 import { useToast } from "@/hooks/useToast.helpers";
 import { WIZARD_STEPS } from '../types';
 import { btnDestructive, btnPrimary, btnSuccess, btnSecondary } from '../components/ui';
-import { canCompleteOnNext, isStepComplete, isStepPassable, missingForStep } from './validation';
+import { canCompleteOnNext, isStepComplete, isStepPassable, missingForProgression } from './validation';
 import { useWizard } from "./WizardContext.helpers";
 import { StepErrorsContext } from "./stepErrors.helpers";
 import { focusFirstInvalid } from './validationFocus';
@@ -23,6 +23,8 @@ import { LearnerStepContent } from '@/features/learner-enrolment/LearnerStepCont
 import { EnrolmentSupportCard } from '@/features/learner-enrolment/EnrolmentSupportCard';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { getCohortReview, getYourModules } from '@/features/programme-suitability/api';
+import { yourModulesCacheContext } from '@/features/programme-suitability/your-modules/cacheContext';
+import { onCachedResourceScopeChange } from '@/api/cachedRequest';
 
 /**
  * The step bodies are mode-agnostic — every one reads and writes only through
@@ -96,7 +98,8 @@ export function WizardShell({
   header?: ReactNode;
   sidebar?: ReactNode;
 }) {
-  const { userId, board, draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, canPrefetchLearningStep, preparePathwayNavigation, stepLeaveMessage, readOnly } = useWizard();
+  const wizard = useWizard();
+  const { userId, draft, hydrated, ready, layoutReady, saveIlr, setSection, ilrSaving, ilrFinalisedAt, ilrLegacyReadOnly, layout, steps, suitability, isCommercial, refreshLearningStep, canPrefetchLearningStep, preparePathwayNavigation, stepLeaveMessage, readOnly } = wizard;
   const learningStepSlug = steps[currentIndex]?.slug;
   const [renderedStepSlug, setRenderedStepSlug] = useState<string | null>(null);
   const bodyReady = renderedStepSlug === learningStepSlug;
@@ -104,7 +107,6 @@ export function WizardShell({
     if (learningStepSlug === 'skills-radar' || learningStepSlug === 'your-modules') refreshLearningStep?.();
   }, [learningStepSlug, refreshLearningStep]);
   const previewIlr = mode === 'learner' && !isCommercial && canPreviewIlrStep(steps[currentIndex]?.slug);
-  const continuedAssessment = useRef(0);
   const assessmentIndex = steps.findIndex((step) => step.slug === SUITABILITY_STEP.slug);
   const assessmentMissing = Boolean((layout.programmeSuitability?.enabled || draft.programmeSuitability?.required) && draft.programmeSuitability?.required !== false && (draft.programmeSuitability?.status !== 'SUBMITTED' || !draft.programmeSuitability.selectionConfirmed));
   const modulesMissing = Boolean(draft.programmeModulesCompletion?.required && !draft.programmeModulesCompletion.complete);
@@ -143,6 +145,8 @@ export function WizardShell({
     [draft, steps, layout, mode, isCommercial, ilrFinalisedAt, currentIndex]);
   const nextSlug = nextWizardStepSlug(steps, currentIndex);
   const nextStep = steps[currentIndex + 1];
+  const modulesPrefetchDependency = nextSlug === 'your-modules' && canPrefetchLearningStep
+    ? yourModulesCacheContext(wizard).dependency : undefined;
   const nextBodySlugs = useMemo(() => {
     if (mode !== 'learner' || !nextStep) return [];
     const bodies = new Set<string>();
@@ -174,10 +178,8 @@ export function WizardShell({
         // The cohort marker is independent. The module calculation uses saved
         // Radar/pathway answers, so never warm it while those answers are dirty.
         if (!isCommercial) void getCohortReview(userId).catch(() => {});
-        if (canPrefetchLearningStep) {
-          const kind = isCommercial ? 'commercial' : 'apprenticeship';
-          const dependency = `${kind}:${userId}:${board.programme.name}:${board.programme.cohort}:${board.trainingPlanReview?.reportId ?? ''}:${suitability?.state?.selectedProgramme ?? ''}:${draft.programmeChangeRevision ?? ''}`;
-          void getYourModules(kind, userId, dependency).catch(() => {});
+        if (modulesPrefetchDependency) {
+          void getYourModules(isCommercial ? 'commercial' : 'apprenticeship', userId, modulesPrefetchDependency).catch(() => {});
         }
       }
       // Do not preload Initial Assessments data: its status GET can update a
@@ -190,43 +192,46 @@ export function WizardShell({
         document.head.appendChild(asset);
       }
     }, 0);
-    return () => {
+    const stopPrefetch = () => {
       window.clearTimeout(timer);
       asset?.remove();
     };
+    const unsubscribe = onCachedResourceScopeChange(stopPrefetch);
+    return () => {
+      unsubscribe();
+      stopPrefetch();
+    };
   }, [mode, ready, layoutReady, bodyReady, learningStepSlug, nextSlug,
-    draft.programmeChangeRevision, nextBodyKey, canPrefetchLearningStep, isCommercial, userId,
-    suitability?.state?.selectedProgramme, board.programme.name, board.programme.cohort,
-    board.trainingPlanReview?.reportId]);
+    nextBodyKey, modulesPrefetchDependency, isCommercial, userId]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
     && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
 
-  // Count Next Steps only after the learner opens it with all earlier steps
-  // complete. The rail and Finish use the same completion requirements.
+  // Count Next Steps once the learner reaches it with all earlier requirements
+  // satisfied. A deferred Inclusion response keeps its own incomplete status.
   const lastIndex = steps.length - 1;
-  const earlierStepsComplete = stepComplete.slice(0, lastIndex).every(Boolean);
+  const earlierStepsPassable = stepPassable.slice(0, lastIndex).every(Boolean);
   const [reachedLastStep, setReachedLastStep] = useState(false);
   useEffect(() => {
-    if (currentIndex === lastIndex && earlierStepsComplete) setReachedLastStep(true);
-  }, [currentIndex, lastIndex, earlierStepsComplete]);
+    if (currentIndex === lastIndex && earlierStepsPassable) setReachedLastStep(true);
+  }, [currentIndex, lastIndex, earlierStepsPassable]);
   const shownComplete = stepComplete.map((complete, i) =>
-    i === lastIndex ? complete && earlierStepsComplete && reachedLastStep
+    i === lastIndex ? complete && earlierStepsPassable && reachedLastStep
       : steps[i].slug === 'initial-assessments' && steps.some(step => step.slug === 'contract-of-services')
         ? complete && Boolean(draft.contractOfServices?.complete) : complete
   );
   useEffect(() => {
-    if (mode !== 'learner' || !ready || currentIndex !== lastIndex || !earlierStepsComplete || draft.completedContentSteps?.['next-steps']) return;
+    if (mode !== 'learner' || !ready || currentIndex !== lastIndex || !earlierStepsPassable || draft.completedContentSteps?.['next-steps']) return;
     setSection('completedContentSteps', { ...draft.completedContentSteps, 'next-steps': true });
-  }, [mode, ready, currentIndex, lastIndex, earlierStepsComplete, draft.completedContentSteps, setSection]);
+  }, [mode, ready, currentIndex, lastIndex, earlierStepsPassable, draft.completedContentSteps, setSection]);
 
   // What the current step is still missing, recomputed live so the list shrinks
   // as the learner fills it in. Only shown once they've tried to move on.
   const [showErrors, setShowErrors] = useState(false);
   const [serverEntries, setServerEntries] = useState<ServerFieldEntry[]>([]);
   const frontendMissing = useMemo(() => mode === 'learner'
-    ? missingForStep(currentIndex, draft, layout) : [],
+    ? missingForProgression(currentIndex, draft, layout) : [],
   [mode, steps, currentIndex, ilrFinalisedAt, ilrLegacyReadOnly, draft, layout]);
   const currentMissing = [...frontendMissing, ...activeServerEntries(serverEntries, draft, currentIndex)];
   useEffect(() => { setShowErrors(false); setServerEntries((entries) => entries.filter((entry) => entry.stepIndex === currentIndex)); }, [currentIndex]);
@@ -346,7 +351,7 @@ export function WizardShell({
         if (mode === 'learner' && target > currentIndex) {
           // A backend field rejection must keep the learner on the step whose
           // answer needs correction. Back remains an unrestricted save.
-          try { await saveIlr({ completedStep, skillsRadarCheckpoint: steps[target]?.slug === 'skills-radar' }); onNavigateStep(target); }
+          try { await saveIlr({ completedStep, ...(steps[currentIndex]?.slug === 'ilr' ? { validateExtendedIlr: true } : {}), skillsRadarCheckpoint: steps[target]?.slug === 'skills-radar' }); onNavigateStep(target); }
           catch (reason) { reportSaveError('Could not save your answers', reason); }
         } else {
           saveInBackground();
@@ -487,17 +492,6 @@ export function WizardShell({
       setSubmitting(false);
     }
   }, [mode, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish, stepLeaveMessage]);
-
-  useEffect(() => {
-    const token = suitability?.continueToken ?? 0;
-    if (!token || token === continuedAssessment.current) return;
-    if (!ready) return;
-    continuedAssessment.current = token;
-    if (mode !== 'learner' || currentStep?.slug !== SUITABILITY_STEP.slug || suitability?.status !== 'SUBMITTED' || !suitability.selectionConfirmed) return;
-    if (suitability.state?.selectedProgramme === 'PCP_L6' && draft.programmeModulesCompletion?.required) return;
-    if (isLast) { void finish(); return; }
-    navigateTo(currentIndex + 1);
-  }, [suitability?.continueToken, suitability?.status, suitability?.selectionConfirmed, suitability?.state?.selectedProgramme, draft.programmeModulesCompletion?.required, mode, currentStep?.slug, isLast, currentIndex, navigateTo, finish, ready]);
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.

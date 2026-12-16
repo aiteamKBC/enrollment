@@ -64,9 +64,8 @@ def _iso(value):
 def _wizard_personal(learner_id):
     """The enrolment wizard's personal-details step, if the learner reached it."""
     try:
-        from enrolment_api.models import WizardPersonalDetails
-
-        return WizardPersonalDetails.objects.filter(learner_id=learner_id).first()
+        from enrolment_api.personal_details import personal_record
+        return personal_record('apprenticeship', learner_id)
     except DatabaseError:
         logger.exception("_wizard_personal: lookup failed")
         return None
@@ -133,7 +132,6 @@ def derive_learner_details(learner):
     from enrolment_api.document_templates.learner_sources import working_hours_per_week
     from enrolment_api.plr_uln_storage import canonical_enabled
 
-    personal = _wizard_personal(learner.pk)
     rpl = _rpl_detail(learner.pk)
     # The ILR Learner Details step: the answers the record itself has no column
     # for. The record still wins wherever it holds a value.
@@ -146,16 +144,14 @@ def derive_learner_details(learner):
     history = saved_draft.get(HISTORY_KEY) or []
     employment = effective_record(history)
 
-    # The wizard's own name/DOB win: the learner entered them on their own
-    # record, whereas the console row may carry a single display name.
-    first = _s(getattr(personal, "first_name", ""))
-    last = _s(getattr(personal, "last_name", ""))
-    if not (first or last):
-        parts = _s(learner.username).split()
-        first, last = (" ".join(parts[:-1]), parts[-1]) if len(parts) > 1 else (_s(learner.username), "")
+    # Current identity is staff-owned on Created_users. Historic paperwork
+    # remains frozen in its issued document/signed snapshot.
+    from enrolment_api.ilr_learner_record import learner_record
+    identity = learner_record(learner, resolve_eligibility=False)
+    first, last = identity['givenNames'], identity['familyName']
 
     address_lines = [
-        _s(learner.address_line_1) or _s(learner.address) or _s(getattr(personal, 'address', '')),
+        _s(learner.address_line_1) or _s(learner.address),
         _s(learner.address_line_2),
         _s(learner.address_line_3),
         _s(learner.address_line_4),
@@ -167,19 +163,19 @@ def derive_learner_details(learner):
                 else _s(getattr(rpl, "uln", "")) or _s(getattr(plr, 'uln', ''))),
         "familyName": last,
         "givenNames": first,
-        "dateOfBirth": _iso(getattr(personal, "date_of_birth", None)) or _s(learner.date_of_birth),
+        "dateOfBirth": _s(learner.date_of_birth),
         "address1": address_lines[0],
         "address2": address_lines[1],
         "address3": address_lines[2],
         "address4": address_lines[3],
         "yearsAtAddress": _years_at_address(details),
-        "telephone": _s(learner.phone_number) or _s(getattr(personal, "phone", "")),
-        "email": _s(learner.email) or _s(getattr(personal, "email", "")),
+        "telephone": _s(learner.phone_number),
+        "email": _s(learner.email),
         "currentPostcode": _s(learner.current_postcode),
         "postcodePriorToEnrolment": _s(getattr(details, "postcode_prior_to_enrolment", "")),
         "nationalInsuranceNumber": _s(learner.national_insurance_number)
         or _s(getattr(details, "national_insurance_number", "")),
-        "sex": _s(getattr(personal, "sex", "")) or _s(learner.legal_sex) or _s(getattr(details, "legal_sex", "")),
+        "sex": _s(learner.legal_sex) or _s(getattr(details, "legal_sex", "")),
         "ethnicity": _s(getattr(details, "ethnicity", "")),
         # Health / education / employment: from the ILR Learner Details step.
         # Prior attainment prefers the RPL review, where it is assessed.
@@ -221,9 +217,8 @@ def derive_answers(learner):
         eligibility['residentPrevious3Years'] = eligibility['residentPrev3Years']
     kin = result.get('nextOfKin')
     if isinstance(kin, dict) and kin.get('sameAddressAsLearner') is True:
-        personal = _wizard_personal(learner.pk)
         kin['postcode'] = _s(learner.current_postcode)
-        kin['address'] = '\n'.join(filter(None, [_s(learner.address_line_1) or _s(learner.address) or _s(getattr(personal, 'address', '')),
+        kin['address'] = '\n'.join(filter(None, [_s(learner.address_line_1) or _s(learner.address),
                                                _s(learner.address_line_2), _s(learner.address_line_3), _s(learner.address_line_4)]))
     return result
 

@@ -17,6 +17,8 @@ BRAND_DARK = '#522A7E'
 BRAND_LIGHT = '#F5EEFA'
 INK = '#1D1920'
 MUTED = '#534C58'
+EMPLOYER_SIGNATURE_NOTE = 'Signature and date are recorded after review of the issued PDF.'
+PROVIDER_SIGNATURE_NOTE = 'Awaiting authorised provider signature.'
 LOGO = Path(__file__).resolve().parents[2] / 'learner_api' / 'assets' / 'kbc-logo.png'
 PROVIDER = (
     # Companies House record 10367575, checked 29 November 2026.
@@ -586,10 +588,10 @@ def _render_redesign(snapshot, *, issue_id, issued_at, preview):
         [Paragraph('Employer Representative', styles['heading']),
          Paragraph(escape(str(rep.get('name') or 'Designated representative')), styles['body']),
          Paragraph(escape(str(rep.get('position') or 'Signing capacity to be confirmed')), styles['small']),
-         Spacer(1, 18*mm), Paragraph('Signature and date are recorded after review of the issued PDF.', styles['small'])],
+         Spacer(1, 18*mm), Paragraph(EMPLOYER_SIGNATURE_NOTE, styles['small'])],
         [Paragraph(escape(provider_name), styles['heading']),
          Paragraph('Separate provider countersignature', styles['body']),
-         Spacer(1, 25*mm), Paragraph('Awaiting authorised provider signature.', styles['small'])],
+         Spacer(1, 25*mm), Paragraph(PROVIDER_SIGNATURE_NOTE, styles['small'])],
     ]], colWidths=[85*mm, 85*mm], hAlign='LEFT')
     execution.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -812,9 +814,11 @@ def _render(snapshot, *, issue_id, issued_at, preview):
 def render_issued(snapshot, *, issue_id, issued_at):
     """Render only a complete approved frozen template for an immutable issue."""
     content = snapshot['templateContent']
+    from .legal_review import published_decision
+    from .template_management import validate_content
+    validate_content(content, publishing=True, review_decision=published_decision(content))
     if (content.get('legalStatus') != 'approved' or len(content.get('termsParts', [])) != 5
-            or content.get('completeParts') != [1, 2, 3, 4, 5]
-            or content.get('missingClauses')):
+            or content.get('completeParts') != [1, 2, 3, 4, 5]):
         raise ContractConflict('Incomplete legal content cannot be rendered for signing.')
     return _render(snapshot, issue_id=issue_id, issued_at=issued_at, preview=False)
 
@@ -902,6 +906,41 @@ def render_draft_preview(contract, version):
                 'contractAnswers': contract.draft_answers,
                 'programmeSnapshot': contract.draft_answers.get('programme', {})}
     return _render(snapshot, issue_id=None, issued_at=None, preview=True)
+
+
+def _embed_review_signatures(document, signatures):
+    """Annotate only recognised signature boxes in a NEW derived artifact.
+
+    Old issued layouts without these anchors retain their signature certificate.
+    Never rewrite the stored unsigned PDF or any previously signed artifact.
+    """
+    import fitz
+    from zoneinfo import ZoneInfo
+    for page in document:
+        if '07 Review & Sign' not in page.get_text():
+            continue
+        left = page.search_for(EMPLOYER_SIGNATURE_NOTE)
+        right = page.search_for(PROVIDER_SIGNATURE_NOTE)
+        if not right:
+            # A previously issued unsigned PDF may still use the earlier note.
+            right = page.search_for('Awaiting authorised KBC signature.')
+        if len(left) != 1 or len(right) != 1 or left[0].x1 >= right[0].x0:
+            continue
+        for signature in signatures:
+            employer = signature.signer_party == 'employer_representative'
+            anchor = left[0] if employer else right[0]
+            # These anchors belong to the two explicitly rendered signature cells.
+            x = anchor.x0
+            top = anchor.y0 - 54
+            page.add_redact_annot(anchor + (-1, -1, 1, 2), fill=(0.973, 0.957, 1))
+            page.apply_redactions(images=0, graphics=0)
+            page.insert_image(fitz.Rect(x, top, x + 190, top + 44),
+                              stream=validate_signature(signature.signature_data), keep_proportion=True)
+            if not employer:
+                page.insert_text((x, top - 6), signature.signer_name, fontsize=8)
+            signed = signature.signed_at.astimezone(ZoneInfo('Europe/London'))
+            page.insert_text((x, anchor.y0 + 8), 'Signed ' + signed.strftime('%d %B %Y, %H:%M UK'), fontsize=7)
+        break
 
 
 def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_executed=True,
@@ -1032,6 +1071,7 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
     final.insert_pdf(cover)
     final.insert_pdf(original)
     final.insert_pdf(supplement)
+    _embed_review_signatures(final, signatures)
     final.set_metadata({'title': document_title,
                         'author': provider_name})
     result = final.tobytes(garbage=4, deflate=True)

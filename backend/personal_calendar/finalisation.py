@@ -9,9 +9,10 @@ from uuid import UUID, uuid5
 
 from django.conf import settings
 
-from .graph_holds import PROPERTY, valid_event, retry_seconds
+from .graph_holds import PROPERTY, TEMPORARY_SUBJECTS, valid_event, retry_seconds
 
 FINAL_PROPERTY = 'String {6b3d5b6c-5477-4bcf-b341-f5be1d1869d4} Name EnrolmentFinalBooking'
+# Already-created holds retain this legacy title until normal final confirmation.
 TEMPORARY_SUBJECT = 'Temporary enrolment meeting reservation'
 
 
@@ -35,7 +36,7 @@ def prepare(row, schedule, now):
         if (not entry or datetime.fromisoformat(entry['start']) != datetime.fromisoformat(op['start'])
                 or datetime.fromisoformat(entry['end']) != datetime.fromisoformat(op['end'])):
             raise ValueError('Outlook hold does not match the signed meeting schedule.')
-        op.update(finalisation=True, finalStamp=row.document_hash,
+        op.update(finalisation=True, finalStamp=row.document_hash, meetingType=entry['type'],
             finalSubject=('Progress Review' if entry['type']=='progress' else 'Monthly Coaching Meeting')+f' | Learner {row.learner_id}',
             finalTransactionId=str(uuid5(UUID(op['identity']), 'final:'+row.document_hash)),
             stage='final_verify' if op.get('eventId') else 'final_discover',
@@ -63,7 +64,8 @@ def safe_event(event, op):
     # A repurposed/cancelled/recurring event is never overwritten, even if its
     # original application marker survived the external edit.
     try:
-        temporary=(event.get('subject')==TEMPORARY_SUBJECT and not any(
+        temporary=((event.get('subject')==TEMPORARY_SUBJECT or (
+            op.get('meetingType') in TEMPORARY_SUBJECTS and event.get('subject')==TEMPORARY_SUBJECTS[op['meetingType']])) and not any(
             p.get('id')==FINAL_PROPERTY for p in event.get('singleValueExtendedProperties', [])))
         return bool(valid_event(event, op) and event.get('isCancelled') is False
             and event.get('isAllDay') is False and event.get('recurrence') is None

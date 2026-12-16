@@ -4,6 +4,7 @@ from copy import deepcopy
 from enrolment_api.document_templates.registry import digest
 from .domain import ContractConflict
 from .template_management import validate_content
+from .legal_review import published_decision
 
 
 def is_kbc_provider(provider):
@@ -41,7 +42,8 @@ def approved_terms(version):
         if standard_database() and not isolated_database():
             raise ContractConflict('Fictional test Terms cannot be issued in a standard environment.')
     try:
-        canonical = validate_content(content, publishing=True)
+        canonical = validate_content(content, publishing=True,
+                                     review_decision=published_decision(content, version=version))
     except ContractConflict as exc:
         raise ContractConflict('A complete, approved and unchanged legal template is required before issue.') from exc
     if (not version or version.document_key != 'contract-of-services'

@@ -35,8 +35,8 @@ def saved_choices(kind, learner_id, assessment=None):
         return row.modules_selection
     # Read-only compatibility for choices saved before isolated module storage.
     from enrolment_api.models import ExtendedIlr
-    row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).only('wizard_draft').first()
-    return (row.wizard_draft or {}).get(KEY) if row else None
+    return ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).values_list(
+        f'wizard_draft__{KEY}', flat=True).first()
 
 
 def _pin_configuration(row):

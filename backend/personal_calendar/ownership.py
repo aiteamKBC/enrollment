@@ -30,7 +30,7 @@ def unresolved(code, message, **source):
             'code': code, 'message': message, **source}
 
 
-def load(academic, kind, learner_id, using='default'):
+def load(academic, kind, learner_id, using='default', *, profiles=None):
     """A bounded set of selected deliveries and only their assigned staff."""
     result = {'version': VERSION, 'deliveries': {}, 'group': None}
     programme = uuid(academic.get('programmeId'))
@@ -41,20 +41,27 @@ def load(academic, kind, learner_id, using='default'):
     ids = {identity for d in selected if (identity := uuid(d.get('id')))}
     records = {str(d.pk): d for d in CatalogDelivery.objects.using(using).filter(
         pk__in=ids, module__programme_id=programme, group__cohort__programme_id=programme
-    ).select_related('module', 'group__cohort__programme').defer(
-        'staff_assignment_history', 'group__staff_assignment_history')}
+    ).select_related('module', 'group__cohort__programme').only(
+        'id','module_id','module_revision_id','group_id','local_tutor_id','staff_assignment_revision','archived_at',
+        'module__id','module__archived_at','module__source_status',
+        'group__id','group__cohort_id','group__archived_at','group__source_status',
+        'group__cohort__id','group__cohort__programme_id','group__cohort__archived_at','group__cohort__source_status',
+        'group__cohort__programme__id','group__cohort__programme__archived_at','group__cohort__programme__status')}
     older_pins = {uuid(d.get('revisionId')) for d in selected if d['id'] in records and str(records[d['id']].module_revision_id) != d.get('revisionId')}
     pins = {str(r): str(m) for r, m in CatalogModuleRevision.objects.using(using).filter(pk__in=older_pins).values_list('id', 'module_id')}
     group = None
     if academic.get('confirmedProgrammeId') in MARKETING:
         cohort = uuid((academic.get('homeCohort') or {}).get('id'))
         groups = list(CatalogGroup.objects.using(using).filter(cohort_id=cohort, cohort__programme_id=programme)
-                      .select_related('cohort__programme')) if cohort else []
+                      .select_related('cohort__programme').only(
+                          'id','name','external_id','cohort_id','local_skills_coach_id','staff_assignment_revision','archived_at','source_status',
+                          'cohort__id','cohort__programme_id','cohort__archived_at','cohort__source_status',
+                          'cohort__programme__id','cohort__programme__external_id','cohort__programme__archived_at','cohort__programme__status')) if cohort else []
         allocations = list(CohortGroupAllocation.objects.using(using).filter(
             learner_id=learner_id, learner_kind=kind, status='assigned',
             pool__cohort_id__in=[str(cohort), (academic.get('homeCohort') or {}).get('externalId') or str(cohort)]
         ).values_list('group_id', flat=True)) if cohort else []
-        profiles = list(LearnerProfile.objects.using(using).filter(enrolment_id=learner_id)
+        profiles = profiles if profiles is not None else list(LearnerProfile.objects.using(using).filter(enrolment_id=learner_id)
                         .values('group_id', 'cohort_id', 'programme_id'))
         identities = [a for a in allocations if a]
         if len(profiles) > 1:
@@ -73,6 +80,15 @@ def load(academic, kind, learner_id, using='default'):
         # Legacy placement labels are exact, cohort-scoped and never a default.
         if not identities and academic.get('learnerGroup'):
             matches = [g for g in groups if g.name == academic['learnerGroup']]
+        # Before Finish there may be no membership record yet. A single active
+        # group in the verified HOME cohort identifies its support owner without
+        # allocating a learner or bypassing roster/capacity/admission checks.
+        # Never infer this from selected teaching deliveries (which may all be
+        # alternatives), or replace a conflicting/stale explicit placement.
+        if not identities and not academic.get('learnerGroup'):
+            candidates = [g for g in groups if not staff_assignments.unavailable(g)]
+            if len(candidates) == 1:
+                matches = candidates
         if matches and all(g is not None for g in matches) and len({g.pk for g in matches}) == 1:
             group = matches[0]
         else:

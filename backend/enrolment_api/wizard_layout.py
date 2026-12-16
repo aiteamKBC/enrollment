@@ -16,7 +16,7 @@ the frontend registry). Custom fields — added in the builder — get a real co
 in the table of the step they were created on, so the answers are as queryable
 as every other wizard answer:
 
-    Personal Details   -> enrolment."Wizard_Personal_Details"
+    Personal Details   -> Extended_ILR.Wizard_draft (legacy layout binding retained)
     ILR                -> enrolment."Wizard_Ilr_Learner_Details"
     Extended ILR       -> enrolment."Extended_ILR"
     CV/Job Description -> enrolment."Wizard_Cv_Job"
@@ -681,6 +681,10 @@ def _check_conditions(steps):
 def apply_plan(cursor, plan):
     """Create the tables and columns a layout needs. Idempotent; never drops anything."""
     for table, entry in plan.items():
+        # The legacy binding remains readable in pinned layouts. Its answers
+        # now live in Extended_ILR.Wizard_draft.custom, not physical columns.
+        if table == 'Wizard_Personal_Details':
+            continue
         qt = _q(table, TABLE_RE)
         if entry["create"]:
             cursor.execute(
@@ -1164,12 +1168,19 @@ def project_custom_fields(kind, learner_id, draft, answers=None, layout=None):
 
     by_table = {}
     by_table_types = {}
+    personal_custom = {}
     for key, value in custom.items():
         item = fields.get(key)
         # Removed fields (and fields on removed steps) keep what they hold.
         if item is None or item.get("hidden") or ctx[1].get(key) in hidden_steps or item.get("type") in {"upload", *CONTENT_FIELD_TYPES}:
             continue
         table, column = item.get("table"), item.get("column")
+        if table == 'Wizard_Personal_Details':
+            # This logical binding now uses the existing raw draft contract.
+            # Do not replace it with a typed projection or clear a hidden answer:
+            # other steps already retain raw answers alongside their projections.
+            personal_custom[key] = value
+            continue
         if not (isinstance(table, str) and TABLE_RE.match(table) and isinstance(column, str) and COLUMN_RE.match(column)):
             continue
         shown = _is_shown(item, ctx, draft, answers)
@@ -1177,6 +1188,13 @@ def project_custom_fields(kind, learner_id, draft, answers=None, layout=None):
         by_table_types.setdefault(table, {})[column] = item.get("type")
 
     with connections[CONN].cursor() as cursor:
+        if personal_custom:
+            from django.core.serializers.json import DjangoJSONEncoder
+            cursor.execute('''UPDATE enrolment."Extended_ILR" SET "Wizard_draft" =
+                jsonb_set(coalesce("Wizard_draft",'{}'::jsonb), '{custom}',
+                    coalesce("Wizard_draft"->'custom','{}'::jsonb) || %s::jsonb)
+                WHERE "Learner_kind"=%s AND "Learner_id"=%s''',
+                [json.dumps(personal_custom, cls=DjangoJSONEncoder), kind, learner_id])
         for table, columns in by_table.items():
             names = list(columns)
             quoted = [_q(c, COLUMN_RE) for c in names]

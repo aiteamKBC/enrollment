@@ -6,6 +6,7 @@ import { useShowStepErrors } from "../stepErrors.helpers";
 import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolmentPresentation';
 import styles from './policies.module.css';
 import { FieldError } from '../stepErrors';
+import { btnPrimary } from '../../components/ui';
 
 export default function Policies() {
   const { draft, setSection } = useWizard();
@@ -19,6 +20,11 @@ export default function Policies() {
     setSection('policies', { acknowledged: { ...acknowledged, [id]: !acknowledged[id] } });
 
   const ackCount = POLICY_DOCS_KBC.filter((d) => acknowledged[d.id]).length;
+  // Use the same draft and consolidated navigation save as individual ticks.
+  // Keep historical document IDs, but acknowledge only the displayed list.
+  const confirmAll = () => setSection('policies', {
+    acknowledged: { ...acknowledged, ...Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])) },
+  });
 
   return (
     <div className={learner ? styles.policies : undefined}>
@@ -28,7 +34,7 @@ export default function Policies() {
       <div className={learner ? styles.group : 'mb-6'}>
         <div className={learner ? styles.groupHeading : 'flex items-center justify-between mb-2'}>
           <h3 className={learner ? styles.groupTitle : 'text-[13px] font-heading font-semibold text-foreground-800'}>{t('block.policies.group')}</h3>
-          <span className={learner ? styles.counter : 'text-[11px] text-foreground-400'}>{ackCount} of {POLICY_DOCS_KBC.length} acknowledged</span>
+          <span aria-live="polite" className={learner ? styles.counter : 'text-[11px] text-foreground-400'}>{ackCount} of {POLICY_DOCS_KBC.length} acknowledged</span>
         </div>
         <div className={learner ? styles.list : 'divide-y divide-foreground-100 border border-foreground-100 rounded-lg'}>
           {POLICY_DOCS_KBC.map((doc) => {
@@ -47,6 +53,11 @@ export default function Policies() {
             </div>
             );
           })}
+        </div>
+        <div className="mt-4 flex justify-end">
+          <button type="button" className={btnPrimary} onClick={confirmAll} disabled={ackCount === POLICY_DOCS_KBC.length}>
+            Read and Confirm All
+          </button>
         </div>
       </div>
     </div>

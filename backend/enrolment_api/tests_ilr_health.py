@@ -5,6 +5,12 @@ from .ilr_health import HEALTH_CODES, validate_ilr_additions, working_hours_valu
 
 
 class IlrHealthValidationTests(SimpleTestCase):
+    def test_ni_either_valid_number_or_checkbox_and_invalid_types_never_pass(self):
+        for number, applied in (('AB123456C', None), ('', True), ('   ', True)):
+            validate_ilr_additions({'niNumber': number, 'niApplied': applied}, finalise=True)
+        for number, applied in (('', None), ('', False), ('invalid', True), (False, True), (0, True)):
+            with self.subTest(number=number, applied=applied), self.assertRaises(ValueError):
+                validate_ilr_additions({'niNumber': number, 'niApplied': applied}, finalise=True)
     def test_all_22_published_categories_and_a_primary_are_accepted(self):
         self.assertEqual(len(HEALTH_CODES), 22)
         validate_ilr_additions({
@@ -26,7 +32,6 @@ class IlrHealthValidationTests(SimpleTestCase):
             {'longTermDisability': False, 'healthConditionCodes': ['12']},
             {'longTermDisability': None, 'healthConditionCodes': ['12']},
             {'longTermDisability': 'Yes'},
-            {'additionalSupportDetails': 'Needs help'},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_ilr_additions({**base, **change})
@@ -53,7 +58,7 @@ class IlrHealthValidationTests(SimpleTestCase):
 
     def test_ni_confirmation_is_only_required_when_number_absent(self):
         validate_ilr_additions({'niNumber': 'AB 12 34 56 C'}, finalise=True)
-        with self.assertRaisesMessage(ValueError, 'Confirm that you have applied'):
+        with self.assertRaisesMessage(ValueError, 'checkbox'):
             validate_ilr_additions({'niNumber': '', 'niApplied': None}, finalise=True)
         with self.assertRaisesMessage(ValueError, 'valid National Insurance'):
             validate_ilr_additions({'niNumber': 'invalid'}, finalise=False)

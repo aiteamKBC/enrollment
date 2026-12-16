@@ -184,7 +184,9 @@ def preview(kind,learner_id,account,raw,*,provider=None):
     target=pr_context(data)
     observation=on_demand.fetch(target,kind,learner_id,str(account.pk),provider=provider)
     available=on_demand.restore(observation['token'],target,kind,learner_id,str(account.pk))
-    return candidates(data,raw,available),observation
+    # A preview must identify unavailable individual reviews. Actual replacement
+    # still uses candidates(), requiring a complete owned schedule under locks.
+    return service.preview(data,raw,available=available),observation
 
 
 def pr_context(data):
@@ -270,7 +272,8 @@ def reschedule(kind,learner_id,account,body,*,provider=None):
             if not old:raise ValueError('The current Progress Review hold identity is unavailable.')
             operation=str(uuid5(UUID(request_id),value['occurrenceId']))
             operations.append({'identity':operation,'reservationId':str(row.pk),'version':row.version+1,
-                'occurrenceId':value['occurrenceId'],'staffUuid':value['ownership']['staffUuid'],
+                'occurrenceId':value['occurrenceId'],'meetingType':value['requirement']['type'],
+                'staffUuid':value['ownership']['staffUuid'],
                 'mailbox':value['ownership']['email'].casefold(),'start':datetime.fromisoformat(value['start']).astimezone(utc.utc).isoformat(),
                 'end':datetime.fromisoformat(value['end']).astimezone(utc.utc).isoformat(),
                 'eventId':'','stage':'discover','attempts':0,'nextAttemptAt':now.isoformat(),'error':'','replacement':request_id,'replaces':old['identity']})

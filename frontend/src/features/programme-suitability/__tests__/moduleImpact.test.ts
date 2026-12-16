@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessmentQuestionIds, bindImpactModules, isPotentialPriorLearning, matchesQuestionStandard, readinessBand, screenModule, screenedModules, screeningRuleFromImpact, weightedReadiness, type ImpactModule, type ScreeningRule } from '../skills-radar/moduleImpact';
+import { assessmentQuestionIds, bindImpactModules, impactResolutionKey, isPotentialPriorLearning, matchesQuestionStandard, readinessBand, retainProfileQuestions, screenModule, screenedModules, screeningRuleFromImpact, weightedReadiness, type ImpactModule, type ScreeningRule } from '../skills-radar/moduleImpact';
 import type { KsbAssessment } from '@/pages/users/types';
 import type { Ksb } from '@/pages/users/types';
 
@@ -16,6 +16,47 @@ const answers = (levels: (KsbAssessment['level'] | null)[]) => Object.fromEntrie
 const ids = new Map([['K1', 'profile-0'], ['K2', 'profile-1']]);
 const rule = (changes: Partial<ScreeningRule> = {}): ScreeningRule => ({
   minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 2, ...changes,
+});
+
+it('keeps the full legacy question profile independently of reference module names, while preserving PCP gating', () => {
+  const profile = ['K1', 'B2', 'S15'].map(code => ({ id: `st0596-v1-0-${code}`, codes: [code],
+    title: code, kind: 'Knowledge', theme: '' } as Ksb));
+  const reference = { status: 'error' as const, message: 'Legacy module title/key differs', modules: [], questions: [] };
+  const impact = { status: 'ready' as const, coverageScope: 'cohort' as const, programmeId: 'MM_L6', modules: [module(['40'])] };
+  const resolved = retainProfileQuestions(reference, profile, impact, 'MM_L6')!;
+  expect(resolved.status).toBe('ready');
+  expect(resolved.questions).toEqual(profile);
+  expect(retainProfileQuestions(reference, null, impact, 'MM_L6')).toBe(reference);
+  expect(retainProfileQuestions(reference, profile, impact, 'APM_L4')).toBe(reference);
+  const waiting = { ...reference, status: 'waiting' as const };
+  expect(retainProfileQuestions(waiting, profile, impact, 'MM_L6')).toBe(waiting);
+});
+
+it('refreshes on programme, cohort, pinned revision and saved pathway changes without depending on display names', () => {
+  const state: any = { selectedProgramme: 'MM_L6', configurationVersion: 29, selectionRevision: 1,
+    configuration: { programmes: [] }, curriculumContext: { programmeId: 'p', cohortId: 'c',
+      modules: [{ moduleId: 'module-a', revisionId: 'pin-a' }] } };
+  const key = impactResolutionKey('MM_L6', state);
+  expect(impactResolutionKey('MM_L6', { ...state, assignedCohortName: 'Renamed cohort' })).toBe(key);
+  expect(impactResolutionKey('APM_L4', state)).not.toBe(key);
+  expect(impactResolutionKey('MM_L6', { ...state, curriculumContext: { ...state.curriculumContext, cohortId: 'other-c' } })).not.toBe(key);
+  expect(impactResolutionKey('MM_L6', { ...state, curriculumContext: { ...state.curriculumContext,
+    modules: [{ moduleId: 'module-a', revisionId: 'new-pin' }] } })).not.toBe(key);
+  expect(impactResolutionKey('MM_L6', { ...state, selectionRevision: 2 })).not.toBe(key);
+  expect(impactResolutionKey('PCP_L6', { ...state, savedSelection: { programme: 'PCP_L6', pathway: 'strategic',
+    modulesByPathway: { strategic: ['m1'] } } })).not.toBe(impactResolutionKey('PCP_L6', state));
+});
+
+it('binds published catalogue KSB UUIDs directly and rejects an unrelated UUID with the same code', () => {
+  const record = module(['40']);
+  const question: Ksb = { id: 'published-question', codes: ['K1'], title: 'Approved question', kind: 'Knowledge', theme: '',
+    catalogueKsbId: record.ksbs[0].id, standard: 'ST0596', standardVersion: '1.0' };
+  const impact = { status: 'ready' as const, coverageScope: 'cohort' as const, programmeId: 'ME_L4', modules: [record] };
+  const bound = bindImpactModules([], [question], impact, 'ME_L4', 'legacy-profile-header');
+  expect(bound[0].impact?.status).toBe('ready');
+  expect(bound[0].questions[0]).toBe(question);
+  const wrong = bindImpactModules([], [{ ...question, catalogueKsbId: 'unrelated-uuid' }], impact, 'ME_L4', 'standard:st0596-v1-0');
+  expect(wrong[0].impact?.reason).toBe('question_identity_mismatch');
 });
 
 describe('weighted module readiness', () => {

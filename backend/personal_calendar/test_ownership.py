@@ -60,7 +60,7 @@ class OwnershipTests(TestCase):
         project = self.academic['confirmedProgrammeId'] in ('PCP_L6', 'APM_L4')
         return service.save('apprenticeship', self.learner.pk, {'action': 'save_recurring',
             'revision': current['revision'], 'contextKey': current['contextKey'],
-            'recurring': {'coaching': {'key': 'last:4' if project else '25', 'time': '11:00'},
+            'recurring': {'coaching': {'key': 'last:4' if project else 'weekday:3:2027-02-25', 'time': '11:00'},
                           'progress': {'key': '4' if project else '1', 'time': '13:00'}}}, 'ownership-test')
 
     def owner(self, kind, day, delivery=None, module=None):
@@ -197,7 +197,8 @@ class OwnershipTests(TestCase):
     def test_default_reservation_rejects_unresolved_owner_atomically(self,_availability):
         self.deliveries[0].local_tutor = None; self.deliveries[0].save(update_fields=['local_tutor'])
         current = self.build()
-        with self.assertRaisesRegex(ValueError, 'ownership'):
+        _availability.side_effect=self.signed_test_availability
+        with self.assertRaises(reservations.ScheduleNeedsChanges):
             reservations.reserve('apprenticeship', self.learner.pk, {'requestId':str(uuid4()), 'revision':current['revision'],
                 'contextKey':current['contextKey'], 'recurring':{'coaching':{'key':'last:4','time':'11:00'},'progress':{'key':'4','time':'13:00'}}}, 'learner')
         self.assertFalse(MeetingReservation.objects.exists())
@@ -207,6 +208,7 @@ class OwnershipTests(TestCase):
     @patch('personal_calendar.on_demand.fetch',return_value={'status':'ready','token':None})
     def test_active_lease_owner_is_frozen_even_when_feature_is_later_disabled(self,_availability):
         current = self.build()
+        _availability.side_effect=self.signed_test_availability
         result = reservations.reserve('apprenticeship', self.learner.pk, {'requestId':str(uuid4()), 'revision':current['revision'],
             'contextKey':current['contextKey'], 'recurring':{'coaching':{'key':'last:4','time':'11:00'},'progress':{'key':'4','time':'13:00'}}}, 'learner')
         lease = MeetingReservation.objects.get(pk=result['id'])
@@ -222,6 +224,15 @@ class OwnershipTests(TestCase):
         lease.refresh_from_db()
         self.assertEqual(lease.resource_bindings, bindings)
         self.assertEqual(lease.expires_at-lease.created_at, timedelta(hours=48))
+
+    def signed_test_availability(self,current,kind,learner_id,actor,**kwargs):
+        # This ownership-only TestCase uses no external transport. Its former
+        # None-token shortcut is no longer a valid fresh-reservation preflight.
+        from django.core import signing
+        from .on_demand import SALT
+        allowed={r['id']:{day:[v['time'] for v in slots] for day,slots in r['options'].items()} for r in current['requirements']}
+        return {'status':'ready','token':signing.dumps({'kind':kind,'learner':learner_id,'actor':actor,
+            'context':current['contextKey'],'checked':NOW.timestamp(),'allowed':allowed},salt=SALT,compress=True)}
 
     def test_same_staff_can_be_tutor_and_coach_without_role_or_resource_identity_collision(self):
         self.coach.access_extra = 'tutor'; self.coach.save(update_fields=['access_extra'])

@@ -16,7 +16,7 @@ from .wizard_layout import effective_layout
 from learner_api.models import EnrolmentUser, CommercialUser
 
 PROGRESS_KEY = 'wizardStepProgress'
-BUILTIN_STEPS = {'introduction', 'before-you-begin', 'personal-details', 'ilr-details',
+BUILTIN_STEPS = {'introduction', 'before-you-begin', 'ilr-details',
                  'ilr', 'programme-suitability', 'cv-job', 'plr', 'skills-radar',
                  'your-modules', 'inclusion', 'policies', 'contract-of-services',
                  'initial-assessments', 'next-steps'}
@@ -70,6 +70,7 @@ def complete_wizard_step(request, kind, learner_id):
                 visible.add('ilr-details')  # Existing learner layout always restores this signed step.
             else:
                 visible -= {'inclusion', 'contract-of-services'}
+            visible.discard('personal-details')
             if data['step'] not in visible:
                 return JsonResponse({'error': 'This step is not in your enrolment layout.'}, status=400)
             row = ExtendedIlr.objects.using(using).filter(learner_kind=kind, learner_id=learner_id).first()

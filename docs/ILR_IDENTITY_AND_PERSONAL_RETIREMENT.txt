@@ -1,0 +1,208 @@
+ILR current identity and personal-details retirement - 13 December 2026
+
+Implemented behaviour
+=====================
+Created_users is the current identity/contact source for the learner and staff
+ILR views, PLR PDF identity checks, BKSB identity and new ILR document derivation.
+The linked fields are name, date of birth/derived age, email, phone, title,
+country, current postcode and address lines. Commercial personal-details views
+also use the current record, including recorded sex. Other ILR questionnaire
+answers retain their existing storage, validation and signing workflow.
+
+Staff corrections appear on reopening/refreshing the wizard and on entering the
+ILR page. An already open page is not polled. The current-record read is live
+and deduplicated within a mount/request; no new persistent cache or polling.
+Trusted identity refresh updates draft validation without entering correction
+mode, clearing consent or changing the saved signature/date. Learner controls
+for staff-owned fields are read-only even when the current value is missing.
+The enrolment team must complete missing staff-managed information.
+
+Decision confirmed by the user: a staff name/DOB correction does NOT require a
+new signature. The original signed snapshot, its exact identity, signature,
+date, previous versions and issued documents remain historical evidence. The
+current screen is a current-data view, not a claim that an old signature was
+made against today's corrected identity. Existing ILR-answer/signature changes
+continue through the existing protected correction workflow.
+
+Backend protection: learner drafts are overlaid with the locked current learner
+record before comparison/save. Stale tabs and forged identity cannot overwrite
+staff corrections. Direct self-edit profile requests accept onboardingStatus
+only; staff Edit permissions and sign-in identity synchronisation are retained.
+Signed answer/signature protection remains enforced. PLR validation compares
+the current Created_users name and DOB, not an older personal projection.
+
+Storage contract
+================
+Current identity: enrolment.Created_users.
+ILR answers/declaration/finalised snapshot: enrolment.Wizard_Ilr_Learner_Details.
+Unsigned paperwork personalDetails/signature/date: existing
+enrolment.Extended_ILR.Wizard_draft.personalDetails.
+Historical exact retired rows, after separately approved archival:
+Extended_ILR.Wizard_draft._retiredPersonalDetails, keyed by original row ID.
+Pinned personal custom answers: existing Wizard_draft.custom.
+Personal custom file manifests: Wizard_draft._personalUploads.
+
+Ordinary API drafts cannot replace/forge the two server-owned metadata keys,
+and public draft responses omit them. Custom uploads retain their existing
+authorised endpoints. File reads select only the required JSON field, not the
+whole archival document. Hidden custom answers retain the raw draft contract.
+
+Runtime reads/writes of Wizard_Personal_Details have been removed from wizard
+projection, signing checks, board signature/activity, document derivation, PLR,
+BKSB and audit capture. Audit history is not deleted. The unmanaged model remains
+as a retirement/fixture mapping. Old published layout table strings remain
+logical aliases so pinned versions work after physical removal; layout publishing
+and apply_enrolment_wizard_tables cannot recreate the retired physical table.
+New Enrolment handoff bundles carry the existing Extended_ILR storage instead
+of requesting the retired projection. No LMS receiver or LMS database changed.
+
+Actual shared-database read-only inventory
+=========================================
+Target: Neon frosty-hall-78301843 / production / br-wild-rain-aqcd99bk / neondb.
+This branch name is the existing shared development/testing environment.
+Verified endpoint: ep-delicate-lab-aqejxa89.c-8.us-east-1.aws.neon.tech.
+Schema/table: enrolment.Wizard_Personal_Details, STILL PRESENT, 33 rows.
+19 apprenticeship and 14 commercial rows; 17 signatures, all apprenticeship.
+All 17 signature images/dates already match their retained Extended_ILR draft.
+4 differ from the separate ILR declaration signature: do not collapse them.
+8 finalised snapshots also match the legacy personal signature.
+9 orphan rows: 5 apprenticeship and 4 commercial, with no Created_users learner.
+10 differing current names: 6 apprenticeship and 4 commercial.
+No actual Custom_ columns; pinned-custom compatibility tested synthetically.
+No incoming/outgoing FKs, dependent views or stored function/procedure source
+references to the legacy table were found in the read-only checks.
+
+No shared database backfill, schema change or deletion was performed. A final
+read-only check still returned 33 rows. Credentials and personal content are
+excluded from this report.
+
+Prepared archival/removal, NOT executed on the shared database
+============================================================
+No Django migration is needed for this unmanaged legacy table. The explicit
+management command follows the project's existing unmanaged-schema convention:
+
+  .venv\Scripts\python.exe manage.py retire_personal_details
+
+Default mode starts a READ ONLY transaction and rolls it back after aggregate
+inventory. It cannot archive/drop. Future write mode requires --apply plus both
+--expected-host and --expected-database matching the actual connection exactly.
+Only the verified Enrolment endpoint/database or the verified loopback rehearsal
+prefixes are permitted. --drop additionally requires --apply.
+
+After separate approval, fresh recovery verification and stopped old writers:
+  ... retire_personal_details --apply --expected-host <exact connection HOST> --expected-database neondb
+  ... retire_personal_details --apply --drop --expected-host <exact connection HOST> --expected-database neondb
+
+The routine takes a bounded transactional lock on source and destination, copies
+every exact source row (all columns, IDs, dates and signatures) into the existing
+scoped draft archive, fills only missing fields, and verifies every archived row
+against to_jsonb(source). Existing values and deliberate clears win. Orphan
+history gets its own original learner-kind/ID draft scope, never a guessed or
+invented learner. Existing destination timestamps are preserved. There is no
+signature-date restamping. An old writer changing an archived source, unknown
+non-null custom data, unexpected dependencies or failed exact verification aborts
+and rolls back the transaction. Locks: lock_timeout 5s, statement_timeout 30s.
+DROP never uses CASCADE. No global search_path changes or extra tables.
+
+Recommended later activation sequence:
+1. Review current dependency inventory, the command target and writer processes.
+2. Obtain a fresh full recovery backup with ACLs/owned sequence metadata; verify
+   recovery in isolation. The scoped dump below is NOT a complete recovery backup.
+3. Deploy the compatible code to all writers while retaining the old physical
+   table. Do not run old application workers alongside archival/removal.
+4. Approve and execute archival; review aggregate counts and exact verification.
+5. Approve and execute optional physical removal; smoke-test current views,
+signing, PLR and staff edits. Keep the verified backup/history.
+
+Before commit of archival/drop, any exception rolls everything back. After a
+completed drop, recovery must restore the original table, sequence/defaults and
+permissions from the verified backup under a reviewed plan. Keep compatible new
+code in place; rolling back to old writers requires reconciliation with any new
+draft changes before those writers resume. Do not overwrite corrected canonical
+identity, newer answers or issued documents to reconstruct a projection.
+
+Isolated PostgreSQL verification
+===============================
+Existing private loopback cluster only, 127.0.0.1:55439; no Neon branch created.
+Source pg_dump ran with default_transaction_read_only=on against the verified
+Enrolment connection. The private archive contains five relevant source tables.
+Restored actual 33 rows, 17 signatures and all 9 orphans. Archived twice, verified
+idempotency and every original JSON row, then physically dropped the legacy
+table ONLY in the scratch database. All 33 exact originals remained preserved.
+Created_users, signed ILR records and published layouts retained identical data
+fingerprints and OIDs. Source database writes: zero. Scratch database removed.
+
+Scoped-restore limits: unrelated FKs/roles were omitted from this local subset;
+three exact Neon-only pg_attver column options were omitted for vanilla PG.
+Original dump was unchanged. Referenced source trigger functions/triggers were
+restored locally. This proves the archival data transformation, not full-database
+recovery, production locking duration, third-party consumers or LMS rollout.
+
+Regression evidence
+===================
+110 database-free backend tests passed: signing, learner details, wizard layout,
+and six exact-target/read-only retirement-command tests.
+12 disposable PostgreSQL tests passed using the actual ORM/database router:
+signed learner/staff corrections without resign, forged/stale writes, signature
+protection, current PLR identity, conflicting signatures/orphans, commercial
+history, actual post-drop read/save, current document identity with unchanged
+signed snapshots, pinned custom fields
+and files, preservation of hidden answers, archival metadata protection,
+old-writer detection and transactional rollback on unbound custom data.
+26 tests for the current PLR PDF preview/import endpoints passed on isolated
+SQLite. No real upload or BKSB request was made.
+
+Relevant frontend tests passed, including 64 field/ILR tests and 26 final gating
+tests; original identity refresh preserves signature/consent and does not call
+beginIlrCorrection/save. The larger 974-case run measured 946 passes and 28
+failures. One was a disabled-Title UI expectation updated for the approved
+read-only rule; all 26 gating tests then passed. The remaining 27 Skills Radar
+failures were reproduced exactly in the same 10 suites using the HEAD provider
+in memory (27 failed / 40 passed), without replacing workspace files. The radar
+renderers and those fixtures were not modified for this task. Do not describe
+the entire larger suite as green.
+Explicit application TypeScript check passed (tsconfig.app.json).
+Production build passed, including the shared document PDF runtime.
+
+Browser verification: actual learner routing/components and staff wizard, all
+requests mocked with synthetic identities. Original learner, corrected learner
+and corrected Admin showed the expected names and DOBs; learner identity stayed
+locked and the completed signature stayed locked. One identity read per mount,
+zero writes, no page errors. External font requests were blocked. Desktop
+screenshots: .cache/identity-learner-original.png, identity-learner-corrected.png,
+identity-admin-corrected.png. This is isolated browser evidence, not a real
+learner record alteration.
+
+Other known test/integration limitations, kept visible
+====================================================
+Legacy plr_service suite: 9/14 errors for source_fingerprint/source_metadata not
+present on the current record model; identical 9 errors with HEAD service.
+Current PLR import/preview suites above pass; no unrelated columns were added.
+BKSB: 54/55 passed; the remaining auto-login fixture expects 200 but gets 502,
+also reproduced with HEAD BKSB code. No real BKSB connection attempted.
+Document binding audit: existing SQLite fixture adds duplicate start_date in
+setUpClass, so its 10 cases cannot execute. A local diagnostic after avoiding
+the duplicate exposed another missing fixture field, cohort_id. No application
+schema or academic logic was changed to bypass these fixture issues. Canonical
+document identity/history is covered by the real PostgreSQL test above.
+Existing HEAD enrollment_service/lms_receiver.py has a SyntaxError at line 97,
+preventing enrollment_service.tests import. It was not modified. Enrolment's
+handoff export needs coordinated consumer compatibility review before rollout;
+no LMS connection/operation or historical bundle rewrite was performed.
+Earlier separately documented academic/readiness test limitations remain as
+recorded in the existing reports; this work does not claim to resolve them.
+
+Evidence and safety
+===================
+.cache/identity-existing-backend-final.log, identity-postgres-final.log,
+identity-active-plr.log, identity-restored-results.json,
+identity-frontend-complete.log, identity-gating-final.log,
+identity-feature-head-baseline.log, identity-fields-final.log,
+identity-typescript-complete.log, identity-build.log, identity-browser-results.json.
+Private source dumps/SQL/trigger definitions and .cache artifacts are ignored
+by Git. Only aggregate results are documented here. No .env/credentials edits,
+shared data writes, live migration/drop, Graph, LMS operations, feature/scheduler
+activation, commit or push. Existing unrelated uncommitted work is retained.
+The verified local development API was restarted to load the changes, with
+startup warm/sync hooks disabled. An unauthenticated identity probe returned
+401 JSON; no authenticated learner action or scheduler processing was started.

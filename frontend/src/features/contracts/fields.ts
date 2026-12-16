@@ -2,6 +2,7 @@ import catalogue from './catalogue.generated.json';
 import type { ContractAnswers, FieldDefinition, FieldSource } from './types';
 import { configuredFields, defaultFormLayout, displayKinds, fieldApplies } from './formLayout';
 import type { FormSection } from './formLayout';
+import { fieldError, inlineCorrection, populatedSource } from './employerFields';
 
 export const definitions = catalogue as FieldDefinition[];
 export const steps = [
@@ -76,7 +77,7 @@ export function valueOf(answers: ContractAnswers, field: FieldDefinition): Contr
 
 export function isReadOnlyField(field: FieldDefinition, source?: FieldSource): boolean {
   if (field.mode === 'system') return true;
-  return ['representative', 'organisation', 'learner', 'programme'].includes(field.section) && Boolean(source);
+  return ['representative', 'organisation', 'learner', 'programme'].includes(field.section) && populatedSource(source) && !inlineCorrection(field,source);
 }
 
 export function displayValue(value: unknown): string {
@@ -127,6 +128,8 @@ export function validationForStep(step: number, answers: ContractAnswers, sectio
     const path = pathOf(field);
     if (displayKinds.has(field.kind) || field.condition && !fieldApplies({ visible: true, when: field.condition } as import('./formLayout').FormField, answers)) continue;
     const value = valueOf(answers, field);
+    const invalid=fieldError(field,value);
+    if (invalid) missing.push(`${field.label || labels[path]}: ${invalid}`);
     if (requiresField(field, answers) && (value === null || value === undefined || value === '' ||
       (field.kind === 'bool' && value !== true && path !== 'functional_skills.opt_in'))) missing.push(field.label || labels[path]);
   }

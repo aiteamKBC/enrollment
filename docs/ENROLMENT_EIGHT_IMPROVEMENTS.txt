@@ -1,0 +1,201 @@
+Enrolment Corner: eight requested improvements
+13 December 2026 - branch optimization1 - implementation and isolated verification
+
+1. National Insurance number: IMPLEMENTED
+   A valid entered number OR the existing application-confirmation checkbox is
+   required. Selecting the checkbox removes the NI-number asterisk. Existing NI
+   format checks remain active for entered values, including with a forged checked
+   checkbox. Missing both prevents ILR finalisation. Existing checkbox wording and
+   meaning are unchanged; an explicit checked answer is not overwritten by NI
+   record-default autofill.
+   Files: frontend/src/pages/users/wizard/layout/registry.ts;
+          frontend/src/pages/users/wizard/steps/IlrLearnerDetails.tsx;
+          backend/enrolment_api/ilr_health.py.
+   Evidence: tests_ilr_health, ilrLearnerDetailsStep, wizardLayout.
+
+2. Health/additional support: IMPLEMENTED
+   The exact requested multiline label is shown for a disclosed health issue,
+   including ordinary named conditions, rather than only Other categories.
+   Support is optional by default; an explicit published required-field setting
+   remains respected in frontend and finalisation validation. Existing coded
+   condition/primary-condition and nondisclosure rules remain unchanged.
+   Changing Health to No or choosing a nondisclosure option hides/clears support;
+   hidden irrelevant support is excluded from outgoing learner details. Backend
+   rejects inconsistent health data. Existing support storage is reused.
+   Files: IlrLearnerDetails.tsx, WizardContext.tsx, layout/registry.ts,
+          layout/resolve.ts, backend/enrolment_api/ilr_health.py,
+          backend/enrolment_api/ilr_finalisation.py.
+   Evidence: ordinary-condition optional/saved-text UI regression; health and
+   finalisation backend regressions; existing hide/clear/nondisclosure cases.
+
+3. Signature Templates: IMPLEMENTED
+   A visible Signature Templates control opens the existing signature component.
+   Classic, Slanted and Bold styles reuse the existing local signature font and
+   PNG renderer. Preview/selection performs no signing or signature-storage write.
+   The separate Sign with selected template action uses existing signatory identity,
+   preparation, declaration, saved-signature storage and image display paths.
+   Draw, Upload and existing saved signatures remain available. Existing signed
+   records remain read-only and historical images are not regenerated.
+   Files: frontend/src/lib/typedSignature.ts; wizard/steps/SignaturePad.tsx,
+          fields.tsx, EnrolmentSignature.tsx.
+   Evidence: signatureTemplates and savedSignaturePad regressions; real Chrome
+   rendering generated actual PNGs and verified selection alone did not sign.
+
+4. Extended ILR mandatory indicators: IMPLEMENTED
+   Applicable built-in Extended ILR answer fields use the shared required policy
+   and existing red asterisk across text/select/textarea/radio/date renderers.
+   Conditional years-in-UK, work-permit, contact-address and training-date answers
+   are asked/required only when applicable. Hidden questions are not required.
+   False boolean answers and zero years are valid completed answers. Published
+   custom-field requirements remain in force. Existing upload workflow is retained.
+   Next sends validateExtendedIlr with complete answers; the backend validates
+   required answers under the existing learner transaction before saving. Ordinary
+   draft saves remain possible with incomplete answers. Submission also checks the
+   applicable Extended ILR requirements. No new storage fields are introduced.
+   Files: wizard/steps/Ilr.tsx; pages/users/components/ui.tsx; layout/registry.ts,
+          layout/resolve.ts; WizardShell.tsx; WizardContext.tsx;
+          WizardContext.helpers.ts; api/extendedIlr.ts;
+          backend/enrolment_api/extended_ilr.py, extended_ilr_validation.py.
+   Evidence: per-field/conditional/hidden/backend-format regressions; existing
+   Extended ILR and navigation tests; isolated PostgreSQL rejection leaves prior
+   answers unchanged, successful Next persists answers and preserves signed ILR.
+
+5. Eligibility residency prefill: IMPLEMENTED
+   Reuses the existing verified Eligibility source mapping and bootstrap prefill;
+   no new endpoint or independent source request. Both True and False fill a
+   legacy null answer. Saved explicit boolean answers remain preserved. Missing
+   source answers remain unanswered. Extended ILR Next sends and persists the
+   visible prefilled answer even when it was not typed/changed in this session.
+   Files: WizardContext.tsx; existing backend/enrolment_api/eligibility_prefill.py
+   mapping retained unchanged; tests_eligibility_prefill.py and
+   recordPrefillAndNextSteps.test.tsx expanded.
+   Evidence: True/False/missing-source regressions, one shared source read in the
+   frontend fixture, exact submitted boolean checks and PostgreSQL persistence.
+
+6. Error notifications: IMPLEMENTED
+   Shared transient error toasts last exactly 5000ms. Manual dismissal remains.
+   Explicit persistent messages and field validation remain persistent; success,
+   informational and warning durations retain their existing behaviour.
+   Files: frontend/src/hooks/useToast.tsx;
+          frontend/src/hooks/__tests__/errorToastDuration.test.tsx.
+   Evidence: fake-clock expiry/manual-dismissal/success/persistent-error tests.
+
+7. Programme Assessment Save and Submit: IMPLEMENTED
+   Pathway/question edits update modal state without answer-save requests.
+   Same-path question navigation preserves entered answers. Save and Submit checks
+   all required questions, including the valid explicit none-apply choice, and
+   sends the entire pathway/responses in one existing backend submission operation.
+   Existing transaction/scoring and historical immutable-result rules are reused.
+   In-flight duplicate clicks are blocked. Backend exact retries are idempotent:
+   no additional assessment, scoring result, revision or audit history is created.
+   Failed submissions retain local answers. Refresh/close/internal/browser-back
+   navigation warns before losing unsaved answers. Conflict refresh preserves
+   answers rather than replacing them with an incomplete server snapshot.
+   Files: AssessmentDialog.tsx; useUnsavedAssessment.ts;
+          programme_suitability/tests.py (new atomic/idempotent API test only;
+          production assessment backend/scoring logic unchanged).
+   Evidence: existing/updated suitability tests; beforeunload/internal-navigation
+   tests; duplicate/failure/retry regressions; isolated atomic backend API test.
+   Chrome: zero assessment writes during answering; exactly one complete submit.
+
+8. Confirm without advancing: IMPLEMENTED
+   Result-card label is Confirm. Existing programme confirmation is saved and the
+   modal closes, while Programme Suitability and its module information remain
+   available. The former automatic wizard advance is removed. Only normal Next
+   navigation progresses, with existing programme/module/academic gates preserved.
+   Files: AssessmentDialog.tsx, useSuitability.ts, WizardShell.tsx;
+          updated continuation/recommendation/suitability/CV/staff UI regressions.
+   Evidence: confirmation/Next tests across dynamic steps; module-choice gates;
+   isolated Chrome confirmation request with unchanged page URL.
+
+Verification
+============
+- Focused frontend run: 519 tests passed in 46 files.
+- Final affected follow-up run: 111 tests passed in 4 files (overlaps the above;
+  includes new unsaved-refresh/internal-navigation cases). Do not sum as unique tests.
+- Pure backend validation/prefill/finalisation: 61 tests passed, sockets blocked.
+- Isolated disposable local PostgreSQL: 12 tests passed using the actual ORM/router,
+  including atomic Extended ILR Next and preserved signed snapshots/records/IDs.
+- Consolidated assessment API atomic/idempotent test: passed on isolated SQLite.
+- TypeScript: passed. Production build: passed.
+- Chrome desktop/mobile: mocked API transport, synthetic identities only. Actual
+  signature-font PNG rendering and consolidated submit/confirmation verified.
+  No live Outlook, Teams, calendar or invitation operation occurred.
+- Runtime API is local development only; restart uses the existing application
+  configuration, retains local request timing, disables startup warm/sync hooks,
+  and does not start any scheduler.
+
+Evidence files (ignored local artifacts)
+=======================================
+.cache/eight-final-frontend.log
+.cache/eight-final-followup.log
+.cache/eight-backend-final.log
+.cache/eight-postgres.log
+.cache/eight-atomic-submission.log
+.cache/eight-final-build.log
+.cache/eight-browser-results.json
+.cache/eight-signature-templates-desktop.png
+.cache/eight-assessment-mobile.png
+
+Existing unrelated test limitation
+=================================
+Broader programme_suitability.tests run: 76 of 77 original tests passed. The
+ordinary-Django-user denial test expects HTTP 403 but the current application
+returns HTTP 404. Both deny access. The identical failure was reproduced from
+the original HEAD test source in isolation; no permission logic was modified
+to bypass it. The newly added consolidated-submit test passed separately.
+Evidence: .cache/eight-assessment-backend.log, eight-assessment-baseline.log.
+
+Safety and storage
+==================
+No new database fields or migrations needed. Existing NI/application, health
+support, signature image and Eligibility linkage storage are reused. No shared
+Enrolment database migration/write or LMS operation was performed by this work.
+All test database changes were isolated and disposable. No Graph requests,
+live events, invitations, deployment, scheduler activation, commit, push or merge.
+All six existing local Personal Calendar feature gates remain enabled (6/6).
+Migration 0008, existing calendar/meeting/Training Plan implementation and their
+configuration are unchanged. Existing implementation work was preserved.
+No remaining implementation blocker for these eight requirements was identified;
+the unrelated baseline test failure above remains visible.
+
+CV upload follow-up (13 December 2026)
+=====================================
+Actual local API diagnostics confirmed NameError: file_id is not defined in
+cv_job_documents.py after an approved CV upload. The manifest transaction rolled
+back; the HTML HTTP 500 was then incorrectly parsed as JSON by cvJobDocuments.ts.
+Removed the misplaced extraction deletion. Every new upload already receives a
+new document UUID, and later CV extraction is versioned by document identity/hash.
+Earlier documents and private extraction history remain unchanged.
+
+Unexpected manifest registration failures now return a JSON error after rollback
+and discard only the new unrecorded upload. Existing database-error handling is
+retained. The browser preserves JSON validation messages and reports safe HTTP
+errors for HTML/plain-text responses, without exposing the response body or
+automatically retrying uploads. Multipart, session cookies, existing validation,
+security scanning, download access and delete behaviour are retained.
+
+Verification: 11 database-free upload/projection tests, 7 existing isolated SQLite
+CV extraction tests, and 5 disposable loopback PostgreSQL persistence tests passed.
+The latter use the real ORM/router with mocked Azure, verify committed reloads,
+all four document kinds, historical extraction preservation, rollback after an
+injected save failure, current-upload-only cleanup, questionnaire preservation
+and cross-learner denial. The scratch database was removed. No real file upload,
+shared database write, schema change or historical blob cleanup was performed.
+
+Frontend follow-up: 127 tests passed in 6 affected files. The explicit application
+TypeScript check also exposed five errors predating this CV fix. Corrected the
+assessment's required-pathway narrowing and test-only unsupported exact/id keys;
+no scoring, signature or navigation rules were changed. The earlier root-config
+TypeScript invocation alone was not sufficient to check referenced application
+files. The follow-up uses npm run type-check (tsconfig.app.json).
+Final explicit application TypeScript check: passed. Production build: passed.
+The corrected complete KSB test fixture was rerun: 30 tests passed (overlaps
+the 127 above; not additional unique coverage).
+
+Evidence: .cache/cv-upload-backend.log, cv-upload-extraction.log,
+cv-upload-postgres.log, cv-upload-final-frontend.log,
+cv-upload-typescript-app-final.log, cv-upload-build-final.log.
+The local development API was restarted to load the upload correction, with
+startup warm/sync hooks disabled; an unauthenticated endpoint probe returned
+HTTP 401 JSON. No scheduler, live Graph operation, commit or push was performed.

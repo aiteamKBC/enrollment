@@ -43,8 +43,6 @@ def validate_ilr_additions(details, *, finalise=False):
         raise ValueError('Choose Yes or No for the health question.')
     if health is not True and (codes or primary or support.strip()):
         raise ValueError('Clear health follow-up answers unless the health answer is Yes.')
-    if support.strip() and not any(code in OTHER_CODES for code in codes):
-        raise ValueError('Additional support details require an Other condition.')
     if finalise and health is True and (not codes or (codes[0] not in NONDISCLOSURE_CODES and not primary)):
         raise ValueError('Select your health conditions and a primary condition before signing.')
 
@@ -66,13 +64,17 @@ def validate_ilr_additions(details, *, finalise=False):
         raise ValueError('Enter your working hours per week before signing.')
 
     ni = details.get('niNumber', '')
+    if ni is not None and not isinstance(ni, str):
+        raise ValueError('Enter a valid National Insurance number.')
+    if isinstance(ni, str):
+        ni = ni.strip()
     if ni and (not isinstance(ni, str) or not NI_RE.fullmatch(ni.strip())):
         raise ValueError('Enter a valid National Insurance number.')
     applied = details.get('niApplied')
     if (applied is not None and not isinstance(applied, bool)) or (ni and applied is True):
         raise ValueError('NI application confirmation is only available without an NI number.')
     if finalise and not ni and applied is not True:
-        raise ValueError('Confirm that you have applied for a National Insurance number.')
+        raise ValueError('Enter a valid National Insurance number or confirm that you have applied for one using the checkbox.')
 
 
 def working_hours_value(value):

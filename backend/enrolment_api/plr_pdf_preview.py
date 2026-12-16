@@ -9,7 +9,6 @@ from django.http.multipartparser import MultiPartParserError
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from .auth import enrolment_login_required
-from .models import WizardPersonalDetails
 from .plr_uln_storage import read_uln
 from .plr_pdf import MAX_BYTES, PlrError, date_value, parse_bounded
 from .plr_uln import can_edit_uln, valid_uln
@@ -45,10 +44,8 @@ def build_preview(report, learner, kind, entered_uln=''):
         raise PlrError('The entered ULN must be empty or contain exactly 10 digits.', 'invalid_uln')
     if (saved_uln and saved_uln != report['uln']) or (entered_uln and entered_uln != report['uln']):
         raise PlrError('The PDF ULN does not match the selected student. No data has been saved.', 'uln_mismatch', 409)
-    personal = WizardPersonalDetails.objects.filter(**scope).first()
-    name = ' '.join(filter(None, [personal.first_name, personal.last_name])) if personal and personal.first_name and personal.last_name else ''
-    name = name or getattr(learner, 'username', '') or ''
-    dob = (personal.date_of_birth if personal else None) or getattr(learner, 'date_of_birth', None)
+    name = getattr(learner, 'username', '') or ''
+    dob = getattr(learner, 'date_of_birth', None)
     try:
         dob = date_value(dob) if dob else None
     except PlrError:

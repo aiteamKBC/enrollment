@@ -9,6 +9,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { signatureDeclaration } from '../signatureDeclaration';
 
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'admin' } }, isAdmin: true }) }));
+
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
 vi.mock('@/api/extendedIlr', () => ({
@@ -59,11 +61,12 @@ const draftWith = (patch: Partial<WizardDraft>): WizardDraft => ({
   ...patch,
 } as unknown as WizardDraft);
 
-/** The default layout with Personal Details' items replaced. */
-function withPersonalDetails(edit: (items: LayoutItem[]) => LayoutItem[]): WizardLayout {
+/** Exercise retained shared fields and validation in the active ILR step. */
+function withIlrItems(edit: (items: LayoutItem[]) => LayoutItem[]): WizardLayout {
   const layout = defaultLayout();
   const pd = layout.steps.find((s) => s.slug === 'personal-details')!;
-  pd.items = edit(pd.items);
+  layout.steps.find(step => step.slug === 'ilr-details')!.items = edit(pd.items);
+  pd.hidden = true;
   return layout;
 }
 
@@ -137,16 +140,16 @@ describe('resolving a layout', () => {
 });
 
 describe('validation against a layout', () => {
-  const step = (layout: WizardLayout) => layout.steps.find((s) => s.slug === 'personal-details')!;
+  const step = (layout: WizardLayout) => layout.steps.find((s) => s.slug === 'ilr-details')!;
 
   it('matches the standard rules with the default layout', () => {
     const draft = draftWith({ personalDetails: { ...COMPLETE_PD, address: '' } as WizardDraft['personalDetails'] });
-    const layout = defaultLayout();
+    const layout = withIlrItems(items => items);
     expect(missingForLayoutStep(step(layout), draft, layout)).toEqual(['Address']);
   });
 
   it('does not require a removed or optional built-in question, but still checks what is typed', () => {
-    const layout = withPersonalDetails((items) => items.map((i) =>
+    const layout = withIlrItems((items) => items.map((i) =>
       i.key === 'pd.address' ? { ...i, hidden: true } : i.key === 'pd.email' ? { ...i, required: false } : i));
     const blank = draftWith({ personalDetails: { ...COMPLETE_PD, address: '', email: '' } as WizardDraft['personalDetails'] });
     expect(missingForLayoutStep(step(layout), blank, layout)).toEqual([]);
@@ -192,13 +195,13 @@ describe('validation against a layout', () => {
       const learner = layoutForLearner(resolveLayout(published), true);
       const learnerIlr = learner.steps.find(step => step.slug === 'ilr-details')!;
       const missing = missingForLayoutStep(learnerIlr, draft, learner);
-      expect(missing.includes('National Insurance number')).toBe(required);
+      expect(missing.includes('National Insurance number')).toBe(false);
       expect(missing.includes('Postcode prior to enrolment')).toBe(required);
     }
   });
 
   it('asks a follow-up only for the answer it belongs to', () => {
-    const layout = withPersonalDetails((items) => [...items, SHIFT, NIGHT_NOTE]);
+    const layout = withIlrItems((items) => [...items, SHIFT, NIGHT_NOTE]);
     expect(missingForLayoutStep(step(layout), draftWith({}), layout)).toEqual(['Shift pattern']);
     expect(missingForLayoutStep(step(layout), draftWith({ custom: { cf_shift: 'Day' } }), layout)).toEqual([]);
     expect(missingForLayoutStep(step(layout), draftWith({ custom: { cf_shift: 'Night' } }), layout)).toEqual(['Night allowance details']);
@@ -206,7 +209,7 @@ describe('validation against a layout', () => {
 
   it('checks a number field is a number', () => {
     const years: LayoutItem = { key: 'cf_years', builtin: false, hidden: false, required: false, label: 'Years', type: 'number' };
-    const layout = withPersonalDetails((items) => [...items, years]);
+    const layout = withIlrItems((items) => [...items, years]);
     expect(missingForLayoutStep(step(layout), draftWith({ custom: { cf_years: 'ten' } }), layout)).toEqual(['Years — Enter a number']);
     expect(missingForLayoutStep(step(layout), draftWith({ custom: { cf_years: '10' } }), layout)).toEqual([]);
   });
@@ -242,16 +245,16 @@ describe('the wizard with a published layout', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading enrolment layout');
     expect(screen.queryByRole('tab', { name: 'Personal Details' })).not.toBeInTheDocument();
     resolveLayoutRequest({ layout, version: 13 });
-    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 2));
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1));
     expect(screen.queryByRole('tab', { name: 'Personal Details' })).not.toBeInTheDocument();
   });
 
   it('lists the steps in the published order, without hidden ones, under their new names', async () => {
     const layout = defaultLayout();
-    const [intro, before, pd, ...rest] = layout.steps;
+    const [intro, before, personal, ilr, ...rest] = layout.steps;
     before.hidden = true;
-    pd.label = 'About you';
-    layout.steps = [pd, intro, before, ...rest];
+    ilr.label = 'About you';
+    layout.steps = [ilr, intro, before, personal, ...rest];
     renderWizard(layout, 0, 'staff');
 
     await waitFor(() => expect(screen.getAllByRole('tab')[0]).toHaveAccessibleName('About you'));
@@ -263,8 +266,13 @@ describe('the wizard with a published layout', () => {
   });
 
   it('renders custom fields where placed and blocks Next until a mandatory one is answered', async () => {
-    const layout = withPersonalDetails((items) => [...items.map((i) => (i.key === 'pd.address' ? { ...i, hidden: true } : i)), SHIFT, NIGHT_NOTE]);
-    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { personalDetails: COMPLETE_PD }, meta: { updatedAt: '' } });
+    const layout = withIlrItems((items) => [...items.map((i) => (i.key === 'pd.address' ? { ...i, hidden: true } : i)), SHIFT, NIGHT_NOTE]);
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { personalDetails: COMPLETE_PD,
+      ilrDetails: { yearsAtAddress: 3, postcodePriorToEnrolment: 'CT1 1AA', niApplied: true,
+        legalSex: 'Female', ethnicity: 'Irish', longTermDisability: false, highestQualification: 'Full level 3',
+        employmentStatus: 'In paid employment', employmentStartDate: '2024-01-15', jobTitle: 'Analyst',
+        selfEmployed: false, fullTimeEducation: false, stateBenefits: 'None', workingHoursPerWeek: '37.5' },
+    }, meta: { updatedAt: '' } });
     const onNavigateStep = renderWizard(layout, 2);
 
     await screen.findByText('Shift pattern', {}, { timeout: 5000 });
@@ -302,6 +310,6 @@ describe('the wizard with a published layout', () => {
     );
     await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1));
     expect(screen.getAllByRole('tab')).toHaveLength(WIZARD_STEPS.length - 1);
-    expect(screen.getByRole('heading', { name: 'Personal Details' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'ILR' })).toBeInTheDocument();
   });
 });

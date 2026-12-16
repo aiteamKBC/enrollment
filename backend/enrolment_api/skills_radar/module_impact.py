@@ -1,7 +1,8 @@
-"""Read-only, learner-scoped projection of pinned local catalogue curriculum.
+"""Group-scoped compatibility projection for the existing scheduling proposal.
 
-This module deliberately never imports the LMS reader or resolves a live LMS
-home cohort. Missing assignment or curriculum is an explicit unavailable state.
+Skills Radar GETs use curriculum_impact's cohort coverage. This reader remains
+unchanged for the provisional scheduling workflow; changing academic coverage
+must not change its group-specific delivery/proposal semantics.
 """
 from collections import Counter
 from uuid import UUID

@@ -68,6 +68,34 @@ def _check_learner(kind, learner_id):
     return None
 
 
+def _learner_ilr_write_error(request, kind, learner_id, field_key, *, lock=False):
+    """File fields share the current ILR's learner write policy and row lock.
+
+    Reads and existing staff permissions are unchanged. Check again inside the
+    persistence transaction so an upload cannot race successful Sign + Next.
+    """
+    account = getattr(request, 'login_account', None)
+    if kind != 'apprenticeship' or getattr(account, 'role', None) != 'learner':
+        return None
+    if lock and not KINDS[kind].objects.select_for_update().filter(pk=learner_id).exists():
+        return _error('Learner not found.', 404)
+    with connections[CONN].cursor() as cursor:
+        version = effective_layout(cursor, kind, learner_id)
+    field = custom_fields(version[1] if version else None).get(field_key)
+    if not field or field[1] != 'ilr-details':
+        return None
+    from .ilr_finalisation import signed_snapshot
+    if signed_snapshot(learner_id):
+        return _error('Your ILR has been signed and can no longer be changed.', 403)
+    from .ilr_field_policy import KEY, PROTECTED
+    from .models import ExtendedIlr
+    draft = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).values_list('wizard_draft', flat=True).first() or {}
+    source = ((draft.get(KEY) or {}).get('fields') or {}).get(f'custom.{field_key}', {}).get('source')
+    if source in PROTECTED:
+        return _error('This answer is protected. Ask an authorised administrator to correct it.', 403)
+    return None
+
+
 def _decode(value):
     if isinstance(value, str):
         try:
@@ -78,6 +106,12 @@ def _decode(value):
 
 
 def _read(cursor, table, column, kind, learner_id, lock=False):
+    if table == 'Wizard_Personal_Details':
+        cursor.execute('SELECT "Wizard_draft"->\'_personalUploads\'->%s FROM enrolment."Extended_ILR" '
+                       'WHERE "Learner_kind" = %s AND "Learner_id" = %s' + (' FOR UPDATE' if lock else ''),
+                       [column, kind, learner_id])
+        row = cursor.fetchone()
+        return _decode(row[0] if row else [])
     cursor.execute(
         f"SELECT {_q(column, COLUMN_RE)} FROM enrolment.{_q(table, TABLE_RE)} "
         'WHERE "Learner_kind" = %s AND "Learner_id" = %s' + (" FOR UPDATE" if lock else ""),
@@ -88,6 +122,18 @@ def _read(cursor, table, column, kind, learner_id, lock=False):
 
 
 def _write(cursor, table, column, kind, learner_id, items):
+    if table == 'Wizard_Personal_Details':
+        # Keep upload-only data separate from ordinary drafts, which cannot
+        # replace or forge it. jsonb_set updates this column's files atomically.
+        cursor.execute('''INSERT INTO enrolment."Extended_ILR"
+            ("Learner_kind","Learner_id","Wizard_draft","Learner_signed","Provider_signed","Completed","Eligibility_evidence","Created_at","Updated_at")
+            VALUES (%s,%s,jsonb_build_object('_personalUploads',jsonb_build_object(%s::text,%s::jsonb)),false,false,false,'[]'::jsonb,now(),now())
+            ON CONFLICT ("Learner_kind","Learner_id") DO UPDATE SET
+            "Wizard_draft" = jsonb_set(coalesce(enrolment."Extended_ILR"."Wizard_draft",'{}'::jsonb),
+                '{_personalUploads}', coalesce(enrolment."Extended_ILR"."Wizard_draft"->'_personalUploads','{}'::jsonb)
+                    || jsonb_build_object(%s::text,%s::jsonb)), "Updated_at"=now()''',
+                       [kind, learner_id, column, json.dumps(items), column, json.dumps(items)])
+        return
     qc = _q(column, COLUMN_RE)
     cursor.execute(
         f'INSERT INTO enrolment.{_q(table, TABLE_RE)} ("Learner_kind", "Learner_id", {qc}) VALUES (%s, %s, %s::jsonb) '
@@ -119,6 +165,13 @@ def custom_uploads(request, kind, learner_id, field_key):
             return _error("Could not load documents.", 502)
         return JsonResponse({"results": [uploads.public(i) for i in items]})
 
+    try:
+        refused = _learner_ilr_write_error(request, kind, learner_id, field_key)
+        if refused:
+            return refused
+    except DatabaseError:
+        return _error('Could not verify whether this ILR can be edited.', 503)
+
     if not azure_configured():
         return _error("Document storage is not configured.", 503)
     f = request.FILES.get("file")
@@ -132,6 +185,10 @@ def custom_uploads(request, kind, learner_id, field_key):
 
     try:
         with transaction.atomic(using=CONN):
+            refused = _learner_ilr_write_error(request, kind, learner_id, field_key, lock=True)
+            if refused:
+                uploads.discard(item['container'], item['blobName'])
+                return refused
             with connections[CONN].cursor() as cursor:
                 # Make sure the row exists, then lock it, so two uploads at once
                 # each append to what the other wrote.
@@ -189,6 +246,9 @@ def delete_custom_upload(request, kind, learner_id, field_key, file_id):
     table, column = storage
     try:
         with transaction.atomic(using=CONN):
+            refused = _learner_ilr_write_error(request, kind, learner_id, field_key, lock=True)
+            if refused:
+                return refused
             with connections[CONN].cursor() as cursor:
                 items = _read(cursor, table, column, kind, learner_id, lock=True)
                 item = next((i for i in items if i["id"] == str(file_id)), None)

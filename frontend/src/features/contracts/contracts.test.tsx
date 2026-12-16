@@ -69,6 +69,22 @@ describe('contract field catalogue and fixture service', () => {
     expect(validationForStep(3, draft.answers, draft.sectionConfirmations, false)).toContain('The learner cannot be their own Line Manager');
   });
 
+  it('allows missing organisation answers in the employer draft while preserving sourced-value corrections', async () => {
+    const api = new FixtureContractApi('missing-organisation');
+    await api.requestOtp('preview-invitation', 'preview-token');
+    await api.verifyOtp('preview-invitation', 'preview-token', '123456');
+    const draft = await api.loadDraft();
+    for (const key of ['size', 'levy_status']) {
+      const field = definitions.find(item => item.section === 'organisation' && item.key === key)!;
+      expect(isReadOnlyField(field, draft.fields[`organisation.${key}`])).toBe(false);
+      expect(field.required).toBe(true);
+    }
+    const saved = await api.saveDraft({ organisation: { size: 12, levy_status: 'Non Levy' } }, draft.revision);
+    expect((await api.loadDraft()).answers.organisation).toMatchObject({ size: 12, levy_status: 'Non Levy' });
+    expect(saved.answers.funding.option).toBe(draft.answers.funding.option);
+    await expect(api.saveDraft({ organisation: { name: 'Changed Ltd' } }, saved.revision)).rejects.toBeInstanceOf(ContractAccessError);
+  });
+
   it('formats programme dates and cost while preserving the full saved dates', async () => {
     const api = new FixtureContractApi('approved');
     await api.requestOtp('preview-invitation', 'preview-token');
@@ -190,9 +206,9 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
     await waitFor(() => expect(screen.getByText('Example Engineering Ltd')).toBeInTheDocument());
     const organisation = document.querySelector('[data-field="organisation.name"]') as HTMLElement;
-    expect(within(organisation).getByText('Prefilled')).toBeInTheDocument();
+    expect(within(organisation).queryByText('Prefilled')).not.toBeInTheDocument();
     expect(within(organisation).getByLabelText('Read only')).toBeInTheDocument();
-    expect(within(organisation).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(organisation).getByRole('textbox')).toHaveAttribute('aria-readonly','true');
     expect(screen.queryByText('Correction required')).not.toBeInTheDocument();
     expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
     await reachTerms();
@@ -210,7 +226,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
     await screen.findByText('Example Engineering Ltd');
     const organisation = document.querySelector('[data-field="organisation.name"]')!;
-    fireEvent.click(within(organisation as HTMLElement).getByRole('button', { name: /Request a correction/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Proposed value'), { target: { value: 'Example Holdings Ltd' } });
     fireEvent.change(within(dialog).getByLabelText('Reason for change'), { target: { value: 'Registered name updated' } });
@@ -234,7 +250,7 @@ describe('contract wizard preview', () => {
     expect(phone).toHaveValue('');
     expect(phone).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Phone');
+    expect(phone).toHaveAttribute('aria-invalid','true');
     fireEvent.change(phone, { target: { value: '07000 000123' } });
     fireEvent.click(screen.getByLabelText(/I confirm the displayed learner information/));
     await screen.findByText('Section information confirmed in local preview memory.');
@@ -282,11 +298,11 @@ describe('contract wizard preview', () => {
     await screen.findByText('Example Engineering Ltd');
     await reachTerms();
     expect(document.querySelectorAll('.contract-terms-part')).toHaveLength(5);
-    expect(screen.getByText(/Document version: ORIGINAL-SOURCE-INCOMPLETE/)).toBeInTheDocument();
+    expect(screen.getByText(/Agreement terms/)).toBeInTheDocument();
     fireEvent.click(document.querySelector('.contract-terms-part summary')!);
     expect(screen.getByRole('heading', { name: '1. Definitions and Interpretation' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Apprenticeship-funding-rules' })).toHaveAttribute('href', 'https://www.gov.uk/guidance/apprenticeship-funding-rules#the-latest-rules-2022-to-2023');
-    expect(screen.getByText(/Remainder of clause 17.1/)).toBeInTheDocument();
+    expect(screen.queryByText(/Remainder of clause 17.1/)).not.toBeInTheDocument();
     expect(screen.getAllByText('I accept the Terms and Conditions.').length).toBeGreaterThanOrEqual(5);
     expect(screen.getByText(/17.1 The Employer acknowledges/)).toBeInTheDocument();
     expect(screen.getByLabelText(/I confirm the employer declaration above/)).toBeDisabled();
@@ -305,7 +321,7 @@ describe('contract wizard preview', () => {
     await reachTerms();
     expect(screen.getAllByText(/FICTIONAL UI PREVIEW ONLY/).length).toBeGreaterThan(0);
     expect(document.querySelectorAll('.contract-terms-part')).toHaveLength(5);
-    expect(screen.getByText(/Document version: FICTIONAL-PREVIEW-1/)).toBeInTheDocument();
+    expect(screen.getByText(/Agreement terms/)).toBeInTheDocument();
     const declaration = screen.getByText(/FICTIONAL PREVIEW: I have reviewed the example employer details/);
     const employer = screen.getByLabelText(/I confirm the employer declaration above/);
     expect(declaration.compareDocumentPosition(employer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -313,7 +329,7 @@ describe('contract wizard preview', () => {
     expect(screen.queryByText(/data processing consent/i)).not.toBeInTheDocument();
     expect(document.querySelector('.contract-sidebar li:nth-child(5) .contract-step-number')).toHaveTextContent('05');
     fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent('I confirm the employer declaration');
+    expect(document.querySelector('[data-field="declarations.employer"] input')).toHaveAttribute('aria-invalid','true');
     fireEvent.click(screen.getByLabelText(/I make the authorised signatory declaration above/));
     fireEvent.click(employer);
     fireEvent.click(screen.getByLabelText(/FICTIONAL PREVIEW: I have reviewed the five example parts/));
@@ -387,7 +403,7 @@ describe('contract wizard preview', () => {
   it('auto-saves unfinished correction text and restores it after re-verification', async () => {
     await openPreview();
     const organisation = document.querySelector('[data-field="organisation.name"]') as HTMLElement;
-    fireEvent.click(within(organisation).getByRole('button', { name: /Request a correction/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
     fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Proposed value'), { target: { value: 'Updated Example Ltd' } });
     fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Reason for change'), { target: { value: 'Registered name changed' } });
     await waitFor(() => expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'), { timeout: 2500 });
@@ -398,8 +414,7 @@ describe('contract wizard preview', () => {
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
     await screen.findByText('Example Engineering Ltd');
-    fireEvent.click(within(document.querySelector('[data-field="organisation.name"]') as HTMLElement)
-      .getByRole('button', { name: /Request a correction/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
     expect(within(screen.getByRole('dialog')).getByLabelText('Proposed value')).toHaveValue('Updated Example Ltd');
     expect(within(screen.getByRole('dialog')).getByLabelText('Reason for change')).toHaveValue('Registered name changed');
   });

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "verified-linked-terms-review-v1",
+      "contractualHash": "17edc2aaa06fe64a7ca936f0caef781cf485a3fefdb4bf1a8ae2a1a7ffadaa29",
+      "reviewNotices": [
+        "Part 5 text transcribed through 20.11; legal and cross-reference approval remains pending"
+      ],
+      "findings": [
+        {
+          "id": "representative-definition",
+          "title": "Employer Representative definition",
+          "detail": "The supplied PDF says a representative can be \"notified to the Employer\". Revision 4 instead says \"notified to the Training Provider\". The candidate preserves Revision 4 rather than silently reverting the receiving party.",
+          "followUp": "Explicitly approve the existing Training Provider wording or instruct restoration of the PDF's Employer wording."
+        },
+        {
+          "id": "data-cross-reference",
+          "title": "Clause 17.2 cross-reference",
+          "detail": "The PDF genuinely refers to clause 10.1. Section 10 is DfE Contingencies and has no numbered 10.1; it is not the data-protection legislation provision.",
+          "followUp": "Legal reviewer to confirm whether the reference should be 17.1. The candidate retains 10.1 exactly as supplied."
+        },
+        {
+          "id": "data-punctuation",
+          "title": "Clause 17.3 source punctuation",
+          "detail": "The supplied PDF ends this paragraph with an unclosed parenthesis and no sentence-ending punctuation. The following paragraph is 17.4; there is no extra continuation on another source page.",
+          "followUp": "Confirm the intended closing punctuation and whether any substantive wording is missing. Do not invent a continuation."
+        },
+        {
+          "id": "agreement-expiry",
+          "title": "Agreement expiry wording",
+          "detail": "Form choices are no expiry / full apprenticeship programme. Clause 2.1 uses the later of an Expiry Date and qualifying programme completion; 2.2 requires written agreement to amend it. Additional programmes depend on the Expiry Date.",
+          "followUp": "Approve a consistent definition for each choice, including how no expiry interacts with clauses 2, 5, termination, EPA and the agreement particulars. No scheduling or expiry logic was changed here."
+        },
+        {
+          "id": "funding-wording",
+          "title": "Funding wording and references",
+          "detail": "The supplied source already includes clause 6.1.2's 25% contribution for levy employers with insufficient funds, without an age qualification. Funding Rules 2026–27 v3 paragraphs 213–214 distinguish apprentices aged 25+ from younger eligible apprentices. The definition still links to a 2022–23 section.",
+          "followUp": "Funding/legal owner to approve start-date and age-dependent wording, applicable exemptions, levy transfer/subsidy declarations and current references. Do not apply a blanket 25% rule. Preserve the distinction between recorded employer levy status and selected funding arrangement."
+        },
+        {
+          "id": "privacy-wording",
+          "title": "Privacy and data-protection wording",
+          "detail": "Clause 17.1 still cites DPA 1998 / EU GDPR. The separate source data-processing statement presents blanket consent and promises no third-party sharing without explicit consent, whereas 17.3 lists funding, audit and statutory purposes. FOI applicability to each legal entity also needs checking.",
+          "followUp": "Approve current legislation, entity-specific obligations, purposes, lawful bases, recipients and retention/privacy information. Keep optional marketing separate from required contractual/statutory processing."
+        },
+        {
+          "id": "marketing-address",
+          "title": "Marketing withdrawal address",
+          "detail": "The original marketing statement contains `office@kentbsusinesscollege.org`; the original logo statement uses `office@kentbusinesscollege.org`.",
+          "followUp": "Confirm the monitored withdrawal mailbox and approve correction. The candidate retains the source typo and does not send mail or presume mailbox ownership."
+        }
+      ]
+    }
+  ]
+}

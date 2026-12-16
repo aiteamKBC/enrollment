@@ -98,15 +98,18 @@ def cv_documents(request, kind, learner_id):
             )
             row.documents = [*_items(row), item]
             row.save(update_fields=["documents", "updated_at"])
-            if item.get("docKind") == "cv":
-                from programme_suitability.models import SuitabilityCvExtraction
-                SuitabilityCvExtraction.objects.filter(
-                    learner_kind=kind, learner_id=learner_id, source_document_id=str(file_id),
-                ).delete()
+            # Each upload has a fresh document UUID. CV extraction happens on
+            # demand for that identity/hash; retain earlier extraction history.
     except DatabaseError as exc:
         logger.warning("Could not record CV document: %s", exc)
         uploads.discard(item["container"], item["blobName"])
         return _error("Could not record the uploaded file.", 502)
+    except Exception:
+        # The transaction has rolled back. Remove only this unrecorded upload
+        # and return JSON rather than an HTML error page to the API client.
+        logger.exception("Unexpected error recording CV document")
+        uploads.discard(item["container"], item["blobName"])
+        return _error("Could not record the uploaded file.", 500)
 
     return JsonResponse(_public(item), status=201)
 

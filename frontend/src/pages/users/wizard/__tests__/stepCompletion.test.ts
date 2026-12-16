@@ -57,17 +57,32 @@ describe('onboarding completion evidence', () => {
     expect(canCompleteOnNext(index('your-modules'), value, layout)).toBe(false);
   });
 
-  it('allows deferring Inclusion but still blocks Finish until its external response exists', () => {
+  it('allows deferring Inclusion at Next and Submit without marking it complete', () => {
     const value = draft();
     const onlyInclusion = { ...layout, steps: [visibleSteps(layout)[index('inclusion')]] };
     expect(isStepPassable(0, value, onlyInclusion)).toBe(true);
     expect(isStepComplete(0, value, onlyInclusion)).toBe(false);
-    expect(missingAcrossWizard(value, 1, onlyInclusion)).toEqual([
-      { stepIndex: 0, label: 'Inclusion assessment not yet completed' },
-    ]);
+    expect(missingAcrossWizard(value, 1, onlyInclusion)).toEqual([]);
+    expect(value.inclusion).toEqual({ applicable: true, completed: false, respondedAt: null });
+    value.inclusion = undefined;
+    expect(missingAcrossWizard(value, 1, onlyInclusion)).toEqual([]);
+    expect(isStepComplete(0, value, onlyInclusion)).toBe(false);
     value.inclusion = { applicable: true, completed: true, respondedAt: '2026-12-01T10:00:00Z' };
     expect(missingAcrossWizard(value, 1, onlyInclusion)).toEqual([]);
     value.inclusion = { applicable: false, completed: false, respondedAt: null };
     expect(isStepComplete(0, value, onlyInclusion)).toBe(true); // explicitly not applicable
+  });
+
+  it('preserves required custom answers on Inclusion while deferring its external assessment', () => {
+    const value = draft();
+    const inclusion = visibleSteps(layout)[index('inclusion')];
+    const customLayout = { ...layout, steps: [{ ...inclusion, items: [...inclusion.items,
+      { key: 'support-contact', builtin: false, hidden: false, type: 'text' as const, required: true, label: 'Support contact' },
+    ] }] };
+    expect(isStepPassable(0, value, customLayout)).toBe(false);
+    expect(missingAcrossWizard(value, 1, customLayout)).toEqual([{ stepIndex: 0, label: 'Support contact' }]);
+    value.custom = { 'support-contact': 'Example contact' };
+    expect(missingAcrossWizard(value, 1, customLayout)).toEqual([]);
+    expect(isStepComplete(0, value, customLayout)).toBe(false);
   });
 });

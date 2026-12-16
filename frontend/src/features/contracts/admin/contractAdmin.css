@@ -363,6 +363,9 @@
 .cos-admin-primary:hover { border-color: #4d197f; background: #4d197f; }
 .cos-admin-actions button { border-color: var(--cos-border); background: #fff; color: #571d84; }
 .cos-admin-actions button:hover:not(:disabled) { border-color: #d1b5e7; background: #f5edfc; }
+.cos-builder-publication-actions { justify-content: flex-end; }
+.cos-builder-publication-actions .cos-admin-primary { border-color: #6324a1; background: #6324a1; color: white; }
+.cos-builder-publication-actions .cos-admin-primary:hover:not(:disabled) { border-color: #4d197f; background: #4d197f; }
 .cos-admin-soft { border-color: var(--cos-border); color: #571d84; }
 .cos-admin-soft:hover { background: #f5edfc; }
 .cos-admin-pagination button, .cos-admin-document button, .cos-admin-pdf-toolbar button { border-color: var(--cos-border); color: #571d84; }

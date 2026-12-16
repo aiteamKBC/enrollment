@@ -9,7 +9,6 @@ import re
 import unicodedata
 from datetime import date
 from zoneinfo import ZoneInfo
-from uuid import UUID
 
 from django.db import DatabaseError, connections
 from django.db.models import Q
@@ -21,7 +20,7 @@ from django.utils import timezone
 from enrolment_api.auth import enrolment_login_required
 from learner_api.models import EnrolmentUser, LearnerProfile
 from .catalog_models import CatalogProgramme, CatalogCohort, CatalogModule, CatalogDelivery
-from .enrolment_catalogue import PROGRAMME_CODES
+from .enrolment_catalogue import programme_for
 from .models import Assessment
 
 KEY = 'yourModulesCatalogue'
@@ -90,7 +89,8 @@ def published_layout(kind, learner_id):
     return (current[0], current[1]) if current else (None, None)
 
 
-def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None, scope_pathway=True, assessment=None):
+def learner_data(kind, learner_id, today=None, *, require_layout=True, placement_using=None, scope_pathway=True, assessment=None,
+                 placement_only=False, request_reads=None):
     row = assessment if assessment is not None else Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
         programme_definitions=KeyTransform('programmes', 'configuration'),
     ).only('selected_programme', 'selection_confirmed_at', 'review').first()
@@ -103,32 +103,30 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
         return unavailable('Your Modules is not available in this saved wizard version. Admissions must publish and assign a compatible version.', version)
     # Resolve only the confirmed programme's persisted identifier/code. A change
     # in recommendation or a similar catalogue name cannot change programme.
-    definition = next((p for p in (row.programme_definitions or []) if p['id'] == row.selected_programme), {})
-    explicit = str(definition.get('catalogueId') or row.selected_programme)
-    code = PROGRAMME_CODES.get(row.selected_programme)
-    identity = Q(code=explicit) | Q(external_id=explicit)
-    try:
-        identity |= Q(pk=UUID(explicit))
-    except ValueError:
-        pass
-    available_programmes = CatalogProgramme.objects.filter(
-        archived_at__isnull=True, status__in=('draft', 'active'))
-    matches = list(available_programmes.filter(identity).only('id', 'name', 'external_id')[:2])
-    if not matches:
-        matches = list(available_programmes.filter(code=code).only('id', 'name', 'external_id')[:2]) if code else []
-    if len(matches) != 1:
+    definitions = (row.programme_definitions if hasattr(row, 'programme_definitions')
+                   else (row.configuration or {}).get('programmes', []))
+    definition = next((p for p in (definitions or []) if p['id'] == row.selected_programme), {})
+    selected = programme_for({'id': row.selected_programme, **definition})
+    if selected is None:
         return unavailable('Your confirmed programme is unavailable in Programme Structure. Please contact admissions.', version)
-    selected = matches[0]
+    cohort_rows = list(CatalogCohort.objects.filter(programme=selected, archived_at__isnull=True).only(
+        'id','programme_id','name','external_id','start_date','training_end_date','training_end_override','reference_group_id','source_status','archived_at'))
     programme = dict(id=str(selected.pk), name=selected.name, externalId=selected.external_id,
         cohorts=[dict(id=str(c.pk), name=c.name, externalId=c.external_id,
                       start=c.start_date.isoformat(), end=c.effective_training_end_date.isoformat())
-                 for c in CatalogCohort.objects.filter(programme=selected, archived_at__isnull=True)])
-    learner = EnrolmentUser.all_learners.using(placement_using).filter(pk=learner_id).values('programme', 'cohort').first()
+                 for c in cohort_rows])
+    learner = request_reads.get('learner') if request_reads is not None else None
+    if learner is None:
+        learner = EnrolmentUser.all_learners.using(placement_using).filter(pk=learner_id).values('programme', 'cohort').first()
     if not learner or not str(learner['cohort'] or '').strip():
         return unavailable('Your permanent home cohort has not been saved. Please contact admissions.', version)
     # Current saved placement wins over any older assignment audit. Exact scoped
     # labels are supported for legacy records, never interpreted as dates.
-    profiles = list(LearnerProfile.objects.using(placement_using).filter(enrolment_id=learner_id).only('programme_id', 'cohort_id'))
+    profiles = list(LearnerProfile.objects.using(placement_using).filter(enrolment_id=learner_id).only('programme_id', 'cohort_id', 'group_id'))
+    if request_reads is not None:
+        request_reads['profiles']=[{k:getattr(p,k) for k in ('programme_id','cohort_id','group_id')} for p in profiles]
+    if placement_only and len(profiles) > 1:
+        return unavailable('Your saved programme and cohort placement is ambiguous. Please contact admissions.', version)
     profile = profiles[0] if len(profiles) == 1 else None
     if (profile and profile.programme_id and str(profile.programme_id) not in
             (programme['id'], programme.get('externalId'))):
@@ -144,8 +142,13 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
     if len(candidates) != 1:
         return unavailable('Your saved home cohort cannot be verified in Programme Structure. Please contact admissions.', version)
     home = candidates[0]
+    if placement_only:
+        # Skills Radar shares Suitability's confirmed placement, but academic
+        # coverage must not select a scheduling group or load its dates/content.
+        return dict(status='ready', selectedProgramme=row.selected_programme,
+                    programmeId=programme['id'], programmeName=programme['name'], homeCohort=home)
     from .allocation_service import AllocationError, _cohort_academic_signature, resolve_curriculum_group
-    catalogue_cohort = CatalogCohort.objects.filter(pk=home['id'], archived_at__isnull=True).first()
+    catalogue_cohort = next((c for c in cohort_rows if str(c.pk)==home['id']),None)
     if catalogue_cohort is None:
         return unavailable('Your saved cohort is unavailable in the current Programme Structure. Please contact admissions.', version)
     if (row.review or {}).get('allocationStatus'):
@@ -153,7 +156,8 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
             _cohort_academic_signature(catalogue_cohort)
         except AllocationError:
             return unavailable('This cohort has inconsistent academic curricula across groups. Admissions must correct Programme Structure.', version)
-    curriculum_group, curriculum_context = resolve_curriculum_group(catalogue_cohort, learner_id)
+    curriculum_group, curriculum_context = resolve_curriculum_group(catalogue_cohort, learner_id,
+        profile_group_id=(profile.group_id if profile else '') if len(profiles)<=1 else None)
     if curriculum_group is None:
         return unavailable('This cohort has different group curricula. Admissions must select a reference curriculum before Your Modules can be shown.', version)
     try:
@@ -173,6 +177,7 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
         archived_at__isnull=True, module_id__in=module_by_id,
         group__cohort__programme=selected, group__cohort__archived_at__isnull=True,
         group__archived_at__isnull=True,
+    ).filter(Q(group__cohort_id=home['id'])|Q(start_date__gte=max(start,today),start_date__lte=end)
     ).select_related('group', 'module_revision').only(
         'id', 'module_id', 'group_id', 'start_date', 'end_date_override',
         'group__cohort_id', 'group__name', 'module_revision__module_id', 'module_revision__weeks',
@@ -196,7 +201,7 @@ def learner_data(kind, learner_id, today=None, *, require_layout=True, placement
                 continue
         # Date-only schedules have no exact teaching start time: today is the
         # earliest eligible date. Never infer a time from a group weekday.
-        if not is_home and not (start <= begins <= end and begins >= today):
+        if not is_home and not (start <= begins <= finishes <= end and begins >= today):
             continue
         offerings.append(dict(id=str(delivery.pk), programmeId=programme['id'], moduleId=str(delivery.module_id),
             revisionId=str(delivery.module_revision_id),
@@ -287,18 +292,21 @@ def your_modules(request, kind, learner_id):
     try:
         if learner_record(kind, learner_id) is None:
             return JsonResponse({'error': 'Not found.'}, status=404)
-        row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).only('review').first()
+        row = Assessment.objects.filter(learner_kind=kind, learner_id=learner_id).annotate(
+            programme_definitions=KeyTransform('programmes', 'configuration')).only(
+                'learner_kind', 'learner_id', 'selected_programme', 'selection_confirmed_at', 'review',
+                'modules_configuration', 'modules_configuration_version', 'modules_selection').first()
         review = row.review if row and isinstance(row.review, dict) else {}
         submitted = review.get('yourModulesProposal')
         if review.get('learnerFinishCompleted') and isinstance(submitted, dict) and submitted.get('data') and submitted.get('saved'):
             data = {**submitted['data'], 'proposalContext': submitted['state'],
                     'submittedProposal': submitted['saved'], 'proposalStatus': 'approved' if submitted.get('status') == 'assessed' else 'under_review'}
         else:
-            data = learner_data(kind, learner_id)
+            data = learner_data(kind, learner_id, assessment=row)
         data['trainingPlanStatus'] = (review.get('trainingPlanApproval') or {}).get('status')
         if data['status'] == 'ready' and not data.get('submittedProposal'):
             from .your_modules_proposal import context
-            data['proposalContext'] = context(kind, learner_id, data)
+            data['proposalContext'] = context(kind, learner_id, data, assessment=row)
     except LookupError:
         data = unavailable('Your saved wizard publication is unavailable. Please contact admissions.')
     except (DatabaseError, ValueError, KeyError, TypeError):

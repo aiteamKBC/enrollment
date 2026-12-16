@@ -1,0 +1,249 @@
+RESERVATION STATUS AND BOOKING LATENCY
+14 December 2026, Europe/London
+
+ACTUAL RESERVATION: INTERNAL STORAGE SAVED; OUTLOOK HOLDS NOT YET CREATED
+
+Read-only Enrolment target: frosty-hall-78301843, br-wild-rain-aqcd99bk,
+database neondb. Diagnostic learner: apprenticeship 1631, Marketing Manager L6.
+Reservation: 0ab6f5a8-d386-40fd-bc8f-597d433186af, version 1, calendar 2.
+Request identity: 0dca31dc-f48c-4cdb-9d77-46984f4c1684.
+Persisted status: temporarily_reserved. Hold state: pending.
+Created: 14 December 2026 15:50:03.773905 UTC/UK.
+Original expiry: 16 December 2026 15:50:03.773905 UTC/UK.
+No signature confirmation or expiry was recorded at inspection.
+
+12 MCM and 6 PR occurrence UUIDs are linked to this one reservation. All are
+50 minutes, with resolved group Skills Coach ownership:
+  Gamal Ahmed, staff UUID 8caee757-ee36-464b-b0c9-7c685f583e9c;
+  group 20c0bf97-e3eb-486e-ba95-d9b0540c6cec.
+The same original coach mailbox is stored on all 18 hold operations.
+
+Stored meeting dates/times, Europe/London (DST correctly applied):
+  MCM 24 Feb 2027 12:00-12:50    PR 09 Mar 2027 14:00-14:50
+  MCM 24 Mar 2027 12:00-12:50    PR 11 May 2027 14:00-14:50
+  MCM 21 Apr 2027 12:00-12:50    PR 13 Jul 2027 14:00-14:50
+  MCM 26 May 2027 12:00-12:50    PR 14 Sep 2027 14:00-14:50
+  MCM 23 Jun 2027 12:00-12:50    PR 12 Oct 2027 14:00-14:50
+  MCM 21 Jul 2027 12:00-12:50    PR 14 Dec 2027 14:00-14:50
+  MCM 25 Aug 2027 12:00-12:50
+  MCM 22 Sep 2027 12:00-12:50
+  MCM 20 Oct 2027 12:00-12:50
+  MCM 24 Nov 2027 12:00-12:50
+  MCM 22 Dec 2027 12:00-12:50
+  MCM 26 Jan 2028 12:00-12:50
+
+Occurrences currently remain unverified_preference / preference / not_connected.
+Temporary Outlook identities belong in reservation.hold_operations, separately
+from final occurrence event IDs. All 18 hold operations have stage=discover,
+attempts=0, empty eventId and empty error. None has been attempted or verified.
+
+Authorised Graph verification used one guarded JSON batch containing 18 GET-only
+exact operation-marker searches against that stored coach mailbox. All 18
+subresponses were HTTP 200, had complete coverage (no continuation) and returned
+zero matching events. Outer request ID: 974ba4d7-26e1-4c55-b0bb-8590e3a91888.
+One OAuth request, one Graph batch, zero calendar writes. No event titles,
+descriptions, attendee information or unrelated calendar records were retrieved.
+The read transport rejects all event mutations, arbitrary URLs and subrequests.
+
+There is one reservation, no duplicate active requirement identities, and all 18
+linked occurrence rows exist. Extra superseded/contingent historical rows were
+retained; these are not extra active bookings. No partial Outlook creation or
+identified orphan test operation was found. This does not certify absence of
+unidentified events that do not carry this reservation's exact markers.
+
+Calendar revision 13 stores MCM weekday Wednesday, reference 24 February 2027,
+12:00 UK; PR second week, Tuesday, 14:00 UK. Wizard draft has a complete module
+proposal and completedContentSteps['your-modules']=true. YourModules readiness
+and completion validate the academic/module step; they do not certify Outlook
+hold creation. The existing academic completion rules were NOT changed.
+The saved meeting-date acknowledgement remains outstanding and is preserved.
+
+Established actual outcome: internal lease saved, complete academic appointment
+set persisted, external Outlook reservation pending/not created. This is not a
+fully verified Outlook reservation, and no full-success claim is warranted.
+The original 48-hour deadline continues unchanged under the approved rules.
+
+ROOT CAUSES AND LIMITS OF THE ORIGINAL INCIDENT EVIDENCE
+
+Confirmed production code defects:
+1. SupportPreferences used a local 'saved' boolean to announce complete temporary
+   reservation without checking hold_operations/currentReady. It concurrently
+   rendered an independent error, two 'reserved' notices and future/draft copy.
+2. Appointment badges used a preview-only result ('Not checked yet') even for a
+   persisted reservation. The new display consistently uses persisted phase.
+3. General availability remained enabled after reservation. Opening/focusing
+   saved controls after snapshot expiry could request general availability again
+   and show an irrelevant global availability error over a locked schedule.
+4. The reservation view wrapped both reserve() and the subsequent calendar build
+   in one failure boundary. The transaction could commit, then response building
+   could fail and return a generic failure, inviting an incorrect second attempt.
+5. A lost/invalid/late response had no outcome reconciliation. A browser replay
+   confirmed that after a committed write and deliberately dropped response,
+   refreshing the calendar displayed locked saved data with the old failure.
+6. The successful response unnecessarily loaded ownership again, despite the
+   immediately completed post-write ownership verification.
+7. The acknowledgement copy said meetings needed rescheduling when there were
+   only additional reviews. The actual stored rescheduling list is empty. Copy
+   now distinguishes review-only acknowledgement from rescheduling requirements.
+
+The original failing HTTP request/status and browser exception were NOT retained
+in the accessible runtime logs/HAR. The current runserver has no retained request
+trace for that attempt. A particular timeout, lost response, or wizard-save
+failure cannot be asserted as its exact original cause. The live rows establish
+commit and unstarted hold work, while the code and isolated browser establish
+the defects above. Reserve does not call saveIlr; a synchronous chained wizard
+save is not part of this calendar action. No unsupported root cause is invented.
+
+Actual worker evidence: 18 operations still have zero attempts. The application
+queues holds during reservation and the existing worker processes them later.
+This task did not start that worker, retry creation or activate a scheduler.
+
+CORRECTIONS
+
+* One reservation summary, derived from persisted reservation/hold state:
+  internal only, pending verification, verified temporary holds, staff attention,
+  internal confirmation, or expired/rebooking required. Counts, original deadline,
+  required learner/Manager signatures and access to all details remain visible.
+* Complete Outlook success is shown only when currentReady is true. Missing,
+  partial or failed holds are never promoted to success by UI state.
+* Active saved schedules have no redundant Reserve action, no draft/future-hold
+  message and no general-availability refresh. Appointment badges agree with the
+  reservation phase. Saved controls stay locked across all four programmes.
+* Actual acknowledgement remains actionable. Separate page/wizard update errors
+  remain visible with their own scope, instead of declaring a saved lease failed.
+* A committed lease followed by response-build failure now returns HTTP 202 with
+  the authoritative reservation and explicit calendar-unavailable code. It is
+  logged as stage=calendar_response without credentials, SQL values or content.
+* Ambiguous POST outcomes trigger a fresh, learner-scoped status GET and, only
+  for the exact matching request identity, a calendar GET. No write is retried.
+  Stale/different request identities are not accepted as this request's success.
+* If outcome verification fails, submission remains blocked and a read-only
+  'Check reservation status' action is offered. The original request UUID stays
+  intact. POST wait is bounded at 120 seconds; outcome reads at 60 seconds.
+* Status observation is a targeted SELECT without row locks or mutation. It
+  reports effective expiry at the original deadline; durable expiry, signature
+  locking and cleanup remain with the existing workflow/worker.
+* Response rendering reuses the freshly validated ownership within that request.
+  Preflight, locked and post-write academic/ownership checks all remain intact.
+  No cross-request academic cache, extra tables, indexes, migrations or polling.
+
+PERFORMANCE EVIDENCE
+
+Original live request: no stage-duration trace was retained. Creation/verification
+of Outlook holds was not attempted; therefore Outlook creation latency cannot
+explain time spent inside that particular reservation POST. Calendar updated_at
+15:49:42.512 precedes lease created_at 15:50:03.773905 by 21.262 seconds within the
+save/reservation sequence. This is a timestamp gap, NOT a measured HTTP duration.
+
+Read-only actual academic/calendar build: 42 SQL / 23,467 ms in this task's first
+sample. A later independent build with the current reservation was 43 SQL /
+7,745 ms (includes its reservation SELECT). The difference is not a proven query
+speedup; network/Neon variability is substantial. The previous 10.6 s / 46-query
+report is not a stable latency baseline. A targeted current-status-only read was
+one SQL, 461 ms total. No actual reservation write was used for benchmarking.
+
+Same isolated Chrome/API/router/PostgreSQL 18-meeting fixture, mocked Graph:
+                                      Before          After
+  Reservation POST SQL                159             149
+  Normal POST handler time             1405 ms         1240-1244 ms
+  Normal POST HTTP time                1414 ms         1249-1252 ms
+  Lost-response POST handler time       1443 ms         1386 ms
+  Academic resolutions in POST          3               3 (fresh checks retained)
+  Ownership loads in POST               4               3
+  Automatic post-success full reads     0               0
+  General availability on saved inputs enabled         disabled
+  Duplicate confirmation POSTs          1               1
+
+Lost-response recovery now does one cheap status GET (1 SQL / 4 ms locally),
+then one calendar GET (26 SQL / 314 ms); zero additional POSTs. The previous
+browser needed a focus/calendar read (26 SQL / 425 ms) and still showed failure.
+The deliberate focus refresh after simulated worker completion is a user/status
+refresh, not polling or a general availability request.
+
+Instrumented AFTER reservation stages, isolated fixture:
+  academic resolution       3 calls, 0.53 ms, 0 SQL (synthetic academic boundary)
+  teaching projection       3 calls, 37.78 ms, 15 SQL
+  staff ownership           3 calls, 53.49 ms, 30 SQL
+  fresh staff availability  1 call, 227.83 ms, 3 SQL + 12 mock schedule requests
+  appointment calculation   2 calls, 8.74 ms, 0 SQL (preflight + locked validation)
+  occurrence persistence    1 call, 80.80 ms, 34 SQL
+  internal conflict locks   1 call, 4.14 ms, 3 SQL
+  calendar response         1 call, 265.79 ms, 14 SQL
+  all SQL elapsed           123 ms, 149 statements
+Times/query counts for nested stages overlap; do not add them together.
+Academic, authentication and external HTTP latency are not simulated production
+performance. The real academic read above remains the substantial bottleneck.
+
+Mocked Outlook worker: 18 discoveries + 18 creates + 18 verifies, 3 compatible
+batches, 54 suboperations, 35 SQL, 73-74 ms locally. These are simulated transport
+results, not real Outlook event creation times. The actual learner's worker was
+not executed. Wizard save time is not part of this Reserve action and no actual
+wizard save was initiated or benchmarked here.
+
+REGRESSION AND BROWSER VERIFICATION
+
+* 40 isolated PostgreSQL tests passed: fresh/partial reservation, response failure
+  after commit, read-only identity/status observation, no duplicate writes,
+  preserved UUIDs/deadlines, ownership, own-event conflict exclusion, hold worker,
+  ETags, retry/cleanup and scale/index regression behaviour.
+* 75 additional PostgreSQL tests passed: reservations, Manager review and the
+  previously verified Manager temporary-hold/signature lifecycle.
+* 124 frontend tests passed, covering the original scheduling suite plus pending,
+  verified, failed, expired and confirmed states; dropped response, request timeout
+  after commit, stale identity, 202 recovery, unknown outcome, partial rejection,
+  duplicate click, separate update failure, and no active-reservation availability.
+* TypeScript and production build passed. Existing build plugin-timing advisory.
+* Actual Chrome normal/lost-response sequences used the production React/API
+  handlers/router and isolated PostgreSQL. Each created one synthetic lease only.
+  All 18 simulated holds were then verified; success appeared only after that.
+* Current real learner projection was replayed through production React with
+  GET-only intercepted HTTP from retained read-only database evidence. It showed
+  the correct pending status, 12/6 counts, original deadline and all meeting
+  details. One calendar read, no availability call, no POST, no JS errors; desktop
+  and 390 px mobile checked. This is not a new live booking or authenticated HAR.
+
+CURRENT-TASK FILES
+
+Backend:
+  backend/personal_calendar/reservations.py (summary and observe, lines 70/95)
+  backend/personal_calendar/views.py (reservation boundary, line 70)
+  backend/personal_calendar/service.py (verified ownership response reuse)
+  backend/personal_calendar/test_reserve_performance.py
+Frontend, under frontend/src/features/personal-calendar/:
+  api.ts (verifyReservationOutcome, line 55; reserveMeetings, line 73)
+  reservationState.ts, ReservationSummary.tsx, types.ts
+  PersonalLearningCalendar.tsx, SupportPreferences.tsx
+  useMeetingAvailability.ts, MeetingReservationGate.tsx
+  __tests__/reservationOutcome.test.tsx, availability.test.tsx,
+  __tests__/marketingMonthly.test.tsx
+Diagnostics:
+  tools/marketing_mcm_browser_fixture.py (isolated instrumentation/optional port)
+  tools/verify_reservation_outcome_browser.mjs
+  tools/verify_reserved_calendar_readonly_browser.mjs
+
+EVIDENCE (PRIVATE/IGNORED; DO NOT INCLUDE IN A COMMIT)
+
+  private/reservation-status-audit/database-evidence.json
+  private/reservation-status-audit/operations.json
+  private/reservation-status-audit/outlook-read-only.json
+  private/reservation-status-audit/{before,current}-academic-read-only.json
+  private/reservation-status-audit/current-status-read-only.json
+  private/reservation-status-audit/current-calendar.json
+  private/reservation-status-audit/actual-browser.json
+  private/reservation-status-audit/actual-reservation-{desktop,mobile}.png
+  private/reservation-status-audit/browser/{before,after}-{normal,lost-response}/
+  .cache/reservation-audit-{pg,pg-regression,frontend-final,types-final,build-final}.log
+
+REMAINING BLOCKERS / SAFETY
+
+The existing learner's 18 Outlook holds remain uncreated/pending. Completing them
+requires separately authorised execution of the existing scoped worker/runtime.
+This task did not create/retry/delete events or start any scheduler. All six
+existing development feature flags were already true and remain unchanged.
+No deadline was restarted, paused or extended. Operations, dates and status were
+rechecked against the original evidence; the complete hold-operation JSON is
+unchanged. No actual learner/staff/calendar/document records were modified.
+No LMS access/writes, migrations, feature activation, deployment, commit/push/merge.
+Prior uncommitted work and all academic, RPL, Training Plan and integration rules
+are preserved. The exact original browser failure remains unproven, and real
+production booking latency is not claimed solved by synthetic measurements.

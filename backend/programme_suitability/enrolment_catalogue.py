@@ -31,17 +31,22 @@ def programmes(using='default'):
 
 def programme_for(definition, using='default'):
     """Resolve one stable assessment identity to one local catalogue record."""
-    rows = list(programmes(using).filter(level=definition['level']))
-    identifier = str(definition.get('catalogueId') or '')
-    exact = [row for row in rows if identifier and identifier in (str(row.pk), row.code)]
+    candidates = programmes(using)
+    if definition.get('level') is not None:
+        candidates = candidates.filter(level=definition['level'])
+    rows = list(candidates)
+    identifier = str(definition.get('catalogueId') or definition.get('id') or '')
+    exact = [row for row in rows if identifier and identifier in (str(row.pk), row.code, row.external_id)]
     if not exact:
-        code = PROGRAMME_CODES.get(definition['id'])
+        code = PROGRAMME_CODES.get(definition.get('id'))
         exact = [row for row in rows if row.code.casefold() == str(code).casefold()]
     if not exact:
         from .programme_assignment import CATALOGUE_NAMES
         names = {str(definition.get('title') or '').strip().casefold(),
-                 CATALOGUE_NAMES.get(definition['id'], '').casefold()}
-        names.add(f"{definition.get('title', '')} Level {definition['level']}".strip().casefold())
+                 CATALOGUE_NAMES.get(definition.get('id'), '').casefold()}
+        if definition.get('title') and definition.get('level') is not None:
+            names.add(f"{definition['title']} Level {definition['level']}".strip().casefold())
+        names.discard('')
         exact = [row for row in rows if row.name.strip().casefold() in names]
     return exact[0] if len(exact) == 1 else None
 
@@ -84,7 +89,41 @@ def cohort_for(programme, completed_on, using='default'):
     return (matches[0] if len(matches) == 1 else None), f'{label} {year}'
 
 
+def academic_configuration(row):
+    """Read the saved academic pin, or the same published fallback as Suitability.
+
+    Never pin/backfill an assessment as a side effect of a GET.
+    """
+    if row.modules_configuration is not None:
+        return row.modules_configuration_version, row.modules_configuration
+    from .modules_service import published_modules
+    return published_modules()
+
+
 def programme_modules(row):
+    from .academic_curriculum import learner_curriculum
+    curriculum = learner_curriculum(row.learner_kind, row.learner_id, assessment=row)
+    if curriculum['status'] == 'ready':
+        from enrolment_api.skills_radar.curriculum_impact import with_saved_levels
+        from enrolment_api.skills_radar.screening import read_setting
+        from .modules_service import saved_choices
+        rule = read_setting()
+        return {'source': 'programme_catalogue', 'configurationVersion': curriculum['configurationVersion'],
+            'assignedCohortName': curriculum['cohortName'], 'selectedProgramme': row.selected_programme,
+            'selectionComplete': True, 'savedSelection': saved_choices(row.learner_kind, row.learner_id, assessment=row),
+            'selectionRevision': row.modules_revision,
+            'configuration': curriculum['_configuration'],
+            'curriculumContext': {'programmeId': curriculum['catalogueProgrammeId'], 'cohortId': curriculum['cohortId'],
+                'modules': [{'moduleId': m['catalogueModuleId'], 'revisionId': m['revisionId']} for m in curriculum['modules']]},
+            'curriculumCoverage': {**with_saved_levels(row.learner_kind, row.learner_id, curriculum),
+                **{key: rule[key] for key in ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')}},
+            'catalogueProgramme': {'id': row.selected_programme, 'title': curriculum['catalogueProgrammeName'], 'pathways': [],
+                'modules': [{'id': m['catalogueModuleId'], 'title': m['name'], 'description': '', 'sessions': m['sessions'],
+                             'weeks': m['weeks'], 'order': i, 'active': True, 'selectable': False, 'isMandatory': False}
+                            for i, m in enumerate(curriculum['modules'])]}}
+    if curriculum.get('reason') == 'catalogue_placement_unavailable':
+        from .configuration import ConfigurationError
+        raise ConfigurationError(curriculum['message'])
     identifier, configuration = row.selected_programme, row.configuration
     definition = next((p for p in configuration['programmes'] if p['id'] == identifier), None)
     programme = programme_for(definition) if definition else None
@@ -96,7 +135,7 @@ def programme_modules(row):
     from .catalog_models import CatalogDelivery
     # Use the same confirmed programme, saved cohort and curriculum context as
     # Your Modules. This is a read only lookup, never group/seat allocation.
-    context = learner_data(row.learner_kind, row.learner_id, require_layout=False)
+    context = learner_data(row.learner_kind, row.learner_id, require_layout=False, assessment=row)
     if context['status'] != 'ready':
         raise ConfigurationError(context['message'])
     if context['programmeId'] != str(programme.pk):
@@ -114,15 +153,15 @@ def programme_modules(row):
         'sessions': delivery.module_revision.lectures, 'weeks': delivery.module_revision.weeks, 'order': index,
         'active': True, 'selectable': False, 'isMandatory': False,
     } for index, delivery in enumerate(deliveries)]
-    from .modules_service import published_modules, saved_choices
+    from .modules_service import saved_choices
     # Keep the existing academic snapshot for Skills Radar and historical PCP
     # choices. Only the Step 6 display consumes the new catalogueProgramme.
-    if row.modules_configuration is not None:
-        version, academic = row.modules_configuration_version, row.modules_configuration
-    else:
-        version, academic = published_modules()
+    version, academic = academic_configuration(row)
     return {'source': 'programme_catalogue', 'configurationVersion': version,
+            'curriculumCoverage': curriculum,
             'assignedCohortName': cohort_name,
+            'curriculumContext': {'programmeId': context['programmeId'], 'cohortId': context['homeCohort']['id'],
+                'modules': [{'moduleId': str(d.module_id), 'revisionId': str(d.module_revision_id)} for d in deliveries]},
             'selectedProgramme': identifier, 'selectionComplete': True,
             'savedSelection': saved_choices(row.learner_kind, row.learner_id, assessment=row),
             'selectionRevision': row.modules_revision, 'configuration': academic,

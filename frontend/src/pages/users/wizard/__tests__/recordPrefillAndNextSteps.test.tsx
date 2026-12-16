@@ -11,6 +11,8 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'learner' } }, isAdmin: false }) }));
+
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
 const pdfApi = vi.hoisted(() => ({ preview: vi.fn(), import: vi.fn() }));
@@ -40,6 +42,7 @@ import { WizardShell } from '../WizardShell';
 import { DEFAULT_LAYOUT, visibleSteps } from '../layout/resolve';
 import { missingForStep } from '../validation';
 import type { EnrolmentBoard } from '../../types';
+import { POLICY_DOCS_KBC } from '@/mocks/enrolment-console';
 
 const SIGNATURE = 'data:image/png;base64,SAVED';
 
@@ -66,7 +69,7 @@ function Probe() {
 }
 
 function renderWizard(b: EnrolmentBoard, { isCommercial = false, currentIndex = 2, mode = 'learner' as 'learner' | 'staff' } = {}) {
-  render(
+  return render(
     <ToastProvider>
       <WizardProvider userId="20" board={b} isCommercial={isCommercial} readOnlyLearnerSteps={mode === 'staff'}>
         <WizardShell currentIndex={currentIndex} mode={mode} onNavigateStep={vi.fn()} onFinish={vi.fn()} />
@@ -86,6 +89,90 @@ beforeEach(() => {
   fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
   saveExtendedIlr.mockResolvedValue({ meta: { updatedAt: '2026-09-27T00:00:00Z' } });
   fetchKsbProfile.mockResolvedValue({ results: [] });
+});
+
+describe('consolidated policy acknowledgement persistence', () => {
+  it('keeps learner Next blocked until all policies are acknowledged, then waits for one successful save', async () => {
+    const layout = { ...DEFAULT_LAYOUT, steps: DEFAULT_LAYOUT.steps.map(step => ({ ...step, hidden: !['policies', 'next-steps'].includes(step.slug) })) };
+    const onNavigate = vi.fn();
+    let finishSave!: (value: unknown) => void;
+    saveExtendedIlr.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+    render(<ToastProvider><WizardProvider userId="20" board={board()} layout={layout} isCommercial>
+      <WizardShell currentIndex={0} mode="learner" onNavigateStep={onNavigate} onFinish={vi.fn()} />
+      <Probe />
+    </WizardProvider></ToastProvider>);
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    await screen.findByRole('button', { name: 'Read and Confirm All' }, { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Read and Confirm All' }));
+    expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(1));
+    expect(saveExtendedIlr.mock.calls[0][3].policies.acknowledged).toEqual(Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])));
+    expect(onNavigate).not.toHaveBeenCalled();
+    await act(async () => { finishSave({ meta: { updatedAt: 'saved' } }); });
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledExactlyOnceWith(1));
+  });
+
+  it.each(['Marketing Executive Level 4', 'Marketing Manager Level 6', 'Associate Project Manager Level 4', 'Project Controls Professional Level 6'])(
+    'saves and restores bulk and individual choices through the existing wizard save for %s', async programme => {
+      const learner = board();
+      learner.programme.name = programme;
+      const options = { currentIndex: visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'policies'), mode: 'staff' as const };
+      const original = { [POLICY_DOCS_KBC[0].id]: true, 'historical-policy': true };
+      fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { policies: { acknowledged: original } }, meta: { updatedAt: 'saved' } });
+      const view = renderWizard(learner, options);
+      await waitFor(() => expect(latest?.ready).toBe(true));
+      expect(saveExtendedIlr).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Read and Confirm All' }));
+      const expected = { ...original, ...Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])) };
+      expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+      expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true);
+      // No per-document writes: save the whole map using the existing action.
+      expect(saveExtendedIlr).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /Save progress/ }));
+      await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(1));
+      expect(saveExtendedIlr.mock.calls[0][3].policies).toEqual({ acknowledged: expected });
+      await waitFor(() => expect(latest!.ilrSaving).toBe(false));
+      view.unmount();
+
+      fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { policies: { acknowledged: expected } }, meta: { updatedAt: 'saved-again' } });
+      renderWizard(learner, options);
+      await waitFor(() => expect(latest?.ready).toBe(true));
+      expect(screen.getByRole('button', { name: 'Read and Confirm All' })).toBeDisabled();
+      expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
+      expect(screen.getByText('14 of 15 acknowledged')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Read and Confirm All' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /Save progress/ }));
+      await waitFor(() => expect(saveExtendedIlr).toHaveBeenCalledTimes(2));
+      expect(saveExtendedIlr.mock.calls[1][3].policies).toEqual({ acknowledged: { ...expected, [POLICY_DOCS_KBC[0].id]: false } });
+      await waitFor(() => expect(latest!.ilrSaving).toBe(false));
+    });
+});
+
+describe('verified eligibility residency prefill', () => {
+  it.each([true, false])('restores and saves the existing eligibility answer %s over a legacy null', async resident => {
+    fetchExtendedIlr.mockResolvedValue({ answers: { eligibility: { residentPrev3Years: null } }, draft: null,
+      prefill: { applicationId: 'synthetic', draft: {}, answers: { eligibility: { residentPrev3Years: resident } }, employerRepresentative: {} },
+      meta: { updatedAt: 'saved' } });
+    renderWizard(board(), { currentIndex: 0 });
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    expect(latest!.draft.ilr.eligibility.residentPrev3Years).toBe(resident);
+    await act(async () => { await latest!.saveIlr({ validateExtendedIlr: true }); });
+    expect(saveExtendedIlr.mock.calls[0][2].eligibility.residentPrev3Years).toBe(resident);
+    expect(fetchExtendedIlr).toHaveBeenCalledTimes(1);
+  });
+  it('does not invent an eligibility answer when no source answer exists', async () => {
+    renderWizard(board(), { currentIndex: 0 });
+    await waitFor(() => expect(latest?.ready).toBe(true));
+    expect(latest!.draft.ilr.eligibility.residentPrev3Years).toBeNull();
+  });
 });
 
 describe('saved module proposal and unrelated Next performance', () => {
@@ -117,7 +204,7 @@ describe('saved module proposal and unrelated Next performance', () => {
   it('invalidates the old proposal when academic answers change', async () => {
     await openSavedProposal();
     act(() => latest!.setSection('skillsRadar', { ...latest!.draft.skillsRadar,
-      assessments: { K1: { id: 'K1', ksbId: 'K1', level: 'expert', note: '' } } }));
+      assessments: { K1: { ksbId: 'K1', level: 'expert', note: '', evidenceFiles: [], actionPlan: null } } }));
     await act(async () => { await latest!.saveIlr(); });
     expect(saveExtendedIlr.mock.calls[0][3].yourModulesProposal).toBeNull();
     expect(latest!.draft.yourModulesProposal).toBeNull();
@@ -428,8 +515,8 @@ describe('Next Steps in the step rail', () => {
       completedContentSteps: { introduction: true, 'before-you-begin': true },
     }, meta: { updatedAt: 'saved' } });
     renderWizard(board());
-    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
-    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('14%')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
+    expect(within(screen.getByRole('navigation', { name: 'Enrolment progress' })).getByText('15%')).toBeInTheDocument();
     for (const name of ['Personal Learning Record', 'Skills Radar', 'Your Modules', 'Inclusion']) {
       expect(within(screen.getByRole('tab', { name })).getByText('Locked')).toBeInTheDocument();
     }
@@ -437,7 +524,7 @@ describe('Next Steps in the step rail', () => {
 
   it('keeps the Eligibility prefill path measurable without empty steps counting as done', async () => {
     renderWizard(board(FROM_FIRST_SIGN_IN));
-    await waitFor(() => expect(screen.getByText('2 of 14 steps complete')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('2 of 13 steps complete')).toBeInTheDocument());
     expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Locked')).toBeInTheDocument();
   });
 
@@ -461,7 +548,7 @@ describe('Next Steps in the step rail', () => {
     expect(within(tab).queryByText('Complete')).toBeNull();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
     // Opening an empty wizard does not complete any content step.
-    expect(screen.getByText('0 of 14 steps complete')).toBeInTheDocument();
+    expect(screen.getByText('0 of 13 steps complete')).toBeInTheDocument();
   });
 
   it('shows its number rather than a tick for staff, who are not gated', async () => {
@@ -469,7 +556,7 @@ describe('Next Steps in the step rail', () => {
     const tab = await screen.findByRole('tab', { name: 'What Happens Now?' });
 
     await waitFor(() => expect(within(tab).getByText('Not started')).toBeInTheDocument());
-    expect(within(tab).getByText('14')).toBeInTheDocument();
+    expect(within(tab).getByText('13')).toBeInTheDocument();
     expect(tab.querySelector('.ri-check-line')).toBeNull();
   });
 

@@ -615,9 +615,6 @@ WRITABLE_FIELDS = {
 #: ``login.services.sync_account`` propagates a change to their login account —
 #: so a correction there is a staff action, not self-service.
 LEARNER_SELF_WRITABLE_KEYS = frozenset({
-    "username",
-    "phone",
-    "dob",
     # 'Submitted', set by the wizard's Finish. Distinct from programmeStatus:
     # it records that the learner handed their enrolment in, not that anyone
     # has accepted it.

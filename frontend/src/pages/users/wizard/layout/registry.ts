@@ -70,6 +70,7 @@ export interface BuiltinStepDef {
 
 /** The ILR's missing label for its certification signature. */
 export const ILR_SIGNATURE_LABEL = 'Declaration signature';
+export const INCLUSION_ASSESSMENT_LABEL = 'Inclusion assessment not yet completed';
 
 // ── shared checks ───────────────────────────────────────────────────────────
 
@@ -172,7 +173,10 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       { ...content('ild.record', 'Details from the learner record (name, date of birth, address)'),
         defaultRequired: true,
         missing: (d, r) => r && d.personalDetails.country !== undefined
-          ? [...text('Country of residence', d.personalDetails.country, true),
+          ? [...text('Given names', d.personalDetails.firstName, true),
+            ...text('Family name', d.personalDetails.lastName, true),
+            ...text('Email', d.personalDetails.email, true, 'email'),
+            ...text('Country of residence', d.personalDetails.country, true),
             ...text('Address line 1', d.personalDetails.addressLine1, true),
             ...text('Address line 3', d.personalDetails.addressLine3, true)] : [] },
       field('ild.dob', 'Date of birth', (d, r) => {
@@ -199,7 +203,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('ild.ni', 'National Insurance number', (d, r) => {
         const i = ild(d);
         const ni = (i.niNumber ?? '').trim();
-        if (!ni) return r ? ['National Insurance number'] : [];
+        if (!ni) return r && i.niApplied !== true ? ['NI number application confirmation'] : [];
         return NI_RE.test(ni) ? [] : ['National Insurance number — enter a valid National Insurance number'];
       }, { defaultRequired: false }),
       field('ild.niApplied', 'NI number application confirmation', (d, r) =>
@@ -230,8 +234,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
           ? ['Primary health condition'] : [];
       }),
       field('ild.additionalSupport', 'Additional support details', (d, r) =>
-        r && ild(d).longTermDisability === true && ild(d).healthConditionCodes?.some(code => ['93', '94', '95', '96', '97'].includes(code))
-          ? text('Additional support details', ild(d).additionalSupportDetails, true) : []),
+        r && ild(d).longTermDisability === true && !ild(d).healthConditionCodes?.some(code => ['98', '99'].includes(code))
+          ? text('Additional support details', ild(d).additionalSupportDetails, true) : [], { defaultRequired: false }),
       heading('ild.h.education', 'Education level'),
       field('ild.highestQualification', 'Highest qualification achieved', (d, r) =>
         text('Highest qualification achieved', ild(d).highestQualification, r), {
@@ -328,7 +332,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         yesNo('Resident for the previous 3 years', d.ilr.eligibility.residentPrev3Years, r)),
       // Only asked of learners who have NOT been resident for 3 years.
       field('xilr.yearsInUk', 'Years in the UK', (d, r) =>
-        r && d.ilr.eligibility.residentPrev3Years === false && d.ilr.eligibility.yearsInUk == null ? ['Years in the UK'] : []),
+        r && d.ilr.eligibility.residentPrev3Years === false && (typeof d.ilr.eligibility.yearsInUk !== 'number' ||
+          !Number.isFinite(d.ilr.eligibility.yearsInUk) || d.ilr.eligibility.yearsInUk < 0) ? ['Years in the UK'] : []),
       // Only asked of non-UK/EEA nationals.
       field('xilr.workPermit', 'Requires a work permit', (d, r) =>
         r && d.ilr.eligibility.ukEeaNational === false && isUnanswered(d.ilr.eligibility.requiresWorkPermit) ? ['Requires a work permit'] : []),
@@ -489,7 +494,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
        */
       missing: (d) => {
         if (d.inclusion?.applicable === false || d.inclusion?.completed) return [];
-        return ['Inclusion assessment not yet completed'];
+        return [INCLUSION_ASSESSMENT_LABEL];
       },
     }],
   },

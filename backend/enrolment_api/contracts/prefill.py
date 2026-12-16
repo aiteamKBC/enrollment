@@ -15,6 +15,7 @@ from enrolment_api.document_templates.registry import PROGRAMMES
 
 from .catalogue import BY_PATH
 from .domain import ContractConflict
+from .request_reads import once
 
 DB = 'enrolment'
 
@@ -346,6 +347,7 @@ def build_prefill(*, learner, organisation, eligibility=None, contact=None, mana
             'existing_manager': {'id': _id(manager), 'source': manager_source} if manager else None}}
 
 
+@once
 def prepare_prefill(learner_id):
     """Resolve existing models without writing or provisioning an account."""
     learner = EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
@@ -367,10 +369,11 @@ def prepare_prefill(learner_id):
                            'submittedProposal': submitted['saved'],
                            'proposalStatus': 'approved' if submitted.get('status') == 'assessed' else 'under_review'}
         else:
-            module_data = learner_data('apprenticeship', learner_id)
+            module_data = learner_data('apprenticeship', learner_id, assessment=assessment,
+                request_reads={'learner': {'programme': learner.programme, 'cohort': learner.cohort}})
             if module_data.get('status') == 'ready':
                 from programme_suitability.your_modules_proposal import context
-                module_data['proposalContext'] = context('apprenticeship', learner_id, module_data)
+                module_data['proposalContext'] = context('apprenticeship', learner_id, module_data, assessment=assessment)
     except LookupError:
         module_data = {'status': 'unavailable', 'modules': []}
     # CatalogModule has no description column. Your Modules supplies canonical

@@ -32,7 +32,7 @@ it('does not confirm a recommendation missing from Programme Structure and prese
   state.allowedSelections = ['ME_L4'];
   render(<AssessmentDialog initial={state} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
   expect(screen.getByText(/not currently available in Programme Structure/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
   expect(screen.getByRole('button', { name: /Choose Marketing Executive L4/ })).toBeEnabled();
   expect(saveAssessment).not.toHaveBeenCalled();
 });
@@ -114,7 +114,7 @@ it('reopens a confirmed alternative in read-only review without selection contro
   expect(screen.getByRole('heading', { name: 'Your Recommended Programme' })).toBeInTheDocument();
   expect(screen.getByText('You chose Marketing Executive Level 4 instead of Marketing Manager Level 6.')).toBeInTheDocument();
   expect(continued).not.toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: 'Continue to Next Step' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
   expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Close assessment' })).toBeInTheDocument();
@@ -138,10 +138,10 @@ it('submits a zero-evidence assessment, shows its concise result and continues w
   vi.mocked(saveAssessment).mockResolvedValueOnce(pending).mockResolvedValueOnce(confirmed(pending));
   const continued = vi.fn();
   render(<AssessmentDialog initial={initial} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
   expect(await screen.findByText(/not enough responsibility evidence/)).toBeInTheDocument();
   expect(continued).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole('button', { name: 'Continue to Next Step' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await waitFor(() => expect(continued).toHaveBeenCalledWith(expect.objectContaining({ selectedProgramme: '', completionStatus: 'SUBMITTED' })));
 });
 
@@ -201,7 +201,7 @@ it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('keeps %s read-
   await userEvent.click(screen.getByRole('button', { name: 'Back to Result' }));
   expect(screen.getByRole('heading', { name: 'Your Recommended Programme' })).toBeInTheDocument();
   expectNoLearnerScoring();
-  expect(screen.queryByRole('button', { name: 'Continue to Next Step' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
   expect(saveAssessment).not.toHaveBeenCalled();
 });
 
@@ -224,7 +224,7 @@ it('shows the exact saved options and selections with no way to edit before conf
   expect(screen.getByLabelText('marketing answer D')).toBeChecked();
   expect(screen.queryByRole('button', { name: /Submit|Restart|Back to pathways/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Back to Result' }));
-  expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   expect(saveAssessment).not.toHaveBeenCalled();
 });
 
@@ -232,7 +232,7 @@ it('requires a persisted confirmation rather than just a submitted response befo
   const state = stateFor('MM_L6'), continued = vi.fn();
   vi.mocked(saveAssessment).mockResolvedValue(state);
   render(<AssessmentDialog initial={state} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Continue to Next Step' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('not confirmed your programme selection');
   expect(continued).not.toHaveBeenCalled();
 });
@@ -282,12 +282,12 @@ it.each([['MM_L6', 'ME_L4'], ['PCP_L6', 'APM_L4']] as [ProgrammeId, ProgrammeId]
   expect(screen.getByRole('textbox')).toHaveAttribute('maxlength', '1000');
   await userEvent.type(screen.getByRole('textbox'), 'An unsaved explanation');
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   expectNoLearnerScoring();
   expect(saveAssessment).not.toHaveBeenCalled(); expect(continued).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: `Choose ${selected.title} L4` }));
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
-  expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   expect(close).not.toHaveBeenCalled(); expect(saveAssessment).not.toHaveBeenCalled();
 });
 
@@ -331,11 +331,11 @@ it.each(['ME_L4', 'MM_L6', 'APM_L4', 'PCP_L6'] as ProgrammeId[])('hides score an
     responses: { [programme.pathway]: [`${programme.pathway}_D`] } };
   vi.mocked(saveAssessment).mockResolvedValue(submitted);
   render(<AssessmentDialog initial={initial} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
   expect(await screen.findByRole('heading', { name: `${programme.title} — Level ${programme.level}` })).toBeInTheDocument();
   expect(screen.getByText('Based on your answers and current job responsibilities.')).toBeInTheDocument();
   expectNoLearnerScoring();
-  expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
   expect(submitted.result!.scores[id]).toBe(83.17);
 });

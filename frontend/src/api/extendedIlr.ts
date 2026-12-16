@@ -12,6 +12,7 @@ import { createCachedResource, invalidateCachedResource } from './cachedRequest'
 import { primeEnrolmentBoard } from './enrolmentUsers';
 import type { LearnerKind } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
+import type { IlrFieldPolicy } from './ilrLearnerRecord';
 
 export type { LearnerKind } from './learnerDetail';
 
@@ -31,6 +32,7 @@ export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
 export type PlrRecordChange = { action: 'edit' | 'delete'; id: string; expected: PlrRecord; record?: PlrRecord };
 
 export interface ExtendedIlrMeta {
+  ilrFieldPolicy?: IlrFieldPolicy;
   canEditUln?: boolean;
   learnerKind: LearnerKind;
   learnerId: number;
@@ -184,7 +186,7 @@ export async function saveExtendedIlr(
   learnerId: string,
   answers: IlrForm | undefined,
   draft?: Partial<WizardDraftRest>,
-  versioning: { mergeDraft?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
+  versioning: { mergeDraft?: boolean; validateExtendedIlr?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
 ): Promise<ExtendedIlrResponse> {
   const key = `${kind}/${learnerId}`;
   const body = {

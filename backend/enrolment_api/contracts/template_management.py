@@ -13,6 +13,7 @@ from enrolment_api.document_templates.models import TemplateDraft, TemplateDraft
 from enrolment_api.document_templates.registry import digest
 from .domain import ContractConflict
 from .form_layout import default_layout, redesign_layout, validate_layout
+from . import legal_review
 
 DB = 'enrolment'
 KEY = 'contract-of-services'
@@ -56,7 +57,7 @@ def redesigned_content(original):
     return validate_content(result)
 
 
-def validate_content(raw, *, publishing=False):
+def validate_content(raw, *, publishing=False, review_decision=None):
     if not isinstance(raw, dict) or raw.get('documentKey') != KEY or raw.get('schemaVersion') not in {1, 2}:
         raise ContractConflict('Invalid Contract of Services template format.')
     if raw.get('title') != 'Contract of Services':
@@ -153,7 +154,12 @@ def validate_content(raw, *, publishing=False):
         raise ContractConflict('Terms text contains an unresolved dynamic field.')
     if publishing and any(not row['heading'] for row in builder_clean):
         raise ContractConflict('Every included contract section needs a heading.')
-    if publishing and (missing_clauses or not version.strip() or len(parts_clean) != 5
+    accepted_review = review_decision is not None and legal_review.valid_decision(raw, review_decision)
+    if review_decision is not None and not accepted_review:
+        raise ContractConflict('The legal review decision is invalid for this revision.')
+    if publishing and legal_review.assessment(raw)['findings'] and not accepted_review:
+        raise ContractConflict('Explicit authorised acceptance of the retained review findings is required.')
+    if publishing and ((missing_clauses and not accepted_review) or not version.strip() or len(parts_clean) != 5
                        or any(not part['heading'] or not part['body'] for part in parts_clean)
                        or parts != PART_NUMBERS
                        or not MANDATORY.issubset(seen)
@@ -201,7 +207,7 @@ def _draft_payload(draft):
             'draftSeriesId': str(head.draft_series_id) if head else None,
             'snapshotId': str(head.pk) if head else None,
             'contentHash': head.content_hash if head else digest(draft.content),
-            'historyReady': bool(head)}
+            'historyReady': bool(head), 'legalReview': legal_review.assessment(draft.content)}
 
 
 def _snapshot_payload(row, *, active=False):
@@ -279,7 +285,8 @@ def _version(row):
             'publishedAt': row.published_at.isoformat(), 'publishedBy': row.published_by,
             'approvalNote': row.approval_note, 'termsVersion': row.content.get('termsVersion'),
             'sourceDraftSnapshotId': str(row.source_draft_snapshot_id) if row.source_draft_snapshot_id else None,
-            'superseded': row.pk != current_version().pk}
+            'superseded': row.pk != current_version().pk,
+            'legalReviewDecision': deepcopy(row.content.get('legalReviewDecision'))}
 
 
 def revision_history(*, limit=50, offset=0):
@@ -309,6 +316,8 @@ def compare_revisions(left_id, right_id):
 
 
 def save_draft(content, *, revision, base_version, content_hash, actor):
+    if 'legalReviewDecision' in content:
+        raise ContractConflict('Legal approval evidence can only be recorded by the authorised publication workflow.')
     clean = validate_content(content)
     with transaction.atomic(using=DB):
         _template_lock()
@@ -332,6 +341,7 @@ def create_draft(*, actor):
         content = deepcopy(current.content) if current else blank_content()
         content.pop('legalApprovedBy', None)
         content.pop('legalApprovedAt', None)
+        content.pop('legalReviewDecision', None)
         content['legalStatus'] = 'draft'
         base = str(current.pk) if current else 'new'
         snapshot = _append(content, series_id=uuid.uuid4(), revision=1, parent=None,
@@ -353,6 +363,7 @@ def create_draft_from_version(version_id, *, actor):
         content = deepcopy(source.content)
         content.pop('legalApprovedBy', None)
         content.pop('legalApprovedAt', None)
+        content.pop('legalReviewDecision', None)
         content['legalStatus'] = 'draft'
         base = str(current.pk) if current else 'new'
         snapshot = _append(content, series_id=uuid.uuid4(), revision=1, parent=None,
@@ -397,8 +408,11 @@ def preview_draft(*, revision):
     return {'content': validate_content(draft.content), 'notice': 'Draft preview only. No contract was issued.'}
 
 
-def publish_draft(*, revision, content_hash, approval_note, actor):
-    if not isinstance(approval_note, str) or not approval_note.strip() or len(approval_note) > 2000:
+def publish_draft(*, revision, content_hash, actor, approval_note=None,
+                  accept_review_findings=False, reviewed_parts=None, actor_account_id=None,
+                  publication_confirmed=False):
+    if publication_confirmed is not True and (
+            not isinstance(approval_note, str) or not approval_note.strip() or len(approval_note) > 2000):
         raise ContractConflict('A written approval note is required.')
     with transaction.atomic(using=DB):
         _template_lock()
@@ -409,9 +423,33 @@ def publish_draft(*, revision, content_hash, approval_note, actor):
         current = current_version()
         if draft.base_version != (str(current.pk) if current else 'new'):
             raise ContractConflict('A newer template was published; reload the draft.')
-        content = validate_content(draft.content, publishing=True)
+        stamp = timezone.now().isoformat()
+        decision = None
+        review_content = deepcopy(draft.content)
+        if publication_confirmed is True:
+            if actor_account_id is None or not actor:
+                raise ContractConflict('An authenticated administrator must confirm publication.')
+            # One explicit confirmation approves publication and eligible findings.
+            # Eligibility is resolved from the locked source, never client flags.
+            accept_review_findings = legal_review.assessment(draft.content)['canAcceptUnchanged']
+            reviewed_parts = PART_NUMBERS[:]
+            approval_note = (f'Publication confirmed by administrator account {actor_account_id}; '
+                             + ('eligible documented findings accepted unchanged and retained for future review.'
+                                if accept_review_findings else 'complete contract approved for publication.'))
+        if accept_review_findings is True:
+            decision = legal_review.decision_for(draft.content, head,
+                reviewer_email=actor, reviewer_account_id=actor_account_id,
+                note=approval_note, reviewed_at=stamp, reviewed_parts=reviewed_parts)
+            if publication_confirmed is True:
+                decision['confirmationAction'] = 'confirm_and_publish'
+            # The explicit final review completes review metadata in the new
+            # published copy only. The exact source draft stays immutable.
+            review_content['completeParts'] = PART_NUMBERS[:]
+        content = validate_content(review_content, publishing=True, review_decision=decision)
         content.update(legalStatus='approved', legalApprovedBy=actor,
-                       legalApprovedAt=timezone.now().isoformat())
+                       legalApprovedAt=stamp)
+        if decision is not None:
+            content['legalReviewDecision'] = decision
         version = TemplateVersion.objects.using(DB).create(template_id=KEY, document_key=KEY,
             number=(current.number + 1 if current else 1), content=content,
             content_hash=digest(content), published_by=actor, approval_note=approval_note.strip(),

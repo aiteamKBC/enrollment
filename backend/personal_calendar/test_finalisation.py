@@ -124,6 +124,18 @@ class FinalisationTests(TransactionTestCase):
         self.assertEqual(self.sign('employer').status_code,200)
         self.assertEqual(holds.run(client=self.graph),0);self.assertEqual(len(self.graph.calls),before_calls)
 
+    def test_legacy_generic_holds_remain_eligible_for_normal_final_confirmation(self):
+        row=self.ready_to_sign();deadline=row.expires_at
+        for event in self.graph.events.values():event['subject']='Temporary enrolment meeting reservation'
+        before=deepcopy(self.graph.events)
+        self.confirm(row);holds.run(client=self.graph,limit=1);row.refresh_from_db()
+        self.assertEqual(finalisation.diagnostic(row)['state'],'finalised')
+        self.assertEqual(row.expires_at,deadline);self.assertEqual(set(before),set(self.graph.events))
+        for event in self.graph.events.values():
+            self.assertNotIn('Temporary',event['subject'])
+            self.assertEqual(event['start'],before[event['id']]['start'])
+            self.assertEqual(event['end'],before[event['id']]['end'])
+
     def test_manager_reschedule_only_latest_signed_prs_promoted_unaffected_ids_preserved(self):
         row=self.row();before=list(MonthlyCoachingMeeting.objects.order_by('id').values())
         self.stage(row);holds.run(client=self.graph,limit=3);row.refresh_from_db()
@@ -295,6 +307,23 @@ class FinalisationTests(TransactionTestCase):
 
 
 class FinalTransportTests(SimpleTestCase):
+    def test_typed_and_legacy_hold_titles_preserve_strict_finalisation_identity_checks(self):
+        from uuid import uuid4
+        op={'identity':str(uuid4()),'meetingType':'progress','eventId':'own',
+            'mailbox':'synthetic@example.invalid','start':NOW.isoformat(),
+            'end':(NOW+timedelta(minutes=50)).isoformat(),'finalSubject':'Progress Review | Learner 5001','finalStamp':'signed'}
+        event=graph_holds.request(op,'create')['body']
+        event.update(id='own',isCancelled=False,isAllDay=False,recurrence=None,type='singleInstance',**{'@odata.etag':'exact-etag'})
+        for title in ('Temporary — Progress Review','Temporary enrolment meeting reservation'):
+            event['subject']=title;self.assertTrue(finalisation.safe_event(event,op))
+        for title in ('Temporary — Monthly Coaching Meeting','Unrelated external edit',None):
+            event['subject']=title;self.assertFalse(finalisation.safe_event(event,op))
+        self.assertFalse(finalisation.safe_event(event,{**op,'meetingType':'unknown'}))
+        event['subject']='Temporary — Progress Review';event['id']='another-event'
+        self.assertFalse(finalisation.safe_event(event,op))
+        event['id']='own';event['singleValueExtendedProperties'][0]['value']='another-operation'
+        self.assertFalse(finalisation.safe_event(event,op))
+
     @override_settings(PERSONAL_CALENDAR_OUTLOOK_WRITES_ENABLED=True,
         PERSONAL_CALENDAR_RESERVATIONS_ENABLED=True,PERSONAL_CALENDAR_OUTLOOK_HOLDS_ENABLED=True,
         PERSONAL_CALENDAR_OUTLOOK_FINALISATION_ENABLED=True)
@@ -308,7 +337,7 @@ class FinalTransportTests(SimpleTestCase):
             jobs=kwargs['json']['requests'];calls.append(jobs)
             return response({'responses':[{'id':job['id'],'status':200,'body':{}} for job in reversed(jobs)]})
         writer=graph_holds.HoldClient(client=client,transport=transport)
-        op={'identity':str(uuid4()),'eventId':'exact/id','mailbox':'synthetic@example.invalid',
+        op={'identity':str(uuid4()),'meetingType':'progress','eventId':'exact/id','mailbox':'synthetic@example.invalid',
             'start':NOW.isoformat(),'end':(NOW+timedelta(minutes=50)).isoformat(),
             'etag':'"verified-etag"','finalSubject':'Progress Review | Learner 5001',
             'finalStamp':'signed-hash','finalTransactionId':str(uuid4())}

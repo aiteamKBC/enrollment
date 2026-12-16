@@ -26,6 +26,12 @@ export const SIGNATURE_PDF_FONT = 'DancingScript';
 const RENDER_PX = 96;
 const PADDING_X = 12;
 const PADDING_Y = 8;
+export const SIGNATURE_TEMPLATES = [
+  { id: 'classic', label: 'Classic', style: '' },
+  { id: 'slanted', label: 'Slanted', style: 'italic ' },
+  { id: 'bold', label: 'Bold', style: 'bold ' },
+] as const;
+export type SignatureTemplate = typeof SIGNATURE_TEMPLATES[number]['id'];
 
 /**
  * Wait until the signature font is actually usable.
@@ -51,7 +57,7 @@ export async function ensureSignatureFont(): Promise<void> {
  * Returns an empty string for a blank name, so callers can treat "no signature"
  * the same way they always have.
  */
-export function renderTypedSignature(name: string): string {
+export function renderTypedSignature(name: string, template: SignatureTemplate = 'classic'): string {
   const text = (name || '').trim();
   if (!text) return '';
 
@@ -59,7 +65,8 @@ export function renderTypedSignature(name: string): string {
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
-  const font = `400 ${RENDER_PX}px "${SIGNATURE_FONT_FAMILY}", cursive`;
+  const style = SIGNATURE_TEMPLATES.find(item => item.id === template)!.style;
+  const font = `${style}${style === 'bold ' ? '' : '400 '}${RENDER_PX}px "${SIGNATURE_FONT_FAMILY}", cursive`;
 
   // Measure first, then size the canvas to fit — a fixed canvas would clip long
   // names and leave short ones adrift in whitespace.
@@ -82,9 +89,9 @@ export function renderTypedSignature(name: string): string {
 }
 
 /** Render a signature, waiting for the font first. Use this in UI code. */
-export async function createTypedSignature(name: string): Promise<string> {
+export async function createTypedSignature(name: string, template: SignatureTemplate = 'classic'): Promise<string> {
   await ensureSignatureFont();
-  return renderTypedSignature(name);
+  return renderTypedSignature(name, template);
 }
 
 /**

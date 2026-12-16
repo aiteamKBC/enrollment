@@ -17,7 +17,7 @@ from programme_suitability.permissions import is_staff
 from . import service
 from .catalogue import APPROVALS, KEY, PROGRAMMES, CatalogueError, check_approval, compare, current_catalogues, validate
 from .csv_io import MAX_BYTES, export_csv, parse_csv
-from .module_impact import learner_module_impact
+from .curriculum_impact import learner_module_impact
 from .screening import read_setting, save_setting
 
 logger = logging.getLogger(__name__)

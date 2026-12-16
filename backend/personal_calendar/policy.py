@@ -5,6 +5,8 @@ from django.conf import settings
 
 UK = ZoneInfo('Europe/London')
 SUPPORT_MEETING_MINUTES = 50
+MARKETING_MCM_FIRST_DAY = 20
+MARKETING_MCM_WEEKDAYS = (0, 1, 2, 3, 4)
 MEETING_RESERVATION_DURATION = timedelta(hours=48)
 
 

@@ -23,7 +23,12 @@ export async function contractRequest<T>(path: string, options: RequestInit = {}
     const message = typeof payload.error === 'string' ? payload.error : 'The contract request failed.';
     if (response.status === 401) throw new ContractAccessError('session_expired', message);
     if (response.status === 429) throw new ContractAccessError('rate_limited', message);
-    if (response.status === 409) throw new ContractAccessError('revision_conflict', message);
+    if (response.status === 409) {
+      const problem=new ContractAccessError('revision_conflict',message);
+      if(Array.isArray(payload.blockers) && payload.blockers.every(item=>typeof item==='string'))problem.blockers=payload.blockers;
+      throw problem;
+    }
+    if (response.status === 400) throw new ContractAccessError('invalid', message);
     throw new Error(message);
   }
   return payload as T;
@@ -84,13 +89,25 @@ export async function contractTemplatePdfPreview(content: Record<string, unknown
 }
 
 export class HttpContractApi implements ContractApi {
+  private legal?: ContractDraft['legal'];
+  private remember(draft: ContractDraft & { legalBinding?: string }): ContractDraft {
+    if (!draft.legal) {
+      if (!this.legal?.templateHash || draft.legalBinding !== this.legal.templateHash) throw new Error('The contract template changed. Reload your saved draft.');
+      draft.legal = this.legal;
+    } else this.legal = draft.legal;
+    return draft;
+  }
+  openSignedPdf() { return contractPdf('/external/pdf/signed/'); }
+  prepareForSigning(revision:number):Promise<ContractDraft> {
+    return contractRequest('/external/draft/issue/',{method:'POST',body:json({revision})});
+  }
   openIssuedPdf(): Promise<{ url: string; sha256: string; issueId: string; termsVersion: string }> {
     return contractPdf('/external/pdf/');
   }
   reviewIssuedPdf(issueId: string, sha256: string): Promise<{ reviewed: boolean }> {
     return contractRequest('/external/pdf/review/', { method: 'POST', body: json({ issueId, sha256 }) });
   }
-  signIssuedPdf(payload: { issueId: string; sha256: string; termsVersion: string; signerName: string; signature: string; acceptedTerms: boolean; authorityDeclared: boolean }): Promise<{ status: string }> {
+  signIssuedPdf(payload: { issueId: string; sha256: string; termsVersion: string; signerName: string; signature: string; signatureMethod?: 'drawn' | 'uploaded'; acceptedTerms: boolean; authorityDeclared: boolean }): Promise<{ status: string; draft?: ContractDraft }> {
     return contractRequest('/external/sign/', { method: 'POST', body: json(payload) });
   }
   async endSession(): Promise<void> {
@@ -108,14 +125,17 @@ export class HttpContractApi implements ContractApi {
   async verifyResumeOtp(invitationId: string, code: string): Promise<void> {
     await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'resume-verify', code }) });
   }
-  loadDraft(): Promise<ContractDraft> { return contractRequest('/external/draft/'); }
-  saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress): Promise<ContractDraft> {
-    return contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(progress ? { progress } : {}) }) });
+  async loadDraft(): Promise<ContractDraft> { return this.remember(await contractRequest('/external/draft/')); }
+  async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
-  confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
-    return contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision }) });
+  async confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision, ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
   requestCorrection(field: string, proposed: string, reason: string): Promise<Correction> {
     return contractRequest('/external/draft/corrections/', { method: 'POST', body: json({ field, proposed, reason }) });
+  }
+  requestCorrections(corrections: {field: string; proposed: string; reason: string}[], revision: number): Promise<ContractDraft> {
+    return contractRequest('/external/draft/corrections/', {method:'POST',body:json({corrections,revision})});
   }
 }

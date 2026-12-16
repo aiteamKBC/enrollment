@@ -1,5 +1,5 @@
 import { contractRequest } from '@/features/contracts/httpClient';
-import { createCachedResource } from './cachedRequest';
+import { createCachedResource, onCachedResourceScopeChange } from './cachedRequest';
 
 export type ContractOnboardingState = 'not_required' | 'organisation_missing' | 'organisation_incomplete'
   | 'representative_missing' | 'learner_incomplete' | 'programme_missing' | 'cohort_incomplete'
@@ -19,6 +19,8 @@ export interface ContractOnboardingStatus {
   prerequisiteReason?: string;
   contractId?: string;
   canInvite?: boolean;
+  canCopyInvitation?: boolean;
+  invitationId?: string | null;
   missingInformation?: string[];
   legalAvailable?: boolean;
   organisationName?: string;
@@ -29,6 +31,7 @@ export interface ContractOnboardingStatus {
   invitationStatus?: string;
   invitationExpiresAt?: string | null;
   deliveryStatus?: string | null;
+  deliveryJob?: { id: string; state: 'queued' | 'running' | 'sent' | 'not_sent' | 'unconfirmed'; updatedAt: string };
   correctionPending?: boolean;
   providerApprovalPending?: boolean;
   employerSignedPdfAvailable?: boolean;
@@ -49,18 +52,77 @@ export interface ContractOnboardingStatus {
 }
 
 const base = (learnerId: string) => `/learner/apprenticeship/${encodeURIComponent(learnerId)}`;
+type StatusRead = { invalidated: boolean };
+const activeReads = new Map<string, StatusRead>();
+const invitationWrites = new Map<string, Promise<ContractOnboardingStatus>>();
+let sessionVersion = 0;
+onCachedResourceScopeChange(() => {
+  sessionVersion += 1;
+  activeReads.clear();
+  invitationWrites.clear();
+});
+export const getContractOnboardingSession = () => sessionVersion;
 
-const statuses = createCachedResource<ContractOnboardingStatus>('wizard-contract-status', learnerId =>
-  contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`), 0);
-export const peekContractOnboarding = (learnerId: string) => statuses.peek(learnerId, 5 * 60_000);
+function checkSession(version: number) {
+  if (version !== sessionVersion) throw new Error('The contract session changed. Refresh contract details.');
+}
+
+function statusSummary({ shareLink: _shareLink, ...summary }: ContractOnboardingStatus): ContractOnboardingStatus {
+  return summary;
+}
+
+// Reuse simultaneous GETs and allow a bounded display snapshot. Reads always
+// fetch a fresh result after the request in flight settles.
+const statusReads = createCachedResource<ContractOnboardingStatus>('contract-onboarding', async learnerId => {
+  const version = sessionVersion;
+  const read = { invalidated: false };
+  activeReads.set(learnerId, read);
+  try {
+    const result = await contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`)
+      .then(status => ({ status }), error => ({ error }));
+    checkSession(version);
+    // An older GET can still resolve for callers after cache invalidation.
+    if (read.invalidated) return fetchContractOnboarding(learnerId);
+    if ('error' in result) throw result.error;
+    return statusSummary(result.status);
+  } finally {
+    if (activeReads.get(learnerId) === read) activeReads.delete(learnerId);
+  }
+}, 0);
+
+export const peekContractOnboarding = (learnerId: string) => statusReads.peek(learnerId, 5 * 60_000);
 export function fetchContractOnboarding(learnerId: string): Promise<ContractOnboardingStatus> {
-  return statuses.read(learnerId);
+  const write = invitationWrites.get(learnerId);
+  if (write) {
+    const version = sessionVersion;
+    return write.then(status => {
+      checkSession(version);
+      return statusSummary(status);
+    }, () => {
+      checkSession(version);
+      return fetchContractOnboarding(learnerId);
+    });
+  }
+  return statusReads.read(learnerId);
 }
 
 export function contractInvitationAction(learnerId: string, action: 'send' | 'resend' | 'copy'): Promise<ContractOnboardingStatus> {
-  return contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/invitation/`, {
+  const version = sessionVersion;
+  const read = activeReads.get(learnerId);
+  if (read) read.invalidated = true;
+  statusReads.invalidate(learnerId);
+  const write = contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/invitation/`, {
     method: 'POST', body: JSON.stringify({ action }),
-  }).then(status => { statuses.prime(learnerId, status); return status; });
+  }).finally(() => {
+    if (version !== sessionVersion || invitationWrites.get(learnerId) !== write) return;
+    invitationWrites.delete(learnerId);
+    statusReads.invalidate(learnerId);
+  });
+  invitationWrites.set(learnerId, write);
+  return write.then(status => {
+    checkSession(version);
+    return status;
+  });
 }
 
 export function completedContractUrl(learnerId: string): string {

@@ -47,6 +47,17 @@ beforeEach(() => {
 });
 
 describe('learner suitability journey', () => {
+  it('warns on refresh only while local answers are unsaved', async () => {
+    render(<AssessmentDialog initial={fresh()} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Marketing' }));
+    await userEvent.click(screen.getByLabelText('marketing answer A'));
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+    expect(api.saveAssessment).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
+    await screen.findByRole('heading', { name: 'Your Recommended Programme' });
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    expect(api.saveAssessment).toHaveBeenCalledTimes(1);
+  });
   it.each(['Marketing', 'Project Controls'])('loads the selected %s pathway and persists multiple answers', async (label) => {
     render(<AssessmentDialog initial={fresh()} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: label }));
@@ -55,6 +66,8 @@ describe('learner suitability journey', () => {
     await waitFor(() => expect(screen.getByLabelText(`${pathway} answer A`)).toBeChecked());
     await userEvent.click(screen.getByLabelText(`${pathway} answer B`));
     await waitFor(() => expect(screen.getByLabelText(`${pathway} answer B`)).toBeChecked());
+    expect(api.saveAssessment).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     expect(api.saveAssessment).toHaveBeenLastCalledWith('apprenticeship', '41', expect.anything(), expect.objectContaining({
       responses: { [pathway]: [`${pathway}_A`, `${pathway}_B`] },
     }));
@@ -63,9 +76,11 @@ describe('learner suitability journey', () => {
 
   it('validates missing questions and accepts an explicit none-apply response', async () => {
     render(<AssessmentDialog initial={{ ...fresh(), pathway: 'marketing' }} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     expect(screen.getByText('Select an answer or choose none apply.')).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText('None of these responsibilities applies to me.'));
+    expect(api.saveAssessment).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     await waitFor(() => expect(api.saveAssessment).toHaveBeenLastCalledWith('apprenticeship', '41', expect.anything(), expect.objectContaining({ responses: { marketing: [] } }))); 
   });
 
@@ -73,7 +88,7 @@ describe('learner suitability journey', () => {
     const state = { ...fresh(), pathway: 'marketing' as const, responses: { marketing: ['marketing_D'] }, result };
     render(<AssessmentDialog initial={state} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={vi.fn()} />);
     expect(screen.getByLabelText('marketing answer D')).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     expect(screen.queryByRole('button', { name: 'Edit Answers' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Show Answers' }));
     expect(screen.getByLabelText('marketing answer D')).toBeChecked();
@@ -84,7 +99,7 @@ describe('learner suitability journey', () => {
     const continued = vi.fn();
     render(<AssessmentDialog initial={{ ...fresh(), pathway: 'marketing', responses: { marketing: ['marketing_D'] }, result }}
       kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     expect(await screen.findByRole('heading', { name: 'Your Recommended Programme' })).toBeInTheDocument();
     expect(continued).not.toHaveBeenCalled();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -108,7 +123,7 @@ describe('learner suitability journey', () => {
     const continued = vi.fn();
     render(<AssessmentDialog initial={{ ...fresh(), pathway: 'project-controls', responses: { 'project-controls': ['project-controls_A'] } }}
       kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Choose Project Controls Professional L6' }));
     await userEvent.type(screen.getByLabelText('Please explain your reason for choosing this programme.'), 'My current role covers project controls leadership.');
     await userEvent.click(screen.getByRole('button', { name: 'Submit Reason & Continue' }));
@@ -152,7 +167,7 @@ describe('learner suitability journey', () => {
     render(<AssessmentDialog initial={{ ...fresh(), pathway: 'marketing', responses: { marketing: ['marketing_D'] }, result }}
       kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} />);
     vi.mocked(api.saveAssessment).mockRejectedValueOnce(new Error('Network unavailable. Please retry.'));
-    await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Network unavailable');
     expect(continued).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -165,25 +180,26 @@ describe('learner suitability journey', () => {
     vi.mocked(api.saveAssessment).mockImplementation(() => new Promise((done) => { resolve = done; }));
     const initial = { ...fresh(), pathway: 'marketing' as const, responses: { marketing: ['marketing_D'] }, result };
     render(<AssessmentDialog initial={initial} kind="apprenticeship" learnerId="41" onClose={vi.fn()} onConfirmed={continued} onSubmitted={submitted} />);
-    const submit = screen.getByRole('button', { name: 'Submit Assessment' });
+    const submit = screen.getByRole('button', { name: 'Save and Submit' });
     fireEvent.click(submit); fireEvent.click(submit);
     expect(api.saveAssessment).toHaveBeenCalledTimes(1); expect(continued).not.toHaveBeenCalled();
     resolve({ ...initial, selectedProgramme: 'MM_L6', revision: 2, confirmedAt: '2026-10-31T12:00:00Z', completionStatus: 'SUBMITTED' });
     await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
     expect(continued).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   });
 
-  it('keeps saved draft answers when the learner closes and reopens without submitting', async () => {
+  it('warns before discarding locally entered answers and keeps them when leaving is cancelled', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<CvSuitabilityPanel />);
     await userEvent.click(await screen.findByRole('button', { name: 'Start Assessment' }));
     await userEvent.click(screen.getByRole('button', { name: 'Marketing' }));
     await userEvent.click(await screen.findByLabelText('marketing answer A'));
     await userEvent.click(screen.getByRole('button', { name: 'Close assessment' }));
-    expect(screen.queryByText('Assessment Completed')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Resume Assessment' }));
+    expect(confirm).toHaveBeenCalled();
     expect(screen.getByLabelText('marketing answer A')).toBeChecked();
-    expect(api.getAssessment).toHaveBeenCalledTimes(1);
+    expect(api.saveAssessment).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it('does not open a modal or delay continuation when no assessment is published', async () => {
@@ -202,10 +218,10 @@ describe('learner suitability journey', () => {
     vi.mocked(api.getAssessment).mockResolvedValue(state);
     const { unmount } = render(<CvSuitabilityPanel />);
     await userEvent.click(await screen.findByRole('button', { name: 'Review and confirm programme' }));
-    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Continue to Next Step' })).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close assessment' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review and confirm programme' }));
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Continue to Next Step' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Preview Assessment' })).toBeInTheDocument();
@@ -215,7 +231,7 @@ describe('learner suitability journey', () => {
     render(<CvSuitabilityPanel />);
     await userEvent.click(await screen.findByRole('button', { name: 'Preview Assessment' }));
     expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Continue to Next Step' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit Answers' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show Answers' })).toBeInTheDocument();
   });
@@ -264,7 +280,7 @@ describe('learner suitability journey', () => {
     await userEvent.click(restoredPreview);
     assertAlternativeMessage(within(screen.getByRole('dialog')));
     expect(screen.queryByText(/Interested in/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Choose|Continue to Next Step|Edit Answers|Resume Programme Selection/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Choose|Confirm|Edit Answers|Resume Programme Selection/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit Reason & Continue' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Show Answers' }));

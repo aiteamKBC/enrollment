@@ -1,0 +1,232 @@
+MARKETING MCM — WEEKDAY RECURRENCE
+Implemented and verified 14 December 2026
+
+This implements the attached approved weekday requirements for ME_L4 and MM_L6.
+It supersedes the calendar-day selection described in MARKETING_MCM_WINDOW_AND_EXCEPTIONS.txt
+and MARKETING_MCM_AVAILABILITY_PRESENTATION.txt. Their legitimate functionality,
+historical evidence and other pre-existing uncommitted work remain preserved.
+No new numbered phase, schema migration or infrastructure was introduced.
+
+RESULTING RULES
+
+- MCM remains 50 minutes, within the learner's applicable study period and the
+  20th through the last day of each coaching month. Weekends cannot be selected
+  or accepted by backend MCM validation, even if a staff calendar works weekends.
+- The first applicable unconfirmed/non-historical monthly requirement supplies
+  the reference month. Every actual date inside its bounded window is displayed.
+  Saturday/Sunday remain visibly disabled. No dates are hardcoded in production.
+- Every reference date has a distinct option. Selecting the second Tuesday in
+  a reference month preserves that exact date for that appointment. Subsequent
+  months use the first eligible Tuesday on or after the 20th, within study bounds.
+- Example: Tuesday 23 February 2027 -> 23 March, 20 April, 25 May, 22 June.
+- The nominal date is chosen BEFORE checking availability. If it is busy, the
+  engine does not try a later Tuesday or a different time. The month needs an
+  explicit learner override. Other valid months remain intact.
+- Learners can edit any individual appointment: date, time or both. Existing
+  exact-selection retention, verified individual slots and full-duration overlap
+  validation remain in place. Global changes recalculate unconfirmed MCMs only.
+- Actual dates automatically appear after choosing the recurring preference.
+  Available / Needs a change states are retained, with clean time labels.
+- Zero-coverage times stay disabled. A partially unavailable month does not
+  disable the recurring weekday. A genuinely weekend-only reference boundary
+  instead reports the absence of an eligible weekday; it never skips the month.
+- Responsible staff remains the original home-group Skills Coach, independent
+  of alternative module deliveries. Working hours, Graph free/busy, internal
+  conflicts, staff/resource locks, freshness and complete atomic reservation
+  checks are unchanged.
+
+PERSISTENCE AND BACKWARD COMPATIBILITY
+
+The existing recurrence contract already has a string key and exception JSON.
+New Marketing keys encode the weekday and exact original reference date:
+
+  coaching: {
+    key: "weekday:1:2027-02-23",
+    time: "11:00",
+    exceptions: { "coaching:2027-05": { date: "2027-05-24", time: "13:00" } }
+  }
+
+Weekdays use Python numbering (Monday=0). The backend checks the date/weekday
+agreement, date validity, 20th-to-end window and permitted weekday. A newly
+selected anchor must belong to the first applicable unconfirmed month. A saved
+anchor remains valid when that month becomes historical/confirmed and the next
+month becomes the reference; it is not rewritten on read.
+
+recurringOptions adds referenceDate and weekday projection fields. The UI shows
+the applicable reference month and date while preserving the stored original key.
+Multiple occurrences of the same weekday remain distinct options.
+
+Storage remains LearningCalendar.academic_snapshot._recurringPreferences and the
+existing occurrence tables. Individual exceptions use the existing date/time
+object form. The legacy nullable monthly_day projection is null for a weekday
+key; it is never incorrectly cast to an integer or reused as weekday storage.
+Requirement identities remain coaching:YYYY-MM, so occurrence UUIDs remain stable.
+
+Numeric calendar-day keys remain supported with their ORIGINAL semantics. A key
+"25" continues to mean the 25th, not a weekday. Old signed, confirmed, historical
+and active-reservation commitments are not moved or silently converted. Saved
+calendar-day preferences are explicitly labelled in the new UI; selecting a new
+weekday creates a new proposal. Unconfirmed legacy weekend appointments require
+review, retaining their dates/history rather than moving automatically.
+
+No existing learner rows were edited, no backfill was run, and no migration or
+new model field was needed. New keys and overrides were saved/reloaded on isolated
+PostgreSQL, with stable UUIDs and unchanged reservation deadlines.
+
+PRESERVED WORKFLOWS
+
+PR rules and interface, APM/PCP rules, Your Modules, Timeline, PPL, academic gap/
+overlap rules, allocations, RPL approval and staff ownership were not modified.
+Marketing PR weekdays retain their previous configuration; the new Monday-Friday
+restriction applies specifically to MCM.
+
+The strict original 48-hour hold, complete-schedule atomic reservation, resource
+conflicts, expiry/rebooking, Manager approval, both required Training Plan
+signatures, historical documents, Outlook holds/finalisation and Teams/invitations
+remain enforced by their existing code. No Outlook transport/worker was changed.
+
+VERIFICATION
+
+Backend: 110 focused tests passed, comprising:
+  43 — test_marketing_weekdays, test_marketing_mcm, test_recurring
+  67 — personal_calendar.tests, test_graph_availability
+
+PostgreSQL: 68 tests passed against disposable local databases, comprising:
+  56 — test_marketing_mcm_persistence, test_reservations,
+       test_manager_temporary_lifecycle, test_support_ownership, test_on_demand
+  12 — test_ownership
+
+These cover both Marketing programmes; reference duplicates; clipped study
+windows; February/leap years/month lengths; named disabled weekends; UK DST and
+50-minute intervals; no silent conflict fallback; individual/global edits; legacy
+records; reference advancement; stale contexts; original home Coach; UUID/JSON/FK
+persistence; reservation idempotence; original 48-hour deadlines; Manager PR
+rescheduling; Training Plan/signature/Teams workflow using mocked transport.
+
+Existing tests that assumed a weekend MCM was valid were updated to the approved
+weekday rule. Unrelated PR/project assertions and academic approval requirements
+were retained. No failures were suppressed and no tests were skipped to bypass
+the new requirements.
+
+Frontend: 76/76 personal-calendar tests passed. Both programme codes, older API
+compatibility, saved numeric preference notices, exact second-weekday selection,
+reference advancement without key rewriting, individual edits, no automatic
+save, incomplete schedule protection, failed availability, active holds and
+existing PR/project behaviour are covered.
+
+TypeScript: npx tsc --noEmit passed.
+Production build: passed (13.21 seconds). Existing plugin-timing advisory remains
+visible in .cache/marketing-weekday-build.log.
+
+ACTUAL READ-ONLY STAFF AVAILABILITY
+
+The configured Enrolment neondb connection and established router were used with
+both aliases enforcing transaction_read_only=on. service.build(...,reservation=None)
+avoided expiry/reconciliation writes. No authenticated live learner save was used.
+
+Existing MM_L6 learner 1631 was a diagnostic example only. Its actual original
+home Skills Coach was resolved dynamically. The production Graph reader used a
+diagnostic transport restricted to the exact token URL and that Coach's
+calendar/getSchedule URL and schedules identity. No event/Teams/invitation writes
+were allowed. Private event titles, descriptions and attendees were not retained.
+
+The Tuesday 23 February 2027 / 11:00 proposal was verified available across all
+17 MCM months through June 2028, with resolved ownership. The first five dates
+were 23 February, 23 March, 20 April, 25 May and 22 June 2027. All nine February
+reference options were returned; four weekend options were disabled.
+
+Metrics: one mailbox; 17 month-scoped getSchedule requests, one token request,
+16 token reuses, zero retries, zero Graph errors. Availability phase: 3,615 ms.
+One academic/calendar base build: 46 SQL queries, 10,322 ms. The same built
+requirements were reused for availability and preview; no academic reload per
+option/month was added. This is a single observation, not a performance benchmark.
+
+Live availability was verified for that MM_L6 example, not every real Coach or
+learner. ME_L4 uses the same shared pipeline and was verified with synthetic
+assigned staff and mocked Graph in isolation. No real assignments were added.
+
+Sanitized evidence (ignored/private):
+  private/marketing-mcm-weekdays/actual-availability.json
+
+ACTUAL BROWSER / ISOLATED POSTGRESQL
+
+The running Vite React application, real calendar API handlers and actual database
+router were exercised with disposable PostgreSQL, synthetic users and mocked
+Graph reads. All unrelated external requests were blocked. This was not live
+Outlook booking acceptance.
+
+Verified:
+- Actual weekday/reference-date dropdown, visible disabled Saturdays/Sundays.
+- Tuesday recurrence generated the correct actual monthly dates automatically.
+- Switching to busy Thursday 25 February at 11:00 flagged only that appointment;
+  April stayed on Thursday 22 April, not calendar-day 25 or a hidden fallback.
+- Only verified times appeared for the individual date; busy 11:00/11:30 and
+  invalid 16:30 starts were absent from its available time list.
+- Individual date-only, time-only and combined changes preserved all other rows.
+- Global weekday-only, time-only and combined changes preserved PR choices.
+- One isolated reservation persisted four MCM and two PR occurrences, all 50
+  minutes, retaining the same six UUIDs. Active-hold controls remained protected.
+- Reload restored the saved weekday key and May-only override, with unchanged
+  reservation deadline. Desktop/mobile had no overflow or browser errors.
+
+Requests across the complete test including a deliberate full reload:
+  Calendar GET: 2 (one per page load)
+  Availability GET: 2 (one per page load)
+  Preview POST: 10 (explicit global edits and individual recalculation)
+  Reservation POST: 1 (isolated only)
+  Mock Graph: 4 monthly reads initially, 4 on final reservation recheck,
+              4 after full reload. Zero live Graph calls in browser testing.
+No per-row availability requests, polling or persistent availability cache added.
+
+Screenshots and sanitized synthetic evidence:
+  private/marketing-mcm-weekdays/browser/01-weekday-reference-and-proposed-dates.png
+  private/marketing-mcm-weekdays/browser/02-unavailable-appointment-and-editor.png
+  private/marketing-mcm-weekdays/browser/03-individual-date-time-override.png
+  private/marketing-mcm-weekdays/browser/04-restored-reservation.png
+  private/marketing-mcm-weekdays/browser/05-mobile.png
+  private/marketing-mcm-weekdays/browser/browser-results.json
+
+Native dropdown disabled options were verified in the actual browser DOM. Closed
+select screenshots do not show the entire operating-system dropdown popup.
+The fixture server and disposable database were removed after the browser test.
+
+FILES CHANGED IN THIS FOLLOW-UP
+
+Production:
+  backend/personal_calendar/policy.py
+  backend/personal_calendar/requirements.py
+  backend/personal_calendar/scheduling.py
+  backend/personal_calendar/recurring.py
+  backend/personal_calendar/service.py
+  frontend/src/features/personal-calendar/types.ts
+  frontend/src/features/personal-calendar/marketingRecurrence.ts (new)
+  frontend/src/features/personal-calendar/SupportPreferences.tsx
+
+Regression fixtures/tests:
+  backend/personal_calendar/test_marketing_weekdays.py (new)
+  backend/personal_calendar/test_marketing_mcm.py
+  backend/personal_calendar/test_marketing_mcm_persistence.py
+  backend/personal_calendar/test_recurring.py
+  backend/personal_calendar/test_ownership.py
+  backend/personal_calendar/test_reservations.py
+  backend/personal_calendar/test_support_ownership.py
+  backend/personal_calendar/tests.py
+  frontend/src/features/personal-calendar/__tests__/marketingMonthly.test.tsx
+
+Verification/report:
+  tools/verify_marketing_weekdays_browser.mjs (new)
+  docs/MARKETING_MCM_WEEKDAY_RECURRENCE.txt (new)
+
+LIMITATIONS AND SAFETY
+
+No demonstrated implementation blocker remains. Real eligibility still depends
+on correctly assigned staff, complete teaching data and fresh calendar access.
+Academic base retrieval remains the existing measured latency bottleneck; this
+change does not claim to fix it or hide unavailability behind automatic movement.
+
+No actual learner/staff data modifications, live schema changes/migrations, event
+creation, Teams/invitation operations, LMS writes/access, deployment, feature-flag
+changes, scheduler activation, commit, push or merge were performed. Evidence
+remains private/ignored; no credentials or private calendar content were reported.
+The local development API is refreshed to use the new backend; Vite serves the
+frontend changes. No real authenticated learner operation was exercised.

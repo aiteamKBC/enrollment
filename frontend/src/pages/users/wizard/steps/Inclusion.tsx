@@ -5,8 +5,6 @@ import { btnPrimary, btnSecondary } from '../../components/ui';
 import { useWizard } from "../WizardContext.helpers";
 import { StepHeading } from './fields';
 import { useText } from '../layout/textsContext';
-import { useShowStepErrors } from "../stepErrors.helpers";
-import { FieldError } from '../stepErrors';
 
 /**
  * The Inclusion step (apprenticeship learners only): the learner takes the
@@ -21,7 +19,6 @@ import { FieldError } from '../stepErrors';
 export default function Inclusion() {
   const { draft, readOnly, inclusionCheck } = useWizard();
   const t = useText();
-  const showErrors = useShowStepErrors();
   const { checking, error, refresh } = inclusionCheck;
   const status = draft.inclusion;
   const done = Boolean(status?.completed);
@@ -29,18 +26,14 @@ export default function Inclusion() {
   const respondedOn = status?.respondedAt
     ? formatSystemTimestamp(status.respondedAt, { day: 'numeric', month: 'short', year: 'numeric' })
     : '';
-  const tone = done
-    ? 'border-emerald-200 bg-emerald-50'
-    : showErrors
-      ? 'border-red-300 bg-red-50 ring-1 ring-inset ring-red-500'
-      : 'border-foreground-200 bg-background-50';
+  const tone = done ? 'border-emerald-200 bg-emerald-50' : 'border-foreground-200 bg-background-50';
 
   return (
     <div className="max-w-3xl">
       <StepHeading title={t('block.inclusion.title')} />
       <p className="text-[13px] leading-relaxed text-foreground-700">{t('block.inclusion.body')}</p>
 
-      <div className={`mt-4 rounded-xl border p-4 ${tone}`} tabIndex={showErrors && !done ? -1 : undefined} aria-invalid={showErrors && !done ? true : undefined} aria-describedby={showErrors && !done ? 'inclusion-error' : undefined}>
+      <div className={`mt-4 rounded-xl border p-4 ${tone}`}>
         <div role="status" aria-live="polite" className="text-[13px]">
           {done ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-emerald-800">
@@ -54,7 +47,7 @@ export default function Inclusion() {
           ) : error ? (
             <p className="text-red-700"><AppIcon className="ri-error-warning-line mr-1.5 inline" />{error}</p>
           ) : (
-            <p className={showErrors ? 'text-red-700' : 'text-foreground-700'}>
+            <p className="text-foreground-700">
               {readOnly ? 'The learner has not completed the inclusion assessment yet.' : 'You have not completed the inclusion assessment yet.'}
             </p>
           )}
@@ -73,7 +66,9 @@ export default function Inclusion() {
             </button>
           </div>
         )}
-        {showErrors && !done && <FieldError id="inclusion-error" message="Complete the inclusion assessment, then check again before finishing enrolment." />}
+        {!readOnly && !done && (
+          <p className="mt-3 text-[12px] text-foreground-600">You can submit your enrolment without completing the inclusion assessment.</p>
+        )}
         {readOnly && !done && (
           <p className="mt-2 text-[11.5px] text-foreground-500">The learner starts the assessment from their own enrolment.</p>
         )}

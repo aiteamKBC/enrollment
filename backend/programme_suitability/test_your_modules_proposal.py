@@ -31,7 +31,7 @@ class ProposalTests(SimpleTestCase):
                      'offerings': [offering('A-home', 'A', '2027-02-01', '2027-05-31'),
                                    offering('B-home', 'B', '2027-06-01', '2027-09-30'),
                                    offering('C-home', 'C', '2027-10-01', '2028-01-31'),
-                                   offering('C-alt', 'C', '2027-07-01', '2027-09-30', home=False)]}
+                                    offering('C-alt', 'C', '2027-06-15', '2027-09-30', home=False)]}
         self.impact = {'status': 'ready', 'programmeId': 'ME_L4',
                        'savedLevels': {'st0596-v1-0-K1': 'mastery', 'st0596-v1-0-K2': 'consistently'},
                        'modules': [module(key, key == 'B') for key in 'ABC']}
@@ -53,24 +53,26 @@ class ProposalTests(SimpleTestCase):
         return {'contextKey': state['contextKey'], 'selections': selections,
                 'complete': len(selections) == len(state['selectableModuleIds'])}
 
-    def test_middle_exclusion_keeps_first_fixed_and_home_later_option(self):
+    def test_middle_exclusion_keeps_first_fixed_and_hides_home_later_option(self):
         state = self.state()
         self.assertEqual(state['excludedModuleIds'], ['B'])
         self.assertEqual(state['fixedModuleIds'], ['A'])
         self.assertEqual(state['selectableModuleIds'], ['C'])
-        self.assertEqual([item['id'] for item in options(self.data, state, [])], ['C-home', 'C-alt'])
-        choice = [{'moduleId': 'C', 'deliveryId': 'C-home'}]
+        self.assertEqual([item['id'] for item in options(self.data, state, [])], ['C-alt'])
+        choice = [{'moduleId': 'C', 'deliveryId': 'C-alt'}]
         self.assertEqual(validate(self.data, state, self.proposal(state, choice))['selections'], choice)
 
     def test_first_exclusion_allows_either_order_and_revalidates_following_slot(self):
         self.impact['modules'] = [module('A', True), module('B'), module('C')]
         self.data['offerings'].append(offering('B-later', 'B', '2028-02-01', '2028-05-31'))
+        self.data['offerings'].append(offering('B-alt', 'B', '2027-10-01', '2027-12-31', home=False))
         state = self.state()
         self.assertEqual(state['fixedModuleIds'], [])
         self.assertEqual(state['selectableModuleIds'], ['B', 'C'])
-        self.assertIn('B-home', [item['id'] for item in options(self.data, state, [])])
-        self.assertIn('C-home', [item['id'] for item in options(self.data, state, [])])
-        self.assertEqual([item['id'] for item in options(self.data, state, [{'moduleId': 'C', 'deliveryId': 'C-home'}])], ['B-later'])
+        self.assertNotIn('B-home', [item['id'] for item in options(self.data, state, [])])
+        self.assertNotIn('C-home', [item['id'] for item in options(self.data, state, [])])
+        reverse = [{'moduleId': 'B', 'deliveryId': 'B-alt'}, {'moduleId': 'C', 'deliveryId': 'C-alt'}]
+        self.assertEqual(validate(self.data, state, self.proposal(state, reverse))['selections'], list(reversed(reverse)))
         with self.assertRaises(ProposalError):
             validate(self.data, state, self.proposal(state, [
                 {'moduleId': 'C', 'deliveryId': 'C-home'}, {'moduleId': 'B', 'deliveryId': 'B-home'}]))
@@ -88,6 +90,30 @@ class ProposalTests(SimpleTestCase):
         state = self.state()
         self.assertEqual(state['fixedModuleIds'], list('ABCDEF'))
         self.assertEqual(state['selectableModuleIds'], [])
+
+    def test_last_ppl_keeps_every_preceding_module_fixed(self):
+        self.impact['modules'] = [module(key, key == 'C') for key in 'ABC']
+        state = self.state()
+        self.assertEqual(state['excludedModuleIds'], ['C'])
+        self.assertEqual(state['fixedModuleIds'], ['A', 'B'])
+        self.assertEqual(state['selectableModuleIds'], [])
+        self.assertEqual(options(self.data, state, []), [])
+
+    def test_unavailable_coverage_never_becomes_a_verified_negative(self):
+        self.impact.update(status='unavailable', modules=[])
+        state = self.state()
+        self.assertEqual(set(state['screening'].values()), {'unavailable'})
+        self.assertFalse(state['selectionKnown'])
+        self.assertFalse(state['screeningReady'])
+        self.assertEqual(state['excludedModuleIds'], [])
+
+    def test_verified_catalogue_aliases_bind_without_module_title_matching(self):
+        for item in self.impact['modules']:
+            mid = item['catalogueModuleId']
+            item.update(catalogueModuleId='another-group-' + mid, catalogueModuleIds=[mid, 'another-group-' + mid])
+        state = self.state()
+        self.assertTrue(state['selectionKnown'])
+        self.assertEqual(state['excludedModuleIds'], ['B'])
 
     def test_rejects_duplicate_overlap_unmapped_stale_and_changed_radar(self):
         state = self.state()
@@ -113,17 +139,17 @@ class ProposalTests(SimpleTestCase):
         self.impact['modules'][1]['ksbs'].append(third)
         self.impact['savedLevels']['st0596-v1-0-K3'] = 'mastery'
         self.impact['modules'][1]['ksbs'][0]['weight'] = None
-        self.assertEqual(self.state()['screening']['B'], 'unavailable')
+        self.assertEqual(self.state()['screening']['B'], 'potential')
         self.impact['modules'][1]['ksbs'][1]['weight'] = None
         self.assertEqual(self.state()['screening']['B'], 'unavailable')
 
-    def test_incomplete_ratings_do_not_activate_proposal_even_with_two_high_ratings(self):
+    def test_partial_answers_match_skills_radar_with_two_high_hard_ratings(self):
         third = deepcopy(self.impact['modules'][1]['ksbs'][1])
         third.update(id='B-3', code='K3')
         self.impact['modules'][1]['ksbs'].append(third)
         state = self.state()
-        self.assertEqual(state['screening']['B'], 'unavailable')
-        self.assertEqual(state['excludedModuleIds'], [])
+        self.assertEqual(state['screening']['B'], 'potential')
+        self.assertEqual(state['excludedModuleIds'], ['B'])
 
     def test_calendar_overlap_boundaries_and_month_end_clamping(self):
         from .your_modules_proposal import overlap_allowed

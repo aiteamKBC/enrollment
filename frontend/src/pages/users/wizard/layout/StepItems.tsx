@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { useAuth } from '@/hooks/useAuth.helpers';
 import { useWizard } from "../WizardContext.helpers";
 import { BLOCK_BODY_SLUGS, getWizardStepBody } from '../stepComponents';
 import { CustomField } from './CustomField';
@@ -14,6 +15,14 @@ import type { LayoutItem } from './types';
  */
 export type ItemRenderer = (ctx: { required: boolean; children?: ReactNode }) => ReactNode;
 
+function IlrCustomField({ item }: { item: LayoutItem }) {
+  const { ilrFieldPolicy, ilrFinalisedAt, ilrLegacyReadOnly, isCommercial } = useWizard();
+  const { isAdmin } = useAuth();
+  return <fieldset className="min-w-0 border-0 p-0"
+    disabled={!isCommercial && !isAdmin && Boolean(ilrFinalisedAt || ilrLegacyReadOnly ||
+      !ilrFieldPolicy || ilrFieldPolicy.fields[`custom.${item.key}`]?.readOnly)}><CustomField item={item} /></fieldset>;
+}
+
 /**
  * A step's items, in the published layout's order: removed items and
  * unmet conditions skipped, custom fields and blocks placed where the layout
@@ -28,7 +37,8 @@ export function StepItems({ slug, renderers = {} }: { slug: string; renderers?: 
   const grouped = Boolean(BUILTIN_STEP_BY_SLUG[slug]?.sectionStyle);
 
   const renderItem = (item: LayoutItem): ReactNode => {
-    if (!item.builtin) return <CustomField key={item.key} item={item} />;
+    if (!item.builtin) return slug === 'ilr-details'
+      ? <IlrCustomField key={item.key} item={item} /> : <CustomField key={item.key} item={item} />;
     const own = renderers[item.key];
     if (own) return <Fragment key={item.key}>{own({ required: isRequired(item) })}</Fragment>;
     const blockSlug = BLOCK_BODY_SLUGS[item.key];

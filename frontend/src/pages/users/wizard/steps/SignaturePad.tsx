@@ -1,9 +1,11 @@
+import { imageFileToSignature } from '@/lib/signatureImage';
 import { useEffect, useRef, useState } from 'react';
 import SignaturePadLib from 'signature_pad';
 import { LoaderCircle } from 'lucide-react';
 import { btnPrimary, btnSecondary } from '../../components/ui';
 import { useAuth } from "@/hooks/useAuth.helpers";
 import { fetchSavedSignature, saveSignature } from '@/api/savedSignature';
+import { createTypedSignature, SIGNATURE_TEMPLATES, type SignatureTemplate } from '@/lib/typedSignature';
 
 /**
  * Signature capture, used wherever anyone signs.
@@ -21,50 +23,9 @@ import { fetchSavedSignature, saveSignature } from '@/api/savedSignature';
  * PDF rendering, and historical signatures keep working.
  */
 
-/** Largest uploaded image kept, in CSS pixels; and the server's size limit. */
-const UPLOAD_MAX_W = 480;
-const UPLOAD_MAX_H = 160;
-const MAX_SIGNATURE_CHARS = 380_000;
-
 const normaliseName = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('That image could not be read.'));
-    img.src = src;
-  });
-}
-
-/** An uploaded PNG/JPEG, fitted and flattened onto white, as a PNG data URL. */
-async function imageFileToSignature(file: File): Promise<string> {
-  if (!/^image\/(png|jpeg)$/.test(file.type)) throw new Error('Please upload a PNG or JPEG image of your signature.');
-  if (file.size > 5 * 1024 * 1024) throw new Error('That image is over 5 MB. Please use a smaller one.');
-  const src = window.URL.createObjectURL(file);
-  try {
-    const img = await loadImage(src);
-    let scale = Math.min(1, UPLOAD_MAX_W / img.width, UPLOAD_MAX_H / img.height);
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('Signature upload is not available in this browser.');
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/png');
-      if (dataUrl.length <= MAX_SIGNATURE_CHARS) return dataUrl;
-      scale *= 0.7;
-    }
-    throw new Error('That image is too detailed to use as a signature. Please try a simpler one.');
-  } finally {
-    window.URL.revokeObjectURL(src);
-  }
-}
-
-type Mode = 'saved' | 'draw' | 'upload';
+type Mode = 'saved' | 'draw' | 'upload' | 'templates';
 
 export function SignaturePad({
   onCommit,
@@ -72,6 +33,8 @@ export function SignaturePad({
   signatoryName,
   /** @deprecated Use `signatoryName`. Kept so older call sites keep compiling. */
   defaultName,
+  templatesEnabled = false,
+  initialMode = 'draw',
 }: {
   /** Return the save's promise to keep "Signing..." up until it finishes. */
   onCommit: (dataUrl: string) => void | Promise<unknown>;
@@ -79,6 +42,8 @@ export function SignaturePad({
   /** Who is signing. Falls back to the signed-in account when omitted. */
   signatoryName?: string;
   defaultName?: string;
+  templatesEnabled?: boolean;
+  initialMode?: 'draw' | 'templates';
 }) {
   const { auth } = useAuth();
   const given = (signatoryName || defaultName || '').trim();
@@ -100,7 +65,17 @@ export function SignaturePad({
   const padRef = useRef<SignaturePadLib | null>(null);
   const drawingRef = useRef<ReturnType<SignaturePadLib['toData']>>([]);
   const drawingWidthRef = useRef(0);
-  const [mode, setMode] = useState<Mode>('draw');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [template, setTemplate] = useState<SignatureTemplate>('classic');
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (mode !== 'templates' || !name) return;
+    let active = true;
+    void Promise.all(SIGNATURE_TEMPLATES.map(async item => [item.id, await createTypedSignature(name, item.id)]))
+      .then(items => { if (active) setPreviews(Object.fromEntries(items)); })
+      .catch(() => { if (active) setErr('Could not prepare signature templates. Please use Draw or Upload.'); });
+    return () => { active = false; };
+  }, [mode, name]);
   const [saved, setSaved] = useState('');
   const [uploaded, setUploaded] = useState('');
   const [saving, setSaving] = useState(false);
@@ -118,12 +93,12 @@ export function SignaturePad({
       .then((res) => {
         if (cancelled || !res.signature) return;
         setSaved(res.signature);
-        if (!touchedRef.current) setMode('saved');
+        if (!touchedRef.current && initialMode !== 'templates') setMode('saved');
       })
       // No saved signature to offer: the person simply signs afresh.
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [signsAsSelf, accountKey]);
+  }, [signsAsSelf, accountKey, initialMode]);
 
   useEffect(() => {
     if (mode !== 'draw') return undefined;
@@ -248,7 +223,19 @@ export function SignaturePad({
         </p>
       </div>
 
-      {mode === 'saved' ? (
+      <div role="tablist" aria-label="How to sign" className="flex flex-wrap items-center gap-1">
+        {saved && tab('saved', 'Saved signature')}{tab('draw', 'Draw')}{tab('upload', 'Upload')}
+        {templatesEnabled && tab('templates', 'Signature Templates')}
+      </div>
+      {mode === 'templates' ? <div className="space-y-3">
+        <p className="text-[12px] text-foreground-600">Preview a style. Selecting a template does not sign your document.</p>
+        <div className="grid gap-2 sm:grid-cols-3">{SIGNATURE_TEMPLATES.map(item => <button key={item.id} type="button"
+          aria-pressed={template === item.id} disabled={saving} onClick={() => { touchedRef.current = true; setTemplate(item.id); }}
+          className={`rounded-lg border p-2 ${template === item.id ? 'border-primary-500 bg-primary-50' : 'border-foreground-200'}`}>
+          <span className="text-[12px]">{item.label}</span>
+          {previews[item.id] && <img src={previews[item.id]} alt={`${item.label} signature preview`} className="h-16 w-full object-contain" />}
+        </button>)}</div>
+      </div> : mode === 'saved' ? (
         <div className="space-y-2">
           <p className="text-[12px] text-foreground-700">Your saved signature</p>
           <div className="rounded-lg border border-foreground-200 bg-white p-2 flex items-center justify-center h-28">
@@ -260,11 +247,6 @@ export function SignaturePad({
         </div>
       ) : (
         <>
-          <div role="tablist" aria-label="How to sign" className="flex items-center gap-1">
-            {tab('draw', 'Draw')}
-            {tab('upload', 'Upload')}
-          </div>
-
           {mode === 'draw' ? (
             <div className="space-y-2">
               <canvas
@@ -332,6 +314,9 @@ export function SignaturePad({
               Use a different signature
             </button>
           </>
+        ) : mode === 'templates' ? (
+          <button type="button" className={btnPrimary} disabled={saving || !name || !previews[template]}
+            onClick={() => void sign(previews[template])}>{saving ? 'Signing...' : 'Sign with selected template'}</button>
         ) : mode === 'draw' ? (
           <button type="button" className={btnPrimary} onClick={commitDrawn} disabled={saving || !name || !hasInk}>
             {saving

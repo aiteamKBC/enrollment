@@ -49,7 +49,9 @@ class InvitationTests(SimpleTestCase):
         contracts, scopes, learners = Mock(), Mock(), Mock()
         contracts.using.return_value.select_for_update.return_value.get.return_value = self.contract
         scopes.using.return_value.get.return_value = self.scope
+        learners.using.return_value.only.return_value = learners.using.return_value
         learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
+        learners.using.return_value.only.return_value = learners.using.return_value
         with patch.object(flow.Contract, 'objects', contracts), patch.object(flow.ContractScope, 'objects', scopes), \
              patch.object(flow.EnrolmentUser, 'all_learners', learners), patch.object(flow, '_actor') as actor:
             self.assertEqual(flow._locked_contract('contract-1', 10, 1)[2], 'rep@example.test')
@@ -195,6 +197,7 @@ class InvitationTests(SimpleTestCase):
         contracts.using.return_value.get.return_value = self.contract
         invitations.using.return_value.get.return_value = self.invitation
         scopes.using.return_value.get.return_value = self.scope
+        learners.using.return_value.only.return_value = learners.using.return_value
         learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
         with patch.object(flow.Contract, 'objects', contracts), \
              patch.object(flow.ContractInvitation, 'objects', invitations), \
@@ -280,6 +283,7 @@ class InvitationTests(SimpleTestCase):
         invitations.using.return_value.select_for_update.return_value.get.return_value = self.invitation
         contracts.using.return_value.select_for_update.return_value.get.return_value = self.contract
         scopes.using.return_value.get.return_value = self.scope
+        learners.using.return_value.only.return_value = learners.using.return_value
         learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
         events.using.return_value.filter.return_value.exists.return_value = True
         events.using.return_value.filter.return_value.count.return_value = 0

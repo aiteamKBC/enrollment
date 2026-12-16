@@ -10,6 +10,7 @@ vi.mock('../WizardContext.helpers', () => ({ useWizard: () => ({
 vi.mock('@/api/contractOnboarding', () => ({
   fetchContractOnboarding: mock.fetch, contractInvitationAction: mock.action,
   peekContractOnboarding: () => undefined,
+  getContractOnboardingSession: () => 0,
   completedContractUrl: (id: string) => `/enrolment_api/contracts/learner/apprenticeship/${id}/pdf/`,
 }));
 
@@ -73,15 +74,16 @@ describe('Contract of Services simplified status', () => {
     expect(screen.getByRole('button', { name: 'Send to Employer' })).toBeDisabled();
   });
 
-  it('uses the same missing calculations without admin details for learners', async () => {
+  it('replaces missing diagnostics with the preparation message for learners', async () => {
     mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'setup_incomplete',
       readiness: missing('representative', 'Add a designated name and work email.') });
     view('learner');
-    const status = await screen.findByRole('region', { name: 'Contract status' });
-    expect(within(status).getByText('Add a designated name and work email.')).toBeInTheDocument();
-    expect(within(status).getByText('The enrolment team will help complete this.')).toBeInTheDocument();
+    const status = await screen.findByRole('region', { name: 'Employer agreement' });
+    expect(within(status).getByText('Your agreement is being prepared')).toBeInTheDocument();
+    expect(screen.queryByText('Add a designated name and work email.')).not.toBeInTheDocument();
     expect(within(status).queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send to Employer' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to employer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled();
     expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
   });
 
@@ -105,7 +107,7 @@ describe('Contract of Services simplified status', () => {
     mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus, complete: signed,
       signatureProgress: { employer: signed ? 'signed' : 'not_started',
         kbc: lifecycleStatus === 'fully_signed' ? 'signed' : signed ? 'awaiting' : 'not_started' } });
-    view('learner');
+    view('staff');
     const status = await screen.findByRole('region', { name: 'Contract status' });
     expect(within(status).getByText(label)).toBeInTheDocument();
     const signatures = screen.getByRole('region', { name: 'Signatures progress' });
@@ -120,7 +122,7 @@ describe('Contract of Services simplified status', () => {
     mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'employer_signed_awaiting_kbc',
       signatureProgress: { employer: 'signed', kbc: 'awaiting' }, complete: false });
     view();
-    expect(await screen.findByText('Employer Signed')).toBeInTheDocument();
+    expect(await screen.findByText('Employer signed')).toBeInTheDocument();
     expect(screen.queryByText(/Initial Assessment is available/)).not.toBeInTheDocument();
     expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
   });
@@ -129,8 +131,8 @@ describe('Contract of Services simplified status', () => {
     mock.fetch.mockResolvedValue({ ...ready, assessmentLaunchAllowed: true,
       assessmentStatus: 'available_admin_exception' });
     view('learner');
-    expect(await screen.findByText('Ready to Send')).toBeInTheDocument();
-    expect(screen.getByText('Initial Assessment is available for you.')).toBeInTheDocument();
+    expect(await screen.findByText('Ready to send')).toBeInTheDocument();
+    expect(screen.getByText('Initial Assessments available').closest('li')).toHaveAttribute('data-complete', 'true');
     expect(screen.queryByText(/Admin Assessment Override/)).not.toBeInTheDocument();
   });
 
@@ -152,7 +154,7 @@ describe('Contract of Services simplified status', () => {
   it('shows employer declarations only once an invitation exists', async () => {
     mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'awaiting_employer',
       invitationDelivery: { ...ready.invitationDelivery, invitation: 'created' } });
-    view();
+    view('staff');
     expect(await screen.findByText('Awaiting Employer')).toBeInTheDocument();
     expect(screen.getByText('Required declarations')).toBeInTheDocument();
     expect(screen.getByText('Employer must declare.')).toBeInTheDocument();
@@ -161,7 +163,7 @@ describe('Contract of Services simplified status', () => {
   it('hides employer declarations after invitation expiry', async () => {
     mock.fetch.mockResolvedValue({ ...ready, lifecycleStatus: 'expired',
       invitationDelivery: { ...ready.invitationDelivery, invitation: 'expired' } });
-    view();
+    view('staff');
     const status = await screen.findByRole('region', { name: 'Contract status' });
     expect(within(status).getByText('Expired')).toBeInTheDocument();
     expect(screen.queryByText('Required declarations')).not.toBeInTheDocument();

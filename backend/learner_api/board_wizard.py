@@ -23,7 +23,6 @@ from enrolment_api.models import (
     ExtendedIlr,
     WizardCvJob,
     WizardKsbAssessment,
-    WizardPersonalDetails,
     WizardPlr,
     WizardPlrRecord,
     WizardPolicyAck,
@@ -153,9 +152,11 @@ def load_wizard_bundle(learner_id):
     except (TypeError, ValueError):
         return None
     try:
+        from enrolment_api.personal_details import personal_record
+        ilr = ExtendedIlr.objects.filter(learner_id=lid).first()
         return {
-            "ilr": ExtendedIlr.objects.filter(learner_id=lid).first(),
-            "personal": WizardPersonalDetails.objects.filter(learner_id=lid).first(),
+            "ilr": ilr,
+            "personal": personal_record(ilr.learner_kind, lid, row=ilr) if ilr else None,
             "cv_job": WizardCvJob.objects.filter(learner_id=lid).first(),
             "plr": WizardPlr.objects.filter(learner_id=lid).first(),
             "plr_records": list(WizardPlrRecord.objects.filter(learner_id=lid).order_by("id")),

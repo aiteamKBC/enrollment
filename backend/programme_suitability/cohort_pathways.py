@@ -204,14 +204,15 @@ def draft_list(actor, published):
     return result
 
 
-def learner_configuration(config, row):
+def learner_configuration(config, row, *, placement=None):
     """Project the exact cohort publication, or preserve an existing learner pin."""
     definition = pcp(config)
     if not definition.get('cohortPathwaysVersion'):
         return config
     # Pinned projected configurations no longer contain a registry.
     from .your_modules import learner_data
-    data = learner_data(row.learner_kind, row.learner_id, require_layout=False, scope_pathway=False)
+    data = placement if placement is not None else learner_data(
+        row.learner_kind, row.learner_id, require_layout=False, scope_pathway=False)
     if data['status'] != 'ready':
         raise ConfigurationError(data.get('message') or 'Your home cohort is pending. Admissions must confirm it before pathway selection.')
     record = next((r for r in records(config) if r['cohortId'] == data['homeCohort']['id']

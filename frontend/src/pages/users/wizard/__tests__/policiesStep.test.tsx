@@ -62,6 +62,44 @@ describe('Policies step', () => {
     expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true);
   });
 
+  it('confirms only the displayed policies in one explicit update and retains historical document acknowledgements', async () => {
+    wizard.acknowledged = { [POLICY_DOCS_KBC[0].id]: true, 'previous-document': true, 'other-document': false };
+    const view = render(learner(true));
+    const button = screen.getByRole('button', { name: 'Read and Confirm All' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('type', 'button');
+    expect(wizard.setSection).not.toHaveBeenCalled();
+
+    await userEvent.click(button);
+
+    const expected = { ...wizard.acknowledged, ...Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true])) };
+    expect(wizard.setSection).toHaveBeenCalledExactlyOnceWith('policies', { acknowledged: expected });
+    wizard.acknowledged = expected;
+    view.rerender(learner(true));
+    expect(screen.getByText('15 of 15 acknowledged')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox').every(box => (box as HTMLInputElement).checked)).toBe(true);
+    expect(screen.queryAllByText('Please acknowledge this document.')).toHaveLength(0);
+    expect(button).toBeDisabled();
+    expect(missing(expected)).toEqual([]);
+
+    // Bulk confirmation never locks individual choices or bypasses validation.
+    await userEvent.click(screen.getAllByRole('checkbox')[0]);
+    wizard.acknowledged = wizard.setSection.mock.lastCall![1].acknowledged;
+    view.rerender(learner());
+    expect(screen.getByText('14 of 15 acknowledged')).toBeInTheDocument();
+    expect(button).toBeEnabled();
+    expect(missing(wizard.acknowledged)).toEqual(['1 document not acknowledged']);
+  });
+
+  it('disables bulk confirmation for a fully acknowledged saved list without writing on mount or click', async () => {
+    wizard.acknowledged = Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true]));
+    render(learner());
+    const button = screen.getByRole('button', { name: 'Read and Confirm All' });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(wizard.setSection).not.toHaveBeenCalled();
+  });
+
   it('retains validation highlights only on outstanding learner acknowledgements', () => {
     wizard.acknowledged = { [POLICY_DOCS_KBC[0].id]: true };
     render(learner(true));

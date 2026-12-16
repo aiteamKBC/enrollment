@@ -217,6 +217,19 @@ class CorrectionPersistence(TestCase):
         self.learner.refresh_from_db()
         self.assertEqual(self.learner.programme_status, 'Onboarding')
 
+    def test_extended_ilr_next_checks_required_answers_atomically_and_preserves_signed_ilr(self):
+        from enrolment_api.tests_extended_ilr_validation import complete_answers
+        before = ExtendedIlr.objects.get(**self.scope).answers
+        with patch('enrolment_api.wizard_layout.effective_layout', return_value=None):
+            status, result = self.request({'answers': {}, 'draft': self.other, 'validateExtendedIlr': True})
+            self.assertEqual(status, 400, result)
+            self.assertEqual(ExtendedIlr.objects.get(**self.scope).answers, before)
+            answers = complete_answers()
+            status, result = self.request({'answers': answers, 'draft': self.other, 'validateExtendedIlr': True})
+            self.assertEqual(status, 200, result)
+            self.assertEqual(ExtendedIlr.objects.get(**self.scope).answers, answers)
+        self.assertEqual(WizardIlrLearnerDetails.objects.get(**self.scope).ilr_signed_snapshot, self.original)
+
     def test_unrelated_next_does_not_rebuild_saved_proposal_but_full_checkpoint_validates(self):
         proposal = {'contextKey': 'synthetic-context', 'offeringIds': ['synthetic-offer']}
         row = ExtendedIlr.objects.get(**self.scope)

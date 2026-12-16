@@ -109,6 +109,8 @@ def filter_options(current, allowed, *, now=None):
 def fetch(current, kind, learner_id, actor, *, provider=None):
     if current.get('status') != 'ready':
         raise Unavailable('academic_schedule_unavailable')
+    if current.get('supportPeriod', {}).get('status') == 'unavailable':
+        raise Unavailable('academic_schedule_incomplete')
     if any(connections[alias].in_atomic_block for alias in ('default','enrolment')):
         raise RuntimeError('Graph retrieval must run outside database transactions.')
     began = time.perf_counter()
@@ -146,6 +148,8 @@ def fetch(current, kind, learner_id, actor, *, provider=None):
         'expiresAt':(checked+timedelta(seconds=FRESH_SECONDS)).isoformat(),'freshSeconds':FRESH_SECONDS,
         'token':token,'contextKey':current['contextKey'],
         'recurringOptions':recurring.recurring_options(current['requirements'], options_by_id, current['preferences'], current['schedulingRules']['category']),
+        'appointmentOptions':{item['id']: {day: [slot['time'] for slot in slots] for day, slots in options_by_id[item['id']].items() if slots}
+            for item in current['requirements'] if item['type']=='progress' or item['type']=='coaching' and current['schedulingRules']['category']=='marketing'},
         'issues':problems+failures, 'managerAvailability':'not_checked','bookingStatus':'not_booked',
         'metrics':{'elapsedMs':round((time.perf_counter()-began)*1000),'mailboxes':len(dates),
                    **(provider.client.metrics if provider and hasattr(provider,'client') else {})}}

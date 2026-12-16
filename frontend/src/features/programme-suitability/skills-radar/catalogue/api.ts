@@ -4,14 +4,21 @@ import type { ProgrammeId } from '../../types';
 import type { CatalogueDraft, CatalogueIndex, ImportPreview, LearnerCatalogue } from './types';
 import type { ModuleImpact, ScreeningRule } from '../moduleImpact';
 import { SCREENING_RULE_CHANGED } from './screeningRefresh';
+import { createCachedResource } from '@/api/cachedRequest';
 
 const BASE = '/enrolment_api/skills-radar';
 export const getCatalogues = () => request<CatalogueIndex>(`${BASE}/catalogues/`);
 export const getCatalogueDraft = () => request<{ configuration: CatalogueDraft | null; baseVersion: number | null }>(`${BASE}/draft/`);
 export const saveCatalogueDraft = (configuration: CatalogueDraft, baseVersion: number | null) =>
   request<{ configuration: CatalogueDraft; baseVersion: number | null }>(`${BASE}/draft/`, { configuration, baseVersion });
-export const getLearnerCatalogue = (kind: LearnerKind, id: string) => request<LearnerCatalogue>(`${BASE}/${kind}/${id}/`);
-export const getModuleImpact = (kind: LearnerKind, id: string) => request<ModuleImpact>(`${BASE}/${kind}/${id}/module-impact/`);
+const learnerCatalogue = createCachedResource<LearnerCatalogue>('skills-radar-catalogue',
+  key => request<LearnerCatalogue>(`${BASE}/${key}/`), 0);
+export const getLearnerCatalogue = (kind: LearnerKind, id: string) => learnerCatalogue.read(`${kind}/${id}`);
+// Share simultaneous reads only. A later visit/refresh always checks the current
+// programme, saved ratings and local pins; there is no polling or result TTL.
+const moduleImpact = createCachedResource<ModuleImpact>('skills-radar-module-impact',
+  key => request<ModuleImpact>(`${BASE}/${key}/module-impact/`), 0);
+export const getModuleImpact = (kind: LearnerKind, id: string) => moduleImpact.read(`${kind}/${id}`);
 export interface ScreeningSetting extends ScreeningRule { revision: number; schemaReady: boolean }
 export const getScreeningSetting = () => request<ScreeningSetting>(`${BASE}/screening-setting/`);
 export const saveScreeningSetting = (rule: ScreeningRule, revision: number) =>

@@ -7,6 +7,7 @@ export interface CatalogueRecord {
   id: string; code: string; kind: 'Knowledge' | 'Skill' | 'Behaviour'; description: string;
   moduleKey?: string; moduleKeys?: string[]; owners?: Record<RadarPathway, string>;
   catalogueKsbId?: string;
+  standard?: string; standardVersion?: string;
 }
 export interface RadarCatalogue { programmeId: ProgrammeId; version: string; publishedAt: string | null; records: CatalogueRecord[]; source?: 'programme_structure'; coverage?: Record<string, string[]> }
 export type RadarCatalogues = Record<ProgrammeId, RadarCatalogue>;

@@ -1,0 +1,181 @@
+Your Modules / Module Timeline — implementation and verification
+13 December 2026
+
+Scope and protection
+--------------------
+System-wide Step 9 changes for ME_L4, MM_L6, APM_L4 and PCP_L6.
+Shared Enrolment/Neon access was read-only, enforced by PostgreSQL
+default_transaction_read_only=on. No learner corrections, curriculum edits,
+migrations, Graph requests, bookings, deployment, commit, push or merge.
+No personal_calendar, ownership, reservation, Manager, academic-assignment,
+RPL approval, Training Plan or signed-document implementation files changed.
+The local development API on 8000 was restarted because it used --noreload.
+No .env or feature-flag changes; automatic curriculum warming and holiday sync
+were disabled for this development-server launch.
+
+Implemented
+-----------
+* Your Modules uses curriculum_impact / academic_curriculum, the authoritative
+  cohort coverage used by Suitability and Skills Radar. Reuses the already
+  resolved placement and Assessment within the request.
+* Stable catalogue UUIDs and verified catalogue aliases bind screening records.
+  No group assignment is required for coverage. Existing scheduling-group/
+  reference resolution is retained for actual delivery dates.
+* Python PPL calculation matches Skills Radar: configured rating bounds and
+  distinct high-rated Hard KSBs. Unanswered KSBs do not suppress an otherwise
+  qualified indication. Unavailable is retained as a separate result.
+* All PPL modules are provisionally omitted. Earlier non-PPL modules stay
+  fixed. Flexible home-cohort options are hidden and rejected on new proposals.
+* Other-cohort search is retained, including later cohorts. No older-only rule.
+  Source identity, revision/signature checks and unverified candidates pending
+  academic review retain their previous meaning.
+* Alternative start AND end must fit the effective home training window.
+  Started alternatives retain the existing date-only eligibility rule.
+* Exact completion search validates partial choices against possible remaining
+  deliveries. It chooses one delivery per required module; it cannot use two
+  alternatives of the same requirement to manufacture a bridge.
+* Click order is irrelevant. Saved selections are normalized by actual dates
+  to preserve downstream ordering contracts.
+* Existing two-calendar-month overlap boundary is unchanged. Positive overlap
+  days are inclusive. Allowed overlaps are orange and labelled on both blocks.
+* New gap rule counts uncovered days: next.start - previous.end - 1.
+  A gap is prohibited when next.start reaches the one-month anniversary of
+  previous.end + 1 day, with calendar month-end clamping. No initial/trailing
+  study-period gap is invented. Nested/overlapping deliveries use the furthest
+  covered end, not merely the preceding list entry.
+* Radios are real keyboard-accessible controls inside the rectangles.
+  Duplicates, excessive overlaps and impossible gaps remain visibly locked;
+  impossible gaps report actual days. Body clicks do not select a module.
+* Current policy is marked provisional-alternatives-gap-v3 in proposalContext
+  and its contextKey. Stored completed snapshots without the marker retain
+  their original validation/read-only contract. No historical data backfill.
+* Saved Radar level/context changes refresh the read; selection-only saves do
+  not. Shared in-flight request deduplication uses the existing cache utility,
+  with zero freshness TTL and no polling.
+* Proposal persistence still uses Extended_ILR.Wizard_draft.yourModulesProposal.
+  The production save path stores backend-validated normalized selections.
+
+Production implementation files
+-------------------------------
+backend/programme_suitability/academic_curriculum.py (placement reuse only)
+backend/enrolment_api/skills_radar/curriculum_impact.py (placement forwarding)
+backend/programme_suitability/your_modules.py
+backend/programme_suitability/your_modules_proposal.py
+backend/programme_suitability/your_modules_schedule.py
+backend/enrolment_api/extended_ilr.py (persist normalized validator return)
+frontend/src/pages/users/wizard/steps/YourModules.tsx
+frontend/src/features/programme-suitability/your-modules/model.ts
+frontend/src/features/programme-suitability/your-modules/ModuleTimeline.tsx
+frontend/src/features/programme-suitability/your-modules/ModuleTimeline.module.css
+
+Tests and repeatable tools
+-------------------------
+Backend tests:
+- test_your_modules.py; test_your_modules_proposal.py;
+  test_your_modules_schedule.py; test_your_modules_integration.py.
+- Shared golden fixture: programme_suitability/fixtures/your_modules_schedule.json.
+  Seventeen date/combination cases run by both Python and TypeScript; Python
+  runs them for each of the four programme identifiers.
+- 117 relevant backend/calendar/approved-plan tests passed using the existing
+  personal_calendar.test_settings / CalendarRunner.
+- Three additional focused proposal tests were added afterwards; the final
+  focused proposal/schedule run passed 17 tests.
+- 25 disposable PostgreSQL ORM tests passed (including existing coverage tests,
+  no assigned group, multiple groups, stable aliases/pins, legacy fallback,
+  all programmes and the three configured PCP routes).
+
+Frontend:
+- 119 tests passed across Your Modules, schedule parity, Module Timeline,
+  Skills Radar module impact and Personal Learning Calendar.
+- TypeScript check and production build passed.
+- Existing Vite plugin-timing/Node localStorage advisory messages remain.
+
+Additional allocation regression attempt:
+- In the wider 139-test run, four Your Modules fixture expectations reflected
+  now-prohibited home/out-of-window alternatives. Those fixtures were corrected
+  and their tests passed in the subsequent 117-test run.
+- Two independent allocation failures remain outside this change:
+  test_concurrent_final_seat_submissions_do_not_overbook: existing standalone
+  SQLite concurrency fixture fails on schema-qualified model creation.
+  test_learner_finish_http_submits_and_allocates_once: an existing HTTP assertion
+  expects 400 while the current route returns 409 ("Finish the learner wizard
+  to submit onboarding."). No academic/Finish logic was changed to bypass it.
+- Generic settings_test was initially unsuitable for the calendar regression
+  suite because it omits calendar/session tables; the final run used the
+  established CalendarRunner, not that incomplete harness.
+- Sanitized synthetic test diagnostics: private/your-modules-downstream.json.
+
+Browser verification
+--------------------
+Actual YourModules/ModuleTimeline React components were served by Vite and
+used the real Your Modules GET handler against disposable local PostgreSQL.
+The fixture save adapter invokes the production proposal validator and the
+existing ExtendedIlr JSON persistence field. This tests Step 9 UI/storage;
+it is not a full signed-in wizard/meeting/Graph end-to-end acceptance.
+Personal Calendar was deliberately unavailable in this isolated UI harness.
+
+Verified: PPL banner; omitted/flexible-home/out-of-window blocks hidden;
+132-day impossible gap visible and locked; later module selected first while
+an unselected intermediate delivery can bridge; backend-normalized storage;
+eight-day overlap on both selected blocks; duplicate locking; reload restore;
+deselection/cancellation; mixed older/later cohorts.
+One initial module GET. Zero module GETs caused by three selection changes.
+Three total GETs across initial load, explicit reload and the actual-data page.
+Three synthetic proposal saves. Zero Graph/scheduler requests.
+The corrected read-only MM API response was rendered separately: Commercial
+Intelligence and AI in Marketing are PPL; Strategy and Customer Journey remain
+fixed, with no invented flexible module.
+
+Evidence (git-ignored)
+---------------------
+private/your-modules-step9/01-flexible-home-hidden-gap-locked.png
+private/your-modules-step9/02-reverse-clicks-saved-eight-day-overlap.png
+private/your-modules-step9/03-restored-selection-and-deselection.png
+private/your-modules-step9/04-actual-readonly-mm-catalogue-result.png
+private/your-modules-step9/browser-results.json
+private/your-modules-step9/readonly-performance.json
+private/your-modules-step9/actual-catalogue-response.json
+
+Reproduce local ORM tests:
+backend/.venv/Scripts/python.exe -B tools/verify_your_modules.py
+For browser rehearsal, with the existing local Vite dev server on 3001:
+backend/.venv/Scripts/python.exe -B tools/verify_your_modules.py --browser
+node tools/verify_your_modules_browser.mjs
+The browser tool stops the fixture server; its runner drops its disposable DB.
+The tools verify loopback host/port and PostgreSQL data_directory before writes.
+They do not read .env or connect to Neon/LMS. Real catalogue inspection was
+separate and read-only.
+
+Measured performance
+--------------------
+Handler SQL counts / in-process elapsed seconds against the same Enrolment DB:
+                          Before                After
+MM diagnostic example     20 / 7.135             26 / 5.409
+ME diagnostic example     27 / 6.269             21 / 3.309
+PCP diagnostic example    22 / 19.105            19 / 4.892
+
+These are individual observations, not controlled latency benchmarks.
+The old MM path exited without retrieving any mapping. Its smaller SQL count
+does not represent equivalent successful work. The corrected MM path includes
+the required pinned coverage/provenance/KSB reads. Assessment and placement
+are each loaded once in the isolated real-handler SQL regression.
+No per-KSB or per-alternative database queries were introduced.
+The pure browser feasibility calculation evaluated 160 alternatives across
+eight requirements in 45 ms, with no API calls or cross-request caching.
+
+Remaining configuration/acceptance limits
+----------------------------------------
+* Existing PCP records with missing pathway-to-curriculum bindings remain
+  explicitly unavailable. Example 1609 remains selectionKnown=false. No
+  individual records, credits or pathway definitions were changed.
+* Historical PCP configurations using six credits/optional selection and the
+  current published seven-credit/no-optional configuration remain intact.
+* No confirmed APM learner existed in the inspected source set. All APM
+  catalogue checks and synthetic isolated routing cases passed; no actual
+  APM learner or assignment was fabricated.
+* The exact completion search is finite and memoized with optimistic bridge
+  pruning. Worst-case combinatorial catalogue growth remains a performance
+  consideration; the measured 160-option case is not a production load test.
+* Screenshots exercise the actual component in an isolated harness, not the
+  user's authenticated browser session. Meeting workflows were not activated
+  or exercised by that harness; existing relevant regression tests passed.

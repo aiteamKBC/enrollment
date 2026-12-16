@@ -1,6 +1,6 @@
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { AssessmentChanges, AssessmentState, Configuration, Pathway, ProgrammeId, Responses, Result } from './types';
-import { createCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { createCachedResource, invalidateCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { invalidateWizardCacheById } from '@/api/extendedIlr';
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
 import { fieldValidationError } from '@/api/fieldValidation';
@@ -24,7 +24,14 @@ const yourModules = createCachedResource<YourModulesData>('wizard-your-modules',
   return request<YourModulesData>(`${BASE}/${kind}/${id}/your-modules/`);
 });
 const moduleKeys = new Map<string, Set<string>>();
-onCachedResourceScopeChange(() => moduleKeys.clear());
+let sessionVersion = 0;
+onCachedResourceScopeChange(() => {
+  sessionVersion += 1;
+  moduleKeys.clear();
+});
+function checkSession(version: number) {
+  if (version !== sessionVersion) throw new DOMException('The assessment session changed.', 'AbortError');
+}
 const moduleKey = (kind: LearnerKind, id: string, dependency = '') => {
   const key = JSON.stringify([kind, id, dependency]);
   const learner = `${kind}/${id}`;
@@ -53,7 +60,9 @@ export function invalidateWizardLearningReads(kind?: LearnerKind, id?: string) {
   else cohortReviews.invalidate();
 }
 export async function acknowledgeCohortReview(learnerId: string, step: 'skillsRadar' | 'yourModules', cohortId: string) {
+  const version = sessionVersion;
   const result = await request<CohortReview>(`${BASE}/apprenticeship/${learnerId}/cohort-curriculum-review/`, { step, cohortId });
+  checkSession(version);
   assessments.invalidate();
   invalidateWizardLearningReads('apprenticeship', learnerId);
   cohortReviews.prime(learnerId, result);
@@ -70,13 +79,16 @@ const csrf = createCachedResource<{ csrfToken: string }>('suitability-csrf', asy
 export function prefetchAssessmentSecurity() { return csrf.read('current'); }
 
 export async function request<T>(url: string, data?: unknown, retryCsrf = true): Promise<T> {
+  const version = sessionVersion;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (data !== undefined) {
     headers['X-CSRFToken'] = (await csrf.read('current')).csrfToken;
+    checkSession(version);
   }
   const response = await fetch(url, { credentials: 'include', cache: 'no-store', headers,
     ...(data !== undefined ? { method: url.endsWith('/preview/') ? 'POST' : 'PUT', body: JSON.stringify(data) } : {}) });
   const text = await response.text();
+  checkSession(version);
   let payload;
   try { payload = JSON.parse(text); } catch { payload = null; }
   const rejectedCsrf = response.status === 403 && /csrf|origin checking failed/i.test(text);
@@ -107,12 +119,17 @@ export const primeAssessment = (kind: LearnerKind, learnerId: string, version: n
   assessments.prime(cacheKey(kind, learnerId, version), state);
 export async function saveAssessment(kind: LearnerKind, learnerId: string, state: AssessmentState,
   changes: AssessmentChanges) {
+  const version = sessionVersion;
   const saved = await request<AssessmentState>(`${BASE}/${kind}/${learnerId}/`, { revision: state.revision,
     configurationVersion: state.configurationVersion, pathway: state.pathway, responses: state.responses,
     selectedProgramme: state.selectedProgramme, ...changes });
+  checkSession(version);
   assessments.invalidate();
   invalidateWizardLearningReads(kind, learnerId);
   if ((changes.action === 'select' || changes.action === 'continue') && saved.selectionStatus === 'SELECTION_CONFIRMED') {
+    invalidateCachedResource('skills-radar-module-impact', `${kind}/${learnerId}`);
+    invalidateCachedResource('skills-radar-catalogue', `${kind}/${learnerId}`);
+    invalidateCachedResource('programme-modules', `${kind}/${learnerId}`);
     invalidateWizardCacheById(learnerId);
     invalidateLearnerDetailCache();
   }

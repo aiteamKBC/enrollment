@@ -20,26 +20,28 @@ NOW = datetime(2027, 1, 1, 8, tzinfo=UK)
 
 def schedule():
     return {'status': 'provisional', 'programmeId': 'synthetic', 'confirmedProgrammeId': 'ME_L4', 'programmeName': 'Synthetic programme',
+        'meetingBasis': {'screeningReady': True, 'hasPotentialPriorLearning': False, 'proposalComplete': True},
         'period': {'start': '2027-01-15', 'end': '2027-04-30'}, 'coach': {'name': 'Test Coach', 'email': 'coach@example.invalid'},
         'templates': {'coaching': {'id': 'real-coaching-template'}, 'progress': {'id': 'real-progress-template'}},
-        'deliveries': [{'id': 'delivery-a', 'academicModuleId': 'a', 'name': 'Test module', 'start': '2027-01-15', 'end': '2027-05-30'}],
+        'deliveries': [{'id': 'delivery-a', 'academicModuleId': 'a', 'name': 'Test module', 'start': '2027-01-15', 'end': '2027-04-30'}],
         'originalDeliveries': [], 'contingentDeliveries': [], 'issues': [], 'fingerprint': 'original'}
 
 
 class RulesTests(SimpleTestCase):
-    def test_coaching_starts_with_actual_delivery_and_continues_to_programme_end(self):
+    def test_no_ppl_coaching_uses_original_home_training_period(self):
         value = schedule(); value['period'] = {'start': '2027-01-15', 'end': '2028-01-31'}
         value['deliveries'][0].update(start='2027-02-01', end='2027-06-20')
         before = deepcopy(value)
         monthly = [row for row in requirements(value, NOW.date())[0] if row['type'] == 'coaching']
-        self.assertEqual(len(monthly), 12)
-        self.assertEqual(monthly[0]['month'], '2027-02'); self.assertEqual(monthly[-1]['month'], '2028-01')
-        self.assertTrue(all('2027-02-01' <= day <= '2028-01-31' and int(day[-2:]) >= 20 for row in monthly for day in row['dates']))
-        self.assertEqual(coaching_period(value), {'start': '2027-02-01', 'end': '2028-01-31'})
+        self.assertEqual(len(monthly), 13)
+        self.assertEqual(monthly[0]['month'], '2027-01'); self.assertEqual(monthly[-1]['month'], '2028-01')
+        self.assertTrue(all('2027-01-15' <= day <= '2028-01-31' and int(day[-2:]) >= 20 for row in monthly for day in row['dates']))
+        self.assertEqual(coaching_period(value), value['period'])
         self.assertEqual(value, before)
 
     def test_coaching_ignores_omitted_home_and_unselected_alternative_deliveries(self):
         value = schedule(); value['period']['end'] = '2028-01-31'
+        value['meetingBasis']['hasPotentialPriorLearning'] = True
         value['originalDeliveries'] = [deepcopy(value['deliveries'][0])]
         value['contingentDeliveries'] = [deepcopy(value['deliveries'][0])]
         value['deliveries'][0].update(start='2027-06-27', end='2027-09-30')
@@ -48,23 +50,25 @@ class RulesTests(SimpleTestCase):
                 value['status'] = status
                 rows = [row for row in requirements(value, NOW.date())[0] if row['type'] == 'coaching']
                 self.assertEqual(rows[0]['dates'], [f'2027-06-{day}' for day in range(27, 31)])
-                self.assertEqual(len(rows), 8)
+                self.assertEqual(len(rows), 4)
 
     def test_coaching_missing_current_deliveries_never_falls_back_to_home_cohort(self):
         value = schedule(); value['originalDeliveries'] = deepcopy(value['deliveries']); value['deliveries'] = []
         self.assertFalse(any(row['type'] == 'coaching' for row in requirements(value, NOW.date())[0]))
-        self.assertIn('coaching_start_unavailable', [row['code'] for row in requirements(value, NOW.date())[2]])
+        self.assertIn('learning_deliveries_unavailable', [row['code'] for row in requirements(value, NOW.date())[2]])
         value['status'] = 'approved'
         self.assertFalse(any(row['type'] == 'coaching' for row in requirements(value, NOW.date())[0]))
-        self.assertNotIn('coaching_start_unavailable', [row['code'] for row in requirements(value, NOW.date())[2]])
+        self.assertNotIn('learning_deliveries_unavailable', [row['code'] for row in requirements(value, NOW.date())[2]])
 
     def test_coaching_uses_earliest_current_delivery_and_bounds_last_month(self):
         value = schedule(); value['period']['end'] = '2027-05-25'
+        value['meetingBasis']['hasPotentialPriorLearning'] = True
+        value['deliveries'][0]['end'] = '2027-05-25'
         value['deliveries'][0]['start'] = '2027-04-28'
         value['deliveries'].append({**value['deliveries'][0], 'id': 'earlier', 'academicModuleId': 'b', 'start': '2027-03-29'})
         rows = [row for row in requirements(value, NOW.date())[0] if row['type'] == 'coaching']
         self.assertEqual(rows[0]['dates'], ['2027-03-29', '2027-03-30', '2027-03-31'])
-        self.assertEqual(rows[-1]['dates'], ['2027-05-25'])
+        self.assertEqual(rows[-1]['dates'], [f'2027-05-{day}' for day in range(20,26)])
         self.assertEqual(coaching_period(value)['start'], '2027-03-29')
 
     def test_fixed_and_unverified_alternative_reviews_use_actual_calendar_months(self):
@@ -75,7 +79,7 @@ class RulesTests(SimpleTestCase):
         value.update(deliveries=[fixed, alternative], contingentDeliveries=[{**alternative, 'id': 'social', 'academicModuleId': 'social'}])
         required, contingent, _ = requirements(value, NOW.date())
         reviews = [row for row in required if row['type'] == 'progress']
-        self.assertEqual([(row['dates'][0], row['dates'][-1]) for row in reviews],
+        self.assertEqual([(row['calendarDates'][0], row['calendarDates'][-1]) for row in reviews],
             [('2027-03-01', '2027-03-14'), ('2027-05-01', '2027-05-14'), ('2027-07-01', '2027-07-14'), ('2027-09-01', '2027-09-14')])
         self.assertTrue(all(row['equivalencePending'] for row in reviews if row['deliveryId'] == 'alternative'))
         self.assertEqual(len(contingent), 2)
@@ -87,18 +91,19 @@ class RulesTests(SimpleTestCase):
         self.assertEqual(len(coaching), 4)
         self.assertTrue(all(int(d[-2:]) >= 20 for r in coaching for d in r['dates']))
         reviews = [r for r in required if r['type'] == 'progress']
-        self.assertEqual(reviews[0]['dates'], [f'2027-02-{d:02}' for d in range(1, 15)])
+        self.assertEqual(reviews[0]['calendarDates'], [f'2027-02-{d:02}' for d in range(1, 15)])
+        self.assertTrue(all(date.fromisoformat(day).weekday()<5 for day in reviews[0]['dates']))
         self.assertEqual(reviews[1]['dates'][0], '2027-04-01')
         availability = {r['id']: options(r, [], [], {}, now=NOW) for r in required}
         days = {r['day']: r for r in monthly_options(required, availability)}
         self.assertTrue(days[31]['disabled']); self.assertTrue(days[29]['disabled'])
-        self.assertEqual(days[25]['status'], 'unverified')
+        self.assertEqual(days[25]['status'], 'unavailable')  # Legacy calendar-day projection includes weekend months.
 
-    def test_partial_end_month_is_exception_not_silently_skipped(self):
+    def test_partial_end_month_without_structural_dates_is_not_bookable(self):
         value = schedule(); value['period']['end'] = '2027-04-10'
         required, _, issues = requirements(value, NOW.date())
-        self.assertEqual(next(r for r in required if r['id'] == 'coaching:2027-04')['dates'], [])
-        self.assertIn('monthly_date_exception', [i['code'] for i in issues])
+        self.assertNotIn('coaching:2027-04', {r['id'] for r in required})
+        self.assertNotIn('monthly_date_exception', [i['code'] for i in issues])
 
     def test_short_module_invalid_future_review_window_requires_staff(self):
         value = schedule(); value['deliveries'][0]['end'] = '2027-01-30'
@@ -109,15 +114,17 @@ class RulesTests(SimpleTestCase):
     def test_alternative_delivery_changes_windows_but_keeps_academic_requirement_identity(self):
         value = schedule(); original = requirements(value, NOW.date())[0]
         value['deliveries'][0].update(id='alternative', start='2027-02-10', end='2027-07-01')
+        value['period']['end']='2027-07-01'; value['meetingBasis']['hasPotentialPriorLearning']=True
         updated = requirements(value, NOW.date())[0]
         self.assertEqual({r['id'] for r in original if r['type'] == 'progress'}, {r['id'] for r in updated if r['type'] == 'progress'})
         self.assertNotIn('coaching:2027-01', {row['id'] for row in updated})
         self.assertEqual(next(r for r in updated if r['type'] == 'progress')['dates'][0], '2027-03-01')
 
     def test_potential_prior_learning_contingent_reviews_are_not_required(self):
-        value = schedule(); value['contingentDeliveries'] = value.pop('deliveries'); value['deliveries'] = []
+        value = schedule(); value['contingentDeliveries'] = deepcopy(value['deliveries'])
+        value['deliveries'][0]['academicModuleId']='remaining'
         required, contingent, _ = requirements(value, NOW.date())
-        self.assertFalse(any(r['type'] == 'progress' for r in required))
+        self.assertFalse(any(r.get('moduleId') == 'a' for r in required))
         self.assertEqual(len(contingent), 2); self.assertTrue(all(not r['required'] for r in contingent))
 
     def test_different_verified_times_and_common_verified_time_are_distinct(self):
@@ -269,8 +276,11 @@ class StorageTests(TestCase):
         reconciled = service.save('apprenticeship', 5, {'action': 'reconcile', 'revision': changed['revision'], 'contextKey': changed['contextKey']}, '5')
         self.assertTrue(reconciled['scheduleUpdated'])
         self.assertEqual(service.build('apprenticeship', 5)['scheduleNotification']['id'], notice_id)
-        choices = {item['id']: {'date': next(day for day in item['dates'] if day.endswith('-25')) if item['type'] == 'coaching' else item['dates'][0], 'time': '13:00'} for item in reconciled['requirements']}
-        completed = service.save('apprenticeship', 5, self.payload(reconciled, choices), '5')
+        first = next(item for item in reconciled['requirements'] if item['type']=='coaching')
+        anchor = next(day for day in first['dates'] if date.fromisoformat(day).weekday()==0)
+        completed = service.save('apprenticeship', 5, {'action':'save_recurring','revision':reconciled['revision'],
+            'contextKey':reconciled['contextKey'],'recurring':{'coaching':{'key':f'weekday:0:{anchor}','time':'13:00'},
+                'progress':{'key':'1','time':'13:00'}}}, '5')
         self.assertTrue(completed['preferencesComplete'])
         self.assertTrue(completed['scheduleUpdated'])
         acknowledged = service.save('apprenticeship', 5, {'action': 'acknowledge_update', 'revision': completed['revision'], 'contextKey': completed['contextKey']}, '5')
@@ -300,6 +310,7 @@ class StorageTests(TestCase):
     def test_legacy_early_coaching_is_superseded_while_valid_preferences_and_history_survive(self):
         self.value['period']['end'] = '2028-01-31'
         self.value['deliveries'][0]['start'] = '2027-02-01'
+        self.value['meetingBasis']['hasPotentialPriorLearning'] = True
         initial = service.build('apprenticeship', 5)
         old = {}
         for month in ('01', '02'):
@@ -324,8 +335,8 @@ class StorageTests(TestCase):
         start, end = local_interval('2026-12-22', '11:30', 30)
         old = {'coaching:2026-12': {'date': '2026-12-22', 'time': '11:30', 'start': start.isoformat(), 'end': end.isoformat(), 'status': 'unverified_preference'}}
         result, summary = reconcile(old, [], [], now=NOW, coaching_scope={'start': '2027-02-01', 'end': '2028-01-31'})
-        self.assertEqual(result['coaching:2026-12']['status'], 'superseded')
-        self.assertEqual(summary['superseded'], ['coaching:2026-12'])
+        self.assertEqual(result['coaching:2026-12']['status'], 'historical')
+        self.assertEqual(summary['superseded'], [])
 
 
 class PermissionsTests(TestCase):
@@ -446,7 +457,7 @@ class AcademicTests(TestCase):
         self.data = learner_data('apprenticeship', self.source.pk, today=NOW.date(), require_layout=False)
         self.assertEqual(self.data['status'], 'ready', self.data)
         for target, value in [('personal_calendar.academic.learner_data', self.data),
-                              ('personal_calendar.academic.context', {'excludedModuleIds': [], 'fixedModuleIds': [], 'screening': {}})]:
+                              ('personal_calendar.academic.context', {'excludedModuleIds': [], 'fixedModuleIds': [], 'screening': {}, 'screeningReady':True})]:
             p = patch(target, return_value=value); p.start(); self.addCleanup(p.stop)
 
     def read_calendar(self):
@@ -634,7 +645,7 @@ class AcademicTests(TestCase):
             'id': str(alternative.pk), 'cohortId': str(cohort.pk), 'groupId': str(group.pk),
             'start': '2027-05-01', 'end': '2027-10-31', 'home': False}
         data = {**self.data, 'offerings': [*self.data['offerings'], alternate_offering]}
-        state = {'contextKey': 'isolated-choice', 'selectionKnown': True, 'scheduleReady': True,
+        state = {'contextKey': 'isolated-choice', 'selectionKnown': True, 'scheduleReady': True, 'screeningReady':True,
             'screening': {}, 'excludedModuleIds': [omitted['moduleId']], 'fixedModuleIds': [],
             'selectableModuleIds': [original['moduleId']]}
         self._local_session(original)
@@ -687,7 +698,7 @@ class AcademicTests(TestCase):
         home, alternative, selections = self.fixture_module.ApprovedPlanTests.marketing_alternative(self)
         data = learner_data('apprenticeship', self.source.pk, today=NOW.date(), require_layout=False)
         first = next(module['id'] for module in data['modules'] if module['id'] not in {str(home.pk), str(self.second.pk)})
-        state = {'contextKey': 'isolated-marketing', 'selectionKnown': True, 'scheduleReady': True, 'screening': {},
+        state = {'contextKey': 'isolated-marketing', 'selectionKnown': True, 'scheduleReady': True, 'screeningReady':True, 'screening': {},
             'fixedModuleIds': [first], 'excludedModuleIds': [str(self.second.pk)], 'selectableModuleIds': [str(home.pk)]}
         proposal = {'data': data, 'state': state, 'saved': {'contextKey': state['contextKey'], 'selections': selections, 'complete': True}, 'status': 'provisional'}
         self.row.refresh_from_db(); self.row.review['yourModulesProposal'] = proposal
@@ -784,7 +795,21 @@ class AcademicTests(TestCase):
     def test_restored_home_teaching_revalidates_affected_coaching_and_preserves_other_preferences(self):
         from programme_delivery_sessions.models import DeliverySession
         with patch('personal_calendar.service.timezone.now', return_value=NOW):
-            _, home, _ = self._marketing_calendar_fixture()
+            _, home, alternative = self._marketing_calendar_fixture()
+            # Keep this conflict scenario inside the actual proposed period.
+            # The default fixture ends in September, so October is no longer
+            # a valid provisional coaching month under the dynamic boundaries.
+            alternative.end_date_override = date(2027, 10, 31)
+            alternative.save(update_fields=['end_date_override'])
+            self.row.refresh_from_db()
+            frozen = self.row.review['yourModulesProposal']
+            for offer in frozen['data']['offerings']:
+                if offer['id'] == str(alternative.pk):
+                    offer['end'] = '2027-10-31'
+            self.row.save(update_fields=['review'])
+            self.snapshot['proposedPlan'] = deepcopy(frozen)
+            from programme_suitability.rpl_review import catalogue_baseline
+            self.snapshot['trainingPlan'] = catalogue_baseline('apprenticeship', self.source.pk)
             home_session = DeliverySession.objects.get(delivery__module=home)
             # This isolated source session is inside the home delivery and UK BST.
             home_session.delivery_date = date(2027, 10, 25)

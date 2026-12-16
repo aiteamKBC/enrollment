@@ -87,8 +87,8 @@ it.each(['Marketing', 'Project Controls'])('updates qualifications immediately a
   await userEvent.click(await screen.findByRole('button', { name: 'Start Assessment' }));
   await userEvent.click(screen.getByRole('button', { name: pathway }));
   await userEvent.click(await screen.findByLabelText(`${pathway === 'Marketing' ? 'marketing' : 'project-controls'} answer D`));
-  await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
-  await screen.findByRole('button', { name: 'Continue to Next Step' });
+  await userEvent.click(screen.getByRole('button', { name: 'Save and Submit' }));
+  await screen.findByRole('button', { name: 'Confirm' });
   const label = pathway === 'Marketing' ? 'Do you have any marketing qualifications?' : 'Do you have any project management qualifications?';
   expect(within(screen.getByRole('group', { name: label })).getByRole('radio', { name: 'Yes' })).toBeChecked();
   expect(change).not.toHaveBeenCalled();
@@ -111,7 +111,7 @@ it('restores the read-only preview in the new step without adding a CV assessmen
   render(<Harness assessment />);
   await userEvent.click(await screen.findByRole('button', { name: 'Preview Assessment' }));
   expect(screen.getByRole('dialog')).toBeInTheDocument();
-  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Continue to Next Step' })).toBeNull();
+  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Confirm' })).toBeNull();
   expect(within(fields()).queryByRole('button', { name: 'Preview Assessment' })).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });

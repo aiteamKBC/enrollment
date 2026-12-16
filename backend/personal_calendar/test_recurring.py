@@ -17,7 +17,7 @@ from .tests import schedule, NOW
 def fixture(programme='ME_L4'):
     value = schedule()
     value.update(confirmedProgrammeId=programme)
-    value['period'] = {'start': '2027-01-01', 'end': '2027-12-31'}
+    value['period'] = {'start': '2027-02-01', 'end': '2027-12-31'}
     value['deliveries'][0].update(start='2027-02-01', end='2027-09-30')
     return value
 
@@ -48,7 +48,7 @@ class ProgrammeRulesTests(SimpleTestCase):
                 slots = options(item, [], [], {}, now=NOW)
                 self.assertTrue(all(date.fromisoformat(day).weekday() in (2, 3, 4) for day in slots))
         for programme in ('ME_L4', 'MM_L6'):
-            self.assertEqual(rules(fixture(programme))['version'], 3)
+            self.assertEqual(rules(fixture(programme))['version'], 6)
             self.assertEqual(rules(fixture(programme))['weekdays'], list(range(7)))
             self.assertTrue(plan(fixture(programme), {'progress': {'key': '1', 'time': '11:00'}})['complete'])
 
@@ -61,9 +61,9 @@ class ProgrammeRulesTests(SimpleTestCase):
                 self.assertEqual(len({r['id'] for r in requirements(value, NOW.date())[0]}), len(requirements(value, NOW.date())[0]))
         self.assertEqual(requirements({**fixture(), 'confirmedProgrammeId': 'unknown'}, NOW.date())[0], [])
 
-    def test_marketing_final_seven_leap_year_month_lengths_and_boundaries(self):
+    def test_marketing_twentieth_to_end_leap_year_month_lengths_and_boundaries(self):
         for programme in ('ME_L4', 'MM_L6'):
-            for year, month, first, last in [(2027, 1, 25, 31), (2027, 2, 22, 28), (2028, 2, 23, 29), (2027, 4, 24, 30)]:
+            for year, month, first, last in [(2027, 1, 20, 31), (2027, 2, 20, 28), (2028, 2, 20, 29), (2027, 4, 20, 30)]:
                 value = fixture(programme)
                 value['period'] = {'start': f'{year}-{month:02}-01', 'end': f'{year}-{month:02}-{last}'}
                 value['deliveries'][0]['start'] = value['period']['start']
@@ -130,7 +130,8 @@ class ProgrammeRulesTests(SimpleTestCase):
         windows = [r for r in rows if r['type']=='progress']
         availability = {r['id']: {d:[] for d in r['dates']} for r in windows}
         opts=recurring_options(windows,availability,{},'project')
-        self.assertTrue(all(o['disabled'] for o in opts['progress']))
+        self.assertTrue(all(o['disabled']==(o['weekday'] not in (2,3,4)) for o in opts['progress']))
+        self.assertTrue(all(t['coverage']==0 for o in opts['progress'] for t in o['times']))
 
     def test_joint_solver_reserves_the_only_date_for_the_less_flexible_review(self):
         value=fixture('PCP_L6')
@@ -144,7 +145,8 @@ class ProgrammeRulesTests(SimpleTestCase):
     def test_marketing_nonexistent_days_never_clamp_and_day_25_not_in_leap_feb_issue(self):
         result = plan(fixture(), {'coaching':{'key':'31','time':'10:00'}})
         self.assertFalse(result['complete']); self.assertNotIn('coaching:2027-02',result['preferences'])
-        self.assertTrue(plan(fixture(), {'coaching':{'key':'25','time':'10:00'}})['complete'])
+        self.assertFalse(plan(fixture(), {'coaching':{'key':'25','time':'10:00'}})['complete'])  # Legacy weekends need explicit alternatives.
+        self.assertTrue(plan(fixture(), {'coaching':{'key':'weekday:3:2027-02-25','time':'10:00'}})['complete'])
 
     def test_dst_actual_start_and_duration_and_missing_times_are_not_invented(self):
         result = plan(fixture(), {'coaching':{'key':'25','time':'10:00'}}, [{'date':'2027-02-25','start':None,'end':None,'timeVerified':False}])
@@ -203,7 +205,7 @@ class RecurringPersistenceTests(TestCase):
 
     def test_persistence_no_coach_required_no_network_and_idempotence(self):
         self.value['coach']={}
-        spec={'coaching':{'key':'25','time':'10:00'},'progress':{'key':'1','time':'11:00'}}
+        spec={'coaching':{'key':'weekday:3:2027-02-25','time':'10:00'},'progress':{'key':'1','time':'11:00'}}
         current=self.save(spec)
         self.assertTrue(current['preferencesComplete']);self.assertEqual(len(current['preferences']),13)
         self.assertEqual(service.build('apprenticeship',5)['preferences'],current['preferences'])
@@ -212,7 +214,7 @@ class RecurringPersistenceTests(TestCase):
 
     def test_immediate_save_revalidation_atomic_and_preview_writes_nothing(self):
         data=service.build('apprenticeship',5)
-        spec={'coaching':{'key':'25','time':'10:00'}}
+        spec={'coaching':{'key':'weekday:3:2027-02-25','time':'10:00'}}
         self.assertTrue(service.preview(data,spec)['complete'])
         self.assertEqual(LearningCalendar.objects.count(),0)
         teaching=[{'start':'2027-02-25T10:00:00+00:00','end':'2027-02-25T12:00:00+00:00'}]
@@ -222,7 +224,7 @@ class RecurringPersistenceTests(TestCase):
         self.assertEqual(LearningCalendar.objects.count(),0)
 
     def test_programme_change_retains_history_flags_invalid_without_moving(self):
-        before=self.save({'coaching':{'key':'25','time':'10:00'},'progress':{'key':'0','time':'11:00'}})
+        before=self.save({'coaching':{'key':'weekday:3:2027-02-25','time':'10:00'},'progress':{'key':'0','time':'11:00'}})
         old=deepcopy(before['preferences'])
         self.value.update(confirmedProgrammeId='PCP_L6',fingerprint='programme-changed')
         after=service.build('apprenticeship',5)
@@ -247,24 +249,34 @@ class RecurringPersistenceTests(TestCase):
         start,end=local_interval('2027-02-20','10:00',30)
         old={'coaching:2027-02':{'date':'2027-02-20','time':'10:00','start':start.isoformat(),'end':end.isoformat(),'externalEventId':'existing','status':'confirmed'}}
         LearningCalendar.objects.create(learner_kind='apprenticeship',learner_id=5,academic_fingerprint=initial['academicFingerprint'],academic_snapshot=initial['snapshot'],preferences=old)
-        saved=self.save({'coaching':{'key':'25','time':'10:00'}})
+        saved=self.save({'coaching':{'key':'weekday:3:2027-03-25','time':'10:00'}})
         self.assertEqual(saved['preferences']['coaching:2027-02'],old['coaching:2027-02'])
         self.assertTrue(next(e for e in saved['events'] if e['id']=='coaching:2027-02')['booked'])
         self.assertEqual(LearningCalendarRevision.objects.count(),1)
 
     def test_legacy_invalid_preference_is_flagged_not_moved_and_not_inferred(self):
         initial=service.build('apprenticeship',5)
-        start,end=local_interval('2027-03-20','10:00',30)
-        old={'coaching:2027-03':{'date':'2027-03-20','time':'10:00','start':start.isoformat(),'end':end.isoformat(),'status':'unverified_preference'}}
+        start,end=local_interval('2027-03-19','10:00',30)
+        old={'coaching:2027-03':{'date':'2027-03-19','time':'10:00','start':start.isoformat(),'end':end.isoformat(),'status':'unverified_preference'}}
         legacy_snapshot={k:v for k,v in initial['snapshot'].items() if k not in ('confirmedProgrammeId','schedulingRules','_recurringPreferences')}
-        calendar=LearningCalendar.objects.create(learner_kind='apprenticeship',learner_id=5,academic_fingerprint='legacy',academic_snapshot=legacy_snapshot,preferences=old,monthly_day=20,monthly_time='10:00')
+        calendar=LearningCalendar.objects.create(learner_kind='apprenticeship',learner_id=5,academic_fingerprint='legacy',academic_snapshot=legacy_snapshot,preferences=old,monthly_day=19,monthly_time='10:00')
         LearningCalendarRevision.objects.create(calendar=calendar,number=1,academic_snapshot=calendar.academic_snapshot,preferences=deepcopy(old),actor='legacy',summary={})
         current=service.build('apprenticeship',5)
         self.assertEqual(current['preferences']['coaching:2027-03']['status'],'needs_rescheduling')
-        self.assertEqual(current['preferences']['coaching:2027-03']['date'],'2027-03-20')
+        self.assertEqual(current['preferences']['coaching:2027-03']['date'],'2027-03-19')
         self.assertFalse(current['recurringPreferences']);self.assertTrue(current['scheduleUpdated'])
-        saved=self.save({'coaching':{'key':'25','time':'10:00'}})
+        saved=self.save({'coaching':{'key':'weekday:3:2027-02-25','time':'10:00'}})
         self.assertEqual(saved['preferences']['coaching:2027-03']['date'],'2027-03-25')
         self.assertEqual(LearningCalendarRevision.objects.first().preferences,old)
         with self.assertRaises(ValueError):
             service.save('apprenticeship',5,{'action':'save','revision':saved['revision'],'contextKey':saved['contextKey'],'preferences':{}},'legacy-client')
+
+    def test_legacy_weekend_is_flagged_without_moving_or_writing_on_read(self):
+        current=service.build('apprenticeship',5)
+        start,end=local_interval('2027-03-20','10:00',50)
+        old={'coaching:2027-03':{'date':'2027-03-20','time':'10:00','start':start.isoformat(),'end':end.isoformat(),'status':'unverified_preference'}}
+        calendar=LearningCalendar.objects.create(learner_kind='apprenticeship',learner_id=5,academic_snapshot=current['snapshot'],preferences=old)
+        result=service.build('apprenticeship',5)
+        self.assertEqual(result['preferences']['coaching:2027-03']['date'],'2027-03-20')
+        self.assertEqual(result['preferences']['coaching:2027-03']['status'],'needs_rescheduling')
+        calendar.refresh_from_db();self.assertEqual(calendar.preferences,old)

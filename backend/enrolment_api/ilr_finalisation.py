@@ -2,7 +2,7 @@
 from django.db import DatabaseError, connections
 from django.utils.dateparse import parse_datetime
 
-from .models import ExtendedIlr, WizardIlrLearnerDetails, WizardPersonalDetails
+from .models import ExtendedIlr, WizardIlrLearnerDetails
 from .ilr_health import validate_ilr_additions
 from .learner_profile_fields import valid_date_of_birth
 from .wizard_layout import read_current
@@ -40,11 +40,9 @@ def legacy_review_required(learner, learner_id):
     """
     if str(getattr(learner, 'onboarding_status', '') or '').strip().casefold() not in {'submitted', 'completed'}:
         return False
-    if WizardPersonalDetails.objects.filter(learner_kind=SCOPE, learner_id=learner_id,
-                                            signature__isnull=False).exclude(signature='').exists():
-        return True
-    row = ExtendedIlr.objects.filter(learner_kind=SCOPE, learner_id=learner_id).only('wizard_draft').first()
-    return bool(((row.wizard_draft or {}).get('personalDetails') or {}).get('signature')) if row else False
+    signature = ExtendedIlr.objects.filter(learner_kind=SCOPE, learner_id=learner_id).values_list(
+        'wizard_draft__personalDetails__signature', flat=True).first()
+    return bool(signature)
 
 
 def ilr_custom_keys(layout):
@@ -85,7 +83,11 @@ def validate_finalisation(draft, learner):
     if not isinstance(personal, dict) or not isinstance(details, dict):
         raise ValueError('Complete the ILR before signing and continuing.')
     validate_ilr_additions(details, finalise=True)
+    parts = str(getattr(learner, 'username', '') or '').rsplit(None, 1)
     required = {
+        'Given names': personal.get('firstName', parts[0] if parts else ''),
+        'Family name': personal.get('lastName', parts[1] if len(parts) > 1 else ''),
+        'Email': personal.get('email', getattr(learner, 'email', '')),
         'Date of birth': personal.get('dob', learner.date_of_birth),
         'Title': personal.get('title', learner.title),
         'Current postcode': personal.get('currentPostcode', learner.current_postcode),
@@ -100,6 +102,13 @@ def validate_finalisation(draft, learner):
         'State benefits': details.get('stateBenefits'),
     }
     missing = [name for name, value in required.items() if not str(value or '').strip()]
+    if required['Email']:
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError
+        try:
+            validate_email(required['Email'])
+        except ValidationError as exc:
+            raise ValueError('Enter a valid email address.') from exc
     if required['Date of birth'] and not valid_date_of_birth(str(required['Date of birth'])):
         raise ValueError('Enter a valid date of birth in the past.')
     if not isinstance(details.get('longTermDisability'), bool):
@@ -130,10 +139,6 @@ def validate_finalisation(draft, learner):
             missing.append('Do you volunteer?')
     if details.get('stateBenefits') and details['stateBenefits'] != 'None' and not details.get('benefitClaimBasis'):
         missing.append('Benefit claim basis')
-    if details.get('longTermDisability') is True and any(
-        code in {'93', '94', '95', '96', '97'} for code in details.get('healthConditionCodes') or []
-    ) and not str(details.get('additionalSupportDetails') or '').strip():
-        missing.append('Additional support details')
     if missing:
         raise ValueError('Complete these ILR fields before signing: ' + ', '.join(missing) + '.')
 
@@ -142,6 +147,14 @@ def validate_finalisation(draft, learner):
     with connections['enrolment'].cursor() as cursor:
         current = read_current(cursor)
     layout = current[1] if current else {}
+    support_required = any(item.get('key') == 'ild.additionalSupport' and item.get('required') is True
+                           and not item.get('hidden') for step in layout.get('steps') or []
+                           if step.get('slug') == 'ilr-details' and not step.get('hidden')
+                           for item in step.get('items') or [])
+    if (support_required and details.get('longTermDisability') is True
+            and not any(code in {'98', '99'} for code in details.get('healthConditionCodes') or [])
+            and not str(details.get('additionalSupportDetails') or '').strip()):
+        raise ValueError('Complete the required Additional support details before signing.')
     texts = layout.get('texts') or {}
     for step in layout.get('steps') or []:
         if step.get('slug') != 'ilr-details' or step.get('hidden'):

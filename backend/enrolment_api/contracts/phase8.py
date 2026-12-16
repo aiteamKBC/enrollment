@@ -34,7 +34,7 @@ def _artifact(issue, kind):
     return raw, payload['sha256']
 
 
-def issue_contract(contract_id, *, expected_revision, invitation_id, actor_account_id):
+def issue_contract(contract_id, *, expected_revision, invitation_id, actor_account_id, actor_email=None):
     """Validate, freeze, render and bind one issue in a single database transaction."""
     with transaction.atomic(using=DB):
         contract = Contract.objects.using(DB).select_for_update().get(pk=contract_id)
@@ -45,12 +45,16 @@ def issue_contract(contract_id, *, expected_revision, invitation_id, actor_accou
                                                      invitation_id=invitation_id)
         elif contract.status != 'ready_to_issue' or contract.revision != expected_revision:
             raise ContractConflict('Contract is not ready for issuance at this revision.')
+        from .input_rules import validate_patch
+        validate_patch(contract.draft_answers)
         scope = ContractScope.objects.using(DB).get(contract=contract, status='active')
         version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
                                                          document_key='contract-of-services')
         approved = approved_terms(version)
         invitation = ContractInvitation.objects.using(DB).get(pk=invitation_id, contract=contract)
         from login.identity import normalize_email
+        if actor_email is not None and normalize_email(actor_email) != normalize_email(invitation.recipient_email):
+            raise ContractConflict('The issuing representative does not match this invitation.')
         verified = bool(invitation.email_verified_at and not invitation.revoked_at and
             not invitation.used_at and invitation.expires_at > timezone.now() and
             normalize_email(invitation.recipient_email) == normalize_email(
@@ -106,6 +110,7 @@ def issue_contract(contract_id, *, expected_revision, invitation_id, actor_accou
                                                   expected_revision=expected_revision)
         ContractEvent.objects.using(DB).create(contract=contract, scope=scope,
             event_type='document_issued', actor_account_id=actor_account_id,
+            actor_email=normalize_email(actor_email) if actor_email is not None else None,
             details={'issue_id': str(issue.pk), 'sha256': digest,
                      'issued_at': issue.issued_at.isoformat(), 'terms_version': snapshot['termsVersion']})
         return issue

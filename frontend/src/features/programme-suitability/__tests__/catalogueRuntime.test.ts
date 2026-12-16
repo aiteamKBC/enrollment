@@ -44,13 +44,16 @@ it.each([
   }
 });
 
-it('removes only new-version questions and fails visibly for unavailable module keys', () => {
+it('removes only new-version questions and keeps questions with unavailable legacy module keys', () => {
   const old = catalogues().ME_L4; const revised = structuredClone(old); revised.records.pop();
   const state = { ...pcpModules(), selectedProgramme: 'ME_L4' as const };
   expect(resolveCatalogueRadar(revised, state).questions).toHaveLength(32);
   expect(resolveCatalogueRadar(old, state).questions).toHaveLength(33);
   revised.records[0].moduleKey = 'missing';
-  expect(resolveCatalogueRadar(revised, state)).toMatchObject({ status: 'error', questions: [] });
+  const missing = resolveCatalogueRadar(revised, state);
+  expect(missing.status).toBe('ready');
+  expect(missing.questions).toHaveLength(32);
+  expect(missing.modules.flatMap(m => m.questions).some(q => q.id === revised.records[0].id)).toBe(false);
 });
 
 it.each([0, 1, 3, 5, 7])('uses exactly %i active modules from the learner’s published programme snapshot', (count) => {
