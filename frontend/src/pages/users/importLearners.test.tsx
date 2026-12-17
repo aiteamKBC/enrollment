@@ -68,5 +68,5 @@ it('refreshes the directory after importing the validated workbook', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('Imported Learner')).toBeInTheDocument();
-  expect(screen.getByText('Showing 1 to 1 of 1 users')).toBeInTheDocument();
+  expect(screen.getByText('of 1')).toBeInTheDocument();
 });

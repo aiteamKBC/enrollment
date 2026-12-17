@@ -630,8 +630,6 @@ export function UsersDirectoryContent() {
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
   const pageRows = displayCachedPage?.rows ?? rows;
-  const showingStart = filteredCount ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const showingEnd = filteredCount ? Math.min(page * PAGE_SIZE, filteredCount) : 0;
 
   // Count by source: a learner whose Type has been set to Referrer or Caseowner
   // is still a learner.
@@ -957,7 +955,7 @@ export function UsersDirectoryContent() {
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody aria-busy={pageLoading}>
                 {/* Skeleton rows, not a spinner in a merged cell: the table keeps
                     its column widths and height, so the header stops jumping when
                     the first page of users lands. */}
@@ -1054,21 +1052,20 @@ export function UsersDirectoryContent() {
               </tbody>
             </table>
           </div>
-          <div className="flex flex-col items-center justify-between gap-3 border-t border-foreground-100 px-5 py-2.5 sm:flex-row">
-            <p role={hasSearch && showSupportError ? 'alert' : undefined} className="text-[11px] text-foreground-500" title="Recently checked counts may be reused for up to 30 seconds when changing pages.">{(visibleSupportState === 'ready' || refreshing) && !pageLoading && !error
-              ? `Showing ${showingStart} to ${showingEnd} of ${filteredCount} users`
-              : !pageLoading && !error
-                ? `Showing ${pageRows.length} matching learner${pageRows.length === 1 ? '' : 's'} on this page; staff and employer results ${supportState === 'pending' ? 'loading' : 'unavailable'}`
-                : 'Loading user results…'}
-              {hasSearch && showSupportError && (
+          <div className="grid min-h-14 items-center gap-3 border-t border-foreground-100 px-5 py-2.5 sm:grid-cols-[1fr_auto_1fr]">
+            {hasSearch && showSupportError ? (
+              <p role="alert" className="text-[11px] text-foreground-500">
+                Staff and employer results are unavailable.
                 <button type="button" className="ml-2 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
+              </p>
+            ) : <div aria-hidden="true" className="hidden sm:block" />}
+            <div className="justify-self-center">
+              {!pageLoading && !error && page <= totalPages && <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />}
+              {!pageLoading && !error && supportState === 'unavailable' && page > totalPages && (
+                <button type="button" className={btnSecondary} onClick={() => setQueryValues({ page: 1 }, { replace: false })}>Back to learner pages</button>
               )}
-            </p>
-            {!pageLoading && !error && page <= totalPages && <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />}
-            {!pageLoading && !error && supportState === 'unavailable' && page > totalPages && (
-              <button type="button" className={btnSecondary} onClick={() => setQueryValues({ page: 1 }, { replace: false })}>Back to learner pages</button>
-            )}
-            <label className="hidden items-center gap-2 text-[11px] text-foreground-500 sm:flex">
+            </div>
+            <label className="hidden items-center gap-2 text-[11px] text-foreground-500 sm:flex sm:justify-self-end">
               Rows per page
               <select className="rounded-lg border border-foreground-200 bg-background-50 px-2 py-1 text-[11px] text-foreground-700" value={PAGE_SIZE} aria-label="Rows per page" onChange={() => undefined}>
                 <option value={PAGE_SIZE}>{PAGE_SIZE}</option>

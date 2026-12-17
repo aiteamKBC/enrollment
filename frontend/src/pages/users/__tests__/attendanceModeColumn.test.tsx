@@ -78,7 +78,9 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 const view = (path = '/users') => render(<MemoryRouter initialEntries={[path]}><UsersListPage /></MemoryRouter>);
 it('loads the Users table without an attendance column or a separate attendance read', async () => {
   view();
-  expect(await screen.findByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+  expect(screen.queryByText('Loading user results…')).not.toBeInTheDocument();
+  expect(await screen.findByText('Staff member')).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Attendance mode' })).not.toBeInTheDocument();
   expect(fetchAttendanceModes).not.toHaveBeenCalled();
 });
@@ -100,7 +102,7 @@ it('omits the Learning Plan column and requests rows without plan and invitation
 it.each(['Enter', 'Apply filters'])('applies the Name filter with %s', async (submit) => {
   const user = userEvent.setup();
   view();
-  await screen.findByText('Showing 1 to 3 of 3 users');
+  await screen.findByText('Staff member');
   vi.mocked(fetchEnrolmentUsersPage).mockResolvedValueOnce({
     ...metadata, count: 1, results: [learner('13', 'Morgan learner')],
   });
@@ -129,7 +131,7 @@ it.each([
   ['live', 'Live learner', 'Recorded learner'],
 ] as const)('filters the directory to %s learners only', async (mode, shown, hidden) => {
   view();
-  await screen.findByText('Showing 1 to 3 of 3 users');
+  await screen.findByText('Staff member');
   applyAttendanceFilter(mode);
   expect(await screen.findByText(shown)).toBeInTheDocument();
   await vi.waitFor(() => expect(screen.queryByText(hidden)).not.toBeInTheDocument());
@@ -139,7 +141,7 @@ it.each([
 
 it('says why nothing is listed when the filter is set but the modes cannot load', async () => {
   view();
-  await screen.findByText('Showing 1 to 3 of 3 users');
+  await screen.findByText('Staff member');
   vi.mocked(fetchEnrolmentUsersPage).mockResolvedValueOnce({ count: 0, results: [], attendanceAvailable: false });
   applyAttendanceFilter('live');
   expect(await screen.findByText(/Attendance modes could not be loaded/)).toBeInTheDocument();
@@ -153,14 +155,14 @@ it('shows authorized learners while the support summary is still pending', async
   view();
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(await screen.findByText('Live learner')).toBeInTheDocument();
-  expect(screen.getByText(/Showing 2 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Loading staff and employer results');
   expect(within(screen.getByLabelText('User totals')).queryByText('Share unavailable')).not.toBeInTheDocument();
   expect(within(screen.getByLabelText('User totals')).getAllByText('Calculating share…').length).toBeGreaterThan(0);
   finish({ count: 1, totalCount: 1, staffCount: 1, employerCount: 0,
     types: ['Tutor'], caseOwners: [], results: [] });
   expect(await screen.findByText('Staff member')).toBeInTheDocument();
-  expect(screen.getByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+  expect(screen.getByText('Staff member')).toBeInTheDocument();
 });
 
 it('keeps learner rows and retries when the support summary fails', async () => {
@@ -170,12 +172,12 @@ it('keeps learner rows and retries when the support summary fails', async () => 
   expect(await screen.findByText('Live learner')).toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Staff and employer results are unavailable');
   expect(within(screen.getByLabelText('User totals')).getAllByText('Share unavailable').length).toBeGreaterThan(0);
-  expect(screen.getByText(/Showing 2 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry support results' }));
   expect(screen.getByText('Live learner')).toBeInTheDocument();
   expect(await screen.findByText('Staff member')).toBeInTheDocument();
-  expect(screen.getByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+  expect(screen.getByText('Staff member')).toBeInTheDocument();
 });
 
 it('keeps the support retry in the table footer during a search', async () => {
@@ -183,10 +185,11 @@ it('keeps the support retry in the table footer during a search', async () => {
   view('/users?search=learner');
 
   const footer = await screen.findByRole('alert');
-  expect(footer).toHaveTextContent(/Showing 2 matching learners on this page; staff and employer results unavailable/);
+  expect(footer).toHaveTextContent('Staff and employer results are unavailable.');
+  expect(footer).not.toHaveTextContent(/Showing|Loading user results/i);
   expect(screen.queryByText(/Staff and employer results are unavailable\. Learners remain available/)).not.toBeInTheDocument();
   fireEvent.click(within(footer).getByRole('button', { name: 'Retry support results' }));
-  expect(await screen.findByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+  expect(await screen.findByText('Staff member')).toBeInTheDocument();
 });
 
 it('keeps learner rows but does not claim combined counts when the support slice fails', async () => {
@@ -197,7 +200,7 @@ it('keeps learner rows but does not claim combined counts when the support slice
   expect(await screen.findByText('Live learner')).toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Staff and employer results are unavailable');
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
-  expect(screen.getByText(/Showing 2 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
 });
 
 it.each([401, 403])('keeps HTTP %s as a page-level authorization error', async status => {
@@ -247,7 +250,7 @@ it('paginates only the known learner count during a support outage', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(await screen.findByText('Learner 9')).toBeInTheDocument();
   expect(screen.getByRole('spinbutton', { name: 'Page number' })).toHaveValue(2);
-  expect(screen.getByText(/Showing 2 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
 });
 
 it('keeps the Users heading while jumping to the last page of a large directory', async () => {
@@ -262,19 +265,19 @@ it('keeps the Users heading while jumping to the last page of a large directory'
 
   view();
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
-  expect(await screen.findByText('Showing 1 to 8 of 50002 users')).toBeInTheDocument();
+  expect(await screen.findByText('of 6251')).toBeInTheDocument();
   const totals = within(screen.getByLabelText('User totals'));
   fireEvent.click(screen.getByRole('button', { name: 'Last page' }));
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(totals.getByText('Across all roles')).toBeInTheDocument();
-  expect(await screen.findByText('Showing 50001 to 50002 of 50002 users')).toBeInTheDocument();
+  expect(await screen.findByText('Staff member')).toBeInTheDocument();
   expect(screen.getByText('Learner 50001')).toBeInTheDocument();
   expect(screen.getByText('Staff member')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
   expect(fetchEnrolmentUsersPage).toHaveBeenLastCalledWith(expect.objectContaining({ includeMetadata: false, offset: 50000 }), expect.any(AbortSignal));
   expect(fetchDirectorySupport).toHaveBeenLastCalledWith(expect.objectContaining({ includeMetadata: false, offset: 0, limit: 7 }), expect.any(AbortSignal));
   fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
-  expect(await screen.findByText('Showing 49993 to 50000 of 50002 users')).toBeInTheDocument();
+  expect(await screen.findByText('Learner 49993')).toBeInTheDocument();
 });
 
 it('does not reuse previous support rows or lose a selected staff filter after failure', async () => {
@@ -288,7 +291,7 @@ it('does not reuse previous support rows or lose a selected staff filter after f
   expect(await screen.findByRole('alert')).toHaveTextContent('Staff and employer results are unavailable');
   expect(type).toHaveValue('Tutor');
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
-  expect(screen.getByText(/Showing 0 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
 });
 
 it('hides previous account rows and counts before a replacement support request fails', async () => {
@@ -301,7 +304,7 @@ it('hides previous account rows and counts before a replacement support request 
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Staff and employer results are unavailable');
   expect(fetchEnrolmentUsersPage).toHaveBeenLastCalledWith(expect.objectContaining({ includeMetadata: undefined }), expect.any(AbortSignal));
-  expect(screen.getByText(/Showing 2 matching learners on this page/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
   expect(screen.getByText('Live learner')).toBeInTheDocument();
 });
 
@@ -318,7 +321,7 @@ it('ignores an obsolete support slice after the filter changes', async () => {
     types: ['Tutor'], caseOwners: [], results: [] });
   await Promise.resolve();
   expect(screen.queryByText('Staff member')).not.toBeInTheDocument();
-  expect(screen.getByText('Showing 1 to 1 of 1 users')).toBeInTheDocument();
+  expect(screen.getByText('of 1')).toBeInTheDocument();
 });
 
 it('keeps the current results while quick search is being typed, then hides them for the committed query', async () => {
@@ -341,6 +344,8 @@ it('keeps the current results while quick search is being typed, then hides them
   expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(2));
   expect(screen.queryByText('Recorded learner')).not.toBeInTheDocument();
+  expect(screen.queryByText('Loading user results…')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(totals.getByText('Across all roles')).toBeInTheDocument();
   expect(totals.queryByText('Updating staff and employer totals')).not.toBeInTheDocument();
@@ -350,10 +355,10 @@ it('keeps the current results while quick search is being typed, then hides them
   expect(fetchDirectorySupport).toHaveBeenLastCalledWith(search, expect.any(AbortSignal), { revalidate: false });
   finishSearch({ count: 1, results: [learner('11', 'Renamed learner')] });
   expect(await screen.findByText('Renamed learner')).toBeInTheDocument();
-  expect(screen.getByText(/Showing 1 matching learner on this page; staff and employer results loading/)).toBeInTheDocument();
+  expect(screen.queryByText(/Showing .* matching learner/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Loading staff and employer results/)).not.toBeInTheDocument();
   finishSupport({ count: 1, staffCount: 1, employerCount: 0, results: [] });
-  expect(await screen.findByText('Showing 1 to 2 of 2 users')).toBeInTheDocument();
+  expect(await screen.findByText('Staff member')).toBeInTheDocument();
   expect(totals.getByText('3')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
 });
@@ -361,7 +366,7 @@ it('keeps the current results while quick search is being typed, then hides them
 it('refreshes expired metadata independently and preserves valid results on failure', async () => {
   vi.mocked(fetchAttendanceModes).mockResolvedValue({ available: true, modes: {} });
   view();
-  expect(await screen.findByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+  expect(await screen.findByText('Staff member')).toBeInTheDocument();
   const realNow = Date.now;
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
   let rejectMetadata!: (reason: Error) => void;
@@ -374,11 +379,11 @@ it('refreshes expired metadata independently and preserves valid results on fail
     expect(fetchDirectorySupport).toHaveBeenCalledWith(
       expect.objectContaining({ search: 'learner', limit: 0, includeMetadata: false }), expect.any(AbortSignal), { revalidate: false },
     );
-    expect(await screen.findByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+    expect(await screen.findByText('Staff member')).toBeInTheDocument();
     expect(fetchLearnerDirectoryMetadata).toHaveBeenCalledTimes(1);
     expect(fetchSupportDirectoryMetadata).toHaveBeenCalledTimes(1);
     await act(async () => { rejectMetadata(new Error('Metadata unavailable')); });
-    expect(screen.getByText('Showing 1 to 3 of 3 users')).toBeInTheDocument();
+    expect(screen.getByText('Staff member')).toBeInTheDocument();
     expect(within(screen.getByLabelText('User totals')).getByText('3')).toBeInTheDocument();
   } finally {
     clock.mockRestore();
@@ -391,12 +396,15 @@ it('reuses exact count snapshots and visited pages until they expire', async () 
     results: Array.from({ length: limit }, (_, index) => learner(String(offset + index + 1), `Learner ${offset + index + 1}`)),
   }));
   view();
-  await screen.findByText('Showing 1 to 8 of 25 users');
+  await screen.findByText('of 4');
+  expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText('Showing 9 to 16 of 25 users');
+  await screen.findByText('of 4');
+  expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
   expect(fetchEnrolmentUsersPage).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 8, countToken: 'directory-count' }), expect.any(AbortSignal));
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await screen.findByText('Showing 17 to 24 of 25 users');
+  await screen.findByText('of 4');
+  expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
   expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(3);
   const supportRequests = vi.mocked(fetchDirectorySupport).mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'First page' }));
@@ -410,7 +418,8 @@ it('reuses exact count snapshots and visited pages until they expire', async () 
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 31_000);
   try {
     fireEvent.click(screen.getByRole('button', { name: 'First page' }));
-    await screen.findByText('Showing 1 to 8 of 25 users');
+    await screen.findByText('of 4');
+    expect(screen.queryByText(/Showing .* users/)).not.toBeInTheDocument();
     expect(fetchEnrolmentUsersPage).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, countToken: undefined }), expect.any(AbortSignal));
     expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(4);
   } finally {
