@@ -84,15 +84,10 @@ def _maybe_json(value):
 # --------------------------------------------------------------------------- #
 # outbound: list row                                                           #
 # --------------------------------------------------------------------------- #
-def to_list_row(u):
+def to_list_row(u, *, include_action_metadata=True):
     status = _s(u.status)
     utype = _s(u.type) or "User"
-    has_plan = getattr(u, "_directory_has_learning_plan", None)
-    if has_plan is None:
-        # Create/update responses still pass a fully loaded learner. Directory
-        # reads supply the boolean without fetching either deferred JSON field.
-        has_plan = bool(u.learning_plan) or bool(u.training_plan)
-    return {
+    row = {
         "id": str(u.id),
         # Permanent identifier, stable across the enrolment/active phases.
         # "id" stays the integer the existing routes are built on.
@@ -103,15 +98,6 @@ def to_list_row(u):
         "group": _s(u.group),
         "subscriptionStatus": status,
         "subscriptionVerified": status.lower() == "fulluser",
-        # True for every row this mapper produces, which are all learner rows.
-        # It used to read `utype == "User"`, but Type is an editable label on the
-        # row (User, Referrer, Caseowner...) — so relabelling a learner took away
-        # their learning plan. What the row *is* comes from which table it came
-        # from, not from a column somebody can type over.
-        "learningPlan": True,
-        # Whether a plan has actually been saved, so the users table can offer
-        # "Add" vs "Edit" without fetching every learner's plan.
-        "hasLearningPlan": has_plan,
         "programmeStatus": programme_status(u),
         # The programme itself, not just its status — the directory shows both.
         # Staff and employer rows have no programme, so their mappers leave it
@@ -125,7 +111,6 @@ def to_list_row(u):
         # roster, so an owner who leaves or joins needs no code change.
         "caseOwner": _s(getattr(u, "case_owner", "")),
         "notesCount": 0,
-        # Same reasoning as learningPlan above.
         "hasTasks": True,
         "reference": _s(u.organization),
         # Which kind of learner this is. Rows predating the Commercial_users merge
@@ -135,6 +120,13 @@ def to_list_row(u):
         # while both kinds share one table.
         "source": "commercial" if _s(getattr(u, "learner_type", "")) == "commercial" else "apprenticeship",
     }
+    if include_action_metadata:
+        has_plan = getattr(u, "_directory_has_learning_plan", None)
+        if has_plan is None:
+            # Create/update callers can supply a full record instead of the annotation.
+            has_plan = bool(u.learning_plan) or bool(u.training_plan)
+        row.update(learningPlan=True, hasLearningPlan=has_plan)
+    return row
 
 
 def to_edit_fields(u):
@@ -180,7 +172,8 @@ def to_edit_fields(u):
     if getattr(u, "coach_name", None) is None and getattr(u, "coach_email", None) is None:
         from .coach_assignment import current_coach
         from .identity import learner_profile_for_source
-        coach = current_coach(u, learner_profile_for_source(u, heal=False))
+        profile = learner_profile_for_source(u, heal=False, fields=("coach_name", "coach_email"))
+        coach = current_coach(u, profile)
         fields["coachName"] = _s(coach["coach_name"])
         fields["coachEmail"] = _s(coach["coach_email"])
     return fields
@@ -572,6 +565,15 @@ APTEM_BOOL_FIELDS = {
     "allowConsole": "allow_access_to_console",
     "allowClassic": "allow_access_to_classic",
 }
+
+# Keep the Edit response independent of plan documents and other large JSON fields.
+EDIT_DETAIL_FIELDS = (
+    "id", "username", "email", "phone_number", "date_of_birth", "type", "status",
+    "programme_status", "aptem_id", "programme", "cohort", "group", "employer",
+    "line_manager_contact_id", "representative_contact_id", "organisation_id",
+    "learning_provider_id", "reference_number", "organization", "line_manager", "learner_type",
+    *APTEM_TEXT_FIELDS.values(), *APTEM_BOOL_FIELDS.values(),
+)
 
 
 def _bool_or_none(value):
@@ -1036,7 +1038,7 @@ STAFF_WRITABLE_FIELDS = {
 }
 
 
-def to_staff_row(u):
+def to_staff_row(u, *, include_action_metadata=True):
     """A staff account, shaped like a UserListRow so the directory can list
     learners and staff in one table."""
     status = _s(u.status)
@@ -1054,7 +1056,7 @@ def to_staff_row(u):
         "subscriptionStatus": status,
         "subscriptionVerified": status.lower() == "fulluser",
         # Staff have no training plan or programme.
-        "learningPlan": False,
+        **({"learningPlan": False} if include_action_metadata else {}),
         "programmeStatus": "",
         "position": _s(u.position),
         "access": _s(u.access).lower(),

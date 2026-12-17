@@ -16,6 +16,7 @@ from login.permissions import staff_only
 from .models import Organisation, OrganisationContact, StaffUser
 from .mappers import to_employer_row, to_staff_row
 from .employers import _resolve_groups
+from .directory import filter_directory_name
 from login.identity import accesses_for_staff
 
 
@@ -33,7 +34,9 @@ def staff_directory_filtered(queryset, params):
     if _non_learner_excluded(params) or params.get("summary") in ("learners", "active", "employers"):
         return queryset.none()
     search = params.get("search", "").strip()
-    if search:
+    if search and params.get('searchBy') == 'name':
+        queryset = filter_directory_name(queryset, 'username', search)
+    elif search:
         queryset = queryset.filter(
             Q(username__icontains=search) | Q(email__icontains=search)
             | Q(organization__icontains=search)
@@ -72,7 +75,9 @@ def employer_directory_filtered(queryset, params):
             or params.get("caseOwner") not in (None, "", "any")):
         return queryset.none()
     search = params.get("search", "").strip()
-    if search:
+    if search and params.get('searchBy') == 'name':
+        queryset = filter_directory_name(queryset, 'contact_name', search)
+    elif search:
         matching_orgs = Organisation.objects.filter(name__icontains=search).values("pk")
         queryset = queryset.filter(
             Q(contact_name__icontains=search) | Q(contact_email__icontains=search)
@@ -131,8 +136,13 @@ def staff_assignment_options(request):
 @require_GET
 @staff_only()
 def support_directory(request):
-    """Return an ordered staff-then-employer slice and accurate totals."""
+    """Return an ordered staff-then-employer slice and accurate totals.
+
+    includeMetadata=false skips the whole-directory total and filter choices.
+    includeActionMetadata=false also omits the legacy learning-plan flag.
+    """
     try:
+        include_action_metadata = request.GET.get('includeActionMetadata') != 'false'
         limit = int(request.GET.get("limit", "0"))
         offset = int(request.GET.get("offset", "0"))
     except ValueError:
@@ -141,44 +151,48 @@ def support_directory(request):
         return JsonResponse({"error": "limit must be 0–100 and offset must be non-negative."}, status=400)
 
     try:
-        staff = staff_directory_filtered(StaffUser.objects.all(), request.GET).order_by("username", "id")
-        managers = employer_directory_filtered(
-            OrganisationContact.objects.filter(
-                contact_type__in=(OrganisationContact.LINE_MANAGER, OrganisationContact.BOTH),
-                organisation_id__isnull=False,
-            ), request.GET,
-        ).order_by("contact_name", "id")
-        staff_count = staff.count()
-        employer_count = managers.count()
-        facets = staff_directory_facets()
-        total_count = StaffUser.objects.count() + OrganisationContact.objects.filter(
+        all_staff = StaffUser.objects.all()
+        all_managers = OrganisationContact.objects.filter(
             contact_type__in=(OrganisationContact.LINE_MANAGER, OrganisationContact.BOTH),
             organisation_id__isnull=False,
-        ).count()
+        )
+        if request.GET.get('metadataOnly') == 'true':
+            return JsonResponse({'totalCount': all_staff.count() + all_managers.count(), **staff_directory_facets()})
+        staff = staff_directory_filtered(all_staff, request.GET)
+        managers = employer_directory_filtered(all_managers, request.GET)
+        staff_count = staff.count()
+        employer_count = managers.count()
+        metadata = {}
+        if request.GET.get("includeMetadata") != "false":
+            total_staff = staff_count if staff is all_staff else all_staff.count()
+            total_managers = employer_count if managers is all_managers else all_managers.count()
+            metadata = {"totalCount": total_staff + total_managers, **staff_directory_facets()}
         rows = []
         if limit:
             if offset < staff_count:
-                visible_staff = staff[offset:offset + limit]
-                rows.extend({**to_staff_row(person), "source": "staff"} for person in visible_staff)
+                visible_staff = staff.order_by("username", "id")[offset:offset + limit]
+                rows.extend({
+                    **to_staff_row(person, include_action_metadata=include_action_metadata), "source": "staff",
+                } for person in visible_staff)
             remaining = limit - len(rows)
             if remaining:
                 manager_offset = max(0, offset - staff_count)
-                visible_managers = list(managers[manager_offset:manager_offset + remaining])
+                visible_managers = list(managers.order_by("contact_name", "id")[manager_offset:manager_offset + remaining])
                 names = _resolve_groups({person.organisation_id for person in visible_managers})
                 rows.extend({
                     "id": row["id"], "uuid": None, "name": row["name"], "type": "Employer",
                     "email": row["email"], "group": ", ".join(row["employerGroupNames"]),
                     "subscriptionStatus": "", "subscriptionVerified": False,
-                    "learningPlan": False, "programmeStatus": "", "source": "employer",
+                    **({"learningPlan": False} if include_action_metadata else {}),
+                    "programmeStatus": "", "source": "employer",
                     "employer": row,
                 } for row in (to_employer_row(person, names) for person in visible_managers))
     except DatabaseError as exc:
         return JsonResponse({"error": f"Database error: {exc}"}, status=502)
     return JsonResponse({
         "count": staff_count + employer_count,
-        "totalCount": total_count,
         "staffCount": staff_count,
         "employerCount": employer_count,
-        "types": facets["types"], "caseOwners": facets["caseOwners"],
         "results": rows,
+        **metadata,
     })

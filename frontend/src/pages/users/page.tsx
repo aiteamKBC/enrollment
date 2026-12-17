@@ -1,6 +1,6 @@
-import { DELIVERY_STATUS, PLAN_EDITABLE_STATUSES, isLearnerRow, uniqueDirectoryRows, type DirectoryRow } from './page.helpers';
+import { isLearnerRow, uniqueDirectoryRows, type DirectoryRow } from './page.helpers';
 import { WorkspaceMetricContent } from '@/components/ui/WorkspaceMetricContent';
-import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { UsersRouteFrame } from '@/router/UsersRouteFrame';
@@ -8,36 +8,45 @@ import { AppIcon } from '@/components/feature/AppIcon';
 import { AdminPageHeader } from '@/pages/admin/_shared/AdminPage';
 import { useAuth } from "@/hooks/useAuth.helpers";
 import { useListQueryState } from '@/hooks/useListQueryState';
-import { fetchEnrolmentUsers, fetchEnrolmentUsersPage, fetchLearnerDirectoryOptions, STATUS_OPTIONS, TYPE_OPTIONS, PROGRAMME_STATUS_OPTIONS, type LearnerDirectoryFacets } from '@/api/enrolmentUsers';
+import { fetchEnrolmentUsers, fetchEnrolmentUsersPage, fetchLearnerDirectoryMetadata, fetchLearnerDirectoryOptions, STATUS_OPTIONS, TYPE_OPTIONS, PROGRAMME_STATUS_OPTIONS, type LearnerDirectoryFacets } from '@/api/enrolmentUsers';
 import { type StaffUserRow } from '@/api/staffUsers';
 import { fetchProgrammes, fetchCohorts, fetchGroups, peekProgrammes, peekCohorts, peekGroups } from '@/api/curriculum';
 import { type EmployerRow } from '@/api/employers';
-import { fetchDirectorySupport } from '@/api/directorySupport';
-import { fetchAttendanceModes, type SavedAttendanceMode } from '@/api/attendanceLectures';
+import { fetchDirectorySupport, fetchSupportDirectoryMetadata } from '@/api/directorySupport';
 import type { UserListRow, UsersFilter } from './types';
 import { StatusBadge, Pagination, inputClass, btnPrimary, btnSecondary } from './components/ui';
-import { SendInvitationButton } from './components/SendInvitationButton';
-import { CopyInvitationLinkButton } from './components/CopyInvitationLinkButton';
-import { CreateUserModal } from './components/CreateUserModal';
 import { DownloadLearnerTemplateButton } from './components/DownloadLearnerTemplateButton';
-import { ImportLearnersModal } from './components/ImportLearnersModal';
-import { CreateStaffModal } from './components/CreateStaffModal';
-import { CreateEmployerModal } from './components/CreateEmployerModal';
-import { EditStaffModal } from './components/EditStaffModal';
-import { LearningPlanModal } from './components/LearningPlanModal';
-import { ShiftModuleModal } from './components/ShiftModuleModal';
-import { BulkAttendanceModeModal } from './components/BulkAttendanceModeModal';
+import { Modal } from './components/Modal';
 import { SkeletonBlock, TableBodySkeleton } from '@/components/feature/Skeletons';
 import { useDelayedSkeleton } from '@/components/feature/useDelayedSkeleton';
 import { UsersPortalFilterIcon, UsersPortalHeroShape } from '@/components/feature/UsersPortalVisuals';
 import './usersPortal.css';
 
 const PAGE_SIZE = 8;
-// Shifting a learner between modules is for learners already being taught: they
-// have a plan and have started on it. Not Delivery — nothing has begun there, so
-// the plan itself is still the thing to edit — and not Withdrawn or Completed,
-// where there is no remaining delivery to move.
-const SHIFT_STATUSES: string[] = ['Active', 'On break'];
+const DIRECTORY_METADATA_TTL_MS = 60_000;
+const DIRECTORY_PAGE_TTL_MS = 30_000;
+
+const loadCreateUserModal = () => import('./components/CreateUserModal').then(({ CreateUserModal }) => ({ default: CreateUserModal }));
+const loadImportLearnersModal = () => import('./components/ImportLearnersModal').then(({ ImportLearnersModal }) => ({ default: ImportLearnersModal }));
+const CreateUserModal = lazy(loadCreateUserModal);
+const ImportLearnersModal = lazy(loadImportLearnersModal);
+const CreateStaffModal = lazy(() => import('./components/CreateStaffModal').then(({ CreateStaffModal }) => ({ default: CreateStaffModal })));
+const CreateEmployerModal = lazy(() => import('./components/CreateEmployerModal').then(({ CreateEmployerModal }) => ({ default: CreateEmployerModal })));
+const EditStaffModal = lazy(() => import('./components/EditStaffModal').then(({ EditStaffModal }) => ({ default: EditStaffModal })));
+const BulkAttendanceModeModal = lazy(() => import('./components/BulkAttendanceModeModal').then(({ BulkAttendanceModeModal }) => ({ default: BulkAttendanceModeModal })));
+
+type DirectoryPageSnapshot = { rows: DirectoryRow[]; count: number; attendanceUnavailable: boolean; expiresAt: number };
+type DirectoryCountSnapshot = { token: string; asOf: number; count: number };
+
+function isDirectoryDenied(reason: unknown) {
+  return !!reason && typeof reason === 'object' && 'status' in reason && (reason.status === 401 || reason.status === 403);
+}
+
+function cacheDirectoryEntry<T>(cache: Map<string, T>, key: string, entry: T) {
+  cache.delete(key);
+  if (cache.size >= 32) cache.delete(cache.keys().next().value!);
+  cache.set(key, entry);
+}
 type SummaryFilter = 'all' | 'learners' | 'admins' | 'employers' | 'active';
 
 function employerToRow(e: EmployerRow): DirectoryRow {
@@ -50,7 +59,6 @@ function employerToRow(e: EmployerRow): DirectoryRow {
     group: e.employerGroupNames.join(', '),
     subscriptionStatus: '',
     subscriptionVerified: false,
-    learningPlan: false,
     programmeStatus: '',
     source: 'employer',
     // Kept whole so the edit modal can prefill without a refetch.
@@ -117,10 +125,11 @@ function MultiSelect({ label, placeholder, options, selected, onChange, disabled
 }
 
 function TextFilter({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
-      <input className={inputClass} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <label htmlFor={id} className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
+      <input id={id} className={inputClass} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
@@ -171,14 +180,12 @@ function ActiveProgrammeCard({ active, total, loading, totalPending, skeletonVis
   return onClick ? <button type="button" onClick={onClick} aria-pressed={selected} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
 }
 
-/** A learner with no saved attendance mode is on Live Sessions. */
-function rowAttendanceMode(modes: Record<string, SavedAttendanceMode>, row: Pick<DirectoryRow, 'id'>): 'live' | 'lazy' {
-  return modes[row.id]?.mode === 'lazy' ? 'lazy' : 'live';
-}
-
 export function UsersDirectoryContent() {
   const { isAdmin, auth } = useAuth();
-  const accountId = auth?.account?.id ?? null;
+  const account = auth?.account;
+  const accountId = account?.id ?? null;
+  const accountScope = JSON.stringify([accountId, isAdmin, account?.role, account?.subjectType, account?.subjectId,
+    account?.access, account?.accesses, account?.permissions, account?.organisationIds]);
   const location = useLocation();
   const navigate = useNavigate();
   const { state: query, setValues: setQueryValues, reset: resetQuery } = useListQueryState(DIRECTORY_QUERY_DEFAULTS);
@@ -211,12 +218,15 @@ export function UsersDirectoryContent() {
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
 
   const [rows, setRows] = useState<DirectoryRow[]>([]);
-  const [filteredCount, setFilteredCount] = useState(0);
-  const [learnerFilteredCount, setLearnerFilteredCount] = useState(0);
+  const [loadedCount, setFilteredCount] = useState(0);
   const [learnerCount, setLearnerCount] = useState(0);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [activeCount, setActiveCount] = useState(0);
-  const [statsAccountId, setStatsAccountId] = useState<number | null>(null);
+  const [statsScope, setStatsScope] = useState('');
+  const metadataFreshUntil = useRef(0);
+  const metadataController = useRef<AbortController | null>(null);
+  const pageSnapshots = useRef(new Map<string, DirectoryPageSnapshot>());
+  const countSnapshots = useRef(new Map<string, DirectoryCountSnapshot>());
   const [facets, setFacets] = useState<LearnerDirectoryFacets>(EMPTY_FACETS);
   const [scopedFacets, setScopedFacets] = useState<LearnerDirectoryFacets | null>(null);
   const [scopedFacetsKey, setScopedFacetsKey] = useState('');
@@ -229,9 +239,7 @@ export function UsersDirectoryContent() {
   const [bulkRows, setBulkRows] = useState<UserListRow[]>([]);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkError, setBulkError] = useState('');
-  // Saved attendance modes keyed by learner id; a learner with no entry is on
-  // Live Sessions. null while loading; 'failed' shows a dash, not a guess.
-  const [attendanceModes, setAttendanceModes] = useState<Record<string, SavedAttendanceMode> | 'failed' | null>(null);
+  const [attendanceUnavailable, setAttendanceUnavailable] = useState(false);
   const summaryFilter = String(query.summary) as SummaryFilter;
   // The curriculum lookups behind the programme -> cohort -> group filters. They
   // come from curriculum.cohort_authoring_details, the same source the create
@@ -251,20 +259,92 @@ export function UsersDirectoryContent() {
   const [editLearner, setEditLearner] = useState<UserListRow | null>(null);
   // Likewise for employer contacts.
   const [editEmployer, setEditEmployer] = useState<EmployerRow | null>(null);
-  // The learner whose learning plan is open, if any. Only offered once a learner
-  // reaches Delivery — before that their modules aren't settled.
-  const [planFor, setPlanFor] = useState<UserListRow | null>(null);
-  // The learner being shifted between modules, if any. Gated like editing the
-  // plan: it rewrites the plan, so it is a Delivery-stage action.
-  const [shiftFor, setShiftFor] = useState<UserListRow | null>(null);
 
-  const directoryKey = JSON.stringify({ accountId, page, quickSearch, summaryFilter, applied });
-  const pageLoading = loading || loadedKey !== directoryKey;
+  const countKey = JSON.stringify({ accountScope, searchBy: 'name', quickSearch: quickSearch.trim(), summaryFilter, applied: { ...applied, page: undefined, pageSize: undefined }, order: 'learner-id,staff-name,employer-name' });
+  const directoryKey = JSON.stringify([countKey, page, PAGE_SIZE]);
+  const cachedPage = pageSnapshots.current.get(directoryKey);
+  const freshPage = !error && cachedPage && cachedPage.expiresAt > Date.now() ? cachedPage : undefined;
+  const displayCachedPage = loadedKey !== directoryKey ? freshPage : undefined;
+  const filteredCount = displayCachedPage?.count ?? loadedCount;
+  const pageLoading = !displayCachedPage && (loading || loadedKey !== directoryKey);
+  const visibleSupportState = displayCachedPage ? 'ready' : supportState;
   const skeletonVisible = useDelayedSkeleton(pageLoading && skeletonRequestKey === directoryKey, directoryKey);
+  const currentDirectoryKey = useRef(directoryKey);
+
+  const denyDirectory = (reason: unknown) => {
+    requestVersion.current += 1;
+    pageController.current?.abort();
+    metadataController.current?.abort();
+    pageSnapshots.current.clear();
+    countSnapshots.current.clear();
+    metadataFreshUntil.current = 0;
+    setRows([]);
+    setFilteredCount(0);
+    setStatsScope('');
+    setTotalCount(null);
+    setFacets(EMPTY_FACETS);
+    setScopedFacets(null);
+    setSupportingTypes([]);
+    setSupportingCaseOwners([]);
+    setError(reason instanceof Error ? reason.message : 'Access to the directory was denied.');
+    setLoadedKey(currentDirectoryKey.current);
+    setLoading(false);
+    setRefreshing(false);
+  };
+
+  const refreshMetadata = (force: boolean) => {
+    if (force) metadataController.current?.abort();
+    else if (metadataController.current || Date.now() < metadataFreshUntil.current) return;
+    const controller = new AbortController();
+    metadataController.current = controller;
+    const refreshKey = force ? `${Date.now()}-${requestVersion.current}` : undefined;
+    void Promise.allSettled([
+      fetchLearnerDirectoryMetadata(controller.signal, refreshKey), fetchSupportDirectoryMetadata(controller.signal, refreshKey),
+    ]).then(([learner, support]) => {
+      if (controller.signal.aborted) return;
+      const denied = [learner, support].find(result => result.status === 'rejected' && isDirectoryDenied(result.reason));
+      if (denied?.status === 'rejected') { denyDirectory(denied.reason); return; }
+      const complete = learner.status === 'fulfilled' && !!learner.value.facets && support.status === 'fulfilled' && Array.isArray(support.value.types);
+      metadataFreshUntil.current = Date.now() + (complete ? DIRECTORY_METADATA_TTL_MS : 15_000);
+      if (complete) {
+        setLearnerCount(learner.value.totalCount);
+        setActiveCount(learner.value.activeCount);
+        setFacets(learner.value.facets);
+        setStatsScope(accountScope);
+        setSupportingTypes(support.value.types);
+        setSupportingCaseOwners(support.value.caseOwners);
+        setTotalCount(learner.value.totalCount + support.value.totalCount);
+      }
+    }).finally(() => {
+      if (metadataController.current === controller) metadataController.current = null;
+    });
+  };
   const fetchRows = (showSkeleton: boolean, invalidateTotals = false) => {
     const sameQueryRefresh = !showSkeleton && loadedKey === directoryKey;
+    const revalidateMetadata = !showSkeleton || invalidateTotals;
+    const accountChanged = statsScope !== accountScope;
+    const includeMetadata = accountChanged || (revalidateMetadata && totalCount === null);
+    currentDirectoryKey.current = directoryKey;
     const version = ++requestVersion.current;
     pageController.current?.abort();
+    if (revalidateMetadata) {
+      pageSnapshots.current.clear();
+      countSnapshots.current.clear();
+      metadataController.current?.abort();
+      metadataController.current = null;
+      metadataFreshUntil.current = 0;
+    }
+    if (!revalidateMetadata && freshPage) {
+      setRows(freshPage.rows);
+      setFilteredCount(freshPage.count);
+      setAttendanceUnavailable(freshPage.attendanceUnavailable);
+      setSupportState('ready');
+      setRefreshing(false);
+      setLoadedKey(directoryKey);
+      setLoading(false);
+      if (!includeMetadata) refreshMetadata(false);
+      return;
+    }
     const controller = new AbortController();
     pageController.current = controller;
     if (showSkeleton) {
@@ -272,131 +352,120 @@ export function UsersDirectoryContent() {
       setLoading(true);
     }
     setRefreshing(sameQueryRefresh);
-    if (showSkeleton) setAttendanceModes(null);
+    setAttendanceUnavailable(false);
     setError(null);
     setSupportState('pending');
-    if (invalidateTotals || statsAccountId !== accountId) {
+    if (accountChanged) {
       setTotalCount(null);
-      setStatsAccountId(null);
-    }
-    if (showSkeleton) {
+      setStatsScope('');
       setFacets(EMPTY_FACETS);
       setSupportingTypes([]);
       setSupportingCaseOwners([]);
     }
     const start = (page - 1) * PAGE_SIZE;
     const filters = {
-      search: quickSearch, summary: summaryFilter,
+      search: quickSearch.trim(), searchBy: 'name' as const, summary: summaryFilter,
+      includeActionMetadata: false,
       name: applied.userName, email: applied.email, groups: applied.groups,
       statuses: applied.statuses, type: applied.type, programme: applied.programme,
       cohort: applied.cohort, programmeStatus: applied.programmeStatus,
       caseOwner: applied.caseOwner, attendanceMode: applied.attendanceMode,
     };
+    const savedCount = countSnapshots.current.get(countKey);
     const learnersRequest = fetchEnrolmentUsersPage({
-      ...filters, limit: PAGE_SIZE, offset: start,
+      ...filters, limit: PAGE_SIZE, offset: start, includeMetadata: includeMetadata ? undefined : false,
+      countToken: savedCount && Date.now() < savedCount.asOf + DIRECTORY_PAGE_TTL_MS ? savedCount.token : undefined,
     }, controller.signal);
     const current = () => version === requestVersion.current && !controller.signal.aborted;
-    let supportDenied = false;
     let refreshedLearnerRows: DirectoryRow[] | null = null;
     let refreshedLearnerCount = 0;
     const supportFailed = (reason: unknown) => {
       if (!current()) return;
-      const status = reason && typeof reason === 'object' && 'status' in reason ? reason.status : null;
-      if (status === 401 || status === 403) {
-        supportDenied = true;
-        setRows([]);
-        setFilteredCount(0);
-        setLearnerFilteredCount(0);
-        setLearnerCount(0);
-        setActiveCount(0);
-        setStatsAccountId(null);
-        setTotalCount(null);
-        setFacets(EMPTY_FACETS);
-        setScopedFacets(null);
-        setSupportingTypes([]);
-        setSupportingCaseOwners([]);
-        setError(reason instanceof Error ? reason.message : 'Access to the directory was denied.');
-        setLoadedKey(directoryKey);
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
+      if (isDirectoryDenied(reason)) { denyDirectory(reason); return; }
       if (sameQueryRefresh && refreshedLearnerRows) {
         setRows(refreshedLearnerRows);
         setFilteredCount(refreshedLearnerCount);
       }
       setSupportState('unavailable');
       setRefreshing(false);
+      if (!includeMetadata) refreshMetadata(revalidateMetadata);
     };
     // A support summary is auxiliary. Capture its failure so it cannot reject
     // the learner read, and keep it parallel with the learner request. Refuse
     // a denied session immediately, even if the learner response is pending.
-    const supportRequest = fetchDirectorySupport({ ...filters, limit: 0, offset: 0 }, controller.signal).then(
+    const supportRequest = fetchDirectorySupport({
+      ...filters, limit: 0, offset: 0, includeMetadata: includeMetadata ? undefined : false,
+    }, controller.signal, { revalidate: revalidateMetadata || includeMetadata }).then(
       support => ({ support, failure: null }),
       failure => {
-        const status = failure && typeof failure === 'object' && 'status' in failure ? failure.status : null;
-        if (status === 401 || status === 403) supportFailed(failure);
+        if (isDirectoryDenied(failure)) supportFailed(failure);
         return { support: null, failure };
       },
     );
     void learnersRequest.then(async learners => {
-      if (!current() || supportDenied) return;
-      // Attendance is still required before an attendance-filtered learner page
-      // can be shown. On an unfiltered page, only its column waits for modes.
-      const ids = learners.results.filter(isLearnerRow).map(row => row.id);
-      const modesRequest = ids.length
-        ? fetchAttendanceModes(controller.signal, ids).catch(() => ({ available: false, modes: {} }))
-        : Promise.resolve({ available: true, modes: {} });
-      const modes = applied.attendanceMode ? await modesRequest : null;
-      if (!current() || supportDenied) return;
-      const modesFailed = Boolean(applied.attendanceMode && !modes?.available);
-      if (modes) setAttendanceModes(modesFailed ? 'failed' : modes.modes);
-      else void modesRequest.then(result => {
-        if (current()) setAttendanceModes(result.available ? result.modes : 'failed');
-      });
-      const learnerRows = modesFailed ? [] : learners.results;
-      const learnerFilteredCount = modesFailed ? 0 : learners.count;
+      if (!current()) return;
+      const attendanceUnavailable = learners.attendanceAvailable === false;
+      setAttendanceUnavailable(attendanceUnavailable);
+      const learnerRows = learners.results;
+      const learnerFilteredCount = learners.count;
+      if (savedCount && learnerFilteredCount !== savedCount.count) pageSnapshots.current.clear();
+      if (learners.countToken && learners.countAsOf) {
+        cacheDirectoryEntry(countSnapshots.current, countKey, { token: learners.countToken, asOf: learners.countAsOf, count: learnerFilteredCount });
+      } else countSnapshots.current.delete(countKey);
       refreshedLearnerRows = learnerRows;
       refreshedLearnerCount = learnerFilteredCount;
       if (!sameQueryRefresh) {
         setRows(learnerRows);
         setFilteredCount(learnerFilteredCount);
       }
-      setLearnerFilteredCount(learnerFilteredCount);
-      setLearnerCount(learners.totalCount);
-      setActiveCount(learners.activeCount);
-      setStatsAccountId(accountId);
-      setFacets(learners.facets);
+      if (includeMetadata && 'totalCount' in learners) {
+        setLearnerCount(learners.totalCount);
+        setActiveCount(learners.activeCount);
+        setStatsScope(accountScope);
+        setFacets(learners.facets);
+      }
       setLoadedKey(directoryKey);
       setLoading(false);
 
       const { support, failure } = await supportRequest;
       if (!current()) return;
-      if (failure) { if (!supportDenied) supportFailed(failure); return; }
+      if (failure) { supportFailed(failure); return; }
       if (!support) return;
       try {
         const remaining = PAGE_SIZE - learners.results.length;
         const supportRows = remaining > 0 && support.count > 0
           ? (await fetchDirectorySupport({
-              ...filters, limit: remaining, offset: Math.max(0, start - learners.count),
+              ...filters, limit: remaining, offset: Math.max(0, start - learners.count), includeMetadata: false,
             }, controller.signal)).results
           : [];
         if (!current()) return;
-        setRows(uniqueDirectoryRows([...learnerRows, ...supportRows]));
-        setFilteredCount(learnerFilteredCount + support.count);
-        setTotalCount(learners.totalCount + support.totalCount);
-        setSupportingTypes(support.types);
-        setSupportingCaseOwners(support.caseOwners);
+        const combinedRows = uniqueDirectoryRows([...learnerRows, ...supportRows]);
+        const combinedCount = learnerFilteredCount + support.count;
+        const expiresAt = Math.min(Date.now(), learners.countAsOf ?? Date.now()) + DIRECTORY_PAGE_TTL_MS;
+        const lastPage = Math.max(1, Math.ceil(combinedCount / PAGE_SIZE));
+        if (page > lastPage) setQueryValues({ page: lastPage });
+        else if (!attendanceUnavailable) {
+          cacheDirectoryEntry(pageSnapshots.current, directoryKey, { rows: combinedRows, count: combinedCount, attendanceUnavailable, expiresAt });
+        }
+        setRows(combinedRows);
+        setFilteredCount(combinedCount);
+        if (includeMetadata && 'totalCount' in learners && 'totalCount' in support) {
+          metadataFreshUntil.current = Date.now() + DIRECTORY_METADATA_TTL_MS;
+          setTotalCount(learners.totalCount + support.totalCount);
+          setSupportingTypes(support.types);
+          setSupportingCaseOwners(support.caseOwners);
+        }
         setSupportState('ready');
         setRefreshing(false);
+        // Refresh the cards and filter options after both result requests have settled.
+        if (!includeMetadata) refreshMetadata(revalidateMetadata);
       } catch (reason) {
         supportFailed(reason);
       }
     }).catch((reason: Error) => {
       if (!current()) return;
+      if (isDirectoryDenied(reason)) { denyDirectory(reason); return; }
       setRows([]);
-      setStatsAccountId(null);
-      setTotalCount(null);
       setError(reason.message);
       setLoadedKey(directoryKey);
       setLoading(false);
@@ -407,9 +476,16 @@ export function UsersDirectoryContent() {
   const refreshInPlace = () => fetchRows(false);
 
   useEffect(() => {
-    setLoading(true);
-    // The quick-search URL is committed only after typing settles. Every
-    // committed query starts its read immediately, before the skeleton timer.
+    pageSnapshots.current.clear();
+    countSnapshots.current.clear();
+    metadataFreshUntil.current = 0;
+    return () => {
+      metadataController.current?.abort();
+      metadataController.current = null;
+    };
+  }, [accountScope]);
+
+  useEffect(() => {
     fetchRows(true);
     return () => { requestVersion.current += 1; pageController.current?.abort(); };
     // The key contains every applied URL filter; draft edits do not reload rows.
@@ -511,12 +587,13 @@ export function UsersDirectoryContent() {
 
   // Include saved learner programme names beyond the visible page alongside
   // the curriculum catalogue, including names from older imports.
-  const currentFacets = loadedKey === directoryKey && !error ? facets : EMPTY_FACETS;
+  const metricsReady = !error && accountId !== null && statsScope === accountScope;
+  const currentFacets = metricsReady ? facets : EMPTY_FACETS;
   const currentScopedFacets = !error && scopedFacetsKey === JSON.stringify({
     accountId, programme: draft.programme, cohort: draft.cohort,
   }) ? scopedFacets : null;
-  const currentSupportTypes = loadedKey === directoryKey && !error && (supportState === 'ready' || refreshing) ? supportingTypes : EMPTY_FACETS.types;
-  const currentSupportOwners = loadedKey === directoryKey && !error && (supportState === 'ready' || refreshing) ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
+  const currentSupportTypes = metricsReady ? supportingTypes : EMPTY_FACETS.types;
+  const currentSupportOwners = metricsReady ? supportingCaseOwners : EMPTY_FACETS.caseOwners;
   const currentProgrammes = loadedKey === directoryKey && !error ? programmes : EMPTY_FACETS.programmes;
   const currentCohorts = loadedKey === directoryKey && !error ? cohorts : EMPTY_FACETS.cohorts;
   const currentGroups = loadedKey === directoryKey && !error ? cascadeGroups : EMPTY_FACETS.groups;
@@ -552,7 +629,7 @@ export function UsersDirectoryContent() {
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
-  const pageRows = rows;
+  const pageRows = displayCachedPage?.rows ?? rows;
   const showingStart = filteredCount ? (page - 1) * PAGE_SIZE + 1 : 0;
   const showingEnd = filteredCount ? Math.min(page * PAGE_SIZE, filteredCount) : 0;
 
@@ -560,10 +637,14 @@ export function UsersDirectoryContent() {
   // is still a learner.
   const learners = learnerCount;
   const active = activeCount;
-  const metricsReady = !error && statsAccountId !== null && statsAccountId === accountId;
   const knownTotal = metricsReady ? totalCount : null;
   const metricPending = !error && !metricsReady;
   const totalPending = !error && supportState === 'pending' && knownTotal === null;
+  const totalRefreshing = refreshing && supportState === 'pending';
+  const hasSearch = Boolean(quickSearch.trim() || searchDraft.trim());
+  const showSupportStatus = !pageLoading && !error && !refreshing;
+  const showSupportError = showSupportStatus && visibleSupportState === 'unavailable';
+  const showSupportPendingNotice = showSupportStatus && visibleSupportState === 'pending' && knownTotal === null;
   const metricPlaceholder = skeletonVisible ? <SkeletonBlock className="h-6 w-12" /> : <span aria-hidden="true" className="inline-block h-6 w-12" />;
   const notePlaceholder = skeletonVisible ? <SkeletonBlock className="h-3 w-24" /> : <span className="inline-block h-3 w-24" />;
 
@@ -580,7 +661,7 @@ export function UsersDirectoryContent() {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchTimer.current = null;
   };
-  const search = () => {
+  const applyFilters = () => {
     cancelPendingQuickSearch();
     ownSearchCommit.current = searchDraft;
     setQueryValues({
@@ -629,13 +710,6 @@ export function UsersDirectoryContent() {
   const openUser = (row: UserListRow) => {
     if (isNonLearner(row)) return;
     navigate(`/users/${row.id}${q(row)}`);
-  };
-
-  // Staff enter the same Dashboard that learners use as their home page.
-  const openLearnerPage = (row: UserListRow) => {
-    if (isNonLearner(row)) return;
-    const kind = row.source === 'commercial' ? 'commercial' : 'apprenticeship';
-    navigate(`/workspace/learner/${kind}/${row.id}`);
   };
 
   // Staff/admin rows have no profile page — editing their details in place is
@@ -692,7 +766,7 @@ export function UsersDirectoryContent() {
     try {
       // The bulk window offers select-all across every learner. Its legacy
       // full list is fetched only when an administrator opens that window.
-      setBulkRows(await fetchEnrolmentUsers());
+      setBulkRows(await fetchEnrolmentUsers(undefined, { includeActionMetadata: false }));
       setBulkOpen(true);
     } catch (error) {
       setBulkError(error instanceof Error ? error.message : 'Could not load learners for bulk actions.');
@@ -714,7 +788,7 @@ export function UsersDirectoryContent() {
           actions={
             <div className="flex flex-wrap items-start gap-2">
               <DownloadLearnerTemplateButton />
-              <button type="button" className={btnSecondary} onClick={() => setImportModalOpen(true)}>
+              <button type="button" className={btnSecondary} onPointerEnter={() => { void loadImportLearnersModal().catch(() => {}); }} onClick={() => setImportModalOpen(true)}>
                 <AppIcon className="ri-upload-2-line" />Upload learners
               </button>
               {/* Admin-only: the attendance mode endpoint rejects writes from any other role. */}
@@ -739,7 +813,7 @@ export function UsersDirectoryContent() {
                   style={{ top: menuPos.top, right: menuPos.right }}
                   className="fixed z-[200] w-56 rounded-xl border border-foreground-200 bg-background-50 py-1.5 shadow-xl"
                 >
-                  <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateModalOpen(true); }}><AppIcon className="ri-user-add-line mr-2 text-foreground-400" />Create user</button>
+                  <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onPointerEnter={() => { void loadCreateUserModal().catch(() => {}); }} onClick={() => { setCreateOpen(false); setCreateModalOpen(true); }}><AppIcon className="ri-user-add-line mr-2 text-foreground-400" />Create user</button>
                   {isAdmin && <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateAdminOpen(true); }}><AppIcon className="ri-shield-user-line mr-2 text-foreground-400" />Create admin</button>}
                   <button className="w-full cursor-pointer px-3 py-2 text-left text-[13px] text-foreground-700 hover:bg-background-100" onClick={() => { setCreateOpen(false); setCreateEmployerOpen(true); }}><AppIcon className="ri-briefcase-line mr-2 text-foreground-400" />Create line manager contact</button>
                 </div>,
@@ -752,7 +826,7 @@ export function UsersDirectoryContent() {
 
         </div>
         <div aria-label="User totals" className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <UserMetricCard icon="ri-group-line" label="Total users" loading={totalPending} value={totalPending ? metricPlaceholder : knownTotal ?? '—'} detail={totalPending ? notePlaceholder : error ? 'Could not load totals' : knownTotal === null ? 'Staff and employer totals unavailable' : supportState === 'unavailable' ? 'Last known total · update failed' : supportState === 'pending' ? 'Updating staff and employer totals' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
+          <UserMetricCard icon="ri-group-line" label="Total users" loading={totalPending} value={totalPending ? metricPlaceholder : knownTotal ?? '—'} detail={totalPending ? notePlaceholder : error ? 'Could not load totals' : knownTotal === null ? 'Staff and employer totals unavailable' : supportState === 'unavailable' ? 'Last known total · update failed' : totalRefreshing ? 'Updating staff and employer totals' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
           <UserMetricCard icon="ri-graduation-cap-line" label="Learners" loading={metricPending} value={metricPending ? metricPlaceholder : metricsReady ? learners : '—'} detail={metricPending ? notePlaceholder : error ? 'Could not load learners' : knownTotal === null ? supportState === 'pending' ? 'Calculating share…' : 'Share unavailable' : `${knownTotal ? Math.round((learners / knownTotal) * 100) : 0}% of total${supportState === 'unavailable' ? ' · last known' : ''}`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
           <ActiveProgrammeCard active={metricsReady ? active : null} total={knownTotal} loading={metricPending} totalPending={totalPending} skeletonVisible={skeletonVisible} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
         </div>
@@ -763,13 +837,16 @@ export function UsersDirectoryContent() {
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><UsersPortalFilterIcon /></span>
               <div>
-                <h2 className="text-[14px] font-semibold text-foreground-900">Filter users</h2>
+                <h2 id="users-filter-heading" className="text-[14px] font-semibold text-foreground-900">Filter users</h2>
                 <p className="mt-0.5 text-[11px] text-foreground-400">Use filters to refine the user list.</p>
               </div>
             </div>
             <button type="button" className="hidden items-center gap-1.5 rounded-lg border border-foreground-100 px-3 py-2 text-[12px] font-medium text-foreground-600 transition hover:border-primary-200 hover:text-primary-700 sm:inline-flex"><AppIcon className="ri-star-line" />Save view</button>
           </div>
-          <div className="border-t border-foreground-100 p-4 md:p-5">
+          <form aria-labelledby="users-filter-heading" className="border-t border-foreground-100 p-4 md:p-5" onSubmit={(event) => {
+            event.preventDefault();
+            applyFilters();
+          }}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <TextFilter label="Name" placeholder="Search by name..." value={draft.userName ?? ''} onChange={(v) => set({ userName: v })} />
             {/* Programme -> cohort -> group, same gate as the Cohort filter: a
@@ -810,17 +887,17 @@ export function UsersDirectoryContent() {
           </div>
           <div className="mt-5 flex items-center justify-end gap-4 lg:col-span-4">
             <button type="button" className="text-[12px] font-medium text-foreground-600 transition hover:text-primary-700" onClick={reset}>Clear all</button>
-            <button type="button" className={btnPrimary} onClick={search}><UsersPortalFilterIcon />Apply filters</button>
+            <button type="submit" className={btnPrimary}><UsersPortalFilterIcon />Apply filters</button>
           </div>
-          </div>
+          </form>
         </div>
 
-        {!pageLoading && !error && supportState !== 'ready' && !refreshing && (
-          <div role={supportState === 'unavailable' ? 'alert' : 'status'} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
+        {!hasSearch && (showSupportError || showSupportPendingNotice) && (
+          <div role={showSupportError ? 'alert' : 'status'} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12px] text-amber-900">
             {supportState === 'pending'
               ? 'Loading staff and employer results. Learner results are available below.'
               : knownTotal === null ? 'Staff and employer results are unavailable. Learners remain available; user totals and results are incomplete.' : 'Staff and employer results are unavailable. Learners remain available; the total shown is the last known value.'}
-            {supportState === 'unavailable' && (
+            {showSupportError && (
               <button type="button" className="ml-3 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
             )}
           </div>
@@ -829,11 +906,10 @@ export function UsersDirectoryContent() {
         {/* Results table */}
         <div className="admin-cool-table overflow-hidden rounded-2xl border border-foreground-100 bg-background-50 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-5">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 max-sm:min-w-[min(100%,9.5rem)]">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><AppIcon className="ri-group-line" /></span>
               <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-foreground-900">Users ({pageLoading ? '…' : supportState === 'ready' || refreshing ? filteredCount : '—'})</h2>
-                {searchDraft !== quickSearch && <span role="status" className="text-[11px] text-foreground-500">Showing current results while search updates…</span>}
+                <h2 className="text-[15px] font-semibold text-foreground-900">Users</h2>
                 {refreshing && <span role="status" className="text-[11px] text-foreground-500">Updating…</span>}
               </div>
             </div>
@@ -846,7 +922,7 @@ export function UsersDirectoryContent() {
                 type="search"
                 value={searchDraft}
                 onChange={(event) => updateQuickSearch(event.target.value)}
-                placeholder="Search name, email, group or programme..."
+                placeholder="Search by name..."
                 aria-controls="users-directory-table"
                 className={`${inputClass} pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none`}
               />
@@ -862,23 +938,21 @@ export function UsersDirectoryContent() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" className="hidden items-center gap-1.5 rounded-lg border border-foreground-100 px-3 py-2 text-[12px] font-medium text-foreground-600 transition hover:border-primary-200 hover:text-primary-700 sm:inline-flex"><AppIcon className="ri-layout-column-line" />Columns</button>
               <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-100 px-3 py-2 text-[12px] font-medium text-foreground-600 transition hover:border-primary-200 hover:text-primary-700"><AppIcon className="ri-download-line" />Export<AppIcon className="ri-arrow-down-s-line" /></button>
             </div>
           </div>
           <div className="overflow-x-auto">
             <table id="users-directory-table" className="w-full text-[13px]">
               <colgroup>
-                <col style={{ width: '10.6%' }} /><col style={{ width: '4.2%' }} />
-                <col style={{ width: '11%' }} /><col style={{ width: '8.1%' }} />
-                <col style={{ width: '5.5%' }} /><col style={{ width: '10%' }} />
-                <col style={{ width: '6.9%' }} /><col style={{ width: '20.8%' }} />
-                <col style={{ width: '6.1%' }} /><col style={{ width: '6.4%' }} />
-                <col style={{ width: '10.4%' }} />
+                <col style={{ width: '14%' }} /><col style={{ width: '7%' }} />
+                <col style={{ width: '19%' }} /><col style={{ width: '13%' }} />
+                <col style={{ width: '8%' }} /><col style={{ width: '11%' }} />
+                <col style={{ width: '11%' }} /><col style={{ width: '10%' }} />
+                <col style={{ width: '7%' }} />
               </colgroup>
               <thead>
                 <tr className="border-b border-foreground-200/70 bg-background-100/50">
-                  {['User', 'Type', 'Email', 'Programme', 'Cohort', 'Group', 'Subscription status', 'Learning plan', 'Programme status', 'Attendance mode', 'Actions'].map((h) => (
+                  {['User', 'Type', 'Email', 'Programme', 'Cohort', 'Group', 'Subscription status', 'Programme status', 'Actions'].map((h) => (
                     <th key={h} className="text-left py-3 px-3 text-[11px] font-semibold text-foreground-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -887,9 +961,9 @@ export function UsersDirectoryContent() {
                 {/* Skeleton rows, not a spinner in a merged cell: the table keeps
                     its column widths and height, so the header stops jumping when
                     the first page of users lands. */}
-                {pageLoading && (skeletonVisible ? <TableBodySkeleton rows={8} columns={11} variant="users" /> : <tr aria-hidden="true"><td colSpan={11}><div className="h-[304px]" /></td></tr>)}
+                {pageLoading && (skeletonVisible ? <TableBodySkeleton rows={8} columns={9} variant="users" /> : <tr aria-hidden="true"><td colSpan={9}><div className="h-[304px]" /></td></tr>)}
                 {!pageLoading && error && (
-                  <tr><td colSpan={11} className="py-10 text-center text-[13px]">
+                  <tr><td colSpan={9} className="py-10 text-center text-[13px]">
                     <p className="text-red-600 mb-2"><AppIcon className="ri-error-warning-line mr-1.5" />{error}</p>
                     <button className={btnSecondary} onClick={load}><AppIcon className="ri-refresh-line" />Retry</button>
                   </td></tr>
@@ -945,137 +1019,51 @@ export function UsersDirectoryContent() {
                       <span className="text-foreground-700">{row.subscriptionStatus}</span>
                       {row.subscriptionStatus ? (row.subscriptionVerified ? <AppIcon className="ri-checkbox-circle-fill text-emerald-500 ml-1.5 align-middle" title="Verified" /> : <AppIcon className="ri-close-circle-fill text-red-500 ml-1.5 align-middle" title="Unverified" />) : null}
                     </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span className="flex flex-wrap items-center justify-center gap-2">
-                        {isLearner && PLAN_EDITABLE_STATUSES.includes(row.programmeStatus || '') ? (
-                          <button
-                            onClick={() => setPlanFor(row)}
-                            title={`${row.hasLearningPlan ? 'Edit' : 'Add'} ${row.name}'s learning plan`}
-                            className="inline-flex max-w-full items-center gap-1 rounded-lg border border-foreground-200 px-2 py-1 text-[11px] font-medium text-foreground-600 transition-smooth hover:border-primary-300 hover:bg-primary-50/60 hover:text-primary-700 cursor-pointer whitespace-nowrap"
-                          >
-                            <AppIcon className={`ri-${row.hasLearningPlan ? 'edit' : 'add'}-line shrink-0 text-[12px]`} />
-                            <span className="truncate">{row.hasLearningPlan ? 'Edit learning plan' : 'Add learning plan'}</span>
-                          </button>
-                        ) : isLearner && row.learningPlan ? (
-                          // Past planning — the plan is fixed, so this opens the
-                          // same modal read-only rather than routing to the
-                          // learner's record, which is not their plan.
-                          <button
-                            onClick={() => setPlanFor(row)}
-                            title={`View ${row.name}'s learning plan`}
-                            className="text-primary-600 hover:underline cursor-pointer"
-                          >
-                            Learning plan
-                          </button>
-                        ) : null}
-                        {/* Which modules a learner takes is settled in the plan;
-                            moving them off one part-way through delivery is a
-                            separate job, so it is a separate action — and only
-                            once they are being taught. */}
-                        {isLearner && row.hasLearningPlan
-                          && SHIFT_STATUSES.includes(row.programmeStatus || '') && (
-                          <button
-                            onClick={() => setShiftFor(row)}
-                            title={`Shift ${row.name} from one module to another`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-200 px-2.5 py-1 text-[12px] font-medium text-foreground-600 transition-smooth hover:border-primary-300 hover:bg-primary-50/60 hover:text-primary-700 cursor-pointer whitespace-nowrap"
-                          >
-                            <AppIcon className="ri-arrow-left-right-line" />
-                            Shift module
-                          </button>
-                        )}
-                        {/* Creating somebody no longer emails them, so the
-                            invitation is sent from here (or from Accounts once
-                            they have an account row). Hidden once they have
-                            signed in — at that point a password reset is the
-                            applicable action, not an invitation. */}
-                        {!row.hasSignedIn && (
-                          <SendInvitationButton
-                            subjectType={isStaff ? 'staff' : isEmployer ? 'employer' : 'learner'}
-                            subjectId={Number(row.id)}
-                            name={row.name}
-                            email={row.email}
-                            onSent={load}
-                          />
-                        )}
-                        {/* For learners whose employer blocks our email: staff
-                            send the same single-use link another way. */}
-                        {!row.hasSignedIn && isLearner && (
-                          <CopyInvitationLinkButton subjectId={Number(row.id)} name={row.name} onIssued={refreshInPlace} />
-                        )}
-                      </span>
-                    </td>
                     <td className="py-2.5 px-3">{isLearner && row.programmeStatus ? <StatusBadge status={row.programmeStatus} /> : null}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {!isLearner || attendanceModes === 'failed'
-                        ? <span className="text-foreground-300">—</span>
-                        : attendanceModes === null
-                          ? <span className="text-foreground-300">…</span>
-                          : rowAttendanceMode(attendanceModes, row) === 'lazy'
-                            ? <span className="rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-700">Recorded</span>
-                            : <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Live Sessions</span>}
-                    </td>
                     <td className="py-2.5 px-3 text-center">
-                      {openInPlace ? (
-                        <span className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={openInPlace}
-                            title={isEmployer ? `Open ${row.name}'s employer page` : `Edit ${row.name}'s details`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-200 px-2.5 py-1 text-[12px] font-medium text-foreground-600 transition-smooth hover:border-primary-300 hover:bg-primary-50/60 hover:text-primary-700 cursor-pointer whitespace-nowrap"
-                          >
-                            {isEmployer
-                              ? <><AppIcon className="ri-external-link-line text-[13px]" />View</>
-                              : <><AppIcon className="ri-edit-line text-[13px]" />Edit</>}
-                          </button>
-                          {/* An employer's own details are still editable — the
-                              primary action is now their page, so this is a
-                              secondary link rather than the main button. */}
-                          {isEmployer && row.employer && (
-                            <button
-                              onClick={() => setEditEmployer(row.employer!)}
-                              title={`Edit ${row.name}'s details`}
-                              className="text-[12px] text-foreground-400 hover:text-primary-600 hover:underline cursor-pointer whitespace-nowrap"
-                            >
-                              Edit
-                            </button>
-                          )}
-                        </span>
+                      {isStaff ? (
+                        <button
+                          onClick={() => openStaffEdit(row)}
+                          title={`Edit ${row.name}'s details`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-200 px-2.5 py-1 text-[12px] font-medium text-foreground-600 transition-smooth hover:border-primary-300 hover:bg-primary-50/60 hover:text-primary-700 cursor-pointer whitespace-nowrap"
+                        >
+                          <AppIcon className="ri-edit-line text-[13px]" />Edit
+                        </button>
+                      ) : isEmployer && row.employer ? (
+                        <button
+                          onClick={() => setEditEmployer(row.employer!)}
+                          title={`Edit ${row.name}'s details`}
+                          className="text-[12px] text-foreground-400 hover:text-primary-600 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Edit
+                        </button>
                       ) : isLearner ? (
-                        <span className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => openLearnerPage(row)}
-                            title={`Open ${row.name}'s learner page`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-foreground-200 px-2.5 py-1 text-[12px] font-medium text-foreground-600 transition-smooth hover:border-primary-300 hover:bg-primary-50/60 hover:text-primary-700 cursor-pointer whitespace-nowrap"
-                          >
-                            <AppIcon className="ri-external-link-line text-[13px]" />View
-                          </button>
-                          {/* The columns of this table — group, programme and
-                              both statuses — are fields on the learner record,
-                              so they are corrected in the record's own form
-                              rather than in the cells. Secondary to View, which
-                              is where the learner's work lives. */}
-                          <button
-                            onClick={() => setEditLearner(row)}
-                            title={`Edit ${row.name}'s details, placement and status`}
-                            className="text-[12px] text-foreground-400 hover:text-primary-600 hover:underline cursor-pointer whitespace-nowrap"
-                          >
-                            Edit
-                          </button>
-                        </span>
+                        <button
+                          onClick={() => setEditLearner(row)}
+                          title={`Edit ${row.name}'s details, placement and status`}
+                          className="text-[12px] text-foreground-400 hover:text-primary-600 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          Edit
+                        </button>
                       ) : null}
                     </td>
                   </tr>
                   );
                 })}
-                {!pageLoading && !error && pageRows.length === 0 && <tr><td colSpan={11} className="py-10 text-center text-[13px] text-foreground-400">{applied.attendanceMode && attendanceModes === 'failed' ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : supportState !== 'ready' ? 'No matching learners on this page. Staff and employer results are still loading or unavailable.' : totalCount === 0 ? 'No users yet. Use “Create” to add the first learner.' : 'No users match your filters.'}</td></tr>}
+                {!pageLoading && !error && pageRows.length === 0 && <tr><td colSpan={9} className="py-10 text-center text-[13px] text-foreground-400">{(displayCachedPage?.attendanceUnavailable ?? attendanceUnavailable) ? 'Attendance modes could not be loaded, so the attendance mode filter cannot be applied.' : visibleSupportState !== 'ready' ? 'No matching learners on this page. Staff and employer results are still loading or unavailable.' : totalCount === 0 ? 'No users yet. Use “Create” to add the first learner.' : 'No users match your filters.'}</td></tr>}
               </tbody>
             </table>
           </div>
           <div className="flex flex-col items-center justify-between gap-3 border-t border-foreground-100 px-5 py-2.5 sm:flex-row">
-            <p className="text-[11px] text-foreground-500">{(supportState === 'ready' || refreshing) && !pageLoading && !error
+            <p role={hasSearch && showSupportError ? 'alert' : undefined} className="text-[11px] text-foreground-500" title="Recently checked counts may be reused for up to 30 seconds when changing pages.">{(visibleSupportState === 'ready' || refreshing) && !pageLoading && !error
               ? `Showing ${showingStart} to ${showingEnd} of ${filteredCount} users`
               : !pageLoading && !error
                 ? `Showing ${pageRows.length} matching learner${pageRows.length === 1 ? '' : 's'} on this page; staff and employer results ${supportState === 'pending' ? 'loading' : 'unavailable'}`
-                : 'Loading user results…'}</p>
+                : 'Loading user results…'}
+              {hasSearch && showSupportError && (
+                <button type="button" className="ml-2 font-semibold underline" onClick={refreshInPlace}>Retry support results</button>
+              )}
+            </p>
             {!pageLoading && !error && page <= totalPages && <Pagination page={page} totalPages={totalPages} onChange={nextPage => setQueryValues({ page: nextPage }, { replace: false })} />}
             {!pageLoading && !error && supportState === 'unavailable' && page > totalPages && (
               <button type="button" className={btnSecondary} onClick={() => setQueryValues({ page: 1 }, { replace: false })}>Back to learner pages</button>
@@ -1090,6 +1078,11 @@ export function UsersDirectoryContent() {
         </div>
       </div>
 
+      <Suspense fallback={<Modal title="Loading user management" onClose={() => {
+        setCreateModalOpen(false); setImportModalOpen(false); setBulkOpen(false); setCreateAdminOpen(false);
+        setEditStaff(null); setEditLearner(null);
+        setCreateEmployerOpen(false); setEditEmployer(null);
+      }}><p role="status" className="text-sm text-foreground-500">Loading dialog…</p></Modal>}>
       {createModalOpen && <CreateUserModal onClose={() => setCreateModalOpen(false)} onCreated={load} />}
       {importModalOpen && <ImportLearnersModal onClose={() => setImportModalOpen(false)} onImported={applyLearnerImport} />}
       {bulkOpen && <BulkAttendanceModeModal rows={bulkRows} onClose={() => { setBulkOpen(false); refreshInPlace(); }} />}
@@ -1105,26 +1098,6 @@ export function UsersDirectoryContent() {
           onSaved={applyLearnerUpdate}
         />
       )}
-      {shiftFor && (
-        <ShiftModuleModal
-          learnerId={shiftFor.id}
-          learnerName={shiftFor.name}
-          onClose={() => setShiftFor(null)}
-          onSaved={load}
-        />
-      )}
-      {planFor && (
-        <LearningPlanModal
-          learnerId={planFor.id}
-          learnerName={planFor.name}
-          readOnly={!PLAN_EDITABLE_STATUSES.includes(planFor.programmeStatus || '')}
-          // An active learner already has progress against these modules, so
-          // the modal warns before a removal orphans it.
-          hasStarted={planFor.programmeStatus !== DELIVERY_STATUS}
-          onClose={() => setPlanFor(null)}
-          onSaved={load}
-        />
-      )}
       {createEmployerOpen && <CreateEmployerModal onClose={() => setCreateEmployerOpen(false)} onCreated={load} />}
       {editEmployer && (
         <CreateEmployerModal
@@ -1133,6 +1106,7 @@ export function UsersDirectoryContent() {
           onCreated={applyEmployerUpdate}
         />
       )}
+      </Suspense>
     </>
   );
 }
