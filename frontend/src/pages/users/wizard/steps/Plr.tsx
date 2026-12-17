@@ -13,12 +13,13 @@ import {
 import { plrEvidenceSnapshot } from '../stepSnapshots';
 import type { PlrRecord } from '../../types';
 import { Modal } from '../../components/Modal';
-import { Table, Pagination, inputClass, btnPrimary, btnSecondary, iconBtn } from '../../components/ui';
+import { Pagination, inputClass, btnPrimary, btnSecondary, iconBtn } from '../../components/ui';
 import { StepHeading } from './fields';
 import { useText } from '../layout/textsContext';
 import { PlrPdfPreview } from './PlrPdfPreview';
 import { FieldError, invalidClass } from '../stepErrors';
 import { OTHER, QUALIFICATION_TYPE_OPTIONS, SUBJECT_OPTIONS, joinChoice, splitChoice } from './plrText';
+import styles from './Plr.module.css';
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.doc,.docx';
 const PAGE_SIZES = [5, 10, 20];
@@ -360,61 +361,73 @@ export default function Plr() {
   const last = Math.min(current * perPage, total);
 
   return (
-    <div>
+    <div className={styles.plr}>
       <StepHeading title={t('block.plr.title')} />
-      {canEditUln && <div className="mb-3">
-        <div className="flex items-center gap-3">
+      <div className={styles.toolbar}>
+        {canEditUln && <div className="flex min-w-0 items-center gap-3">
           <label htmlFor="plr-uln" className="text-sm font-medium">ULN</label>
-          <input id="plr-uln" className={`${inputClass} !w-52`} placeholder="Enter ULN" type="text"
+          <input id="plr-uln" className={`${inputClass} max-w-44`} placeholder="Enter ULN" type="text"
             inputMode="numeric" maxLength={10} value={plr.uln} autoComplete="off"
             aria-invalid={Boolean(plr.uln && !/^[0-9]{10}$/.test(plr.uln)) || undefined}
             aria-describedby={plr.uln && !/^[0-9]{10}$/.test(plr.uln) ? 'plr-uln-error' : undefined}
             onChange={(e) => setSection('plr', { ...plr, uln: e.target.value.replace(/[^0-9]/g, '').slice(0, 10) })} />
+        </div>}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={btnSecondary} onClick={add}>
+            <AppIcon className="ri-add-line" />Add
+          </button>
+          {canEditUln && <PlrPdfPreview kind={kind} learnerId={userId} enteredUln={plr.uln} onImport={importPlrPdf} />}
         </div>
-        {plr.uln && !/^[0-9]{10}$/.test(plr.uln) && <p id="plr-uln-error" className="mt-1 text-xs text-red-600">ULN must contain exactly 10 digits, or be left empty.</p>}
-      </div>}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-      <button type="button" className={btnSecondary} onClick={add}>
-        <AppIcon className="ri-add-line" />Add
-      </button>
-      {canEditUln && <PlrPdfPreview kind={kind} learnerId={userId} enteredUln={plr.uln} onImport={importPlrPdf} />}
       </div>
+      {canEditUln && plr.uln && !/^[0-9]{10}$/.test(plr.uln) && <p id="plr-uln-error" className="mb-3 text-xs text-red-600">ULN must contain exactly 10 digits, or be left empty.</p>}
 
-      <div className="border border-foreground-100 rounded-xl overflow-hidden">
-        <Table headers={['Place of Study', 'Qualification Type', 'Subject', 'Level', 'Award Date', 'Credits', 'Grade', 'Record Type', 'Edit', 'Delete']}>
+      <div className="overflow-hidden rounded-xl border border-foreground-200/70">
+        <table role="table" aria-label={t('block.plr.title')} className={styles.table}>
+          <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col" className={styles.subject}>Subject / Qualification Title</th>
+            <th role="columnheader" scope="col" className={styles.institution}>Place of Study</th>
+            <th role="columnheader" scope="col">Level</th>
+            <th role="columnheader" scope="col">Award Date</th>
+            <th role="columnheader" scope="col">Credits</th>
+            <th role="columnheader" scope="col">Grade</th>
+            {canEditUln && <th role="columnheader" scope="col" className={styles.actionColumn}>Actions</th>}
+          </tr></thead>
+          <tbody role="rowgroup">
           {rows.length === 0 ? (
-            <tr>
-              <td colSpan={10} className="py-4 px-3 text-center text-[12px] text-foreground-400"><span>{t('block.plr.empty')}</span></td>
+            <tr role="row">
+              <td role="cell" colSpan={canEditUln ? 7 : 6} className={styles.empty}>{t('block.plr.empty')}</td>
             </tr>
           ) : (
             rows.map((r) => (
-              <tr key={r.id} className="border-b border-foreground-100 last:border-0 align-top">
-                <td className="py-2 px-3 text-foreground-700">{r.placeOfStudy || (r.recordType === 'Imported' ? '' : '—')}</td>
-                <td className="py-2 px-3 text-foreground-600">{r.qualificationType || (r.recordType === 'Imported' ? '' : '—')}</td>
-                <td className="py-2 px-3 text-foreground-700">{r.subject || (r.recordType === 'Imported' ? '' : '—')}
-                  {r.sourceSection && <span className="mt-1 block text-[11px] text-foreground-500">{[r.sourceSection, r.completionStatus, r.outcomeStatus].filter(Boolean).join(' · ')}</span>}
+              <tr key={r.id} role="row">
+                <td role="cell" className={styles.subject}>
+                  <span className="font-semibold text-foreground-900">{r.subject?.trim() || '—'}</span>
+                  <span className={styles.detail}>{r.qualificationType?.trim() || '—'} · {r.recordType?.trim() || '—'}</span>
+                  {[r.sourceSection, r.completionStatus, r.outcomeStatus].some(Boolean) &&
+                    <span className={styles.detail}>{[r.sourceSection, r.completionStatus, r.outcomeStatus].filter(Boolean).join(' · ')}</span>}
                 </td>
-                <td className="py-2 px-3 text-foreground-600">{r.level || (r.recordType === 'Imported' ? '' : '—')}</td>
-                <td className="py-2 px-3 text-foreground-600 whitespace-nowrap">{r.recordType === 'Imported' && !r.awardDate ? '' : fmtDate(r.awardDate)}</td>
-                <td className="py-2 px-3 text-foreground-600">{r.credits}</td>
-                <td className="py-2 px-3 text-foreground-600">{r.grade || (r.recordType === 'Imported' ? '' : '—')}</td>
-                <td className="py-2 px-3 text-foreground-600">{r.recordType}</td>
-                <td className="py-2 px-3 whitespace-nowrap">
-                  {canEditUln && <button type="button" className={iconBtn} aria-label={`Edit ${r.subject || 'record'}`} onClick={() => setEditing({ record: r, isNew: false })}>
-                    <AppIcon className="ri-pencil-line text-sm" />
-                  </button>}
-                </td>
-                <td className="py-2 px-3 whitespace-nowrap">
-                  {canEditUln && <button type="button" className={`${iconBtn} !text-red-600`} aria-label={`Delete ${r.subject || 'record'}`} onClick={() => { setRemoving(r); setDeleteError(''); }}>
-                    <AppIcon className="ri-close-line text-sm" />
-                  </button>}
-                </td>
+                <td role="cell" className={styles.institution}><span className={styles.label} aria-hidden="true">Place of Study</span>{r.placeOfStudy?.trim() || '—'}</td>
+                <td role="cell"><span className={styles.label} aria-hidden="true">Level</span>{r.level?.trim() || '—'}</td>
+                <td role="cell" className={styles.awardDate}><span className={styles.label} aria-hidden="true">Award Date</span>{fmtDate(r.awardDate)}</td>
+                <td role="cell" className="tabular-nums"><span className={styles.label} aria-hidden="true">Credits</span>{r.credits ?? '—'}</td>
+                <td role="cell"><span className={styles.label} aria-hidden="true">Grade</span>{r.grade?.trim() || '—'}</td>
+                {canEditUln && <td role="cell" className={styles.actionColumn}>
+                  <div className={styles.actions}>
+                    <button type="button" className={iconBtn} aria-label={`Edit ${r.subject || 'record'}`} onClick={() => setEditing({ record: r, isNew: false })}>
+                      <AppIcon className="ri-pencil-line text-sm" />
+                    </button>
+                    <button type="button" className={`${iconBtn} !text-red-600`} aria-label={`Delete ${r.subject || 'record'}`} onClick={() => { setRemoving(r); setDeleteError(''); }}>
+                      <AppIcon className="ri-delete-bin-line text-sm" />
+                    </button>
+                  </div>
+                </td>}
               </tr>
             ))
           )}
-        </Table>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-foreground-100 px-3">
-          <div className="flex items-center gap-2">
+          </tbody>
+        </table>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0 border-t border-foreground-100 px-3 pb-1">
+          <div className="flex flex-wrap items-center gap-2">
             <Pagination page={current} totalPages={totalPages} onChange={setPage} />
             <select
               aria-label="Items per page"

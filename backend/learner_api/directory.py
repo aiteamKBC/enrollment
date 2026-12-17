@@ -1,4 +1,9 @@
 """Small, read-only learner projection for the Users directory."""
+from hashlib import sha256
+import json
+from time import time
+
+from django.core import signing
 from django.db import connections
 from django.db.models import BooleanField, Case, Q, TextField, Value, When
 from django.db.models.functions import Coalesce, Lower, Trim
@@ -7,6 +12,42 @@ from django.db.models.expressions import RawSQL
 from .models import EnrolmentUser
 from .aptem_status import with_aptem_status
 
+COUNT_MAX_AGE = 30
+COUNT_SALT = 'learner-api.users-directory-count'
+
+
+def directory_count_key(request):
+    account = getattr(request, 'login_account', None)
+    if request.GET.get('searchBy') != 'name' or account is None:
+        return None
+    scope = [account.pk, account.role, account.subject_type, account.subject_id]
+    filters = sorted((key, values) for key, values in request.GET.lists()
+                     if key not in {'limit', 'offset', 'includeMetadata', 'includeActionMetadata', 'countToken'})
+    return sha256(json.dumps([scope, filters]).encode()).hexdigest()
+
+
+def read_directory_count(key, token):
+    if not key or not token or len(token) > 1024:
+        return None
+    try:
+        snapshot = signing.loads(token, salt=COUNT_SALT, max_age=COUNT_MAX_AGE)
+    except signing.BadSignature:
+        return None
+    if snapshot['key'] == key:
+        return {'count': snapshot['count'], 'countAsOf': snapshot['countAsOf'], 'countToken': token}
+    return None
+
+
+def sign_directory_count(key, count):
+    count_as_of = int(time() * 1000)
+    token = signing.dumps({'key': key, 'count': count, 'countAsOf': count_as_of}, salt=COUNT_SALT)
+    return {'count': count, 'countAsOf': count_as_of, 'countToken': token}
+
+
+def filter_directory_name(queryset, field, search):
+    for word in search.split():
+        queryset = queryset.filter(**{f'{field}__icontains': word})
+    return queryset
 
 # Keep this projection aligned with mappers.to_list_row. Plans and wizard JSON
 # can be many megabytes; the directory needs only a boolean for its Add/Edit
@@ -30,14 +71,16 @@ def _has_plan(field):
     )
 
 
-def learner_directory_queryset(learner_type=""):
-    queryset = EnrolmentUser.all_learners.only(*DIRECTORY_FIELDS).annotate(
-        _directory_has_learning_plan=Case(
-            When(_has_plan("learning_plan") | _has_plan("training_plan"), then=Value(True)),
-            default=Value(False),
-            output_field=BooleanField(),
-        ),
-    )
+def learner_directory_queryset(learner_type="", *, include_action_metadata=True):
+    queryset = EnrolmentUser.all_learners.only(*DIRECTORY_FIELDS)
+    if include_action_metadata:
+        queryset = queryset.annotate(
+            _directory_has_learning_plan=Case(
+                When(_has_plan("learning_plan") | _has_plan("training_plan"), then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            ),
+        )
     if learner_type == "commercial":
         queryset = queryset.filter(learner_type="commercial")
     elif learner_type == "apprenticeship":
@@ -65,10 +108,12 @@ def _with_display_status(queryset):
     )
 
 
-def learner_directory_filtered(queryset, params):
+def learner_directory_filtered(queryset, params, *, attendance_status=None):
     """Apply the same filters as the Users page, before LIMIT/OFFSET."""
     search = params.get("search", "").strip()
-    if search:
+    if search and params.get('searchBy') == 'name':
+        queryset = filter_directory_name(queryset, 'username', search)
+    elif search:
         queryset = queryset.filter(
             Q(username__icontains=search) | Q(email__icontains=search)
             | Q(group__icontains=search) | Q(programme__icontains=search)
@@ -113,6 +158,8 @@ def learner_directory_filtered(queryset, params):
         with connections["enrolment"].cursor() as cursor:
             cursor.execute("SELECT to_regclass(%s)", ['"Learner".attendance_preferences'])
             available = cursor.fetchone()[0] is not None
+        if attendance_status is not None:
+            attendance_status['attendanceAvailable'] = available
         if not available:
             return queryset.none()
         queryset = queryset.alias(_directory_recorded=RawSQL(

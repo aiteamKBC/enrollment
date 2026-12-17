@@ -13,7 +13,10 @@ export function useCatalogue(enabled: boolean, kind: LearnerKind, id: string, pr
     if (!enabled) return;
     let cancelled = false;
     const requestKey = `${key}:${refreshToken}`;
-    if (initialRead.current?.key !== requestKey) initialRead.current = { key: requestKey, promise: getLearnerCatalogue(kind, id) };
+    if (initialRead.current?.key !== requestKey) {
+      const revalidate = initialRead.current?.key.startsWith(`${kind}:${id}:`);
+      initialRead.current = { key: requestKey, promise: revalidate ? getLearnerCatalogue(kind, id, true) : getLearnerCatalogue(kind, id) };
+    }
     initialRead.current.promise.then((data) => { if (!cancelled) setResult({ key, data, error: '' }); })
       .catch((e: Error) => { if (!cancelled) setResult({ key, data: null, error: e.message }); });
     return () => { cancelled = true; };

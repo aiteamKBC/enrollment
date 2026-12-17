@@ -7,28 +7,38 @@ import { createCachedResource } from './cachedRequest';
 
 export type SupportDirectoryRow = UserListRow & Partial<StaffUserRow> & { employer?: EmployerRow };
 
-export interface SupportDirectoryPage {
+interface SupportDirectoryResults {
   count: number;
-  totalCount: number;
   staffCount: number;
   employerCount: number;
-  types: string[];
-  caseOwners: string[];
   results: SupportDirectoryRow[];
 }
 
-const supportSummaries = createCachedResource<SupportDirectoryPage>(
+export interface SupportDirectoryPage extends SupportDirectoryResults {
+  totalCount: number;
+  types: string[];
+  caseOwners: string[];
+}
+
+const supportSummaries = createCachedResource<SupportDirectoryPage | SupportDirectoryResults>(
   'support-directory-summary',
-  url => fetchSharedJsonGet<SupportDirectoryPage>(url, { credentials: 'include', cache: 'no-store' }),
+  url => fetchSharedJsonGet<SupportDirectoryPage | SupportDirectoryResults>(url, { credentials: 'include', cache: 'no-store' }),
   15_000,
   50,
 );
+
+export function fetchSupportDirectoryMetadata(signal: AbortSignal, refreshKey?: string): Promise<Pick<SupportDirectoryPage, 'totalCount' | 'types' | 'caseOwners'>> {
+  const params = new URLSearchParams({ metadataOnly: 'true' });
+  if (refreshKey) params.set('refresh', refreshKey);
+  return fetchSharedJsonGet(`/learner_api/directory-support/?${params}`, { credentials: 'include', cache: 'no-store', signal });
+}
 
 /** Live totals and a bounded slice; identical concurrent reads share transport. */
 export function fetchDirectorySupport(
   query: LearnerDirectoryQuery,
   signal?: AbortSignal,
-): Promise<SupportDirectoryPage> {
+  options?: { revalidate?: boolean },
+): Promise<SupportDirectoryPage | SupportDirectoryResults> {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
     const encoded = Array.isArray(value) ? value.join('~') : String(value ?? '');
@@ -36,9 +46,17 @@ export function fetchDirectorySupport(
   });
   // limit=0 requests counts and facets without sending any contact row.
   if (query.limit === 0) params.set('limit', '0');
-  const url = `/learner_api/directory-support/?${params}`;
-  if (query.limit === 0) return settleWithCallerAbort(supportSummaries.read(url), signal);
-  return fetchSharedJsonGet<SupportDirectoryPage>(url, {
+  const base = '/learner_api/directory-support/';
+  const url = `${base}?${params}`;
+  if (query.limit === 0) {
+    if (query.includeMetadata === false && !options?.revalidate) {
+      params.delete('includeMetadata');
+      const full = supportSummaries.peek(`${base}?${params}`);
+      if (full) return settleWithCallerAbort(Promise.resolve(full), signal);
+    }
+    return settleWithCallerAbort(supportSummaries.read(url, options), signal);
+  }
+  return fetchSharedJsonGet<SupportDirectoryPage | SupportDirectoryResults>(url, {
     credentials: 'include', cache: 'no-store', signal,
   });
 }

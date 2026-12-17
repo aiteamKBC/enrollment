@@ -88,7 +88,7 @@ it('shows only verified count-screened modules with staff diagnostics in the ove
     standard: 'ST0596', standardVersion: '1.0', weight: { total_weight: '40', hard_weight: '40', hard_count: 1, mapping_count: 1 } };
   api.getImpact.mockResolvedValue({ status: 'ready', ...defaults,
     savedLevels: { 'st0596-v1-0-K1': 'champion', 'st0596-v1-0-K2': 'consistently' }, modules: [
-      { id: 'ready', name: 'Verified module', status: 'ready', revisionId: 'revision-ready', ksbs: [ksb,
+      { id: 'ready', name: 'Verified module', status: 'ready', revisionId: 'revision-ready', screening: { status: 'potential', qualifyingCodes: ['K1', 'K2'] }, ksbs: [ksb,
         { ...ksb, id: 'ksb-2', code: 'K2' }] },
       { id: 'unmapped', name: 'Unmapped module', status: 'unavailable', ksbs: [] },
     ] });
@@ -106,10 +106,10 @@ it('refreshes staff screening from saved answers after the configured rule chang
     standard: 'ST0596', standardVersion: '1.0',
     weight: { total_weight: '40', hard_weight: '40', hard_count: 1, mapping_count: 1 } });
   const impact = { status: 'ready', savedLevels: { 'st0596-v1-0-K1': 'champion', 'st0596-v1-0-K2': 'consistently' },
-    modules: [{ id: 'module-1', name: 'Verified module', status: 'ready', revisionId: 'revision-1',
+    modules: [{ id: 'module-1', name: 'Verified module', status: 'ready', revisionId: 'revision-1', screening: { status: 'potential', qualifyingCodes: ['K1', 'K2'] },
       ksbs: [ksb('one', 'K1'), ksb('two', 'K2')] }] };
   api.getImpact.mockResolvedValueOnce({ ...impact, ...defaults }).mockResolvedValueOnce({ ...impact, ...defaults,
-    minimumQualifyingRating: 9 });
+    minimumQualifyingRating: 9, modules: impact.modules.map(module => ({ ...module, screening: { status: 'none', qualifyingCodes: ['K1'] } })) });
   render(<MemoryRouter><SkillsRadarScreeningSummary kind="apprenticeship" learnerId="917" canReview /></MemoryRouter>);
   expect(await screen.findByText('2 qualifying KSBs')).toBeVisible();
   fireEvent(window, new Event('focus'));

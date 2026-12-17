@@ -17,7 +17,7 @@ import {
   type SkillsRadarItem,
   type SkillsRadarSummary,
 } from '@/api/reviewForm';
-import { MAX_COMPETENCE_SCORE, competenceMeta } from '@/mocks/enrolment-console';
+import { COMPETENCE_LEVELS, MAX_COMPETENCE_SCORE, competenceMeta } from '@/mocks/enrolment-console';
 import { btnPrimary, btnSecondary, inputClass } from '@/pages/users/components/ui';
 import SignReviewModal from './SignReviewModal';
 import { downloadReviewPdf } from './reviewDocument';
@@ -193,7 +193,7 @@ function PriorLearningModal({
 /**
  * The learner's Skills Radar self-assessment, read-only.
  *
- * Grouped by theme with a level bar per KSB, using the same 8-point scale and
+ * Grouped by theme with a level bar per KSB, using the same nine-point scale and
  * colours as the wizard step (competenceMeta), so the reviewer sees exactly what
  * the learner saw. Read-only on purpose: staff editing a self-assessment would
  * falsify the record they are reviewing.
@@ -222,6 +222,7 @@ function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary | null }) {
   const average = scored.length
     ? (scored.reduce((sum, i) => sum + (i.score ?? 0), 0) / scored.length)
     : null;
+  const averageColour = COMPETENCE_LEVELS.find(level => level.score === Math.round(average ?? 0));
   // Long assessments are collapsed by default so the panel stays readable.
   const shown = expanded ? themes : themes.slice(0, 1);
 
@@ -232,7 +233,9 @@ function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary | null }) {
           {radar.standardLabel && <span className="font-semibold text-foreground-800">{radar.standardLabel}</span>}
           {radar.standardLabel && ' — '}
           {radar.answered} of {radar.total} answered
-          {average !== null && <span className="text-foreground-400"> · average {average.toFixed(1)}/{radar.maxScore ?? 8}</span>}
+          {average !== null && <span className={`ml-1.5 rounded-full px-2 py-0.5 ${averageColour?.tintBg ?? 'bg-background-200'} ${averageColour?.tintText ?? 'text-foreground-600'}`}>
+            average {average.toFixed(1)}/{radar.maxScore ?? MAX_COMPETENCE_SCORE}
+          </span>}
         </p>
         {themes.length > 1 && (
           <button type="button" onClick={() => setExpanded((v) => !v)}
@@ -262,16 +265,16 @@ function SkillsRadarReview({ radar }: { radar?: SkillsRadarSummary | null }) {
                       </span>
                       {meta ? (
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${meta.tintBg} ${meta.tintText} border ${meta.tintBorder}`}>
-                          {meta.label}
+                          {meta.label}<span> · {item.score ?? meta.score}</span>
                         </span>
                       ) : (
-                        <span className="text-[10px] text-foreground-400 italic shrink-0">Not answered</span>
+                        <span className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[10px] text-[#475569] shrink-0">Not answered</span>
                       )}
                     </div>
                     {/* Level as a proportion of the self-assessment scale (9 points). */}
                     {typeof item.score === 'number' && (
                       <div className="mt-1.5 h-1.5 rounded-full bg-background-200 overflow-hidden">
-                        <div className={`h-full rounded-full ${meta?.cellFill ?? 'bg-primary-500'}`}
+                        <div className={`h-full rounded-full ${meta?.cellFill ?? 'bg-[#94a3b8]'}`}
                           style={{ width: `${(item.score / MAX_COMPETENCE_SCORE) * 100}%` }} />
                       </div>
                     )}

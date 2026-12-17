@@ -1,0 +1,80 @@
+.plr {
+  min-width: 0;
+  container: plr-records / inline-size;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.plr table.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.plr table.table > thead > tr > th {
+  height: auto;
+  padding: 10px;
+  background: oklch(var(--primary-100)) !important;
+  color: oklch(var(--primary-900)) !important;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .035em;
+  white-space: normal;
+}
+
+.plr .table td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  border-bottom: 1px solid oklch(var(--foreground-100)) !important;
+  overflow-wrap: anywhere;
+}
+
+.plr .table tr:last-child td { border-bottom: 0 !important; }
+.plr .table tbody tr:nth-child(even) { background: oklch(var(--primary-50) / .55); }
+.table th:nth-child(3) { width: 3.6rem; }
+.table th:nth-child(4) { width: 6rem; }
+.table th:nth-child(5) { width: 4.25rem; }
+.table th:nth-child(6) { width: 5.75rem; }
+.table th.institution { width: 25%; }
+.table th.actionColumn { width: 5.15rem; }
+.detail { display: block; margin-top: 2px; font-size: 11px; color: var(--kbc-muted) !important; }
+.label { display: none; }
+.actions { display: flex; align-items: center; gap: 2px; }
+.awardDate { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.actions button { min-width: 30px; min-height: 30px; }
+.plr .table .empty { padding: 18px 10px; text-align: center; color: oklch(var(--foreground-600)); }
+
+@container plr-records (max-width: 700px) {
+  .plr table.table, .table tbody { display: block; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .plr .table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, 1.3fr) minmax(0, .9fr) minmax(0, 1.2fr);
+    gap: 7px 8px;
+    padding: 12px;
+    border-bottom: 1px solid oklch(var(--foreground-100));
+  }
+  .plr .table tbody tr:last-child { border-bottom: 0; }
+  .plr .table td { min-width: 0; padding: 0; border-bottom: 0 !important; }
+  .table td:is(.subject, .institution, .actionColumn, .empty) { grid-column: 1 / -1; }
+  .label { display: block; margin-bottom: 1px; font-size: 11px; font-weight: 600; color: oklch(var(--foreground-600)); }
+  .actions { justify-content: flex-end; }
+  .actions button { min-width: 36px; min-height: 36px; }
+}
+
+@container plr-records (max-width: 300px) {
+  .plr .table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -93,6 +93,7 @@ body .organisations-page .od-table :is(th, td):first-child { padding-left: 18px;
 .od-empty { padding: 28px 18px; text-align: center; color: var(--od-muted); font-size: var(--od-description); }
 .od-pager > div { border-color: var(--od-divider); padding-inline: 18px; }
 .od-pager p, .od-pager span { color: var(--od-muted); font-size: var(--od-small); }
+.od-pager-placeholder { display: flex; align-items: center; min-height: 52px; padding-inline: 18px; border-top: 1px solid var(--od-divider); }
 
 .od-profile-link { color: #571d84; text-decoration: underline; text-decoration-color: #b187d0; text-underline-offset: 3px; }
 .od-profile-link:hover { color: #391158; text-decoration-color: currentColor; }

@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { expect } from 'vitest';
-import type { Ksb } from '@/pages/users/types';
+import type { Ksb, RagLevel, SkillsRadarState } from '@/pages/users/types';
 import type { ModuleImpact } from '../skills-radar/moduleImpact';
 
 export function selectRadarCategory(code: string) {
@@ -27,11 +27,21 @@ export function expectPublishedQuestionRows(catalogue: Ksb[]) {
   }
 }
 
+export function savedRadar(previous: SkillsRadarState, ratings: Record<string, RagLevel>): SkillsRadarState {
+  const assessments = { ...previous.assessments };
+  for (const [ksbId, level] of Object.entries(ratings)) {
+    const existing = assessments[ksbId] ?? { ksbId, evidenceFiles: [], actionPlan: null };
+    assessments[ksbId] = { ...existing, level };
+  }
+  return { ...previous, assessments };
+}
+
 export function verifiedModule(programmeId: string, moduleId: string, name: string,
-  question: Ksb, standard: string, standardVersion: string): ModuleImpact {
+  question: Ksb, standard: string, standardVersion: string, potential = false): ModuleImpact {
   return {
     status: 'ready', programmeId, minimumQualifyingRating: 5, maximumQualifyingRating: 9, minimumHighRatedHardKsbs: 1,
     modules: [{ id: moduleId, name, status: 'ready', revisionId: 'published-revision',
+      screening: { status: potential ? 'potential' : 'none', qualifyingCodes: potential ? question.codes : [] },
       ksbs: [{ id: question.id, code: question.codes[0], kind: question.kind,
         description: question.title, standard, standardVersion,
         weight: { total_weight: '1', hard_weight: '1', hard_count: 1, mapping_count: 1 } }] }],

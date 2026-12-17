@@ -8,6 +8,7 @@ import { defaultLayout } from '@/pages/users/wizard/layout/resolve';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { SCREENING_RULE_CHANGED } from '../skills-radar/catalogue/screeningRefresh';
 import { useWizard } from '@/pages/users/wizard/WizardContext.helpers';
+import { RadarResultError } from '@/pages/users/wizard/RadarNavigation';
 import SkillsRadar from '@/pages/users/wizard/steps/SkillsRadar';
 import { BUILTIN_ITEMS } from '@/pages/users/wizard/layout/registry';
 import type { EnrolmentBoard, KsbAssessment } from '@/pages/users/types';
@@ -18,13 +19,13 @@ import { confirmedMm } from './mmRadarFixtures';
 import { confirmedApm } from './apmRadarFixtures';
 import { confirmedPcp, pcpModules } from './pcpRadarFixtures';
 
-const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), profile: vi.fn(), layout: vi.fn(), assessment: vi.fn(), radar: vi.fn(), impact: vi.fn(), modules: vi.fn(), request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn() }));
-vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: api.read, peekExtendedIlr: () => undefined, saveExtendedIlr: api.write }));
+const api = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn(), saveRatings: vi.fn(), profile: vi.fn(), layout: vi.fn(), assessment: vi.fn(), radar: vi.fn(), impact: vi.fn(), modules: vi.fn(), request: vi.fn(), cohortReview: vi.fn(), acknowledgeReview: vi.fn() }));
+vi.mock('@/api/extendedIlr', () => ({ fetchExtendedIlr: api.read, peekExtendedIlr: () => undefined, saveExtendedIlr: api.write, saveSkillsRadarRatings: api.saveRatings }));
 vi.mock('@/api/curriculum', () => ({ fetchKsbProfile: api.profile, peekKsbProfile: () => undefined }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
 vi.mock('@/api/wizardInclusion', () => ({ fetchInclusionStatus: vi.fn(async () => ({ applicable: false, completed: false })) }));
 vi.mock('@/api/wizardLayout', () => ({ peekWizardLayout: () => undefined, fetchWizardLayout: api.layout }));
-vi.mock('../api', () => ({ peekCohortReview: () => undefined, invalidateWizardLearningReads: vi.fn(),
+vi.mock('../api', () => ({ peekCohortReview: () => undefined, invalidateWizardLearningReads: vi.fn(), invalidateYourModules: vi.fn(),
   getYourModules: api.request, peekYourModules: () => undefined, hasFreshYourModules: () => false,
   request: api.request, getAssessment: api.assessment, peekAssessment: () => undefined, primeAssessment: vi.fn(), prefetchAssessmentSecurity: async () => ({ csrfToken: 'synthetic' }), getCohortReview: api.cohortReview, acknowledgeCohortReview: api.acknowledgeReview }));
 vi.mock('../modules/api', () => ({ getModules: api.modules, saveModuleSelection: vi.fn() }));
@@ -50,12 +51,53 @@ beforeEach(() => {
   api.layout.mockResolvedValue({ version: 11, layout: { steps: [], programmeModules: index.modules, skillsRadarCatalogues: index.catalogues, programmeSuitability: confirmedMe.configuration } });
   api.read.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
   api.write.mockResolvedValue({ meta: { updatedAt: 'saved' } });
+  api.saveRatings.mockImplementation(async (_kind, _id, ratings: Record<string, string>) => ({
+    meta: { updatedAt: 'autosaved' }, draft: { skillsRadar: { assessments: Object.fromEntries(Object.entries(ratings).map(
+      ([ksbId, level]) => [ksbId, { ksbId, level, evidenceFiles: [], actionPlan: null }])) } },
+  }));
   api.impact.mockResolvedValue({ status: 'unavailable', modules: [], reason: 'cohort_assignment_unavailable' });
   api.request.mockResolvedValue({ status: 'unavailable', modules: [], message: 'Synthetic schedule pending' });
   api.cohortReview.mockResolvedValue(null);
   setup('ME_L4');
 });
 afterAll(() => vi.unstubAllGlobals());
+
+it('shows saved question progress while coverage is pending and allows coverage to be retried', async () => {
+  const catalogue = setup('ME_L4');
+  const assessments = Object.fromEntries(catalogue.records.map(({ id }) => [id, { ksbId: id, level: 'champion' }]));
+  api.read.mockResolvedValue({ answers: null, draft: { skillsRadar: { assessments } }, meta: { updatedAt: 'saved' } });
+  let failCoverage!: (error: Error) => void;
+  api.modules.mockImplementationOnce(() => new Promise((_, reject) => { failCoverage = reject; }));
+  render(page());
+  await waitFor(() => expect(latest.ready).toBe(true));
+  expect(latest.radarImpactLoading).toBe(true);
+  expect(await screen.findByText(`${catalogue.records.length} of ${catalogue.records.length}`)).toBeVisible();
+  await act(async () => failCoverage(new Error('Module coverage timed out')));
+  expect(latest.ready).toBe(true);
+  expect(latest.radarImpactLoading).toBe(false);
+  expect(latest.radarImpactError).toBe('Module coverage timed out');
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(latest.radarImpactError).toBe(''));
+  expect(api.modules).toHaveBeenCalledTimes(2);
+  expect(api.saveRatings).not.toHaveBeenCalled();
+  expect(api.write).not.toHaveBeenCalled();
+});
+
+it('retries the module result without resaving an already persisted rating', async () => {
+  const catalogue = setup('ME_L4');
+  const ksbId = catalogue.records[0].id;
+  render(page());
+  await waitFor(() => expect(latest.ready).toBe(true));
+  const ratings = { [ksbId]: 'champion' as const };
+  await act(async () => {
+    await expect(latest.saveRadarRatings(ratings, true)).rejects.toBeInstanceOf(RadarResultError);
+  });
+  expect(latest.savedRadarAssessments?.[ksbId]?.level).toBe('champion');
+  const reads = api.impact.mock.calls.length;
+  await act(async () => { await latest.saveRadarRatings(ratings, true); });
+  expect(api.saveRatings).toHaveBeenCalledOnce();
+  expect(api.impact).toHaveBeenCalledTimes(reads + 1);
+});
 
 function Journey() {
   const [index, setIndex] = useState(0);
@@ -112,7 +154,8 @@ it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visi
   }
   render(<ToastProvider><WizardProvider userId="41" board={board}><StepRefreshJourney /></WizardProvider></ToastProvider>);
   await waitFor(() => expect(latest.ready).toBe(true));
-  const progress = screen.getByText(/of \d+ steps complete/).textContent;
+  const rail = within(screen.getByRole('navigation', { name: 'Enrolment progress' }));
+  const progress = rail.getByText(/of \d+ required steps complete/).textContent;
   const tabStatuses = screen.getAllByRole('tab', { name: /Welcome|Before You Begin|ILR|Policies/ })
     .map(tab => tab.textContent?.endsWith('Complete'));
   const answers = structuredClone(latest.draft.skillsRadar.assessments);
@@ -139,7 +182,7 @@ it.each(['learner', 'staff'] as const)('keeps %s progress and saved answers visi
     expect(latest.ready).toBe(true);
     expect(latest.radarImpact).toBe(lastImpact);
     expect(screen.queryByText(/Loading your answers/)).not.toBeInTheDocument();
-    expect(screen.getByText(progress!)).toBeVisible();
+    expect(rail.getByText(progress!)).toBeVisible();
     expect(screen.getAllByRole('tab', { name: /Welcome|Before You Begin|ILR|Policies/ })
       .map(tab => tab.textContent?.endsWith('Complete'))).toEqual(tabStatuses);
     expect(latest.draft.skillsRadar.assessments).toEqual(answers);
@@ -164,6 +207,20 @@ it('does not invalidate learning data or readiness after saving an unrelated wiz
   expect(api.impact).toHaveBeenCalledTimes(count);
   expect(latest.ready).toBe(true);
   expect(latest.draft.cvJob.experienceText).toBe('Unsaved synthetic CV');
+});
+
+it('omits the read-only ratings when staff save another wizard section', async () => {
+  const record = setup('ME_L4').records[0];
+  api.read.mockResolvedValue({ answers: null, draft: { skillsRadar: { assessments: {
+    [record.id]: { ksbId: record.id, level: 'mastery', evidenceFiles: [], actionPlan: null },
+  } } }, meta: { updatedAt: '' } });
+  render(page(true));
+  await waitFor(() => expect(latest.ready).toBe(true));
+  expect(latest.draft.skillsRadar.assessments[record.id].level).toBe('mastery');
+  act(() => latest.setSection('cvJob', { ...latest.draft.cvJob, experienceText: 'Staff review' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save answers' }));
+  await waitFor(() => expect(api.write).toHaveBeenCalledOnce());
+  expect(api.write.mock.calls[0][3]).not.toHaveProperty('skillsRadar');
 });
 
 it('refreshes learning data on entry without waiting for unrelated queued saves or adding a second refresh after save', async () => {
@@ -306,6 +363,10 @@ it('uses the existing Answer modal and saves signed version metadata without cha
   await userEvent.click(dialog.getAllByRole('radio')[0]);
   await userEvent.click(dialog.getByRole('button', { name: 'Confirm & next' }));
   expect(screen.getByRole('dialog')).toBeVisible();
+  await waitFor(() => expect(api.saveRatings).toHaveBeenCalledOnce());
+  expect(api.saveRatings).toHaveBeenCalledWith('apprenticeship', '41',
+    expect.objectContaining({ [catalogue.records[2].id]: 'champion' }),
+    expect.objectContaining({ catalogueToken: 'signed:ME_L4', layoutVersion: 11 }));
 });
 
 it('failed version loads block completion, rather than silently accepting a legacy list with the wrong denominator', async () => {

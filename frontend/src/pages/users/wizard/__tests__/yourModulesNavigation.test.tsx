@@ -2,16 +2,26 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { defaultLayout, visibleSteps } from '../layout/resolve';
 import { samePersistedWizardDraft } from '../persistedDraft';
+import { useContext, useLayoutEffect, useState } from 'react';
+import { RadarNavigationContext } from '../RadarNavigation';
 import type { WizardDraft } from '../../types';
-const state = vi.hoisted(() => ({ wizard: {} as any, error: vi.fn() }));
+const state = vi.hoisted(() => ({ wizard: {} as any, error: vi.fn(), flushRadar: undefined as undefined | (() => Promise<void>) }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => state.wizard }));
 vi.mock('@/hooks/useToast.helpers', () => ({ useToast: () => ({ error: state.error, success: vi.fn() }) }));
-vi.mock('../layout/StepItems', () => ({ StepItems: () => <p>Module step contents</p> }));
+vi.mock('../layout/StepItems', () => ({ StepItems: ({ slug }: { slug: string }) => {
+  const register = useContext(RadarNavigationContext);
+  const [pending, setPending] = useState(slug === 'skills-radar' && Boolean(state.flushRadar));
+  useLayoutEffect(() => {
+    if (pending) return register?.(async () => { await state.flushRadar?.(); setPending(false); });
+  }, [pending, register]);
+  return <p>Module step contents</p>;
+} }));
 vi.mock('@/features/programme-suitability/ProgrammeSuitabilityStep', () => ({ default: () => <p>Pathway choices</p> }));
 import { WizardShell } from '../WizardShell';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.flushRadar = undefined;
   vi.stubGlobal('AppIcon', () => <i />);
   const layout = defaultLayout();
   layout.steps = ['introduction', 'skills-radar', 'your-modules', 'inclusion'].map(slug => ({ ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [] }));
@@ -19,7 +29,7 @@ beforeEach(() => {
   state.wizard = { draft: { plr: {}, skillsRadar: { assessments: {} },
       completedContentSteps: { introduction: true, 'skills-radar': true, 'your-modules': true },
       yourModulesReady: true, yourModulesSelectionRequired: true, yourModulesProposal: { complete: true } },
-    hydrated: true, ready: true, layoutReady: true, layout, steps: visibleSteps(layout), saveIlr: vi.fn().mockResolvedValue(undefined), ilrSaving: false,
+    hydrated: true, ready: true, layoutReady: true, layout, steps: visibleSteps(layout), saveIlr: vi.fn().mockResolvedValue(undefined), setSection: vi.fn(), ilrSaving: false,
     stepLeaveMessage: () => null, canPrefetchLearningStep: false, board: { programme: { name: 'ME_L4', cohort: 'home' } } };
 });
 
@@ -49,6 +59,54 @@ it.each(['Next', 'Inclusion'])('waits for validated module changes before %s nav
   expect(navigate).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(navigate).toHaveBeenCalledWith(3);
+});
+
+it.each(['Next', 'Your Modules'])('flushes Skills Radar once and automatically advances from %s', async action => {
+  let complete!: () => void;
+  state.flushRadar = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  state.wizard.canPrefetchLearningStep = true;
+  state.wizard.draft.skillsRadar = { programmeKsbIds: ['k1'], assessments: { k1: { ksbId: 'k1', level: 'never' } } };
+  const navigate = page(1);
+  const control = action === 'Next' ? screen.getByRole('button', { name: action }) : screen.getByRole('tab', { name: action });
+  await waitFor(() => expect(control).toBeEnabled());
+  fireEvent.click(control);
+  fireEvent.click(control);
+  expect(control).toHaveAttribute('aria-busy', 'true');
+  expect(navigate).not.toHaveBeenCalled();
+  await act(async () => complete());
+  await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(2));
+  expect(state.flushRadar).toHaveBeenCalledOnce();
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+  expect(state.error).not.toHaveBeenCalled();
+});
+
+it('stays on Skills Radar after a failed flush without a second validation alert', async () => {
+  state.flushRadar = vi.fn().mockRejectedValue(new Error('Retry rating save'));
+  const navigate = page(1);
+  const next = screen.getByRole('button', { name: 'Next' });
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(next);
+  await waitFor(() => expect(next).toBeEnabled());
+  expect(state.flushRadar).toHaveBeenCalledOnce();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(state.error).not.toHaveBeenCalled();
+});
+
+it('waits for the confirmed rating before submitting a wizard that ends with Skills Radar', async () => {
+  let complete!: () => void;
+  state.flushRadar = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  state.wizard.layout.steps = state.wizard.layout.steps.slice(0, 2);
+  state.wizard.steps = visibleSteps(state.wizard.layout);
+  const finish = vi.fn().mockResolvedValue(undefined);
+  render(<WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={finish} />);
+  const control = screen.getByRole('button', { name: 'Finish' });
+  await waitFor(() => expect(control).toBeEnabled());
+  fireEvent.click(control);
+  expect(control).toHaveAttribute('aria-busy', 'true');
+  expect(finish).not.toHaveBeenCalled();
+  await act(async () => complete());
+  expect(state.flushRadar).toHaveBeenCalledOnce();
+  expect(finish).toHaveBeenCalledOnce();
 });
 
 it('retains the step and reports an actual failed forward save', async () => {

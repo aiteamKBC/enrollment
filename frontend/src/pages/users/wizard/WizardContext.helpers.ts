@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
-import { type EnrolmentBoard, type WizardDraft } from '../types';
+import { type WizardBoard, type WizardDraft } from '../types';
 
 
 /** DD/MM/YYYY -> YYYY-MM-DD (for native date inputs); returns '' if unparseable. */
@@ -48,11 +48,13 @@ export interface WizardContextValue {
   plrCheck?: { checking: boolean; refresh: () => void };
   radarCatalogue?: import('@/features/programme-suitability/skills-radar/catalogue/types').ManagedRadar;
   savedRadarAssessments?: WizardDraft['skillsRadar']['assessments'];
+  saveRadarRatings: (ratings: Record<string, string>, refreshImpact: boolean) => Promise<void>;
   radarImpact?: import('@/features/programme-suitability/skills-radar/moduleImpact').ModuleImpact | null;
   radarBoundModules?: import('@/features/programme-suitability/skills-radar/moduleImpact').BoundModule[];
   radarImpactError?: string;
   radarImpactLoading?: boolean;
   retryRadarImpact?: () => void;
+  retryRadarCatalogue?: () => void;
   /** Refresh shared learning data on entry to Skills Radar / Your Modules only. */
   refreshLearningStep?: () => void;
   /** Only prefetch academic data when the answers it depends on are saved. */
@@ -72,8 +74,9 @@ export interface WizardContextValue {
   userId: string;
   /** Which table this learner lives in — decides where wizard edits are saved. */
   isCommercial: boolean;
-  board: EnrolmentBoard;
-  onFunctionalSkillsStatusSaved?: (subject: 'english' | 'maths', status: NonNullable<EnrolmentBoard['functionalSkills']['english']['status']>) => void;
+  board: WizardBoard;
+  onFunctionalSkillsStatusSaved?: (subject: 'english' | 'maths', status: NonNullable<WizardBoard['functionalSkills']['english']['status']>) => void;
+  retryContractProgress?: () => void;
   draft: WizardDraft;
   setSection: <K extends keyof WizardDraft>(key: K, value: WizardDraft[K]) => void;
   /** Answer one of the wizard builder's custom fields. */

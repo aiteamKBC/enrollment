@@ -74,8 +74,8 @@ describe('Personal Learning Record step', () => {
     expect(screen.queryByRole('button', { name: /Get PLR/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Export to CSV')).not.toBeInTheDocument();
     expect(screen.getByText('There are no personal learning records.')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Edit' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Subject / Qualification Title' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
     expect(screen.queryByText('Certificate / Evidence')).not.toBeInTheDocument();
   });
 
@@ -199,15 +199,26 @@ describe('Personal Learning Record step', () => {
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
 
-  it('leaves the Student Edit and Delete cells empty and keeps Add available', () => {
+  it('omits the Actions column for learners and keeps Add available', () => {
     wizard.records = [GCSE];
     render(<Plr />);
     const row = screen.getByText('Maths').closest('tr')!;
-    const cells = within(row).getAllByRole('cell');
-    expect(cells.at(-2)).toBeEmptyDOMElement();
-    expect(cells.at(-1)).toBeEmptyDOMElement();
+    expect(within(row).getAllByRole('cell')).toHaveLength(6);
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
+  });
+
+  it('keeps supplementary imported details with the qualification and shows missing values', () => {
+    wizard.admin = true;
+    wizard.records = [{ ...GCSE, recordType: 'Imported', placeOfStudy: '', awardDate: '', credits: null,
+      grade: '', sourceSection: 'Qualifications', completionStatus: 'Completed' }];
+    render(<Plr />);
+    const row = within(screen.getByText('Maths').closest('tr')!);
+    expect(row.getAllByRole('cell')[0]).toHaveTextContent('GCSE · Imported');
+    expect(row.getByText('Qualifications · Completed')).toBeInTheDocument();
+    expect(row.getAllByText('—')).toHaveLength(4);
+    expect(row.getByRole('button', { name: 'Edit Maths' })).toBeInTheDocument();
+    expect(row.getByRole('button', { name: 'Delete Maths' })).toBeInTheDocument();
   });
 
   it('keeps the edit modal and record intact when an Admin save fails', async () => {

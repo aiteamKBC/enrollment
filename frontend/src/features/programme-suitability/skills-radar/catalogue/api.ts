@@ -12,8 +12,8 @@ export const getCatalogueDraft = () => request<{ configuration: CatalogueDraft |
 export const saveCatalogueDraft = (configuration: CatalogueDraft, baseVersion: number | null) =>
   request<{ configuration: CatalogueDraft; baseVersion: number | null }>(`${BASE}/draft/`, { configuration, baseVersion });
 const learnerCatalogue = createCachedResource<LearnerCatalogue>('skills-radar-catalogue',
-  key => request<LearnerCatalogue>(`${BASE}/${key}/`), 0);
-export const getLearnerCatalogue = (kind: LearnerKind, id: string) => learnerCatalogue.read(`${kind}/${id}`);
+  key => request<LearnerCatalogue>(`${BASE}/${key}/`));
+export const getLearnerCatalogue = (kind: LearnerKind, id: string, revalidate = false) => learnerCatalogue.read(`${kind}/${id}`, { revalidate });
 // Share simultaneous reads only. A later visit/refresh always checks the current
 // programme, saved ratings and local pins; there is no polling or result TTL.
 const moduleImpact = createCachedResource<ModuleImpact>('skills-radar-module-impact',

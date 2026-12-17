@@ -108,3 +108,28 @@ class EntryTests(SimpleTestCase):
     def test_staff_preview_does_not_start_somebody_elses_onboarding(self):
         learner, _ = self.open(role='staff')
         learner.save.assert_not_called()
+
+    def test_lean_bootstrap_reuses_the_kind_scoped_draft_and_keeps_the_board_fallback(self):
+        learner = MagicMock(pk=41, learner_type='apprenticeship', programme_status='Active',
+                            onboarding_status='Completed', username='Test Learner')
+        legacy = SimpleNamespace(learner_kind='commercial')
+        saved = SimpleNamespace(learner_kind='apprenticeship')
+        request = RequestFactory().get('/enrolment_api/wizard-bootstrap/apprenticeship/41/?view=wizard')
+        request.login_account = SimpleNamespace(role='learner', subject_id=41)
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+             patch.object(bootstrap.EnrolmentUser.all_learners, 'filter') as query, \
+             patch.object(bootstrap.ExtendedIlr.objects, 'filter') as records, \
+             patch('learner_api.learning_plan.promote_learner_if_ready') as promote, \
+             patch.object(bootstrap, 'advance_learner') as advance, \
+             patch.object(bootstrap, 'to_board', return_value={'contact': {}, 'programme': {'name': ''}}) as board, \
+             patch.object(bootstrap, 'read_extended_ilr', return_value={'draft': {}}) as ilr_read:
+            query.return_value.first.return_value = learner
+            records.return_value.order_by.return_value = [legacy, saved]
+            response = bootstrap.wizard_bootstrap(request, kind='apprenticeship', learner_id=41)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)['boardView'], 'wizard')
+        records.assert_called_once_with(learner_id=41)
+        board.assert_called_once_with(learner, wizard_only=True, wizard_ilr=legacy)
+        self.assertIs(ilr_read.call_args.kwargs['ilr_row'], saved)
+        promote.assert_not_called()
+        advance.assert_called_once_with(learner)

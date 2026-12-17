@@ -2,10 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="preload" as="image" href="/assets/document-branding/kbc-logo.png" />
+    <link rel="preload" as="image" href="/assets/document-branding/kbc-logo.webp" />
     <script>
       (() => {
         window.__kbcBootStartedAt = performance.now();
+        const base = new URL('%BASE_URL%', window.location.href).pathname.replace(/\/$/, '');
+        const path = location.pathname.slice(base.length);
+        if (/^\/(?:learner\/onboarding|users)(?:\/|$)/.test(path)) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 45000);
+          const request = fetch('/login_api/me/', {
+            credentials: 'include',
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          }).then(async response => ({ response, text: await response.text() })).finally(() => clearTimeout(timeout));
+          window.__kbcInitialSession = { startedAt: Date.now(), request, abort: () => controller.abort() };
+          request.catch(() => {});
+        }
         try {
           const params = new URLSearchParams(location.search);
           let pending = ['inclusion_state', 'safeguarding_state'].some(key => /^[a-f0-9]{64}$/.test(params.get(key) || ''));
@@ -84,7 +98,7 @@
   </head>
   <body>
     <div id="root"><div id="app-boot" class="app-startup" role="status" aria-live="polite">
-      <div class="app-startup-content"><div class="app-startup-logo-entry"><img class="app-startup-logo" src="/assets/document-branding/kbc-logo.png" alt="Kent Business College" width="438" height="201" fetchpriority="high" /></div><p class="app-startup-message">Checking your session…</p><div class="app-startup-line" aria-hidden="true"></div></div>
+      <div class="app-startup-content"><div class="app-startup-logo-entry"><img class="app-startup-logo" src="/assets/document-branding/kbc-logo.webp" alt="Kent Business College" width="438" height="201" fetchpriority="high" /></div><p class="app-startup-message">Checking your session…</p><div class="app-startup-line" aria-hidden="true"></div></div>
     </div><div id="inclusion-boot" role="status" aria-live="polite" aria-label="Opening Inclusion &amp; Safeguarding">
       <div class="inclusion-content">
         <div class="inclusion-emblem" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg></div>

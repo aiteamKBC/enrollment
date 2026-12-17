@@ -49,13 +49,16 @@ export const peekYourModules = (kind: LearnerKind, id: string, dependency = '') 
   yourModules.peek(moduleKey(kind, id, dependency), 5 * 60_000);
 export const hasFreshYourModules = (kind: LearnerKind, id: string, dependency = '') =>
   Boolean(yourModules.peek(moduleKey(kind, id, dependency)));
-export function invalidateWizardLearningReads(kind?: LearnerKind, id?: string) {
+export function invalidateYourModules(kind?: LearnerKind, id?: string) {
   if (kind && id) {
     const learner = `${kind}/${id}`;
     for (const key of moduleKeys.get(learner) ?? []) yourModules.invalidate(key);
     moduleKeys.delete(learner);
   }
   else { yourModules.invalidate(); moduleKeys.clear(); }
+}
+export function invalidateWizardLearningReads(kind?: LearnerKind, id?: string) {
+  invalidateYourModules(kind, id);
   if (id) cohortReviews.invalidate(id);
   else cohortReviews.invalidate();
 }
@@ -85,9 +88,18 @@ export async function request<T>(url: string, data?: unknown, retryCsrf = true):
     headers['X-CSRFToken'] = (await csrf.read('current')).csrfToken;
     checkSession(version);
   }
-  const response = await fetch(url, { credentials: 'include', cache: 'no-store', headers,
-    ...(data !== undefined ? { method: url.endsWith('/preview/') ? 'POST' : 'PUT', body: JSON.stringify(data) } : {}) });
-  const text = await response.text();
+  const wizardRead = data === undefined && /^\/enrolment_api\/(?:programme-suitability|skills-radar)\/(?:apprenticeship|commercial)\/\d+\//.test(url);
+  const signal = wizardRead ? AbortSignal.timeout(20_000) : undefined;
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(url, { credentials: 'include', cache: 'no-store', headers, ...(signal ? { signal } : {}),
+      ...(data !== undefined ? { method: url.endsWith('/preview/') ? 'POST' : 'PUT', body: JSON.stringify(data) } : {}) });
+    text = await response.text();
+  } catch (failure) {
+    if (signal?.aborted) throw new Error('This enrolment request took too long. Please retry.');
+    throw failure;
+  }
   checkSession(version);
   let payload;
   try { payload = JSON.parse(text); } catch { payload = null; }

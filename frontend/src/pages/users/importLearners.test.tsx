@@ -12,11 +12,13 @@ vi.mock("@/hooks/useAuth.helpers", () => ({ useAuth: () => ({ isAdmin: true }) }
 vi.mock('@/components/feature/WorkspaceShell', () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/api/enrolmentUsers', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/enrolmentUsers')>(), fetchEnrolmentUsersPage: vi.fn(),
+  fetchLearnerDirectoryMetadata: vi.fn(async () => ({ totalCount: 1, activeCount: 1,
+    facets: { programmes: [], caseOwners: [], types: [], cohorts: [], groups: [] } })),
 }));
 vi.mock('@/api/enrolmentUserImport', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/enrolmentUserImport')>(), importEnrolmentUsers: vi.fn(),
 }));
-vi.mock('@/api/directorySupport', () => ({ fetchDirectorySupport: vi.fn(async () => ({
+vi.mock('@/api/directorySupport', () => ({ fetchSupportDirectoryMetadata: vi.fn(async () => ({ totalCount: 0, types: [], caseOwners: [] })), fetchDirectorySupport: vi.fn(async () => ({
   count: 0, totalCount: 0, staffCount: 0, employerCount: 0, types: [], caseOwners: [], results: [],
 })) }));
 vi.mock('@/api/staffUsers', async importOriginal => ({
@@ -57,7 +59,7 @@ it('refreshes the directory after importing the validated workbook', async () =>
   expect(screen.getByRole('button', { name: 'Download template' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Upload learners' }));
   const workbook = new File(['workbook'], 'learners.xlsx');
-  fireEvent.change(screen.getByLabelText('Completed template'), { target: { files: [workbook] } });
+  fireEvent.change(await screen.findByLabelText('Completed template'), { target: { files: [workbook] } });
   fireEvent.click(screen.getByRole('button', { name: 'Validate file' }));
   const save = await screen.findByRole('button', { name: 'Import 1 learners' });
   expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(1);
@@ -66,5 +68,5 @@ it('refreshes the directory after importing the validated workbook', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('Imported Learner')).toBeInTheDocument();
-  expect(screen.getByText('Showing 1 to 1 of 1 users')).toBeInTheDocument();
+  expect(screen.getByText('of 1')).toBeInTheDocument();
 });

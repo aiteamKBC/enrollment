@@ -18,6 +18,7 @@ async function send<T>(url: string, init?: Parameters<typeof fetch>[1]): Promise
     // credentials: 'include' sends the session cookie the enrolment API requires.
     res = await fetch(url, { credentials: 'include', ...init });
   } catch {
+    if (init?.signal?.aborted) throw new Error('The enrolment layout request timed out. Please try again.');
     throw new Error('Could not reach the server. Is the backend running on port 8000?');
   }
   const text = await res.text();
@@ -36,6 +37,7 @@ async function send<T>(url: string, init?: Parameters<typeof fetch>[1]): Promise
 
 const layoutResource = createCachedResource<WizardLayoutResponse>('wizard-layout', (key) => send<WizardLayoutResponse>(
   key.startsWith('current:') ? `${BASE}/?kind=${key.slice('current:'.length)}` : key === 'current' ? `${BASE}/` : `${BASE}/${key}/`,
+  { signal: AbortSignal.timeout(20_000) },
 ));
 
 export function fetchWizardLayout(options: { force?: boolean; kind?: LearnerKind; learnerId?: string } = {}): Promise<WizardLayoutResponse> {

@@ -3,7 +3,7 @@ import { Eye } from 'lucide-react';
 import { Modal } from '@/pages/users/components/Modal';
 import { pendingSignaturesChanged } from '@/features/pending-signatures/events';
 import { request } from './api';
-import { DocumentPreview } from './DocumentPreview';
+import { DocumentPreview, DocumentPreviewSkeleton } from './DocumentPreview';
 import type { DocumentKey, PreviewResponse } from './types';
 
 const path = (learner: string, key: DocumentKey) => `/enrolment_api/document-templates/learners/${encodeURIComponent(learner)}/documents/${key}`;
@@ -49,8 +49,8 @@ export function useAdminDocumentPreview(learnerId: string) {
     aria-label={`Preview ${key.replaceAll('-', ' ')}`} onClick={() => { void open(key, source); }}>
     <Eye size={12} aria-hidden="true" />Preview</button>;
   const dialog = <>
-    {(loading || failed) && <Modal title="Document preview" onClose={close}>
-      {loading ? <p role="status">Loading the document…</p> : <p role="alert">{error}</p>}
+    {(loading || failed) && <Modal title="Document preview" size="max-w-6xl" onClose={close}>
+      {loading ? <DocumentPreviewSkeleton /> : <p role="alert">{error}</p>}
     </Modal>}
     {preview && <DocumentPreview showDiagnostics value={preview.value} onClose={close}
       onContinue={preview.proceed ? () => { setReviewed(preview); setPreview(null); preview.proceed?.(preview.value); } : undefined} />}

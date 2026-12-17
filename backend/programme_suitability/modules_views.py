@@ -73,11 +73,10 @@ def learner_modules(request, kind, learner_id):
             else:
                 result = enrolment_catalogue.programme_modules(row)
             if 'curriculumCoverage' not in result:
-                from enrolment_api.skills_radar.curriculum_impact import learner_module_impact
+                from enrolment_api.skills_radar.curriculum_impact import learner_module_impact, screening_payload
                 from enrolment_api.skills_radar.screening import read_setting
                 rule = read_setting()
-                result['curriculumCoverage'] = {**learner_module_impact(kind, learner_id, assessment=row),
-                    **{key: rule[key] for key in ('minimumQualifyingRating', 'maximumQualifyingRating', 'minimumHighRatedHardKsbs')}}
+                result['curriculumCoverage'] = screening_payload(learner_module_impact(kind, learner_id, assessment=row), rule)
             response = JsonResponse(result)
             response['Cache-Control'] = 'private, no-store'
             return response

@@ -29,6 +29,7 @@ from learner_api.models import CommercialUser, EnrolmentUser
 
 from .auth import enrolment_login_required
 from .extended_ilr import read_extended_ilr
+from .models import ExtendedIlr
 from .plr_uln import can_edit_uln
 
 KINDS = {"apprenticeship": EnrolmentUser, "commercial": CommercialUser}
@@ -60,21 +61,33 @@ def wizard_bootstrap(request, kind, learner_id):
         # learner whose reviews are all signed belongs in Delivery, and advances
         # their stage. Callers replacing that request with this one must still
         # get the healing, or a learner promoted by nothing else would stall.
-        from learner_api.learning_plan import promote_learner_if_ready
-
-        learner_type = str(getattr(learner, "learner_type", "") or "").strip() or "apprenticeship"
-        if promote_learner_if_ready(learner_type, learner.pk):
-            learner.refresh_from_db()
-        advance_learner(learner)
+        from learner_api.learning_plan import PRE_DELIVERY_STATUSES, promote_learner_if_ready
 
         account = getattr(request, 'login_account', None)
         own_learner = (getattr(account, 'role', None) == 'learner'
                        and str(getattr(account, 'subject_id', '')) == str(learner.pk))
-        board = to_board(learner)
+        wizard_only = own_learner and request.GET.get('view') == 'wizard'
+
+        learner_type = str(getattr(learner, "learner_type", "") or "").strip() or "apprenticeship"
+        check_promotion = not wizard_only or str(learner.programme_status or '').strip() in PRE_DELIVERY_STATUSES
+        if check_promotion and promote_learner_if_ready(learner_type, learner.pk):
+            learner.refresh_from_db()
+        advance_learner(learner)
+
+        ilr_args = {}
+        if wizard_only:
+            rows = list(ExtendedIlr.objects.filter(learner_id=learner_id).order_by('pk'))
+            # The board's historical fallback is keyed on ID. The draft is scoped to kind.
+            row = next((record for record in rows if record.learner_kind == kind), None)
+            board_row = rows[0] if rows else None
+            board = to_board(learner, wizard_only=True, wizard_ilr=board_row)
+            ilr_args['ilr_row'] = row
+        else:
+            board = to_board(learner)
         admin_dates = bool(account and account.role == 'admin' and account.subject_type == 'staff'
                            and account.is_active) or bool(getattr(getattr(request, 'user', None), 'is_superuser', False))
         ilr = read_extended_ilr(kind, int(learner_id), str(learner.username or "").strip(), own_learner, learner,
-                                show_admin_dates=admin_dates)
+                                show_admin_dates=admin_dates, **ilr_args)
         ilr.setdefault('meta', {})['canEditUln'] = can_edit_uln(request)
         if kind == 'apprenticeship':
             saved = ilr.get('draft') or {}
@@ -100,4 +113,7 @@ def wizard_bootstrap(request, kind, learner_id):
     except DatabaseError:
         return _error('Your enrolment could not be loaded. Please try again.', 503)
 
-    return JsonResponse({"board": board, "ilr": ilr, "ksbProfile": ksb_profile_payload})
+    payload = {"board": board, "ilr": ilr, "ksbProfile": ksb_profile_payload}
+    if wizard_only:
+        payload['boardView'] = 'wizard'
+    return JsonResponse(payload)

@@ -15,11 +15,15 @@ export function useModulesConfiguration(kind: LearnerKind, id: string, confirmed
     let requestNumber = 0;
     setError('');
     const refresh = (initial = false) => {
-      if (document.visibilityState === 'hidden') return;
+      // A wizard opened in a background tab still needs its first snapshot.
+      if (!initial && document.visibilityState === 'hidden') return;
       const request = ++requestNumber;
       const requestKey = `${key}:${attempt}:${refreshOnReturn}`;
-      if (initial && initialRead.current?.key !== requestKey) initialRead.current = { key: requestKey, promise: getModules(kind, id) };
-      const pending = initial ? initialRead.current!.promise : getModules(kind, id);
+      if (initial && initialRead.current?.key !== requestKey) {
+        const revalidate = attempt > 0 || Boolean(initialRead.current);
+        initialRead.current = { key: requestKey, promise: revalidate ? getModules(kind, id, true) : getModules(kind, id) };
+      }
+      const pending = initial ? initialRead.current!.promise : getModules(kind, id, true);
       pending.then((data) => { if (active && request === requestNumber) {
         setSnapshot((previous) => previous?.key === key && (previous.data.selectionRevision ?? 0) > (data.selectionRevision ?? 0) ? previous : { key, data }); setError('');
       } })

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { KsbAssessment, SkillsRadarState } from '@/pages/users/types';
+import type { KsbAssessment, RagLevel, SkillsRadarState } from '@/pages/users/types';
 import type { WizardContextValue } from '@/pages/users/wizard/WizardContext.helpers';
 import { COMPETENCE_LEVELS } from '@/mocks/enrolment-console';
 import SkillsRadar from '@/pages/users/wizard/steps/SkillsRadar';
@@ -10,7 +10,7 @@ import { allocateMeQuestions } from '../skills-radar/marketingExecutive';
 import source from '../skills-radar/marketing_executive_l4_ksb_full_mapping.json';
 import { confirmedMe, meModules, meProfile } from './meRadarFixtures';
 
-import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, verifiedModule } from './radarUiAssertions';
+import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, verifiedModule, savedRadar } from './radarUiAssertions';
 
 const mock = vi.hoisted(() => ({ context: {} as WizardContextValue, profile: [] as typeof meProfile, write: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.context }));
@@ -22,7 +22,11 @@ function Harness({ modules = meModules(), saved = {}, readOnly = false, radarImp
   mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
     board: { programme: { name: programme === 'ME_L4' ? 'Marketing Executive Level 4' : programme } }, draft: { skillsRadar: radar },
     suitability: { state: { ...confirmedMe, selectedProgramme: programme } }, modules: { data: modules, error: '' }, readOnly, radarImpact,
-    setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
+    saveRadarRatings: async (ratings: Record<string, RagLevel>) => {
+      const value = savedRadar(radar, ratings);
+      mock.write(value);
+      setRadar(value);
+    } } as unknown as WizardContextValue;
   return <SkillsRadar />;
 }
 beforeEach(() => {
@@ -39,7 +43,7 @@ it('uses persisted ratings for module screening without writing a new answer', (
   const saved: Record<string, KsbAssessment> = {
     [first.id]: { ksbId: first.id, level: 'expert', note: 'Saved', evidenceFiles: [], actionPlan: null },
   };
-  const radarImpact = { ...verifiedModule('ME_L4', module.id, module.title, first, 'ST0596', '1.0'),
+  const radarImpact = { ...verifiedModule('ME_L4', module.id, module.title, first, 'ST0596', '1.0', true),
     savedLevels: { [first.id]: 'expert' } };
   render(<Harness modules={modules} saved={saved} radarImpact={radarImpact} />);
   const card = screen.getByRole('heading', { name: module.title }).closest('article')!;
@@ -81,7 +85,7 @@ it('uses all nine ratings without new notes or evidence and advances to the next
   expect(screen.getByRole('dialog').querySelector('input[type="file"]')).toBeNull();
   expect(mock.write).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole('button', { name: /Confirm & next/i }));
-  expect(mock.write.mock.lastCall![0].assessments['st0596-v1-0-K1']).toMatchObject({ ksbId: 'st0596-v1-0-K1', level: 'champion', note: '', evidenceFiles: [] });
+  await waitFor(() => expect(mock.write.mock.lastCall?.[0].assessments['st0596-v1-0-K1']).toMatchObject({ ksbId: 'st0596-v1-0-K1', level: 'champion', evidenceFiles: [] }));
   expect(within(screen.getByRole('dialog')).getByText((text) => text.includes(source.ksbs.find((item) => item.code === 'K2')!.full_description))).toBeVisible();
   radarProgress(1, mock.profile);
 });

@@ -6,9 +6,9 @@ import { readLearnerJson } from './learnerRead';
 // The questionnaire is stored as one jsonb document, so this client posts the
 // wizard's IlrForm as-is and the server derives the signature/completion flags.
 // ============================================================================
-import type { EnrolmentBoard, IlrForm, PlrRecord, WizardDraft } from '@/pages/users/types';
+import type { EnrolmentBoard, IlrForm, PlrRecord, WizardBoard, WizardDraft } from '@/pages/users/types';
 import { primeKsbProfile, type KsbProfileResponse } from './curriculum';
-import { createCachedResource, invalidateCachedResource } from './cachedRequest';
+import { createCachedResource, invalidateCachedResource, onCachedResourceScopeChange } from './cachedRequest';
 import { primeEnrolmentBoard } from './enrolmentUsers';
 import type { LearnerKind } from './learnerDetail';
 import { fieldValidationError } from './fieldValidation';
@@ -18,6 +18,8 @@ export type { LearnerKind } from './learnerDetail';
 
 const BASE = '/enrolment_api/extended-ilr';
 const BOOTSTRAP_BASE = '/enrolment_api/wizard-bootstrap';
+let sessionRevision = 0;
+onCachedResourceScopeChange(() => { sessionRevision += 1; });
 
 export async function confirmWizardStep(kind: LearnerKind, id: string, step: string) {
   const result = await request<{ progress: NonNullable<WizardDraft['wizardStepProgress']> }>(
@@ -60,6 +62,7 @@ export interface ExtendedIlrResponse {
   answers: IlrForm | null;
   /** The wizard's other steps; null/{} when nothing has been saved yet. */
   draft: Partial<WizardDraftRest> | null;
+  radarImpact?: import('@/features/programme-suitability/skills-radar/moduleImpact').ModuleImpact | null;
   meta: ExtendedIlrMeta;
 }
 
@@ -84,8 +87,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 /** Board + ILR + KSB profile in one response — what the wizard needs to open. */
-export interface WizardBootstrapResponse {
-  board: EnrolmentBoard;
+export type WizardBootstrapResponse = (
+  | { boardView: 'wizard'; board: WizardBoard }
+  | { boardView?: 'full'; board: EnrolmentBoard }
+) & {
   ilr: ExtendedIlrResponse;
   /**
    * The learner's programme profile, primed into the curriculum cache below.
@@ -93,11 +98,11 @@ export interface WizardBootstrapResponse {
    * a backend older than this field — hence optional.
    */
   ksbProfile?: KsbProfileResponse | null;
-}
+};
 
 const bootstrapResource = createCachedResource<WizardBootstrapResponse>(
   'wizard-bootstrap',
-  (key) => request<WizardBootstrapResponse>(`${BOOTSTRAP_BASE}/${key}/`),
+  (key) => request<WizardBootstrapResponse>(`${BOOTSTRAP_BASE}/${key}/?view=wizard`),
 );
 
 const ilrResource = createCachedResource<ExtendedIlrResponse>(
@@ -108,9 +113,8 @@ const ilrResource = createCachedResource<ExtendedIlrResponse>(
 /**
  * Everything the wizard needs to open, in one round-trip and once per learner.
  *
- * The board and the ILR used to be two requests fired from two components, each
- * doubled by StrictMode — four for one page. Both halves are primed into their
- * own caches too, so anything that later asks for just the ILR is already served.
+ * The gate and page share the request. Prime the draft and curriculum reads
+ * for the provider. Only legacy full boards can populate the Board cache.
  */
 export async function fetchWizardBootstrap(
   kind: LearnerKind,
@@ -120,7 +124,7 @@ export async function fetchWizardBootstrap(
   const key = `${kind}/${learnerId}`;
   const data = await bootstrapResource.read(key, options);
   ilrResource.prime(key, data.ilr);
-  if (kind === 'apprenticeship') primeEnrolmentBoard(learnerId, data.board);
+  if (kind === 'apprenticeship' && data.boardView !== 'wizard') primeEnrolmentBoard(learnerId, data.board);
   // Keyed on the programme, not the learner — that is how the curriculum cache
   // holds it (one profile serves every learner on a programme). This is what
   // lets the wizard's seeding resolve without a request of its own.
@@ -188,15 +192,40 @@ export async function saveExtendedIlr(
   draft?: Partial<WizardDraftRest>,
   versioning: { mergeDraft?: boolean; validateExtendedIlr?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
 ): Promise<ExtendedIlrResponse> {
+  return writeExtendedIlr(kind, learnerId, { answers, draft, ...versioning });
+}
+
+export async function saveSkillsRadarRatings(kind: LearnerKind, learnerId: string,
+  ratings: Record<string, string>, options: { standardId?: string; catalogueToken?: string; programmeChangeRevision?: number;
+    layoutVersion?: number | null; layoutToken?: string | null; ilrCorrectionToken?: string; includeRadarImpact: boolean }) {
+  const { standardId, catalogueToken, programmeChangeRevision, ...versioning } = options;
+  const revision = sessionRevision;
   const key = `${kind}/${learnerId}`;
-  const body = {
-    ...(draft ? { answers, draft } : { answers }),
-    ...versioning,
-  };
+  const saved = await request<Pick<ExtendedIlrResponse, 'draft' | 'radarImpact'> & { meta: Pick<ExtendedIlrMeta, 'updatedAt'> }>(`${BASE}/${key}/`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      draft: { skillsRadar: { standardId, catalogueToken, assessments: ratings }, programmeChangeRevision },
+      mergeDraft: true, skillsRadarAutosave: true, ...versioning,
+    }),
+  });
+  if (revision !== sessionRevision) return saved;
+  const cached = ilrResource.peek(key);
+  if (cached && saved.draft) ilrResource.prime(key, { ...cached, draft: { ...cached.draft, ...saved.draft },
+    meta: { ...cached.meta, updatedAt: saved.meta.updatedAt } });
+  else ilrResource.invalidate(key);
+  bootstrapResource.invalidate(key);
+  invalidateCachedResource('enrolment-board', learnerId);
+  return saved;
+}
+
+async function writeExtendedIlr(kind: LearnerKind, learnerId: string, body: object): Promise<ExtendedIlrResponse> {
+  const key = `${kind}/${learnerId}`;
+  const revision = sessionRevision;
   const saved = await request<ExtendedIlrResponse>(`${BASE}/${key}/`, {
     method: 'PUT',
     body: JSON.stringify(body),
   });
+  if (revision !== sessionRevision) return saved;
   // The server echoes the stored row, so the cache is updated from the response
   // rather than dropped — a save leaves the next read served from memory instead
   // of costing a refetch of what we just sent.

@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../api', () => ({ request: api.request, prefetchAssessmentSecurity: vi.fn() }));
 beforeEach(() => { clearAllCachedResources(); api.request.mockReset(); });
 
-it.each([getModules, getLearnerCatalogue])('shares simultaneous authoritative selection/catalogue reads', async read => {
+it.each([getModules, getLearnerCatalogue])('reuses prefetched selection/catalogue data and shares a revalidation', async read => {
   let finish!: (value: unknown) => void;
   api.request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   const pending = [read('apprenticeship', 'synthetic'), read('apprenticeship', 'synthetic')];
@@ -16,6 +16,8 @@ it.each([getModules, getLearnerCatalogue])('shares simultaneous authoritative se
   await Promise.all(pending);
   api.request.mockResolvedValue({});
   await read('apprenticeship', 'synthetic');
+  expect(api.request).toHaveBeenCalledTimes(1);
+  await Promise.all([read('apprenticeship', 'synthetic', true), read('apprenticeship', 'synthetic', true)]);
   expect(api.request).toHaveBeenCalledTimes(2);
 });
 

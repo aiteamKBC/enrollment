@@ -45,6 +45,7 @@ from .account_deletion import delete_learner_account
 from .learner_dates import save_enrolment_fields
 from .coach_assignment import case_owner_coach, current_coach, resolve_case_owner_assignment, resolve_coach_assignment
 from .directory import (
+    directory_count_key, read_directory_count, sign_directory_count,
     learner_directory_facets, learner_directory_filtered, learner_directory_queryset,
     learner_directory_totals,
 )
@@ -67,6 +68,7 @@ from .constants import (
 )
 from .first_session import book_first_session, parse_slot, record_start_date_only, validate_slot
 from .mappers import (
+    EDIT_DETAIL_FIELDS,
     ValidationError,
     _s,
     restrict_to_self_writable,
@@ -733,7 +735,9 @@ def enrolment_users(request):
     GET  ?learnerType=apprenticeship|commercial narrows the listing; omitted
          returns every learner regardless of kind. Supplying limit/offset
          returns the filtered learner slice plus whole-directory counts and
-         filter choices. Omitted limit/offset retains the existing full-list
+         filter choices. includeMetadata=false returns only the slice and its
+         exact match count. includeActionMetadata=false skips plan and sign-in
+         fields. Omitted limit/offset retains the existing full-list
          contract for bulk actions and the wizard builder.
     POST accepts "learnerType" to say which kind to create (default
          apprenticeship). Both land in enrolment."Created_users".
@@ -754,16 +758,26 @@ def enrolment_users(request):
             if not 1 <= limit <= 100 or offset < 0:
                 return _error("limit must be 1–100 and offset must be non-negative.", 400)
         try:
-            # Use the shared projection and its mapper annotation together.
-            # A duplicate query with a different annotation name made the
-            # mapper fetch the deferred plan documents again for every learner.
-            queryset = learner_directory_queryset(wanted)
+            include_action_metadata = request.GET.get('includeActionMetadata') != 'false'
+            queryset = learner_directory_queryset(wanted, include_action_metadata=include_action_metadata)
+            if request.GET.get('metadataOnly') == 'true':
+                return JsonResponse({**learner_directory_totals(queryset), 'facets': learner_directory_facets(queryset)})
             if paged:
-                totals = learner_directory_totals(queryset)
-                facets = learner_directory_facets(queryset)
-                filtered = learner_directory_filtered(queryset, request.GET)
-                count = filtered.count()
+                attendance_status = {}
+                if request.GET.get('searchBy') == 'name':
+                    filtered = learner_directory_filtered(queryset, request.GET, attendance_status=attendance_status)
+                else:
+                    filtered = learner_directory_filtered(queryset, request.GET)
+                metadata = {}
+                if request.GET.get("includeMetadata") != "false":
+                    metadata = learner_directory_totals(queryset)
+                    metadata["facets"] = learner_directory_facets(queryset)
+                count_key = directory_count_key(request)
+                snapshot = read_directory_count(count_key, request.GET.get('countToken'))
                 learners = list(filtered[offset:offset + limit])
+                if not snapshot or len(learners) != min(limit, max(0, snapshot['count'] - offset)):
+                    count = metadata['totalCount'] if metadata and filtered is queryset else filtered.count()
+                    snapshot = sign_directory_count(count_key, count) if count_key else {'count': count}
             else:
                 learners = list(queryset)
             # Keep this collection read bounded: advancing every learner here
@@ -772,17 +786,15 @@ def enrolment_users(request):
             # Progression still runs on document/signature and learner updates,
             # and the scheduled ``advance_learner_statuses`` sweep handles
             # date-driven transitions between reads.
-            rows = [to_list_row(u) for u in learners]
-            # Whether each person already has a sign-in account, so the
-            # directory can offer "Send invitation" only where it applies.
-            # Batched deliberately: asking per row would be one query per
-            # learner across the whole directory.
-            _annotate_account_state(rows, "learner")
+            if include_action_metadata:
+                rows = [to_list_row(u) for u in learners]
+                _annotate_account_state(rows, "learner")
+            else:
+                rows = [to_list_row(u, include_action_metadata=False) for u in learners]
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
         if paged:
-            return JsonResponse({"count": count, "results": rows, "totalCount": totals["totalCount"],
-                                 "activeCount": totals["activeCount"], "facets": facets})
+            return JsonResponse({**snapshot, 'results': rows, **attendance_status, **metadata})
         return JsonResponse({"count": len(rows), "results": rows})
 
 
@@ -1205,7 +1217,7 @@ def enrolment_user_fields(request, pk):
     try:
         # all_learners for the same reason as enrolment_user_detail: ids are
         # unique across the single table but `objects` hides commercial rows.
-        user = EnrolmentUser.all_learners.filter(pk=pk).first()
+        user = EnrolmentUser.all_learners.only(*EDIT_DETAIL_FIELDS).filter(pk=pk).first()
     except DatabaseError as exc:
         return _error(f"Database error: {exc}", 502)
     if user is None:

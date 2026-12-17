@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppIcon } from '@/components/feature/AppIcon';
+import { fetchDirectorySupport } from '@/api/directorySupport';
 import { fetchEnrolmentUsersPage } from '@/api/enrolmentUsers';
 import type { UserListRow } from './types';
 import UsersListPage from './page';
@@ -34,10 +35,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 function Destination() {
-  return <p data-testid="destination">{useLocation().pathname}</p>;
+  const { pathname, search } = useLocation();
+  return <p data-testid="destination">{pathname}{search}</p>;
 }
 
-it.each(['commercial', 'apprenticeship'] as const)('opens the %s learner Dashboard from the admin directory', async source => {
+it.each(['commercial', 'apprenticeship'] as const)('opens the %s learner record by name without a View button', async source => {
   const learner: UserListRow = {
     id: '132', uuid: null, name: 'Test learner', type: 'User', source,
     email: 'learner@example.test', group: '', subscriptionStatus: 'FullUser',
@@ -51,6 +53,34 @@ it.each(['commercial', 'apprenticeship'] as const)('opens the %s learner Dashboa
     <Route path="/users" element={<UsersListPage />} />
     <Route path="*" element={<Destination />} />
   </Routes></MemoryRouter>);
-  fireEvent.click(await screen.findByTitle("Open Test learner's learner page"));
-  expect(await screen.findByTestId('destination')).toHaveTextContent(`/workspace/learner/${source}/132`);
+  const name = await screen.findByRole('button', { name: /Test learner/ });
+  expect(screen.queryByRole('button', { name: 'View' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+  fireEvent.click(name);
+  expect(await screen.findByTestId('destination')).toHaveTextContent(
+    `/users/132${source === 'commercial' ? '?source=commercial' : ''}`,
+  );
+});
+
+it('opens the employer record by name without a View button', async () => {
+  const employer: UserListRow = {
+    id: '23', uuid: null, name: 'Test employer', type: 'Employer', source: 'employer',
+    email: 'employer@example.test', group: '', subscriptionStatus: '',
+    subscriptionVerified: false, learningPlan: false, hasSignedIn: true,
+  };
+  vi.mocked(fetchEnrolmentUsersPage).mockResolvedValue({
+    count: 0, results: [], totalCount: 0, activeCount: 0,
+    facets: { programmes: [], caseOwners: [], types: [], cohorts: [], groups: [] },
+  });
+  const support = { count: 1, totalCount: 1, staffCount: 0, employerCount: 1, types: [], caseOwners: [] };
+  vi.mocked(fetchDirectorySupport).mockResolvedValueOnce({ ...support, results: [] })
+    .mockResolvedValueOnce({ ...support, results: [employer] });
+  render(<MemoryRouter initialEntries={['/users']}><Routes>
+    <Route path="/users" element={<UsersListPage />} />
+    <Route path="*" element={<Destination />} />
+  </Routes></MemoryRouter>);
+  const name = await screen.findByRole('button', { name: /Test employer/ });
+  expect(screen.queryByRole('button', { name: 'View' })).not.toBeInTheDocument();
+  fireEvent.click(name);
+  expect(await screen.findByTestId('destination')).toHaveTextContent('/employers/23');
 });

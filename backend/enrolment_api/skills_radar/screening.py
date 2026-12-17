@@ -1,4 +1,5 @@
 """Provider screening settings. These never record or approve an RPL decision."""
+import math
 
 from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
@@ -11,6 +12,45 @@ MAX_HARD_KSBS = 500  # Supported KSB catalogue limit per programme.
 DEFAULT_RULE = {'minimumQualifyingRating': 5, 'maximumQualifyingRating': 9,
                 'minimumHighRatedHardKsbs': 2}
 NEW_COLUMNS = ('minimum_high_rated_hard_ksbs', 'minimum_qualifying_rating', 'maximum_qualifying_rating')
+
+
+def question_id(ksb):
+    standard = str(ksb.get('standard') or '').lower()
+    version = str(ksb.get('standardVersion') or '').replace('.', '-')
+    code = str(ksb.get('code') or '')
+    return f'{standard}-v{version}-{code}' if standard and version and code else ''
+
+
+def screen_module(module, levels, rule, catalogue_ids=None):
+    """Evaluate the provisional signal from saved levels and verified Hard KSBs."""
+    from enrolment_api.wizard_steps import LEVEL_SCORES
+
+    if module.get('status') != 'ready' or not module.get('revisionId') or not module.get('ksbs'):
+        return {'status': 'unavailable', 'qualifyingCodes': []}
+    qualified = {}
+    incomplete = False
+    for ksb in module['ksbs']:
+        weight = ksb.get('weight')
+        try:
+            hard = float(weight['hard_weight'])
+            total = float(weight['total_weight'])
+            hard_count = weight['hard_count']
+            mapping_count = weight['mapping_count']
+            valid = (type(hard_count) is int and type(mapping_count) is int and
+                     0 <= hard_count <= mapping_count and math.isfinite(hard) and
+                     math.isfinite(total) and 0 <= hard <= total and
+                     (hard_count != 0 or hard == 0))
+        except (TypeError, KeyError, ValueError, OverflowError):
+            valid = False
+        if not valid:
+            incomplete = True
+            continue
+        answer_id = (catalogue_ids or {}).get(str(ksb.get('id')), question_id(ksb))
+        score = LEVEL_SCORES.get(levels.get(answer_id))
+        if hard_count > 0 and score is not None and rule['minimumQualifyingRating'] <= score <= rule['maximumQualifyingRating']:
+            qualified[str(ksb.get('id'))] = ksb['code']
+    status = 'potential' if len(qualified) >= rule['minimumHighRatedHardKsbs'] else 'unavailable' if incomplete else 'none'
+    return {'status': status, 'qualifyingCodes': list(qualified.values())}
 
 
 def _missing_schema(exc):

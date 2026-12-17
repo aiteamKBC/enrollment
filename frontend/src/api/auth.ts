@@ -128,6 +128,17 @@ export class AuthError extends Error {
 
 const BASE = '/login_api';
 const SESSION_TIMEOUT_MS = 45_000;
+const INITIAL_SESSION_MAX_AGE_MS = 10_000;
+type SessionResponse = { response: Response; text: string };
+type InitialSession = { startedAt: number; request: Promise<SessionResponse>; abort: () => void };
+
+function takeInitialSession(): InitialSession | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const startup = window as Window & { __kbcInitialSession?: InitialSession };
+  const session = startup.__kbcInitialSession;
+  delete startup.__kbcInitialSession;
+  return session;
+}
 
 // Concurrent GETs of the same path share one request. React StrictMode runs
 // every effect twice in development, so the session lookup on mount left two
@@ -139,44 +150,52 @@ const inFlightGets = new Map<string, Promise<unknown>>();
 /** A changed cookie must never join a /me/ request started for the prior session. */
 export function clearAuthInFlightGets(): void {
   inFlightGets.clear();
+  takeInitialSession()?.abort();
 }
 
-function request<T>(path: string, init?: globalThis.RequestInit): Promise<T> {
+function request<T>(path: string, init?: globalThis.RequestInit, early?: InitialSession): Promise<T> {
   const method = (init?.method || 'GET').toUpperCase();
   if (method !== 'GET') return send<T>(path, init);
 
   const existing = inFlightGets.get(path) as Promise<T> | undefined;
-  if (existing) return existing;
+  if (existing) {
+    early?.abort();
+    return existing;
+  }
 
-  const pending = send<T>(path, init).finally(() => {
+  const pending = send<T>(path, init, early).finally(() => {
     if (inFlightGets.get(path) === (pending as Promise<unknown>)) inFlightGets.delete(path);
   });
   inFlightGets.set(path, pending as Promise<unknown>);
   return pending;
 }
 
-async function send<T>(path: string, init?: globalThis.RequestInit): Promise<T> {
+async function send<T>(path: string, init?: globalThis.RequestInit, early?: InitialSession): Promise<T> {
   // Every protected route waits for /me/. Bound both the headers and body so
   // a stalled connection cannot leave the whole app on its loading skeleton.
-  const controller = path === '/me/' ? new AbortController() : null;
+  const controller = path === '/me/' && !early ? new AbortController() : null;
   const timeout = controller ? setTimeout(() => controller.abort(), SESSION_TIMEOUT_MS) : undefined;
   let res: Response;
   let text: string;
   try {
-    res = await fetch(`${BASE}${path}`, {
-      credentials: 'include',
-      ...init,
-      ...(controller ? { signal: controller.signal } : {}),
-      headers: {
-        'Content-Type': 'application/json',
-        // Required by the backend — see the module comment.
-        'X-Requested-With': 'XMLHttpRequest',
-        ...(init?.headers || {}),
-      },
-    });
-    text = await res.text();
-  } catch {
-    if (controller?.signal.aborted) {
+    if (early) {
+      ({ response: res, text } = await early.request);
+    } else {
+      res = await fetch(`${BASE}${path}`, {
+        credentials: 'include',
+        ...init,
+        ...(controller ? { signal: controller.signal, cache: 'no-store' as const } : {}),
+        headers: {
+          'Content-Type': 'application/json',
+          // Required by the backend — see the module comment.
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(init?.headers || {}),
+        },
+      });
+      text = await res.text();
+    }
+  } catch (error) {
+    if (controller?.signal.aborted || early && error instanceof Error && error.name === 'AbortError') {
       throw new AuthError('Your session took too long to load. Please try again.', 0, 'timeout');
     }
     throw new AuthError(
@@ -286,9 +305,14 @@ export async function apiMicrosoftStart(download?: 'android', intent?: 'lecture-
  * A 401 here is the normal "not signed in" answer, not an error, so it is
  * translated to null; anything else still throws.
  */
-export async function apiMe(): Promise<AuthUser | null> {
+export async function apiMe(options?: { initial?: boolean }): Promise<AuthUser | null> {
+  let early = options?.initial ? takeInitialSession() : undefined;
+  if (early && Date.now() - early.startedAt >= INITIAL_SESSION_MAX_AGE_MS) {
+    early.abort();
+    early = undefined;
+  }
   try {
-    const data = await request<{ user: AuthUser }>('/me/');
+    const data = await request<{ user: AuthUser }>('/me/', undefined, early);
     return data.user;
   } catch (err) {
     if (err instanceof AuthError && err.status === 401) return null;

@@ -1,9 +1,11 @@
 import { ddmmToIso, ageFromDob, WizardContext, useWizard, type WizardContextValue } from './WizardContext.helpers';
+import { RadarResultError } from './RadarNavigation';
 import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   fetchExtendedIlr,
   peekExtendedIlr,
   saveExtendedIlr,
+  saveSkillsRadarRatings,
   type ExtendedIlrResponse,
   type LearnerKind,
 } from '@/api/extendedIlr';
@@ -19,13 +21,13 @@ import { WizardTextsContext } from './layout/textsContext';
 import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
 import { signedIlrComplete } from './validation';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
-import { type EnrolmentBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
+import { type WizardBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
 import { useModulesConfiguration } from '@/features/programme-suitability/modules/useModulesConfiguration';
 import { moduleSelectionComplete, selectionFingerprint, type ProgrammeModuleSelection, type ModulesState } from '@/features/programme-suitability/modules/configuration';
 import { saveModuleSelection } from '@/features/programme-suitability/modules/api';
-import { invalidateWizardLearningReads } from '@/features/programme-suitability/api';
-import { onCachedResourceScopeChange } from '@/api/cachedRequest';
+import { invalidateWizardLearningReads, invalidateYourModules } from '@/features/programme-suitability/api';
+import { invalidateCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { ModuleSaveQueue } from '@/features/programme-suitability/modules/moduleSaveQueue';
 import { mergeFields, preserveEdits } from './prefill';
 import { isPcpRadar, radarProfileProgramme, resolvePcpRadar } from '@/features/programme-suitability/skills-radar/allocation';
@@ -64,7 +66,7 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
   };
 }
 
-function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft {
+function makeInitialDraft(b: WizardBoard, isCommercial = false): WizardDraft {
   const parts = b.user.name.split(' ');
   const first = parts[0] ?? '';
   const last = parts.slice(1).join(' ');
@@ -114,7 +116,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
       highestFieldQualification: '', gcseEnglish: null, gcseMaths: null,
     },
     policies: { acknowledged: {} },
-    contractOfServices: { complete: false },
+    contractOfServices: { complete: false, loading: true },
   };
 }
 
@@ -129,7 +131,7 @@ function makeInitialDraft(b: EnrolmentBoard, isCommercial = false): WizardDraft 
  * same object when there is nothing to fill, so an untouched draft still reads
  * as saved.
  */
-function withRecordDefaults(d: WizardDraft, b: EnrolmentBoard): WizardDraft {
+function withRecordDefaults(d: WizardDraft, b: WizardBoard): WizardDraft {
   // Linked defaults are merged beneath saved answers centrally. Filling blanks
   // here would undo deliberate clearing of an already saved answer.
   if (b.contact.eligibilityLinked) return d;
@@ -202,7 +204,7 @@ export function WizardProvider({
 }: {
   userId: string;
   isCommercial?: boolean;
-  board: EnrolmentBoard;
+  board: WizardBoard;
   /** Set on the staff wizard: learner-owned steps render read-only. */
   readOnlyLearnerSteps?: boolean;
   onFunctionalSkillsStatusSaved?: WizardContextValue['onFunctionalSkillsStatusSaved'];
@@ -354,25 +356,25 @@ export function WizardProvider({
   );
   const steps = useMemo(() => visibleSteps(layout), [layout]);
   const contractStepVisible = !isCommercial && steps.some(step => step.slug === 'contract-of-services');
+  const checksContractProgress = layoutSettled && contractStepVisible && !layoutOverride;
+  const [contractProgressAttempt, setContractProgressAttempt] = useState(0);
+  const retryContractProgress = useCallback(() => setContractProgressAttempt(attempt => attempt + 1), []);
   useEffect(() => {
-    if (!layoutSettled || !contractStepVisible || layoutOverride) return;
+    if (!checksContractProgress) return;
     let cancelled = false;
-    let requestNumber = 0;
-    const refresh = () => {
-      const current = ++requestNumber;
-      void fetchContractOnboarding(userId).then(status => {
-        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: !status.required || status.complete },
-        }));
-      }).catch(error => {
-        if (!cancelled && current === requestNumber) setDraft(previous => ({ ...previous,
-          contractOfServices: { complete: false, error: error instanceof Error ? error.message : 'Contract status is unavailable.' },
-        }));
-      });
+    setDraft(previous => previous.contractOfServices?.error ? {
+      ...previous, contractOfServices: { complete: false, loading: true },
+    } : previous);
+    const settle = (contractOfServices: NonNullable<WizardDraft['contractOfServices']>) => {
+      if (cancelled) return;
+      // The open Contract step can also deliver the status using the shared
+      // request. Leave its verified status in place if it has already settled.
+      setDraft(previous => previous.contractOfServices?.loading ? { ...previous, contractOfServices } : previous);
     };
-    refresh();
+    void fetchContractOnboarding(userId).then(status => settle({ complete: !status.required || status.complete }))
+      .catch(error => settle({ complete: false, error: error instanceof Error ? error.message : 'Contract status is unavailable.' }));
     return () => { cancelled = true; };
-  }, [layoutSettled, contractStepVisible, layoutOverride, userId]);
+  }, [checksContractProgress, contractProgressAttempt, userId]);
   const completed = useMemo(() => steps.map(step => Boolean(completedBySlug[step.slug])), [steps, completedBySlug]);
   // The assessment endpoint owns its saved configuration snapshot. A missing
   // or failed layout read must not hide a learner's existing result/modules.
@@ -528,38 +530,49 @@ export function WizardProvider({
     radarModulesData, radarProfile.programme === programmeName ? radarProfile.error || radarModulesError : radarModulesError) : null,
     [managedRadar, radarCatalogue.grouping, pcpRadar, mmRadar, meRadar, apmRadar, radarProfile, programmeName, modules.data, modules.error, radarModulesData, radarModulesError]);
   const impactNeeded = hydrated && (managedRadar || moduleRadar) && /^\d+$/.test(userId);
+  const canReadModuleImpact = suitability.selectionConfirmed || apmStaffReview;
   const moduleResolutionSettled = Boolean(radarModulesData || radarModulesError);
   const embeddedImpact = radarModulesData?.selectedProgramme === suitability.state?.selectedProgramme
     ? radarModulesData?.curriculumCoverage : undefined;
-  const impactEnabled = impactNeeded && moduleResolutionSettled && !embeddedImpact;
+  const impactEnabled = impactNeeded && canReadModuleImpact && moduleResolutionSettled && !radarModulesError && !embeddedImpact;
   const [impactRetry, setImpactRetry] = useState(0);
-  useEffect(() => {
-    if (!impactEnabled) return;
-    const reload = () => setImpactRetry(value => value + 1);
-    window.addEventListener(SCREENING_RULE_CHANGED, reload);
-    return () => {
-      window.removeEventListener(SCREENING_RULE_CHANGED, reload);
-    };
-  }, [impactEnabled]);
-  // Readiness belongs to the learner/programme, not a refresh attempt. Keep
-  // the last loaded result while this step refreshes; an initial read or a
-  // different learner/programme must still settle before the wizard is ready.
+  // Keep the last result during a refresh within the same learner and programme.
   const impactKey = `${kind}:${userId}:${programmeName}:${impactResolutionKey(suitability.state?.selectedProgramme, radarModulesData)}`;
   const [impactResult, setImpactResult] = useState<{ key: string; data: ModuleImpact | null; error: string }>({ key: '', data: null, error: '' });
+  const [preferImpactRead, setPreferImpactRead] = useState('');
+  const useImpactRead = impactEnabled || (impactNeeded && canReadModuleImpact && preferImpactRead === impactKey);
+  useEffect(() => {
+    if (!impactNeeded) return;
+    const reload = () => { setPreferImpactRead(impactKey); setImpactRetry(value => value + 1); };
+    window.addEventListener(SCREENING_RULE_CHANGED, reload);
+    return () => window.removeEventListener(SCREENING_RULE_CHANGED, reload);
+  }, [impactNeeded, impactKey]);
+  const impactScope = useRef(impactKey);
+  impactScope.current = impactKey;
+  const radarAnswerKey = JSON.stringify([kind, userId, programmeName, draft.programmeChangeRevision]);
+  const radarAnswerScope = useRef(radarAnswerKey);
+  radarAnswerScope.current = radarAnswerKey;
+  const impactWriteVersion = useRef(0);
+  const outstandingRadarResult = useRef<{ scope: string; session: number } | undefined>(undefined);
+  const sessionVersion = useRef(0);
+  useEffect(() => onCachedResourceScopeChange(() => { sessionVersion.current += 1; }), []);
   const impactRead = useRef<{ key: string; promise: Promise<ModuleImpact> } | null>(null);
   useEffect(() => {
-    if (!impactEnabled) return;
+    if (!useImpactRead) return;
     let cancelled = false;
     const requestKey = `${impactKey}:${impactRetry}`;
+    const version = impactWriteVersion.current;
+    const session = sessionVersion.current;
+    const active = () => !cancelled && version === impactWriteVersion.current && session === sessionVersion.current;
     if (impactRead.current?.key !== requestKey) impactRead.current = { key: requestKey, promise: getModuleImpact(kind, userId) };
     impactRead.current.promise
-      .then((data) => { if (!cancelled) setImpactResult({ key: impactKey, data, error: '' }); })
-      .catch((error: Error) => { if (!cancelled) setImpactResult({ key: impactKey, data: null, error: error.message }); });
+      .then((data) => { if (active()) setImpactResult({ key: impactKey, data, error: '' }); })
+      .catch((error: Error) => { if (active()) setImpactResult(previous => ({ key: impactKey, data: previous.key === impactKey ? previous.data : null, error: error.message })); });
     return () => { cancelled = true; };
-  }, [impactEnabled, kind, userId, impactKey, impactRetry]);
-  const impactSettled = !impactNeeded || Boolean(embeddedImpact) || moduleResolutionSettled && impactResult.key === impactKey;
-  const radarImpact = embeddedImpact || (impactEnabled && impactSettled ? impactResult.data : null);
-  const radarImpactError = impactEnabled && impactSettled ? impactResult.error : '';
+  }, [useImpactRead, kind, userId, impactKey, impactRetry]);
+  const impactSettled = !impactNeeded || !canReadModuleImpact || Boolean(radarModulesError || embeddedImpact) || impactResult.key === impactKey;
+  const radarImpact = impactResult.key === impactKey ? impactResult.data ?? embeddedImpact ?? null : embeddedImpact ?? null;
+  const radarImpactError = (impactResult.key === impactKey ? impactResult.error : '') || (!radarImpact && !apmStaffReview ? radarModulesError : '');
   const radarGrouping = useMemo(() => managedRadar ? referenceRadarGrouping : retainProfileQuestions(referenceRadarGrouping,
     radarProfile.programme === programmeName && !radarProfile.error ? radarProfile.ksbs : null,
     radarImpact, suitability.state?.selectedProgramme || modules.data?.selectedProgramme),
@@ -577,7 +590,10 @@ export function WizardProvider({
     // Configuration reads already in flight can finish on the first entry.
     if (modules.data || modules.error) modules.retry();
     if (radarCatalogue.enabled && !radarCatalogue.loading) setCatalogueRetry(value => value + 1);
-    if (impactEnabled) setImpactRetry(value => value + 1);
+    if (useImpactRead || impactResult.key === impactKey) {
+      setPreferImpactRead(impactKey);
+      setImpactRetry(value => value + 1);
+    }
   };
   const refreshLearningStep = useCallback(() => learningRefreshRef.current(), []);
   const learningDependency = `${kind}:${userId}:${programmeName}:${suitability.state?.selectedProgramme ?? ''}:${draft.programmeChangeRevision ?? ''}`;
@@ -589,18 +605,17 @@ export function WizardProvider({
     lastLearningEntry.current.at = 0;
   }, [learningDependency, kind, userId]);
   const effectiveRadarIds = useMemo(() => {
-    if (radarGrouping?.status !== 'ready' || !impactSettled) return undefined;
+    if (radarGrouping?.status !== 'ready') return undefined;
     const selectedProgramme = suitability.state?.selectedProgramme || (apmStaffReview ? radarModulesData : modules.data)?.selectedProgramme;
     const bound = bindImpactModules(radarGrouping.modules, radarGrouping.questions, radarImpact,
       selectedProgramme, draft.skillsRadar.standardId ?? '');
     return assessmentQuestionIds(radarGrouping.questions, bound);
-  }, [radarGrouping, impactSettled, radarImpact, apmStaffReview, radarModulesData, modules.data, draft.skillsRadar.standardId, suitability.state?.selectedProgramme]);
+  }, [radarGrouping, radarImpact, apmStaffReview, radarModulesData, modules.data, draft.skillsRadar.standardId, suitability.state?.selectedProgramme]);
   useEffect(() => {
-    if (!managedRadar || radarCatalogue.loading || !impactSettled || radarGrouping?.status === 'loading') return;
+    if (!managedRadar || radarCatalogue.loading) return;
     const catalogue = radarCatalogue.data?.catalogue;
     if (catalogue) {
-      const selected = effectiveRadarIds ? new Set(effectiveRadarIds) : null;
-      const questions = catalogueQuestions(catalogue).filter((question) => !selected || selected.has(question.id));
+      const questions = catalogueQuestions(catalogue);
       setDraft((prev) => {
         const assessments = { ...prev.skillsRadar.assessments };
         if (!readOnlyLearnerSteps) for (const k of questions) {
@@ -613,7 +628,7 @@ export function WizardProvider({
       });
     }
     setKsbsSettled(true);
-  }, [managedRadar, radarCatalogue.loading, radarCatalogue.data, readOnlyLearnerSteps, impactSettled, radarGrouping?.status, effectiveRadarIds]);
+  }, [managedRadar, radarCatalogue.loading, radarCatalogue.data, readOnlyLearnerSteps]);
   useEffect(() => {
     if (managedRadar || !layoutSettled) return;
     // Staff never seed, and a learner with no programme has nothing to seed —
@@ -752,6 +767,7 @@ export function WizardProvider({
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
+      retryContractProgress: checksContractProgress ? retryContractProgress : undefined,
       draft: { ...draft,
         yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
         ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
@@ -761,13 +777,80 @@ export function WizardProvider({
           configurationError: radarGrouping.status === 'ready' ? undefined : radarGrouping.message } : draft.skillsRadar,
       },
       savedRadarAssessments: lastSavedDraft.current?.skillsRadar.assessments,
+      saveRadarRatings: (ratings, refreshImpact) => {
+        const session = sessionVersion.current;
+        const active = () => radarAnswerScope.current === radarAnswerKey && sessionVersion.current === session;
+        const operation = saveQueue.current.catch(() => {}).then(async () => {
+          if (!active() || !hydrated || loadFailed.current || readOnlyLearnerSteps) throw new Error('Reload Skills Radar before saving your answers.');
+          const baseline = lastSavedDraft.current ?? initial.saved;
+          const changes = Object.fromEntries(Object.entries(ratings).filter(([id, level]) => baseline.skillsRadar.assessments[id]?.level !== level));
+          const resultPending = outstandingRadarResult.current?.scope === radarAnswerKey && outstandingRadarResult.current.session === session;
+          const confirmImpact = (key: string, data: ModuleImpact) => {
+            if (!active() || impactScope.current !== key) throw new RadarResultError('Your Skills Radar changed. Retry to load the current module results.');
+            outstandingRadarResult.current = undefined;
+            setImpactResult({ key, data, error: '' });
+            lastLearningEntry.current.at = Date.now();
+          };
+          const refreshSavedImpact = async () => {
+            const key = impactScope.current;
+            confirmImpact(key, await getModuleImpact(kind, userId));
+          };
+          if (!Object.keys(changes).length) {
+            if (resultPending) {
+              try { await refreshSavedImpact(); }
+              catch { throw new RadarResultError('Your ratings are saved. Retry to load the latest module results.'); }
+            }
+            return;
+          }
+          const includeRadarImpact = refreshImpact || resultPending;
+          const response = await saveSkillsRadarRatings(kind, userId, changes, {
+            standardId: draft.skillsRadar.standardId,
+            catalogueToken: managedRadar ? radarCatalogue.data?.token : undefined,
+            programmeChangeRevision: draft.programmeChangeRevision,
+            layoutVersion: publishedVersion,
+            layoutToken: publishedLayoutToken,
+            ilrCorrectionToken: ilrState.current.token || undefined,
+            includeRadarImpact,
+          });
+          if (!active()) return;
+          const saved = response.draft?.skillsRadar;
+          if (!saved) throw new Error('The server did not confirm the saved Skills Radar answers.');
+          const proposal = response.draft?.yourModulesProposal;
+          lastSavedDraft.current = { ...baseline, skillsRadar: { ...baseline.skillsRadar, ...saved }, yourModulesProposal: proposal };
+          setDraft(current => ({ ...current, skillsRadar: { ...current.skillsRadar, ...saved,
+            assessments: { ...current.skillsRadar.assessments, ...saved.assessments } }, yourModulesProposal: proposal }));
+          setIlrSavedAt(response.meta.updatedAt);
+          invalidateYourModules(kind, userId);
+          // The prefetched configuration also carries screening for the old ratings.
+          invalidateCachedResource('programme-modules', `${kind}/${userId}`);
+          invalidateCachedResource('skills-radar-module-impact', `${kind}/${userId}`);
+          if (includeRadarImpact) {
+            impactWriteVersion.current += 1;
+            outstandingRadarResult.current = { scope: radarAnswerKey, session };
+            if (!response.radarImpact) throw new RadarResultError('Your ratings are saved. Retry to load the latest module results.');
+            try {
+              if (impactScope.current === impactKey) confirmImpact(impactKey, response.radarImpact);
+              else await refreshSavedImpact();
+            } catch {
+              throw new RadarResultError('Your ratings are saved. Retry to load the latest module results.');
+            }
+          }
+        });
+        saveQueue.current = operation;
+        return operation;
+      },
       radarCatalogue,
       radarImpact,
       radarBoundModules: radarGrouping?.status === 'ready' ? bindImpactModules(radarGrouping.modules, radarGrouping.questions,
         radarImpact, suitability.state?.selectedProgramme || modules.data?.selectedProgramme, draft.skillsRadar.standardId ?? '') : [],
       radarImpactError,
       radarImpactLoading: impactNeeded && !impactSettled,
-      retryRadarImpact: () => setImpactRetry((value) => value + 1),
+      retryRadarImpact: () => {
+        if (modules.error) { modules.retry(); return; }
+        setPreferImpactRead(impactKey);
+        setImpactRetry(value => value + 1);
+      },
+      retryRadarCatalogue: () => setCatalogueRetry(value => value + 1),
       refreshLearningStep,
       getStepState, setStepState, clearStepState, registerStepLeaveGuard, stepLeaveMessage,
       canPrefetchLearningStep: hydrated && !ilrSaving && Boolean(lastSavedDraft.current &&
@@ -902,7 +985,9 @@ export function WizardProvider({
               delete rest.personalDetails;
               delete rest.ilrDetails;
             }
-            // Read from the curriculum on every open; never stored.
+            // Staff can save other sections while a learner is editing ratings.
+            if (readOnlyLearnerSteps) delete rest.skillsRadar;
+            // The curriculum-derived fields themselves are never stored.
             if (rest.skillsRadar) {
               const skillsRadar = { ...rest.skillsRadar };
               if (managedRadar && radarCatalogue.data?.catalogue) skillsRadar.catalogueToken = radarCatalogue.data.token;
@@ -946,6 +1031,7 @@ export function WizardProvider({
             });
             if (academicChanged || options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.submitted) {
               invalidateWizardLearningReads(kind, userId);
+              if (academicChanged) invalidateCachedResource('programme-modules', `${kind}/${userId}`);
               lastLearningEntry.current.at = 0;
             }
             lastSavedDraft.current = saving;
@@ -996,7 +1082,7 @@ export function WizardProvider({
       ilrLegacyReadOnly,
       hydrated,
       // Inclusion is optional for submission, so an unavailable status service must not hold navigation.
-      ready: hydrated && ksbsSettled && impactSettled && !radarCatalogue.loading && layoutSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
+      ready: hydrated && ksbsSettled && !radarCatalogue.loading && layoutSettled && (!suitability.enabled || !suitability.loading) && (!modulesRequired || Boolean(modules.data || modules.error)),
       fileIlrDocument: async () => {
         setIlrFiling(true);
         try {
@@ -1024,11 +1110,12 @@ export function WizardProvider({
     }),
     [
       ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
+      checksContractProgress, retryContractProgress,
       readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
       kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,
       hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionCheck, plrCheck,
       suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue,
-      radarImpact, radarImpactError, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData,
+      radarImpact, radarImpactError, impactKey, radarAnswerKey, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData,
       radarModulesError, registerPathwayNavigation, preparePathwayNavigation,
       getStepState, setStepState, clearStepState, registerStepLeaveGuard, stepLeaveMessage,
     ]
