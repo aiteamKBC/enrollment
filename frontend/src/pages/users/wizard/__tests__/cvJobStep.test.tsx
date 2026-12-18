@@ -4,11 +4,12 @@
  * when they apply.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CvJobForm, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
 import { missingForStep } from '../validation';
+import { defaultLayout, resolveLayout } from '../layout/resolve';
 import { programmeField } from '../steps/cvJobText';
 import { clearAllCachedResources } from '@/api/cachedRequest';
 
@@ -34,6 +35,9 @@ vi.mock("@/hooks/useToast.helpers", () => ({ useToast: () => ({ success: vi.fn()
 import CvJob from '../steps/CvJob';
 
 const COMPLETE: CvJobForm = {
+  programmeUnderstanding: 'I understand the programme outcomes.',
+  careerProgression: 'I want to progress into management.',
+  jobRoleRelevance: 'My role includes planning campaigns.',
   pmQualifications: '', experienceText: 'N/A', functionalSkillsEnrol: 'No, I would prefer to opt out',
   highestQualification: 'BA (Hons)', highestQualificationField: 'Business', hasFieldQualification: false,
   highestFieldQualification: '', gcseEnglish: true, gcseMaths: false,
@@ -50,6 +54,24 @@ beforeEach(() => {
 });
 
 describe('CV/Job Description step', () => {
+  it('projects historical ILR layout questions into one current CV section', () => {
+    const historical = defaultLayout();
+    const ilr = historical.steps.find((step) => step.slug === 'ilr')!;
+    ilr.items.push({ key: 'xilr.programmeUnderstanding', builtin: true, hidden: false });
+    ilr.items.push({ key: 'xilr.careerProgression', builtin: true, hidden: false });
+    const cv = historical.steps.find((step) => step.slug === 'cv-job')!;
+    cv.items.push({ key: 'cf_understanding_of_the_programme', builtin: false, hidden: false,
+      label: 'What is your understanding of the programme you are applying for?', type: 'text' });
+    historical.texts = { 'xilr.programmeUnderstanding.label': 'Edited historic wording' };
+    const current = resolveLayout(historical);
+    expect(current.steps.find((step) => step.slug === 'ilr')!.items.some((item) =>
+      item.key === 'xilr.programmeUnderstanding')).toBe(false);
+    expect(current.steps.find((step) => step.slug === 'cv-job')!.items.filter((item) =>
+      item.key === 'cv.programmeUnderstanding')).toHaveLength(1);
+    expect(current.steps.find((step) => step.slug === 'cv-job')!.items.some((item) =>
+      item.key === 'cf_understanding_of_the_programme')).toBe(false);
+    expect(current.texts?.['cv.programmeUnderstanding.label']).toBe('Edited historic wording');
+  });
   it('uploads the CV to storage for this learner instead of keeping its name', async () => {
     const saved = { id: 'd1', docKind: 'cv', filename: 'cv.pdf', contentType: 'application/pdf', sizeBytes: 4, uploadedAt: null };
     api.uploadCvDocument.mockResolvedValue(saved);
@@ -136,6 +158,17 @@ describe('CV/Job Description step', () => {
       'Qualifications in your programme field', 'GCSE in English', 'GCSE in Maths', 'Functional Skills enrolment',
     ]);
     expect(missing({ hasFieldQualification: true, highestFieldQualification: '' })).toEqual(['Highest qualification in your programme field']);
+    expect(missing({ programmeUnderstanding: '', careerProgression: '', jobRoleRelevance: '' })).toEqual([
+      'Understanding of the programme', 'Career progression', 'Job role and the programme',
+    ]);
+  });
+
+  it('renders programme understanding once in CV and saves it in cvJob', async () => {
+    render(<CvJob />);
+    expect(screen.getAllByText('Programme understanding')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('What is your understanding of the programme you are applying for?'),
+      { target: { value: 'New answer' } });
+    expect(wizard.setSection).toHaveBeenCalledWith('cvJob', expect.objectContaining({ programmeUnderstanding: 'New answer' }));
   });
 
   it('no longer asks the project management question', () => {

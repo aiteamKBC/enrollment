@@ -10,8 +10,7 @@ import {
   refreshRplEvidence,
   fetchSuitabilityRplIssuedDocuments,
   signSuitabilityRplReport,
-  analyseSuitabilityRplEvidence,
-  generateSuitabilityRplJustification,
+  streamSuitabilityRplAi,
   issueSuitabilityRplReport,
   previewSuitabilityRplReport,
   saveSuitabilityRplReport,
@@ -44,7 +43,6 @@ const initialForm: FormState = {
   rplJustification: '',
   rplReviewed: false,
   cvExtractionAcknowledged: false,
-  cvExtractionAcknowledgementReason: '',
   reductions: [],
 };
 
@@ -58,11 +56,10 @@ function formFromReport(report: SuitabilityRplReport | null): FormState {
     suitabilityOutcome: report.suitabilityOutcome,
     finalSummary: report.finalSummary,
     suitabilityJustification: report.suitabilityJustification,
-    suitabilityReviewed: report.suitabilityReviewed,
+    suitabilityReviewed: report.suitabilityOutcome === 'suitable' && report.suitabilityReviewed,
     rplJustification: report.rplJustification,
     rplReviewed: report.rplReviewed,
     cvExtractionAcknowledged: report.cvExtractionAcknowledged,
-    cvExtractionAcknowledgementReason: '',
     reductions: report.reductions.map((row) => ({ ...row })),
     deliverySelections: report.assessmentReview?.deliverySelections ?? [],
     financialReduction: report.assessmentReview?.confirmedDiscount ?? '',
@@ -70,6 +67,21 @@ function formFromReport(report: SuitabilityRplReport | null): FormState {
     financialContext: report.assessmentReview?.contextKey,
     baselineHash: report.sourceVersions?.catalogueBaselineHash as string | undefined,
   };
+}
+
+function sameAssessmentDecisions(before: SuitabilityRplReport, after: SuitabilityRplReport) {
+  if (before.id !== after.id || before.sourceSnapshotHash !== after.sourceSnapshotHash || before.status !== after.status) return false;
+  const decision = (report: SuitabilityRplReport) => {
+    const { suitabilityJustification: _s, rplJustification: _r, suitabilityReviewed: _sr,
+      rplReviewed: _rr, suitabilityOutcome, ...rest } = formFromReport(report);
+    return { ...rest, suitabilityOutcome };
+  };
+  const previous = decision(before);
+  const current = decision(after);
+  // AI generation alone may revoke a previously approved suitable outcome.
+  if (previous.suitabilityOutcome === 'suitable' && current.suitabilityOutcome === 'not_assessed'
+    && JSON.stringify(before.suitabilityAiMetadata) !== JSON.stringify(after.suitabilityAiMetadata)) previous.suitabilityOutcome = 'not_assessed';
+  return JSON.stringify(previous) === JSON.stringify(current);
 }
 
 function decisionOf(form: FormState): Decision {
@@ -112,10 +124,14 @@ function ErrorMessage({ children }: { children: string }) {
   return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{children}</p>;
 }
 
-export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinalised }: {
+export function SuitabilityRplReportTab({ kind, learnerId, learnerName, programmeDates, onDraftChange, allocationStatus, programmeStatus, onFinalised }: {
   kind: LearnerKind;
   learnerId: string;
   learnerName: string;
+  programmeDates?: import('@/api/programmeDates').ProgrammeDateDecision | null;
+  onDraftChange?: (draft: import('../components/ProgrammeDatesPanel').DateDraft | null) => void;
+  allocationStatus?: string;
+  programmeStatus?: string;
   onFinalised?: () => void;
 }) {
   const [evidence, setEvidence] = useState<SuitabilityRplEvidence | null>(null);
@@ -126,6 +142,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   const [contextError, setContextError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
+  const [finaliseUnverified, setFinaliseUnverified] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [issuedDocuments, setIssuedDocuments] = useState<SuitabilityRplIssuedDocument[]>([]);
@@ -133,7 +150,13 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   const [signConsent, setSignConsent] = useState(false);
   const [previewedIssueId, setPreviewedIssueId] = useState<string | null>(null);
   const [rplAnalysis, setRplAnalysis] = useState<{ recommendation: RplAnalysisRecommendation; metadata: RplAnalysisMetadata } | null>(null);
+  const [analysisPreview, setAnalysisPreview] = useState('');
+  const [temporaryHoursActive, setTemporaryHoursActive] = useState(false);
+  const [revisionConflict, setRevisionConflict] = useState(false);
+  const generation = useRef<AbortController | null>(null);
+  const saveInFlight = useRef(false);
   const loadSequence = useRef(0);
+  useEffect(() => () => generation.current?.abort(), []);
 
   const refreshIssuedDocuments = useCallback(async (sequence: number, signal?: AbortSignal) => {
     const issued = await fetchSuitabilityRplIssuedDocuments(kind, learnerId);
@@ -152,6 +175,8 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
       setEvidence(state.report?.sourceSnapshot || state.evidence);
       setReport(state.report);
       setForm({ ...formFromReport(state.report), baselineHash: state.sourceVersions?.catalogueBaselineHash as string | undefined });
+      setRevisionConflict(false);
+      setFinaliseUnverified(false);
       setAiEnabled(state.aiEnabled);
       setHistory(state.history);
       setContextError(state.contextError ?? null);
@@ -173,6 +198,14 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   }, [load]);
 
   const locked = report?.status === 'finalised';
+  useEffect(() => {
+    if (!report || locked) { onDraftChange?.(null); return; }
+    const reducing = form.relevantPriorLearning && form.reductionJustified;
+    onDraftChange?.({ reportId: report.id, revision: report.revision,
+      reductions: reducing ? form.reductions.map(item => ({ moduleId: item.moduleId, reducedHours: String(item.reducedHours) })) : [],
+      deliverySelections: reducing ? form.deliverySelections || [] : [] });
+  }, [report, locked, form.relevantPriorLearning, form.reductionJustified,
+    form.reductions, form.deliverySelections, onDraftChange]);
   const issued = !!report && issuedDocuments.some((document) =>
     document.reportId === report.id
     && document.reportVersion === report.reportVersion
@@ -185,8 +218,9 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   ) : undefined;
   const decision = decisionOf(form);
   const cvStatus = evidence?.evidence.cv.status || 'not_provided';
-  const cvExtractionStatus = evidence?.evidence.cv.extractionStatus || (cvStatus === 'provided' ? 'pending' : 'not_provided');
-  const cvNeedsAttention = ['failed', 'unsupported', 'stale'].includes(cvExtractionStatus);
+  const cvExtractionStatus = report?.cvExtractionCurrent?.status || evidence?.evidence.cv.extractionStatus || (cvStatus === 'provided' ? 'pending' : 'not_provided');
+  const preliminaryAi = report?.suitabilityAiMetadata?.preliminary === true || report?.rplAiMetadata?.preliminary === true || rplAnalysis?.metadata.preliminary === true;
+  const cvNeedsAttention = cvStatus !== 'provided' || cvExtractionStatus !== 'ready' || preliminaryAi;
   const modules = evidence?.trainingPlan.modules || [];
   const selectedIds = useMemo(() => new Set(form.reductions.map((row) => row.moduleId)), [form.reductions]);
   const savedHours = report?.reductions.length === form.reductions.length &&
@@ -230,11 +264,39 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   };
 
   const applySavedReport = (result: { report: SuitabilityRplReport } & Pick<SuitabilityRplState, 'history' | 'aiEnabled'>) => {
+    setRevisionConflict(false);
+    setFinaliseUnverified(false);
     setReport(result.report);
     setEvidence(result.report.sourceSnapshot);
     setForm(formFromReport(result.report));
     setAiEnabled(result.aiEnabled);
     setHistory(result.history);
+  };
+
+  const reconcileRevision = async (previous: SuitabilityRplReport | null): Promise<'updated' | 'conflict' | 'unchanged'> => {
+    if (!previous) return 'unchanged';
+    const latest = (await fetchSuitabilityRplReport(kind, learnerId)).report;
+    if (!latest || latest.revision <= previous.revision) return 'unchanged';
+    if (!sameAssessmentDecisions(previous, latest)) {
+      setRevisionConflict(true);
+      setError('The saved assessment changed elsewhere. Your unsaved selections are still on this page. Review the latest report before saving.');
+      return 'conflict';
+    }
+    setReport(latest);
+    setForm(current => ({ ...current,
+      ...(current.suitabilityJustification === previous.suitabilityJustification
+        ? { suitabilityJustification: latest.suitabilityJustification } : {}),
+      ...(current.rplJustification === previous.rplJustification
+        ? { rplJustification: latest.rplJustification } : {}),
+      suitabilityReviewed: latest.suitabilityReviewed,
+      rplReviewed: latest.rplReviewed,
+      ...(current.suitabilityOutcome === previous.suitabilityOutcome
+        ? { suitabilityOutcome: latest.suitabilityOutcome } : {}),
+    }));
+    setRevisionConflict(false);
+    setError('');
+    setNotice('The saved AI draft and report revision were synchronised. Your unsaved selections were retained.');
+    return 'updated';
   };
 
   const refreshSigningStatus = async (sequence: number) => {
@@ -248,8 +310,12 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   };
 
   const save = async (finalise = false) => {
-    if (locked) return;
+    if (locked || temporaryHoursActive || working || saveInFlight.current || finaliseUnverified) return;
     if (finalise) {
+      if (form.suitabilityOutcome === 'suitable' && programmeDates !== undefined && !programmeDates?.startDate) {
+        setError('Select the Official Start Date in Programme & Dates before finalising.');
+        return;
+      }
       const modules = evidence?.trainingPlan.modules || [];
       const reducing = form.relevantPriorLearning && form.reductionJustified;
       const excluded = reducing ? form.reductions.filter(row => Number(row.reducedHours) === Number(modules.find(m => m.moduleId === row.moduleId)?.plannedHours)).map(row => row.moduleId) : [];
@@ -261,11 +327,16 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
         const delivery = evidence?.trainingPlan.deliveries?.find(item => item.id === (selected?.deliveryId || module.deliveryId));
         return `${module.title}: ${delivery ? `${delivery.cohortName} (${delivery.start} to ${delivery.end})` : 'home-group delivery'}`;
       }).join('\n');
-      if (!window.confirm(`Finalise this report and approve the reviewed Training Plan?\n\n${differs ? 'The exclusions differ from the learner proposal. Confirm these remaining deliveries explicitly:\n' : ''}${summary || 'No modules remain after full approved reductions.'}\n\nFor learners awaiting their first plan, these assignments will be applied. Existing historical plans will not be replaced. The report becomes read-only.`)) return;
+      const suitable = form.suitabilityOutcome === 'suitable';
+      const confirmation = suitable
+        ? `Finalise this report and approve the reviewed Training Plan?\n\n${differs ? 'The exclusions differ from the learner proposal. Confirm these remaining deliveries explicitly:\n' : ''}${summary || 'No modules remain after full approved reductions.'}\n\nFor learners awaiting their first plan, these assignments will be applied after a capacity-safe group allocation. Existing historical plans will not be replaced. The report becomes read-only.`
+        : 'Finalise this decision? No Training Plan will be approved and no group seat will be assigned. The report becomes read-only.';
+      if (!window.confirm(confirmation)) return;
     }
+    saveInFlight.current = true;
     setWorking(finalise ? 'finalise' : 'save');
     setError('');
-    setNotice('');
+    setNotice(finalise ? 'Applying the approved Training Plan and price. Please keep this page open.' : '');
     const sequence = loadSequence.current;
     try {
       const result = await saveSuitabilityRplReport(kind, learnerId, {
@@ -273,30 +344,68 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
         revision: report?.revision || 0,
         finalise,
         confirmReviewedPlan: finalise,
+        ...(finalise && form.suitabilityOutcome === 'suitable' && programmeDates ? { programmeDates } : {}),
       });
       if (sequence !== loadSequence.current) return;
       applySavedReport(result);
       if (finalise) onFinalised?.();
-      setNotice(finalise ? 'Report finalised. The approved snapshot is now locked.' : 'Draft saved.');
+      setNotice(finalise ? (form.suitabilityOutcome === 'suitable'
+        ? 'Suitable decision finalised. The approved plan and group allocation are locked.'
+        : 'Decision finalised. No Training Plan or group seat was approved.') : 'Draft saved.');
       await refreshSigningStatus(sequence);
     } catch (cause) {
       if (sequence !== loadSequence.current) return;
-      if (finalise && cause instanceof SuitabilityRplRequestError && [502, 503, 504].includes(cause.status)) {
+      const uncertain = finalise && (!(cause instanceof SuitabilityRplRequestError) || cause.status >= 500);
+      if (uncertain) {
         try {
           const state = await fetchSuitabilityRplReport(kind, learnerId);
           if (sequence !== loadSequence.current) return;
-          if (state.report?.status === 'finalised') {
+          if (state.report?.id === report?.id && state.report.status === 'finalised') {
             onFinalised?.();
             applySavedReport({ ...state, report: state.report });
-            setNotice('Report finalised. The approved snapshot is now locked.');
+            setNotice(state.report.suitabilityOutcome === 'suitable'
+              ? 'Suitable decision finalised. The approved plan and group allocation are locked.'
+              : 'Decision finalised. No Training Plan or group seat was approved.');
             await refreshSigningStatus(sequence);
             return;
           }
+          if (cause instanceof SuitabilityRplRequestError && cause.code === 'report_transaction_failed') {
+            setNotice('');
+            setError(cause.message);
+            return;
+          }
         } catch {
-          // Keep the original gateway error when the confirmation request also fails.
+          // The write outcome remains unknown until a later authoritative read.
         }
+        setFinaliseUnverified(true);
+        setNotice('');
+        setError('The finalisation result could not be verified. Check report status before taking another action. Do not submit again yet.');
+        return;
       }
+      setNotice('');
       setError(cause instanceof Error ? cause.message : 'Could not save the report.');
+    } finally {
+      saveInFlight.current = false;
+      setWorking(null);
+    }
+  };
+
+  const checkFinaliseStatus = async () => {
+    if (working) return;
+    setWorking('check-finalise');
+    try {
+      const state = await fetchSuitabilityRplReport(kind, learnerId);
+      if (state.report?.id === report?.id && state.report.status === 'finalised') {
+        onFinalised?.();
+        applySavedReport({ ...state, report: state.report });
+        setError('');
+        setNotice('The report is finalised. The approved plan and group allocation are locked.');
+        await refreshSigningStatus(loadSequence.current);
+      } else {
+        setError('The report is still a draft. Reload it and review the saved decisions before attempting finalisation again.');
+      }
+    } catch {
+      setError('Report status is still unavailable. Keep this page open and check again; do not resubmit yet.');
     } finally {
       setWorking(null);
     }
@@ -325,37 +434,90 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
     setWorking(`ai-${type}`);
     setError('');
     setNotice('');
+    const controller = new AbortController();
+    generation.current = controller;
+    let restoreForm = form;
+    let baselineReport = report;
     try {
       if (!report || type === 'rpl') {
         const result = await saveSuitabilityRplReport(kind, learnerId, { ...form, revision: report?.revision || 0, finalise: false });
+        if (controller.signal.aborted) return;
         applySavedReport(result);
+        restoreForm = formFromReport(result.report);
+        baselineReport = result.report;
       }
-      const result = await generateSuitabilityRplJustification(kind, learnerId, type);
-      setReport(result.report);
-      setForm(formFromReport(result.report));
+      setForm(current => ({ ...current,
+        [type === 'suitability' ? 'suitabilityJustification' : 'rplJustification']: '',
+        [type === 'suitability' ? 'suitabilityReviewed' : 'rplReviewed']: false,
+        ...(type === 'suitability' && current.suitabilityOutcome === 'suitable' ? { suitabilityOutcome: 'not_assessed' } : {}),
+      }));
+      const result = await streamSuitabilityRplAi<{ reportPatch: Pick<SuitabilityRplReport,
+        'id' | 'revision' | 'sourceSnapshotHash' | 'updatedAt'> & Partial<SuitabilityRplReport> }>(kind, learnerId, type, text => {
+        setForm(current => ({ ...current,
+          [type === 'suitability' ? 'suitabilityJustification' : 'rplJustification']:
+            current[type === 'suitability' ? 'suitabilityJustification' : 'rplJustification'] + text }));
+      }, controller.signal);
+      const draftField = type === 'suitability' ? 'suitabilityJustification' : 'rplJustification';
+      const draftedText = result.reportPatch[draftField];
+      if (typeof draftedText !== 'string' || !baselineReport || result.reportPatch.id !== baselineReport.id
+        || result.reportPatch.sourceSnapshotHash !== baselineReport.sourceSnapshotHash
+        || result.reportPatch.revision !== baselineReport.revision + 1) {
+        throw new Error('The completed AI draft did not match this report. Reload before saving.');
+      }
+      setReport(current => current?.id === result.reportPatch.id ? { ...current, ...result.reportPatch } : current);
+      setForm(current => ({ ...current,
+        [draftField]: draftedText,
+        [type === 'suitability' ? 'suitabilityReviewed' : 'rplReviewed']: false,
+        ...(type === 'suitability' && result.reportPatch.suitabilityOutcome
+          ? { suitabilityOutcome: result.reportPatch.suitabilityOutcome } : {}),
+      }));
+      setRevisionConflict(false);
       setNotice('AI draft added. Edit it as needed, then explicitly mark it reviewed.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not generate the AI draft.');
+      const draftField = type === 'suitability' ? 'suitabilityJustification' : 'rplJustification';
+      const reviewField = type === 'suitability' ? 'suitabilityReviewed' : 'rplReviewed';
+      setForm(current => ({ ...current,
+        [draftField]: restoreForm[draftField], [reviewField]: restoreForm[reviewField],
+        ...(type === 'suitability' ? { suitabilityOutcome: restoreForm.suitabilityOutcome } : {}),
+      }));
+      let recovery: 'updated' | 'conflict' | 'unchanged' = 'unchanged';
+      try { recovery = await reconcileRevision(baselineReport); } catch { /* Preserve the original stream failure. */ }
+      if (recovery === 'unchanged') {
+        if (controller.signal.aborted) setNotice('Generation cancelled. Partial text was discarded.');
+        else setError(cause instanceof Error ? cause.message : 'Could not generate the AI draft. Partial text was discarded.');
+      }
     } finally {
+      if (generation.current === controller) generation.current = null;
       setWorking(null);
     }
   };
 
   const analyseRpl = async () => {
+    if (locked || working) return;
     setWorking('rpl-analysis');
     setError('');
     setNotice('');
+    setRplAnalysis(null);
+    setAnalysisPreview('');
+    const controller = new AbortController();
+    generation.current = controller;
     try {
       if (!report) {
         const result = await saveSuitabilityRplReport(kind, learnerId, { ...form, revision: 0, finalise: false });
+        if (controller.signal.aborted) return;
         applySavedReport(result);
       }
-      const result = await analyseSuitabilityRplEvidence(kind, learnerId);
+      const result = await streamSuitabilityRplAi<{ recommendation: RplAnalysisRecommendation; metadata: RplAnalysisMetadata }>(
+        kind, learnerId, 'rpl-analysis', text => setAnalysisPreview(current => current + text), controller.signal);
       setRplAnalysis(result);
+      setAnalysisPreview('');
       setNotice('AI recommendation ready. Review the evidence and record the assessor decision separately.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not analyse the RPL evidence.');
+      if (controller.signal.aborted) setNotice('Analysis cancelled. No recommendation was accepted.');
+      else setError(cause instanceof Error ? cause.message : 'Could not analyse the RPL evidence.');
+      setAnalysisPreview('');
     } finally {
+      if (generation.current === controller) generation.current = null;
       setWorking(null);
     }
   };
@@ -383,6 +545,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
     revision: report.revision, issueId: currentIssued?.issueId } : undefined;
 
   const preview = async () => {
+    if (temporaryHoursActive) { setError('Restore authoritative module hours before previewing this report.'); return; }
     // Open synchronously during the click: opening after the API await loses
     // browser user activation and may be blocked despite a successful PDF response.
     const tab = window.open('about:blank', '_blank');
@@ -407,6 +570,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   };
 
   const download = async () => {
+    if (temporaryHoursActive) { setError('Restore authoritative module hours before downloading this report.'); return; }
     setWorking('download');
     setError('');
     try {
@@ -493,7 +657,31 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
   return (
     <div className="space-y-4">
       {error && <ErrorMessage>{error}</ErrorMessage>}
-      {cvNeedsAttention && <section className={`${panel} border-amber-200 bg-amber-50 p-5`} aria-labelledby="cv-extraction-status"><p className={label}>CV evidence requires attention</p><h3 id="cv-extraction-status" className="mt-1 font-heading text-lg font-semibold text-amber-950">CV extraction: {cvExtractionStatus}</h3>{!locked && <><label className="mt-3 block"><span className={label}>Assessor acknowledgement reason</span><textarea className={`${input} min-h-20`} value={form.cvExtractionAcknowledgementReason || ''} onChange={(event) => setForm((current) => ({ ...current, cvExtractionAcknowledgementReason: event.target.value }))} /></label><label className="mt-3 flex items-start gap-3 text-sm text-amber-950"><input type="checkbox" className="mt-0.5" checked={!!form.cvExtractionAcknowledged} onChange={(event) => setForm((current) => ({ ...current, cvExtractionAcknowledged: event.target.checked }))} /><span>I acknowledge this CV cannot be used and approve proceeding with other evidence.</span></label></>}</section>}
+      {finaliseUnverified && <button type="button" className={secondaryButton} disabled={!!working} onClick={() => void checkFinaliseStatus()}>{working === 'check-finalise' ? 'Checking report status…' : 'Check report status'}</button>}
+      {revisionConflict && <button type="button" className={secondaryButton} onClick={() => {
+        if (window.confirm('Load the latest saved report? Your unsaved selections on this page will be replaced.')) void load();
+      }}>Load latest saved report</button>}
+      {cvNeedsAttention && <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" aria-labelledby="cv-attention-title">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 id="cv-attention-title" className="font-semibold">CV needs attention</h3>
+          {preliminaryAi && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold">Preliminary — CV not reviewed</span>}
+        </div>
+        <p className="mt-1">{cvExtractionStatus === 'ready' && preliminaryAi
+          ? 'The CV is now readable, but the existing AI draft was generated without reviewing it. Regenerate the draft for current evidence.'
+          : cvStatus === 'provided' ? "The uploaded CV couldn't be reviewed. AI can continue using the available evidence." : 'No CV is available for review. AI can continue using the available evidence.'}</p>
+        <details className="mt-2 group">
+          <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-amber-900 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700">View details</summary>
+          <div className="mt-3 space-y-2 border-t border-amber-200 pt-3 text-xs">
+            <p>Extraction status: <strong>{cvExtractionStatus}</strong>{report?.cvExtractionCurrent?.filename && <> · File: <strong className="break-all">{report.cvExtractionCurrent.filename}</strong></>}{report?.cvExtractionCurrent?.errorCode && <> · Code: <strong>{report.cvExtractionCurrent.errorCode}</strong></>}</p>
+            <p>{cvExtractionStatus === 'ready'
+              ? 'Regenerate and review the AI draft before relying on its CV coverage.'
+              : 'Upload or approve a readable PDF or DOCX CV in CV/Job Description, then explicitly refresh the report evidence. Until then, assess the other evidence without claiming the file was examined.'}</p>
+            {!locked && cvExtractionStatus !== 'ready' && <>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={!!form.cvExtractionAcknowledged} onChange={(event) => setForm((current) => ({ ...current, cvExtractionAcknowledged: event.target.checked }))} /><span>I acknowledge the approved CV could not be examined and approve proceeding with the other evidence.</span></label>
+            </>}
+          </div>
+        </details>
+      </section>}
       {report && !locked && <div className="rounded-xl border border-purple-200 bg-purple-50 p-4 text-sm">
         <p>{evidence.trainingPlan.source === 'programme_structure' ? 'Evidence is frozen for this draft.' : 'This draft uses legacy evidence. Refresh explicitly to assess against Programme Structure.'} Refreshing retains the previous evidence and decisions in history, resets reductions and approvals, and keeps narratives for review.</p>
         <button type="button" className={`${secondaryButton} mt-2`} disabled={!!working} onClick={async () => {
@@ -521,16 +709,32 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
                 <span className="rounded-full bg-primary-100 px-3 py-1.5 text-primary-950">{signatureStateLabel}</span>
               </div>
               <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4">
-                <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={preview} disabled={!!working}><FileSearch size={16} />Preview PDF</button>
+                <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={preview} disabled={!!working || temporaryHoursActive}><FileSearch size={16} />Preview PDF</button>
                 {currentIssued
                   ? <a className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-primary-950 transition hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" href={currentIssued.pdfUrl} download="Suitability-RPL-Report.pdf"><Download size={16} />Download</a>
-                  : shouldShowDraftDownload(report?.status || null) && <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-primary-950 transition hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={download} disabled={!!working}><Download size={16} />Download draft</button>}
+                  : shouldShowDraftDownload(report?.status || null) && <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-primary-950 transition hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={download} disabled={!!working || temporaryHoursActive}><Download size={16} />Download draft</button>}
                 {currentIssued?.signingEnabled && !currentIssued.signatures.admin.signed && <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" onClick={() => { setSigningIssue(currentIssued); setSignConsent(false); }}><FileCheck2 size={16} />Sign as assessor</button>}
                 {locked && !issued && <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={issue} disabled={!!working}><FileCheck2 size={16} />{reportIssueButtonLabel(locked, issued, working === 'issue')}</button>}
-                {!locked && <><span className="mx-1 hidden h-7 w-px bg-white/20 sm:block" aria-hidden="true" /><button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" disabled={!!working} onClick={() => save(false)}><Save size={15} />{working === 'save' ? 'Saving…' : 'Save draft'}</button><button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" disabled={!!working} onClick={() => save(true)}><CheckCircle2 size={16} />{working === 'finalise' ? 'Finalising…' : 'Finalise report'}</button></>}
+                {!locked && <><span className="mx-1 hidden h-7 w-px bg-white/20 sm:block" aria-hidden="true" /><button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/25 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" disabled={!!working || temporaryHoursActive || finaliseUnverified} onClick={() => save(false)}><Save size={15} />{working === 'save' ? 'Saving…' : 'Save draft'}</button><button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" disabled={!!working || temporaryHoursActive || finaliseUnverified} onClick={() => save(true)}><CheckCircle2 size={16} />{working === 'finalise' ? 'Finalising…' : 'Finalise report'}</button></>}
                 {locked && <span className="mx-1 hidden h-7 w-px bg-white/20 sm:block" aria-hidden="true" />}
                 {locked && <button type="button" className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-primary-950 transition hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50" onClick={() => void createAmendedVersion()} disabled={!!working}><Plus size={16} />Create amended version</button>}
               </div>
+              {temporaryHoursActive && <p role="status" className="mt-3 text-xs text-primary-100">Temporary hours are active for calculation only. Restore authoritative hours to save, preview or finalise the report.</p>}
+              {kind === 'apprenticeship' && form.suitabilityOutcome === 'suitable' && <div className="mt-5 rounded-xl border border-white/15 bg-white/10 p-4" aria-label="Finalisation summary">
+                <p className="text-sm font-semibold text-white">{locked ? 'Finalisation completed' : 'Finalisation will'}</p>
+                <div className="mt-2 grid gap-x-5 gap-y-1 text-xs text-primary-100 sm:grid-cols-2">
+                  {[
+                    ['Suitability assessment', !!form.suitabilityReviewed, !!locked],
+                    ['RPL decision and reductions', !!form.rplReviewed, !!locked],
+                    ['Training Plan and learner price', false, !!locked],
+                    ['Programme dates', !!programmeDates?.startDate,
+                      !!locked && (report?.sourceVersions?.programmeDates as { status?: string } | undefined)?.status === 'approved'],
+                    ['Home Cohort allocation', false, !!locked && allocationStatus === 'assigned'],
+                    ['Ready to enrol transition', false, !!locked && programmeStatus === 'Ready to enrol'],
+                  ].map(([label, ready, completed]) => <p key={String(label)} className="flex items-center gap-2 py-1"><span aria-hidden="true" className={completed ? 'text-emerald-300' : ready ? 'text-primary-200' : 'text-amber-300'}>{completed ? '✓' : ready ? '•' : '○'}</span><span>{String(label)}{!completed && !ready ? ' · pending' : ''}</span></p>)}
+                </div>
+                {!locked && <p className="mt-2 text-xs text-primary-100">Selections and dates are applied together only after Finalise Report succeeds.</p>}
+              </div>}
             </div>
           </section>
 
@@ -551,12 +755,13 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
         <section className={`${panel} min-w-0 p-5`}>
           <div className="flex items-start justify-between gap-4">
             <div><p className={label}>Programme decision</p><h3 className="mt-1 font-heading text-lg font-semibold">Suitability assessment</h3></div>
-            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${form.suitabilityReviewed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{form.suitabilityReviewed ? <Check size={12} /> : <Clock3 size={12} />}{form.suitabilityReviewed ? 'Approved' : 'Review required'}</span>
+            <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${form.suitabilityReviewed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{form.suitabilityReviewed ? <Check size={12} /> : <Clock3 size={12} />}{form.suitabilityReviewed ? 'Reviewed' : 'Review required'}</span>
           </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><span className={label}>Assessment justification</span><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('suitability')}><Sparkles size={15} />{working === 'ai-suitability' ? 'Drafting…' : 'Generate AI draft'}</button></div>
+          {['further_assessment', 'unsuitable'].includes(form.suitabilityOutcome) && <p className="mt-3 text-sm text-amber-900">Existing decision: {form.suitabilityOutcome === 'unsuitable' ? 'Unsuitable' : 'Further assessment required'}. This historical decision remains in the report until an assessor explicitly confirms suitability.</p>}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><span className={label}>Assessment justification</span><div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('suitability')}><Sparkles size={15} />{working === 'ai-suitability' ? 'Drafting…' : 'Generate AI draft'}</button>{working === 'ai-suitability' && <button type="button" className={secondaryButton} onClick={() => generation.current?.abort()}>Cancel generation</button>}</div></div>
           {!aiEnabled && <p className="mt-2 text-xs text-foreground-500"><Bot className="mr-1 inline" size={13} />AI drafting is disabled by default. Manual text remains available.</p>}
-          <textarea className={`${input} min-h-36 resize-y`} disabled={locked} value={form.suitabilityJustification} onChange={(event) => setForm((current) => ({ ...current, suitabilityJustification: event.target.value, suitabilityReviewed: false }))} />
-          <label className="mt-3 flex items-start gap-3 rounded-xl bg-background-100 p-3 text-sm text-foreground-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" disabled={locked || !form.suitabilityJustification.trim()} checked={form.suitabilityReviewed} onChange={(event) => setForm((current) => ({ ...current, suitabilityReviewed: event.target.checked }))} /><span><strong className="font-semibold">I accept this justification and approve it.</strong><br /><span className="text-xs text-foreground-500">If an AI draft is not acceptable, edit or replace it first. Editing clears approval.</span></span></label>
+          <textarea aria-label="Assessment justification" className={`${input} min-h-36 resize-y`} disabled={locked || working === 'ai-suitability'} value={form.suitabilityJustification} onChange={(event) => setForm((current) => ({ ...current, suitabilityJustification: event.target.value, suitabilityReviewed: false, suitabilityOutcome: current.suitabilityOutcome === 'suitable' ? 'not_assessed' : current.suitabilityOutcome }))} />
+          <label className="mt-3 flex items-start gap-3 rounded-xl bg-background-100 p-3 text-sm text-foreground-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" disabled={locked || form.suitabilityJustification.trim().length < 30} checked={form.suitabilityReviewed} onChange={(event) => setForm((current) => ({ ...current, suitabilityReviewed: event.target.checked, suitabilityOutcome: event.target.checked ? 'suitable' : current.suitabilityOutcome === 'suitable' ? 'not_assessed' : current.suitabilityOutcome }))} /><span>I have reviewed the assessment evidence and confirm that the learner is suitable for this programme.</span></label>
         </section>
 
         <section className={`${panel} min-w-0 p-5`}>
@@ -564,15 +769,18 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
           <div className="mt-4 rounded-xl border border-primary-100 bg-primary-50/70 p-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><p className={label}>Advisory evidence review</p><p className="mt-1 text-sm font-semibold text-primary-950">AI Recommendation — Assessor Review Required</p></div>
-              <button type="button" className={secondaryButton} disabled={locked || !aiEnabled || !!working} title={aiEnabled ? 'Analyse the current evidence before recording the decision' : 'AI drafting is disabled in this environment'} onClick={() => void analyseRpl()}><FileSearch size={15} />{working === 'rpl-analysis' ? 'Analysing…' : 'Analyse RPL Evidence with AI'}</button>
+              <div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || !!working} title={aiEnabled ? 'Analyse the current evidence before recording the decision' : 'AI drafting is disabled in this environment'} onClick={() => void analyseRpl()}><FileSearch size={15} />{working === 'rpl-analysis' ? 'Analysing…' : 'Analyse RPL Evidence with AI'}</button>{working === 'rpl-analysis' && <button type="button" className={secondaryButton} onClick={() => generation.current?.abort()}>Cancel analysis</button>}</div>
             </div>
             {!aiEnabled && <p className="mt-2 text-xs text-foreground-500">AI recommendations are disabled by default. The assessor decision remains available manually.</p>}
           </div>
+          {working === 'rpl-analysis' && <p role="status" className="mt-2 whitespace-pre-wrap text-sm text-foreground-700">{analysisPreview || 'Analysing evidence…'} <span className="text-xs text-foreground-500">Unverified AI output; no assessor decision has been saved.</span></p>}
           {rplAnalysis && <div className={"mt-3 rounded-xl border p-4 text-sm " + (analysisStale ? "border-amber-200 bg-amber-50 text-amber-950" : "border-foreground-200 bg-background-100 text-foreground-800")}>
             {analysisStale ? <p className="font-semibold">This recommendation is out of date because the evidence version changed. Run the analysis again.</p> : <>
               <p className={label}>Suggested prior learning outcome</p>
               <p className="mt-1 text-base font-semibold text-primary-950">{simpleRplOutcome(rplAnalysis.recommendation.overallOutcome)}</p>
               <p className="mt-3 leading-6">{shortRplReason(rplAnalysis.recommendation.reasoning)}</p>
+              {rplAnalysis.recommendation.overallOutcome === 'insufficient-evidence' && form.reductionJustified && <p className="mt-2 font-semibold text-amber-950">The available evidence does not substantiate the proposed reduction. Review the gaps before confirming the assessor decision.</p>}
+              {rplAnalysis.recommendation.evidenceGaps.length > 0 && <p className="mt-2 text-xs text-foreground-600">Evidence gaps: {rplAnalysis.recommendation.evidenceGaps.slice(0, 2).join(' ')}</p>}
               <p className={label + " mt-4"}>Modules recommended for removal</p>
               {rplAnalysis.recommendation.modules.filter((item) => item.wholeModuleReductionRecommended).length === 0 ? (
                 <p className="mt-1 text-sm">No module reductions recommended</p>
@@ -594,7 +802,7 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
         </section>
       </div>
 
-      {evidence.trainingPlan.source === 'programme_structure' && <RplPlanReview kind={kind} learnerId={learnerId} evidence={evidence} report={report} form={form} onChange={(changes, invalidate = true) => setForm(current => ({ ...current, ...changes, rplReviewed: false, ...(invalidate ? { financialReduction: '', financialReason: '', financialContext: undefined } : {}) }))} />}
+      {evidence.trainingPlan.source === 'programme_structure' && <RplPlanReview kind={kind} learnerId={learnerId} evidence={evidence} report={report} form={form} onTemporaryHoursChange={setTemporaryHoursActive} onStaleRevision={() => { if (!revisionConflict) void reconcileRevision(report).catch(() => null); }} onChange={(changes, invalidate = true) => setForm(current => ({ ...current, ...changes, rplReviewed: false, ...(invalidate ? { financialReduction: '', financialReason: '', financialContext: undefined } : {}) }))} />}
 
       {evidence.trainingPlan.source !== 'programme_structure' && decision === 'relevant-with-reduction' && <section className={`${panel} p-5`} aria-labelledby="training-plan-reductions-title">
         <div className="flex flex-wrap items-end justify-between gap-4"><div><p className={label}>Authoritative Training Plan</p><h3 id="training-plan-reductions-title" className="mt-1 font-heading text-lg font-semibold">Module reductions</h3><p className="mt-1 max-w-2xl text-sm text-foreground-500">This records the assessment only. It does not change the Training Plan or funding calculations.</p></div><label className="w-full sm:w-auto"><span className={label}>Add module</span><select aria-label="Add Training Plan module" className={`${input} w-full sm:min-w-64`} disabled={locked || !evidence.trainingPlan.available} value="" onChange={(event) => addModule(event.target.value)}><option value="">Select a saved module…</option>{modules.filter((module) => !selectedIds.has(module.moduleId)).map((module) => <option key={module.moduleId} value={module.moduleId}>{module.title} · {module.plannedHours ?? 'Not available'} hours</option>)}</select></label></div>
@@ -608,8 +816,8 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, onFinali
       </section>}
 
       <section className={`${panel} p-5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className={label}>Editable narrative · admin decision remains separate</p><h3 className="mt-1 font-heading text-lg font-semibold">RPL justification</h3></div><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || decision === 'undecided' || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('rpl')}><Sparkles size={15} />{working === 'ai-rpl' ? 'Drafting…' : 'Generate AI draft'}</button></div>
-        <textarea className={`${input} min-h-32 resize-y`} disabled={locked} value={form.rplJustification} onChange={(event) => setForm((current) => ({ ...current, rplJustification: event.target.value, rplReviewed: false }))} />
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><p className={label}>Editable narrative · admin decision remains separate</p><h3 className="mt-1 font-heading text-lg font-semibold">RPL justification</h3></div><div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={locked || !aiEnabled || decision === 'undecided' || !!working} title={aiEnabled ? '' : 'AI drafting is disabled in this environment'} onClick={() => generate('rpl')}><Sparkles size={15} />{working === 'ai-rpl' ? 'Drafting…' : 'Generate AI draft'}</button>{working === 'ai-rpl' && <button type="button" className={secondaryButton} onClick={() => generation.current?.abort()}>Cancel generation</button>}</div></div>
+        <textarea aria-label="RPL justification" className={`${input} min-h-32 resize-y`} disabled={locked || working === 'ai-rpl'} value={form.rplJustification} onChange={(event) => setForm((current) => ({ ...current, rplJustification: event.target.value, rplReviewed: false }))} />
         <label className="mt-3 flex items-start gap-3 rounded-xl bg-background-100 p-3 text-sm text-foreground-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" disabled={locked || !form.rplJustification.trim()} checked={form.rplReviewed} onChange={(event) => setForm((current) => ({ ...current, rplReviewed: event.target.checked }))} /><span><strong className="font-semibold">I accept this RPL justification and approve it.</strong><br /><span className="text-xs text-foreground-500">If an AI draft is not acceptable, edit or replace it first. AI never chooses the RPL outcome, modules or hours.</span></span></label>
       </section>
 

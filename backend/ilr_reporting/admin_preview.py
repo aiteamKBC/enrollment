@@ -195,6 +195,16 @@ def learner_admin_preview(learner_id: int, year: str, *, recorded_start: str | N
                 'rplAssessment') or {}).get('projectedDeliveryHours')}
            if rpl_report else None)
 
+    # A recorded ILR learning start is a separate reviewed fact. A later
+    # programme-date confirmation must not silently rewrite it.
+    warnings = []
+    recorded = _source_date(recorded_start)
+    planned = identity['learner_start_date']
+    if recorded and planned and recorded != planned:
+        warnings.append('The recorded ILR learning start differs from the learner-specific programme Start Date. Review the ILR correction path; this preview does not change a return.')
+    if rpl and rpl['projected_delivery_hours'] is not None:
+        warnings.append('Compare approved projected training hours with the recorded ILR HRS and TNP values before making a reviewed ILR change. RPL approval does not submit or amend a return.')
+
     approved = list(IlrProviderIdentity.objects.filter(status='approved').only(
         'id', 'ukprn', 'legal_name')[:2])
     reporting = None
@@ -220,4 +230,4 @@ def learner_admin_preview(learner_id: int, year: str, *, recorded_start: str | N
 
     return {'collection_year': year, 'identity': identity, 'learner_fields': learner_fields, 'placement': placement,
             'template': template, 'proposed_aims': proposed_aims, 'rpl': rpl,
-            'reporting': reporting, 'missing': missing}
+            'reporting': reporting, 'missing': missing, 'warnings': warnings}

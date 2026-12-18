@@ -153,15 +153,19 @@ export function buildRows(ilr: IlrForm, board: EnrolmentBoard, texts?: Record<st
   rows.push({ kind: 'text', label: w('xilr.otherCircumstances.label', 'Are there any other personal circumstances you want to tell us about?'), value: ilr.circumstances.other });
   rows.push({ kind: 'yesno', label: w('xilr.careLeaver.label', 'Care leaver'), value: ilr.circumstances.careLeaver });
 
-  rows.push({ kind: 'section', title: w('xilr.h.understanding.title', 'Programme understanding') });
-  rows.push({ kind: 'text', label: w('xilr.programmeUnderstanding.label', 'What is your understanding of the programme you are applying for?'), value: ilr.understanding.programmeUnderstanding });
-  rows.push({ kind: 'text', label: w('xilr.careerProgression.label', 'How will this programme help you in your career development/aspirations, and/or with your progression?'), value: ilr.understanding.careerProgression });
+  // Historical signed ILRs retain their original answers. New CV answers do
+  // not enter this document, and empty legacy fields are omitted.
+  if (ilr.understanding.programmeUnderstanding?.trim() || ilr.understanding.careerProgression?.trim()) {
+    rows.push({ kind: 'section', title: w('xilr.h.understanding.title', 'Programme understanding') });
+    rows.push({ kind: 'text', label: w('xilr.programmeUnderstanding.label', 'What is your understanding of the programme you are applying for?'), value: ilr.understanding.programmeUnderstanding });
+    rows.push({ kind: 'text', label: w('xilr.careerProgression.label', 'How will this programme help you in your career development/aspirations, and/or with your progression?'), value: ilr.understanding.careerProgression });
+  }
 
   // Replaced the age questions, media consent and the other declarations; those
   // answers stay on older records but are no longer printed.
   const ai = ilr.additionalInformation;
   rows.push({ kind: 'section', title: w('xilr.h.additional.title', 'Additional Information') });
-  rows.push({ kind: 'text', label: w('xilr.jobRoleRelevance.label', IlrText.jobRoleRelevance), value: ai?.jobRoleRelevance ?? '' });
+  if (ai?.jobRoleRelevance?.trim()) rows.push({ kind: 'text', label: w('xilr.jobRoleRelevance.label', IlrText.jobRoleRelevance), value: ai.jobRoleRelevance });
   rows.push({ kind: 'text', label: w('xilr.residenceNotFte.label', IlrText.residenceNotForFullTimeEducation), value: ai?.residenceNotForFullTimeEducation ?? '' });
   rows.push({ kind: 'section', title: w('xilr.ehcp.heading', 'EHCP Status') });
   rows.push({ kind: 'note', text: w('xilr.ehcp.sharing', IlrText.ehcpSharing) });

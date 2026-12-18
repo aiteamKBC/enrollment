@@ -106,6 +106,9 @@ def staff_directory_facets():
 
 def staff_assignment_choices(staff_rows):
     """Project assignment choices without serialising unrelated staff details."""
+    from .skills_coach_eligibility import active_staff_ids, issue as coach_issue
+    staff_rows = list(staff_rows)
+    active_ids = active_staff_ids(staff_rows)
     owners, coaches = [], []
     for person in staff_rows:
         name = (person.username or "").strip()
@@ -113,8 +116,8 @@ def staff_assignment_choices(staff_rows):
         grants = accesses_for_staff(person)
         if name and "super-admin" in grants:
             owners.append(name)
-        if name and email and grants.intersection({"coach", "tutor"}):
-            coaches.append({"name": name, "email": email})
+        if not coach_issue(person, active_ids=active_ids):
+            coaches.append({"id": str(person.uuid), "name": name, "email": email})
     return {"caseOwners": owners, "coaches": coaches}
 
 
@@ -122,7 +125,7 @@ def staff_assignment_choices(staff_rows):
 @staff_only()
 def staff_assignment_options(request):
     try:
-        staff = StaffUser.objects.only("username", "email", "access", "access_extra").order_by("username", "id")
+        staff = StaffUser.objects.only("uuid", "username", "email", "access", "access_extra", "status").order_by("username", "id")
         return JsonResponse(staff_assignment_choices(staff))
     except DatabaseError as exc:
         return JsonResponse({"error": f"Database error: {exc}"}, status=502)

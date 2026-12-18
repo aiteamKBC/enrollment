@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FirstSessionReschedule } from './FirstSessionReschedule';
 
-const mocks = vi.hoisted(() => ({ fetchEvents: vi.fn(), reschedule: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetchEvents: vi.fn(), fetchFirst: vi.fn(), reschedule: vi.fn() }));
 vi.mock('@/api/learnerCalendar', () => ({
   fetchLearnerCalendarEvents: mocks.fetchEvents,
+  fetchLearnerFirstSession: mocks.fetchFirst,
   rescheduleLearnerCalendarSession: mocks.reschedule,
 }));
 
@@ -55,6 +56,19 @@ describe('FirstSessionReschedule', () => {
 
     await waitFor(() => expect(mocks.fetchEvents).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows a verified Microsoft appointment without offering an internal reschedule', async () => {
+    mocks.fetchEvents.mockResolvedValue({ events: [] });
+    mocks.fetchFirst.mockResolvedValue({ externalBookingUrl: 'https://bookings.cloud.microsoft/book/example/s/one',
+      bookingStatus: 'confirmed', skillsCoach: { name: 'Coach Example' },
+      provisionalStartDate: '2027-02-10', adminStartDateApproval: 'pending',
+      externalAppointment: { displayStatus: 'Booking confirmed', startsAt: '2027-02-10T10:00:00Z',
+        endsAt: '2027-02-10T11:00:00Z', durationMinutes: 60, meetingLink: 'https://teams.microsoft.com/example' } });
+    render(<FirstSessionReschedule kind="apprenticeship" learnerId="7" />);
+    expect(await screen.findByText(/Coach Example · Wednesday, 10 February 2027 · 10:00–11:00 UK/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Verified Teams meeting' })).toHaveAttribute('href', 'https://teams.microsoft.com/example');
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).not.toBeInTheDocument();
   });
 
   it('ignores a cancelled session, which is not one to move', async () => {

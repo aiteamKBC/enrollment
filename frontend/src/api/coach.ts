@@ -1,7 +1,7 @@
 // ============================================================================
 // Learner coach-contact API client.
 // Keeps the enrolment case owner and linked learner coach contact in sync.
-// This picker is available for Active learners; GET 404s otherwise.
+// The assignment is editable before and after activation.
 // ============================================================================
 import { invalidateLearnerDetailCache } from './learnerDetail';
 import { invalidateWizardCacheById } from './extendedIlr';
@@ -12,6 +12,17 @@ const BASE = '/learner_api/learners';
 export interface CoachContact {
   coachName: string;
   coachEmail: string;
+  source: 'inherit' | 'individual' | 'provisional' | 'unassigned' | 'legacy';
+  staffUuid: string | null;
+  groupDefault: { staffUuid: string; name: string; email: string } | null;
+  groupName: string;
+  selectionGroupName?: string;
+  assignmentIssue?: string;
+  groupCoachMismatch?: boolean;
+  mappingStatus: string;
+  bookingReviewRequired: boolean;
+  booking: { status: 'ready' | 'incomplete' | 'disabled'; internalEnabled: boolean;
+    mailbox: string; connectivity: 'not_verified'; externalUrl?: string };
   reviewHandover?: ReviewHandover;
 }
 
@@ -44,13 +55,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-/** Current coach contact for a learner. Throws (status 404) if not Active yet. */
+/** Current effective Skills Coach and assignment source. */
 export function fetchLearnerCoach(id: string): Promise<CoachContact> {
   return request<CoachContact>(`${BASE}/${id}/coach/`);
 }
 
 /** Update coach contact. Pass only the field(s) you want to change. */
-export async function updateLearnerCoach(id: string, patch: Partial<CoachContact>): Promise<CoachContact> {
+export async function updateLearnerCoach(id: string, patch: { mode: 'inherit' | 'individual' | 'unassigned'; staffUuid?: string | null }): Promise<CoachContact> {
   const contact = await request<CoachContact>(`${BASE}/${id}/coach/`, { method: 'PATCH', body: JSON.stringify(patch) });
   invalidateWizardCacheById(id);
   invalidateLearnerDetailCache();

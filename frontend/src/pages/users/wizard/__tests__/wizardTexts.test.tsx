@@ -95,7 +95,8 @@ describe('published wording', () => {
   it('every information page renders its standard wording outside a wizard', () => {
     render(<NextSteps />);
     expect(screen.getByRole('heading', { name: 'What Happens Now?' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Book Compliance Meeting' })).toBeInTheDocument();
+    expect(screen.getByText('Your Next Step: Book Your First Learning Session')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Book Compliance Meeting' })).not.toBeInTheDocument();
   });
 
   it('shows learners the edited page text and question labels', async () => {

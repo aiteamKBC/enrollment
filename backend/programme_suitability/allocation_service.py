@@ -32,7 +32,7 @@ def _fail(code, message):
 
 def _group_key(group, pool):
     # Old verified pools use LMS source ids; new catalogue pools use local UUIDs.
-    if group.external_id and pool.cohort_id == group.cohort.external_id:
+    if pool and group.external_id and pool.cohort_id == group.cohort.external_id:
         return group.external_id
     return str(group.pk)
 
@@ -59,7 +59,28 @@ def _groups(cohort, *, using='default'):
     ).select_related('cohort').order_by('id'))
 
 
-def _roster(pool, groups):
+def _derived_roster_issue(pool, group, *, using='default'):
+    """A missing baseline is safe only when no historical placement is hidden."""
+    if (group.occupancy_verified_at is not None or group.occupancy_verification_evidence.strip()
+            or group.occupancy_verified_members is not None):
+        return 'Review the saved group membership baseline.'
+    if pool and pool.verified_members is not None:
+        return 'Review the historical cohort membership baseline.'
+    if _profile_candidates(group, using=using).filter(enrolment_id__isnull=True).exists():
+        return 'Review learner profiles without a linked enrolment.'
+    identifiers = {str(group.pk), *([group.external_id] if group.external_id else [])}
+    assigned = CohortGroupAllocation.objects.using(using).filter(
+        group_id__in=identifiers, status='assigned')
+    if pool:
+        if assigned.exclude(pool=pool).exists() or assigned.filter(pool=pool).exclude(
+                group_id=_group_key(group, pool)).exists():
+            return 'Review allocations with conflicting group identities.'
+    elif assigned.exists():
+        return 'Review allocations without a matching cohort pool.'
+    return ''
+
+
+def _roster(pool, groups, *, using='default'):
     # The legacy cohort-wide pool roster belongs to the retained PCP reader.
     # Catalogue allocation keeps its own per-group baseline so activation of
     # one future group cannot rewrite or invalidate a historical pool roster.
@@ -80,7 +101,14 @@ def _roster(pool, groups):
                 duplicates.update((key, owners[learner_id]))
             else:
                 owners[learner_id] = key
-    return {key: members for key, members in roster.items() if key not in duplicates}
+    roster = {key: members for key, members in roster.items() if key not in duplicates}
+    for group in groups:
+        key = _group_key(group, pool)
+        if key not in roster and not _derived_roster_issue(pool, group, using=using):
+            # Confirmed ledger rows are added by _occupied. An empty baseline is
+            # derived only after checking historical and unlinked placements.
+            roster[key] = []
+    return roster
 
 
 def _profile_candidates(group, *, using='default'):
@@ -386,15 +414,23 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
         pk__in=[g.pk for g in groups],
     ).select_related('cohort').order_by('pk'))
     groups = sorted(locked, key=_priority)
-    roster = _roster(pool, groups)
+    roster = _roster(pool, groups, using=using)
     candidates = [g for g in groups if (not auto or g.allocation_enabled and g.accept_new_learners)
                   and g.source_status.casefold() not in {'cancelled', 'deleted', 'archived'}
-                  and roster is not None and _group_key(g, pool) in roster
-                  and g.occupancy_verified_at is not None and bool(g.occupancy_verification_evidence.strip())]
+                  and _group_key(g, pool) in roster]
+    if auto and requested_group is None:
+        # Prefer a home group with the coach selected before final allocation;
+        # all normal occupancy, capacity and curriculum checks still run below.
+        from .models import LearnerCoachAssignment
+        coach = LearnerCoachAssignment.objects.using(using).filter(
+            learner_id=source.pk, mode__in=['provisional', 'individual'],
+            staff__isnull=False).values_list('staff_id', flat=True).first()
+        if coach:
+            candidates.sort(key=lambda group: (group.local_skills_coach_id != coach, _priority(group)))
     if requested_group is not None:
         candidates = [g for g in candidates if g.pk == requested_group.pk]
         if not candidates:
-            _fail('group_ineligible', 'Verify the selected group before assigning a new learner.')
+            _fail('group_ineligible', 'Resolve this group’s placements before assigning a learner.')
     any_schedule = False
     for group in candidates:
         offerings = _offerings(group, using=using)
@@ -430,6 +466,8 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
         source.group = group.name
         source.save(using=using, update_fields=['group'])
         _profile(source, cohort, group, using=using)
+        from learner_api.coach_assignment_state import sync_after_allocation
+        sync_after_allocation(source, group, actor=actor, using=using)
         _review(row, 'assigned', cohort, using=using)
         return allocation
     configured = [group for group in groups if roster is not None
@@ -448,7 +486,7 @@ def _assign(row, source, cohort, *, actor, reason='', requested_group=None, auto
 
 @transaction.atomic(using='default')
 def submit_onboarding(learner_id, *, today=None):
-    """Revalidate intake, allocate home placement and submit for assessor review."""
+    """Submit for assessor review without consuming a confirmed group seat."""
     row = Assessment.objects.using('default').select_for_update().filter(learner_id=learner_id).first()
     if row is not None:
         assignment_database(row)
@@ -502,9 +540,10 @@ def submit_onboarding(learner_id, *, today=None):
         module_proposal = for_finish(learner_id)
     except ProposalError as exc:
         _fail('your_modules_review_required', str(exc))
-    allocation = _assign(row, source, cohort, actor='learner-onboarding', reason='Onboarding submitted')
-    if allocation.status == 'review_required':
-        return {'status': 'review_required', 'reason': 'allocation_requires_review'}
+    pool = _pool(cohort)
+    allocation = _write_state(row, source, pool, 'awaiting_group',
+                              actor='learner-onboarding', reason='Awaiting Suitability and RPL approval')
+    _review(row, 'awaiting_group', cohort, reason='awaiting_suitability_rpl_approval')
     from .approved_plan import defer
     defer(row, source)
     source.onboarding_status = 'Submitted'
@@ -518,6 +557,9 @@ def submit_onboarding(learner_id, *, today=None):
         row.review['yourModulesProposal'] = {**module_proposal,
             'status': 'provisional', 'submittedAt': timezone.now().isoformat()}
     row.save(using='default', update_fields=['review'])
+    from learner_api.coach_assignment_state import assign_provisional_after_submission
+    assign_provisional_after_submission(source, cohort, row,
+                                        actor='learner-onboarding', using='default')
     return allocation
 
 
@@ -592,6 +634,9 @@ def manual_change(learner_id, cohort_id, group_id, *, actor, reason):
         _fail('cohort_incompatible', 'Choose a current cohort in the learner programme.')
     group = None
     if group_id:
+        if awaiting_assessment and (existing is None or existing.status != 'assigned'):
+            _fail('suitability_approval_required',
+                  'Approve a suitable RPL report before assigning the final group seat.')
         group = CatalogGroup.objects.using('default').filter(
             pk=group_id, cohort=cohort, archived_at__isnull=True,
         ).first()
@@ -622,6 +667,8 @@ def manual_change(learner_id, cohort_id, group_id, *, actor, reason):
     pool = _pool(cohort)
     allocation = _write_state(row, source, pool, 'awaiting_group', actor=actor,
                               reason=reason)
+    from learner_api.coach_assignment_state import sync_after_allocation
+    sync_after_allocation(source, None, actor=actor, using='default')
     _review(row, 'awaiting_group', cohort, reason='manual_cohort_change')
     new_group, _ = resolve_curriculum_group(cohort, learner_id)
     _flag_material_change(row, current, previous_group, cohort, new_group,
@@ -674,16 +721,19 @@ def allocation_payload(learner_id, *, using='default'):
     row = Assessment.objects.using(using).filter(learner_id=learner_id).only('review').first()
     review = row.review if row and isinstance(row.review, dict) else {}
     curriculum_review = review.get('curriculumChangeReview')
+    plan_status = (review.get('trainingPlanApproval') or {}).get('status')
     allocation = CohortGroupAllocation.objects.using(using).select_related('pool').filter(learner_id=learner_id).first()
     if allocation is None:
         outcome = review.get('allocationStatus') or {}
         assignment = review.get('programmeAssignment') or {}
         return {'status': outcome.get('status') or 'not_allocated',
                 'cohortId': assignment.get('cohortId'), 'groupId': None,
-                'reason': outcome.get('reason'), 'curriculumChangeReview': curriculum_review, 'history': []}
+                'reason': outcome.get('reason'), 'curriculumChangeReview': curriculum_review,
+                'planApprovalStatus': plan_status, 'history': []}
     events = list(allocation.events.using(using).order_by('-created_at', '-pk').values(
         'event_type', 'actor', 'reason', 'before', 'after', 'created_at')[:50])
-    return {**_state(allocation), 'curriculumChangeReview': curriculum_review, 'history': events}
+    return {**_state(allocation), 'curriculumChangeReview': curriculum_review,
+            'planApprovalStatus': plan_status, 'history': events}
 
 
 def profile_placement(source, *, using='default'):
@@ -748,7 +798,7 @@ def membership_report(cohort, *, using='default'):
         pool = CohortGroupPool.objects.using(using).filter(
             programme_id=cohort.programme.external_id, cohort_id=cohort.external_id,
         ).first()
-    roster = _roster(pool, groups) if pool else None
+    roster = _roster(pool, groups, using=using)
     rows = []
     for group in groups:
         key = _group_key(group, pool) if pool else str(group.pk)
@@ -777,22 +827,29 @@ def group_availability(group, *, using='default'):
             cohort_id=group.cohort.external_id,
         ).first()
     groups = _groups(group.cohort, using=using)
-    roster = _roster(pool, groups) if pool else None
-    if (roster is None or _group_key(group, pool) not in roster
-            or group.occupancy_verified_at is None or not group.occupancy_verification_evidence.strip()):
-        return {'assigned': None, 'available': None, 'status': 'Occupancy unverified',
+    roster = _roster(pool, groups, using=using)
+    if _group_key(group, pool) not in roster:
+        return {'assigned': None, 'confirmedLearners': None, 'available': None,
+                'status': _derived_roster_issue(pool, group, using=using) or 'Review existing group placements.',
                 'maximumCapacity': group.maximum_capacity, 'acceptNewLearners': group.accept_new_learners,
                 'allocationPriority': group.allocation_priority, 'allocationEnabled': group.allocation_enabled}
     try:
-        members, _ = _occupied(pool, group, roster, using=using)
+        if pool is None:
+            if (group.occupancy_verified_members is not None or group.occupancy_verified_at is not None
+                    or group.occupancy_verification_evidence.strip()
+                    or _membership_candidates(group, using=using)):
+                _fail('memberships_unverified', 'Existing placements need review.')
+            members = set()
+        else:
+            members, _ = _occupied(pool, group, roster, using=using)
     except AllocationError:
-        return {'assigned': None, 'available': None, 'status': 'Occupancy unverified',
+        return {'assigned': None, 'confirmedLearners': None, 'available': None, 'status': 'Review existing group placements.',
                 'maximumCapacity': group.maximum_capacity, 'acceptNewLearners': group.accept_new_learners,
                 'allocationPriority': group.allocation_priority, 'allocationEnabled': group.allocation_enabled}
     from .approved_plan import capacity_load
     occupied = capacity_load(group, members, using)
     available = max(0, group.maximum_capacity - occupied)
-    return {'assigned': occupied, 'available': available,
+    return {'assigned': occupied, 'confirmedLearners': len(members), 'available': available,
             'status': 'Inactive' if not group.allocation_enabled else
                       'Closed' if not group.accept_new_learners else 'Full' if available == 0 else 'Available',
             'maximumCapacity': group.maximum_capacity, 'acceptNewLearners': group.accept_new_learners,
@@ -823,12 +880,12 @@ def configure_group(group_id, *, maximum_capacity, accept_new_learners):
     availability = group_availability(group)
     if accept_new_learners:
         if availability['available'] is None:
-            _fail('memberships_unverified', 'Verify this group occupancy before activating allocation.')
+            _fail('memberships_unverified', 'Resolve this group’s placements before activating allocation.')
         if _offerings(group) is None:
             _fail('group_schedule_unavailable', 'Verify pinned module deliveries before activating allocation.')
     if availability['available'] is None:
         if maximum_capacity < group.maximum_capacity:
-            _fail('memberships_unverified', 'Verify occupancy before reducing capacity.')
+            _fail('memberships_unverified', 'Resolve this group’s placements before reducing capacity.')
     elif maximum_capacity < availability['assigned']:
         _fail('capacity_below_occupancy', 'Capacity cannot be below the occupied seat count.')
     group.maximum_capacity = maximum_capacity

@@ -350,6 +350,8 @@ def instantiate_episode(learner_id: int, *, collection_year: str, learning_start
             start_date=start, updated_by=actor, revision=F('revision') + 1)
         IlrLearnerEvent.objects.create(episode=pending, event_type='commencement_confirmed',
             episode_revision=pending.revision, actor=actor, reason=history_note.strip(), after=pending.source_placement)
+        from programme_suitability.learner_price import seed_draft_tnp
+        seed_draft_tnp(learner_id, assessment.review or {}, actor)
         return episode_data(pending)
     first_sequence = _next_sequence(learner_id, len(source_aims))
     episode_number = (IlrLearnerEpisode.objects.filter(learner_id=learner_id)
@@ -379,6 +381,8 @@ def instantiate_episode(learner_id: int, *, collection_year: str, learning_start
                                                 'aim_count': len(source_aims), 'history_basis': history_basis,
                                                 'actual_commencement_confirmed': True},
         )
+        from programme_suitability.learner_price import seed_draft_tnp
+        seed_draft_tnp(learner_id, assessment.review or {}, actor)
     except IntegrityError as exc:
         # A second request may have won a unique constraint before this transaction.
         raise LearnerIlrError('concurrent_creation', 'Another request created this learner episode; reload it') from exc

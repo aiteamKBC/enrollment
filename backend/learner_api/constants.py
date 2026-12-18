@@ -219,7 +219,7 @@ PROGRAMME_STATUS_CHOICES = [
 # Shown for a learner whose programme status has never been set.
 DEFAULT_PROGRAMME_STATUS = "Fresh user"
 
-# Reached automatically once all three onboarding reviews are signed by every
-# party (see learning_plan.promote_to_delivery_if_ready). A learner at this
+# Reached after suitable report approval, official date confirmation and all
+# current mandatory documents and onboarding reviews are signed. A learner at this
 # status has a learning plan to build, so the users table offers it there.
 DELIVERY_PROGRAMME_STATUS = "Delivery"

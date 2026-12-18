@@ -77,12 +77,13 @@ class AdminPreviewTests(SimpleTestCase):
              patch('ilr_reporting.admin_preview.IlrProviderIdentity.objects') as providers:
             learners.using.return_value.only.return_value.filter.return_value.first.return_value = learner
             providers.filter.return_value.only.return_value.__getitem__.return_value = []
-            result = learner_admin_preview(42, '2026-27')
+            result = learner_admin_preview(42, '2026-27', recorded_start='2027-01-16')
         self.assertEqual(result['identity']['learner_start_date'], '15/01/2027')
         self.assertIsNone(result['identity']['learner_end_date'])
         self.assertEqual(result['identity']['cohort_start_date'], '2027-01-15')
         self.assertEqual(result['identity']['cohort_end_date'], '31/01/2028')
         self.assertIn('Confirm the programme', result['missing'])
+        self.assertTrue(any('recorded ILR learning start differs' in warning for warning in result['warnings']))
 
     def test_unconfirmed_onboarding_can_preview_an_unambiguous_programme_template(self):
         programme = SimpleNamespace(pk='programme-1', name='Programme A')

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAllCachedResources } from '@/api/cachedRequest';
-import { analyseSuitabilityRplEvidence, fetchSuitabilityRplIssuedDocuments, fetchSuitabilityRplSignatures, issueSuitabilityRplReport, previewSuitabilityRplReport, saveSuitabilityRplReport, signSuitabilityRplReport, SuitabilityRplRequestError } from '../suitabilityRplReport';
+import { analyseSuitabilityRplEvidence, fetchSuitabilityRplIssuedDocuments, fetchSuitabilityRplSignatures, issueSuitabilityRplReport, previewSuitabilityRplReport, saveSuitabilityRplReport, signSuitabilityRplReport, streamSuitabilityRplAi, SuitabilityRplRequestError } from '../suitabilityRplReport';
 import { getYourModules } from '@/features/programme-suitability/api';
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
@@ -10,6 +10,61 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 beforeEach(() => clearAllCachedResources());
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); clearAllCachedResources(); });
+
+it('delivers provider SSE chunks before the complete result and rejects interrupted output', async () => {
+  const encoder = new TextEncoder();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode('event: delta\ndata: {"text":"First sentence. "}\n\n'));
+      await hold;
+      controller.enqueue(encoder.encode('event: delta\ndata: {"text":"Second sentence."}\n\nevent: complete\ndata: {"report":{"revision":3}}\n\n'));
+      controller.close();
+    },
+  });
+  const fetcher = vi.fn(async (url: string) => url.includes('enrollment-csrf')
+    ? json({ csrfToken: 'synthetic-csrf' })
+    : new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+  vi.stubGlobal('fetch', fetcher);
+  const received: string[] = [];
+  const complete = streamSuitabilityRplAi<{ report: { revision: number } }>(
+    'apprenticeship', '1601', 'suitability', text => received.push(text), new AbortController().signal);
+  await vi.waitFor(() => expect(received).toEqual(['First sentence. ']));
+  release();
+  expect((await complete).report.revision).toBe(3);
+  expect(received).toEqual(['First sentence. ', 'Second sentence.']);
+  expect(fetcher.mock.calls.some(([url]) => url.includes('/ai/stream/suitability/'))).toBe(true);
+
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('enrollment-csrf')
+    ? json({ csrfToken: 'synthetic-csrf' })
+    : new Response('event: delta\ndata: {"text":"Partial"}\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } })));
+  await expect(streamSuitabilityRplAi('apprenticeship', '1601', 'rpl', vi.fn(), new AbortController().signal))
+    .rejects.toThrow('ended before a complete response');
+});
+
+it('parses many bounded SSE events in one large network read', async () => {
+  const delta = `event: delta\ndata: ${JSON.stringify({ text: 'x'.repeat(400) })}\n\n`;
+  const body = delta.repeat(700) + 'event: complete\ndata: {"reportPatch":{"revision":3}}\n\n';
+  expect(body.length).toBeGreaterThan(250_000);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('enrollment-csrf')
+    ? json({ csrfToken: 'synthetic-csrf' })
+    : new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })));
+  let deltas = 0;
+  const completed = await streamSuitabilityRplAi<{ reportPatch: { revision: number } }>(
+    'apprenticeship', '1601', 'suitability', () => { deltas += 1; }, new AbortController().signal);
+  expect(deltas).toBe(700);
+  expect(completed.reportPatch.revision).toBe(3);
+});
+
+it('rejects an oversized single SSE frame without accepting a completion', async () => {
+  const body = `event: complete\ndata: ${JSON.stringify({ report: { sourceSnapshot: 'x'.repeat(300_000) } })}\n\n`;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('enrollment-csrf')
+    ? json({ csrfToken: 'synthetic-csrf' })
+    : new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })));
+  await expect(streamSuitabilityRplAi('apprenticeship', '1601', 'suitability', vi.fn(), new AbortController().signal))
+    .rejects.toThrow('safe response limit');
+});
 
 it('invalidates the affected module snapshot after an RPL report is issued', async () => {
   const fetcher = vi.fn(async (url: string) => url.includes('enrollment-csrf')
@@ -79,7 +134,7 @@ it('preserves gateway status so finalisation can reconcile a committed write', a
 it('uses the canonical server PDF endpoint for draft preview data', async () => {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => url.includes('enrollment-csrf')
     ? json({ csrfToken: 'synthetic-csrf' })
-    : new Response('%PDF-1.7\ncanonical', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
+    : new Response('%PDF-1.7\ncanonical\n%%EOF', { status: 200, headers: { 'Content-Type': 'application/pdf' } }));
   vi.stubGlobal('fetch', fetcher);
   const payload = {
     relevantPriorLearning: false, reductionJustified: false, assessorEvidenceReview: '', noReductionReason: '',

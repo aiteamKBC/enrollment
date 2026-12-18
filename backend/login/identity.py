@@ -109,9 +109,10 @@ def accesses_for_staff(subject):
     this account reach X" goes through here rather than comparing a column, so
     a person who both coaches and teaches is not refused one of them.
 
-    ``super-admin`` collapses the set to itself: it means "everything", so
-    listing anything alongside it is noise that would only invite a reader to
-    treat the extras as a limit.
+    ``super-admin`` authorises every workspace, but operational identities such
+    as Skills Coach still require an explicit grant. Preserve additional grants
+    so an administrator is not silently treated as a coach (or prevented from
+    being explicitly assigned as one).
 
     Returns an empty set when nothing is recorded — "unset" means nobody has
     decided yet, which ``require_access`` refuses.
@@ -121,8 +122,6 @@ def accesses_for_staff(subject):
     if primary:
         values.add(primary)
     values = {value for value in values if value in ACCESS_CHOICES}
-    if ACCESS_SUPER_ADMIN in values:
-        return frozenset({ACCESS_SUPER_ADMIN})
     return frozenset(values)
 
 

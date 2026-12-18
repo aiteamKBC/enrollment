@@ -125,6 +125,9 @@ export function LiveIlrAdminOverview({ preview, episodes, onOpenIlr, onOpenExten
       {preview.missing.length > 0 && <div className="mt-4 rounded-xl bg-amber-50 p-3 text-[12px] text-amber-900">
         <strong>Information still needed</strong><ul className="mt-1 list-disc space-y-1 pl-5">{preview.missing.map(item => <li key={item}>{item}</li>)}</ul>
       </div>}
+      {!!preview.warnings?.length && <div className="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-3 text-[12px] text-violet-950">
+        <strong>Programme and ILR reconciliation</strong><ul className="mt-1 list-disc space-y-1 pl-5">{preview.warnings.map(item => <li key={item}>{item}</li>)}</ul>
+      </div>}
     </section>
     <section className={section} aria-label="Programme and learning delivery aims">
       <h3 className="font-heading text-[16px] font-semibold">Programme and Learning Delivery Aims</h3>

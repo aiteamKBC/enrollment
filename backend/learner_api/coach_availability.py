@@ -193,22 +193,16 @@ def coach_available_slots(request, kind, pk):
     # slots offered describe one person's day and the invitation lands in
     # another's.
     #
-    # ``collegeDay`` is the first session, which ``learner_calendar_book``
-    # creates on the *case owner's* mailbox: it happens before the learner is
-    # Active and before any coach exists, so requiring a coach here would be
-    # circular -- the learner cannot become Active until the session it gates
-    # has happened. Everything else is a session within a running programme,
-    # held with the assigned coach.
+    # ``collegeDay`` is the first session. Apprentices use their explicitly
+    # assigned Skills Coach; other existing booking types retain their owner.
     college_day = request.GET.get('collegeDay') in ('1', 'true')
     if college_day:
-        from .calendar import _case_owner_contact
-        owner_email = (_case_owner_contact(learner)[0] or '').strip()
+        from .calendar import _first_session_owner, _is_apprentice, _submitted_for_first_session
+        if _is_apprentice(learner) and not _submitted_for_first_session(learner):
+            return JsonResponse({'error': 'Submit your enrolment before checking First Learning Session slots.'}, status=409)
+        owner_email, _owner_name, _staff_id, owner_problem = _first_session_owner(learner)
         if not owner_email:
-            return JsonResponse(
-                {'error': 'No case owner has been assigned to you yet. '
-                          'Please contact your programme team.'},
-                status=400,
-            )
+            return JsonResponse({'error': owner_problem}, status=409)
     else:
         profile = learner_profile_for_source(learner, pk, active_only=True, heal=False)
         if not profile or not profile.coach_email:
@@ -268,6 +262,8 @@ def coach_available_slots(request, kind, pk):
                           exclude_event_key=exclude_event_key,
                           review_self_record=review_self_record)
     except AvailabilityUnavailable as exc:
+        if college_day and _is_apprentice(learner):
+            return JsonResponse({'error': str(exc)}, status=503)
         # A first session must stay bookable when Microsoft cannot be reached.
         #
         # For the MCM picker an outage is a hard stop: the learner already has

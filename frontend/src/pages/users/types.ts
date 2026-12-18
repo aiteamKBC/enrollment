@@ -627,6 +627,10 @@ export interface PlrState {
 }
 
 export interface CvJobForm {
+  /** Current authority; historical Extended ILR answers are read only as a compatibility fallback. */
+  programmeUnderstanding?: string;
+  careerProgression?: string;
+  jobRoleRelevance?: string;
   /** Legacy: a file name only. Uploads are now stored in Azure (see cvJobDocuments). */
   cvFile?: string;
   /** Previous experience, or "N/A" when a CV was uploaded. */

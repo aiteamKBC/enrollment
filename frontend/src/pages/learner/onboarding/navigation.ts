@@ -13,6 +13,6 @@ export function shouldRedirectLearnerWizardStep({
   stepSlug?: string;
   submitted?: boolean;
 }): boolean {
-  if (submitted && stepSlug === 'inclusion') return false;
+  if (submitted && (stepSlug === 'inclusion' || stepSlug === 'next-steps')) return false;
   return ready && currentIndex > reachable && !canPreviewIlrStep(stepSlug);
 }

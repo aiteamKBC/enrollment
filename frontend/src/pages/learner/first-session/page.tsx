@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { Booking, Waiting } from '@/components/feature/FirstSessionGate';
@@ -7,21 +7,19 @@ import { roleNavMap } from '@/mocks/navigation';
 import { useMyLearner } from '@/hooks/useMyLearner';
 import { fetchLearnerFirstSession, type LearnerFirstSession } from '@/api/learnerCalendar';
 import { btnSecondary } from '@/pages/users/components/ui';
-import { LockedSessionPanel } from './LockedSessionPanel';
 import styles from './firstSession.module.css';
 
 const learnerNav = roleNavMap.learner;
 
 /**
- * First Learning Session — a Delivery apprentice books the session that starts
- * their programme, once they have signed all four compliance documents.
+ * First Learning Session — available after enrolment submission when an
+ * eligible Skills Coach has been explicitly assigned and configured.
  *
  * Whether they may is the server's call (`canBook`), so a stale sidebar or a
  * typed address cannot book early; the booking endpoint refuses it too.
  */
 export default function LearnerFirstSessionPage() {
   const { kind, id } = useMyLearner();
-  const navigate = useNavigate();
   const [state, setState] = useState<LearnerFirstSession | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,8 +32,7 @@ export default function LearnerFirstSessionPage() {
 
   useEffect(load, [load]);
 
-  // An older server does not send canBook; access then says it all.
-  const canBook = state ? (state.canBook ?? state.access !== 'enrolling') : false;
+  const canBook = state?.canBook ?? false;
 
   return (
     <WorkspaceShell
@@ -55,10 +52,14 @@ export default function LearnerFirstSessionPage() {
             </div>
           ) : !state ? (
             <RowsSkeleton rows={3} />
-          ) : !canBook ? (
-            <LockedSessionPanel key={`${kind}:${id}`} learnerId={id} onCompliance={() => navigate('/learner/compliance-documents')} />
           ) : state.booked ? (
-            <Waiting state={state} />
+            <Waiting state={state} kind={kind} learnerId={id} onRefresh={load} />
+          ) : !canBook ? (
+            <section aria-label="First session booking status" className="space-y-3 text-sm text-foreground-700">
+              <h2 className="text-lg font-semibold text-foreground-900">First session booking is not ready yet</h2>
+              <p>{state.access === 'enrolling' ? 'Submit your enrolment to continue.' : state.bookingIssue || 'Your programme team is preparing your Skills Coach booking.'}</p>
+              <Link className="font-semibold text-primary-600 hover:underline" to={state.access === 'enrolling' ? '/learner/onboarding' : '/learner/support'}>{state.access === 'enrolling' ? 'Return to enrolment' : 'Contact support'}</Link>
+            </section>
           ) : (
             <Booking state={state} kind={kind} learnerId={id} onBooked={load} />
           )}

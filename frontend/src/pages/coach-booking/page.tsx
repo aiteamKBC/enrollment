@@ -48,13 +48,15 @@ export default function CoachBookingPage() {
           return <button key={type.key} disabled={!available} aria-pressed={chosen} onClick={() => setSelected(type.key)} className={styles.option}>
             <span className={styles.cardTop}><span className={styles.optionIcon}><Icon size={24} strokeWidth={1.7} aria-hidden="true" /></span>{chosen && <CheckCircle2 size={20} aria-hidden="true" />}</span>
             <span className={styles.optionTitle}>{type.label}</span><span className={styles.optionDescription}>{type.description}</span>
-            <span className={styles.optionAction}>{available ? chosen ? 'Selected' : 'Choose session' : 'Not available'}{available && <ArrowRight size={17} aria-hidden="true" />}</span>
+            <span className={styles.optionAction}>{available ? chosen ? 'Selected' : 'Choose session'
+              : type.key === 'first_session' ? coach.links.first_session ? 'Booking link unavailable' : 'Booking link not configured'
+              : 'Not available'}{available && <ArrowRight size={17} aria-hidden="true" />}</span>
           </button>;
         })}</div>
       </section>
       <section className={styles.booking} aria-label="Session booking">
-        {url && safe(url) ? <><div className={styles.bookingHeader}><div className={styles.sectionHeading}><span className={styles.stepNumber}>02</span><div><h2>{active?.label}</h2><p>With {coach.name}. Select an available date and time below.</p></div></div><a href={url} target="_blank" rel="noopener noreferrer" className={styles.openBooking}>Open booking in new tab<ExternalLink size={17} aria-hidden="true" /></a></div>
-          <p className={styles.bookingNote}>If the booking form does not load, use the button above to continue in a new tab.</p>
+        {url && safe(url) ? <><div className={styles.bookingHeader}><div className={styles.sectionHeading}><span className={styles.stepNumber}>02</span><div><h2>{active?.label}</h2><p>With {coach.name}. Check available times with the booking provider below.</p></div></div><a href={url} target="_blank" rel="noopener noreferrer" className={styles.openBooking}>Open booking in new tab<ExternalLink size={17} aria-hidden="true" /></a></div>
+          <p className={styles.bookingNote}>The booking provider confirms appointments. If no times appear, open the form in a new tab or contact the college.</p>
           {embed && <iframe key={url} src={url} title={`${active?.label} booking with ${coach.name}`} className={styles.frame} referrerPolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" />}</>
           : <div className={styles.empty}><span className={styles.emptyIcon}><CalendarDays size={30} aria-hidden="true" /></span><h2>Choose a booking option above</h2><p>Your coach's available times will appear here once you select a session.</p></div>}
       </section></>}

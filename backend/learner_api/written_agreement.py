@@ -86,9 +86,20 @@ def _programme_costs(learner):
     sync, adjusted comparison quote or write is needed for programme pricing.
     """
     from programme_suitability.catalog_models import CatalogProgramme
+    from programme_suitability.models import Assessment
+    from programme_suitability.learner_price import approved_quote
     from programme_suitability.catalog_pricing import price_programme, written_agreement_costs
     from programme_suitability.programme_identity import CURRICULUM_PROGRAMME_IDS
     from .placement_links import placement_ids
+
+    review = Assessment.objects.filter(learner_id=learner.pk, learner_kind='apprenticeship').values_list(
+        'review', flat=True).first() or {}
+    if (review.get('trainingPlanApproval') or {}):
+        quote = approved_quote(review)
+        if quote:
+            return written_agreement_costs(quote)
+        return {'items': [{'item': label, 'price': None} for label in COST_ITEMS],
+                'total': None, 'fundingBandMaximum': None, 'balanceDue': None}
 
     identifier = placement_ids(learner)['programme_id']
     programmes = CatalogProgramme.objects.filter(archived_at__isnull=True, status__in=('draft', 'active'))
@@ -345,6 +356,9 @@ def issue_written_agreement(request, pk):
             return _error("Learner not found.", 404)
         if not template_service.final_learner_document_ready(learner):
             return _error("Final learner documents become available after successful Wizard Finish.", 409)
+        blocker = template_service.issue_blocker('written-agreement', learner)
+        if blocker:
+            return _error(blocker, 409)
 
         kind = _learner_kind(learner)
         from .learning_providers import provider_snapshot

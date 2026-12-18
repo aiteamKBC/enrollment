@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Page from './page';
 import { deleteCoach, emptyLinks, listCoaches, saveCoach } from '@/api/coachBookingDirectory';
+import { fetchCoachOptions } from '@/api/staffUsers';
 vi.mock('../_shared/AdminPage', () => ({ AdminPage: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => <>{actions}{children}</> }));
 vi.mock('@/api/coachBookingDirectory', async original => ({ ...await original<typeof import('@/api/coachBookingDirectory')>(), listCoaches: vi.fn(), saveCoach: vi.fn(), deleteCoach: vi.fn() }));
+vi.mock('@/api/staffUsers', () => ({ fetchCoachOptions: vi.fn(async () => []) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 it('combines name search and link filtering while retaining unavailable booking options', async () => {
   const coaches = [
@@ -59,7 +61,9 @@ it('copies the same real page URL from both controls and preserves the edit valu
     else Reflect.deleteProperty(navigator, 'clipboard');
   }
 });
-it('creates a coach with four booking links and shows its public page', async () => {
+it('creates a linked coach with a public First session link', async () => {
+  const staffUuid = '11111111-1111-4111-8111-111111111111';
+  vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ id: staffUuid, name: 'Example Coach', email: 'coach@example.test' }]);
   const coach = { id: 1, version: 1, name: 'Example Coach', slug: 'example-coach', links: { ...emptyLinks(), first_session: 'https://example.org/book' } };
   vi.mocked(listCoaches).mockResolvedValueOnce({ coaches: [] }).mockResolvedValue({ coaches: [coach] });
   vi.mocked(saveCoach).mockResolvedValue(coach);
@@ -67,10 +71,31 @@ it('creates a coach with four booking links and shows its public page', async ()
   await screen.findByText('No coaches found.');
   fireEvent.click(screen.getByRole('button', { name: 'Add coach' }));
   fireEvent.change(screen.getByLabelText('Coach name'), { target: { value: coach.name } });
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach account' }), { target: { value: staffUuid } });
   fireEvent.change(screen.getByLabelText('First session URL'), { target: { value: coach.links.first_session } });
   fireEvent.submit(screen.getByRole('form', { name: 'Coach editor' }));
-  await waitFor(() => expect(saveCoach).toHaveBeenCalledWith({ name: coach.name, links: coach.links }));
+  await waitFor(() => expect(saveCoach).toHaveBeenCalledWith({ name: coach.name, links: coach.links,
+    staffUuid, internalFirstSessionEnabled: false }));
   expect(await screen.findByRole('link', { name: 'Open booking page' })).toHaveAttribute('href', '/coach-booking/example-coach');
+});
+it('links an eligible coach for internal booking without requiring an external URL', async () => {
+  const staffUuid = '11111111-1111-4111-8111-111111111111';
+  vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ id: staffUuid, name: 'Linked Coach', email: 'coach@example.test' }]);
+  const coach = { id: 9, version: 1, name: 'Linked Coach', pageName: 'Linked Coach', slug: 'linked-coach',
+    links: emptyLinks(), staffUuid, staffEmail: 'coach@example.test', internalFirstSessionEnabled: true,
+    bookingReadiness: 'ready' as const, bookingIssue: '', connectivity: 'not_verified' as const };
+  vi.mocked(listCoaches).mockResolvedValueOnce({ coaches: [] }).mockResolvedValue({ coaches: [coach] });
+  vi.mocked(saveCoach).mockResolvedValue(coach);
+  render(<MemoryRouter><Page /></MemoryRouter>);
+  await screen.findByText('No coaches found.');
+  fireEvent.click(screen.getByRole('button', { name: 'Add coach' }));
+  fireEvent.change(screen.getByLabelText('Coach name'), { target: { value: coach.name } });
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach account' }), { target: { value: staffUuid } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enable internal First Learning Session booking' }));
+  fireEvent.submit(screen.getByRole('form', { name: 'Coach editor' }));
+  await waitFor(() => expect(saveCoach).toHaveBeenCalledWith({ name: coach.name, links: emptyLinks(),
+    staffUuid, internalFirstSessionEnabled: true }));
+  expect(await screen.findByText('Internal booking: Ready · Microsoft appointment creation not verified')).toBeVisible();
 });
 it('retains editor values if saving fails', async () => {
   vi.mocked(listCoaches).mockResolvedValue({ coaches: [] });

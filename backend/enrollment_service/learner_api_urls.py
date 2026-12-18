@@ -8,7 +8,7 @@ from learner_api.first_session_bookings import first_session_bookings
 from learner_api.first_login_details import first_login_details
 from learner_api.account_settings import learner_account_settings
 from learner_api.profile_photo import learner_profile_photo
-from learner_api import apprenticeship_agreement, calendar, curriculum, employer_portal, employers, ilr_document, training_plan_document, written_agreement, learner_detail, learning_plan, review_form, views, support_directory
+from learner_api import apprenticeship_agreement, calendar, curriculum, document_issue_readiness, employer_portal, employers, external_first_session, ilr_document, training_plan_document, written_agreement, learner_detail, learning_plan, review_form, views, support_directory
 from enrollment_service import study_boundary as module_shift
 
 urlpatterns = [
@@ -41,6 +41,7 @@ urlpatterns = [
     path('module-shift/<int:pk>/', module_shift.module_shift, name='module-shift'),
     path('module-shift/<int:pk>/progress/', module_shift.module_shift_progress, name='module-shift-progress'),
     path('apprenticeship-agreement/<int:pk>/', apprenticeship_agreement.apprenticeship_agreement, name='apprenticeship-agreement'),
+    path('documents/<int:pk>/issue-readiness/', document_issue_readiness.document_issue_readiness, name='document-issue-readiness'),
     path('apprenticeship-agreement/<int:pk>/issue/', apprenticeship_agreement.issue_agreement, name='apprenticeship-agreement-issue'),
     path('apprenticeship-agreement/<int:pk>/sign/', apprenticeship_agreement.sign_agreement, name='apprenticeship-agreement-sign'),
     path('ilr-document/<int:pk>/', ilr_document.ilr_document, name='ilr-document'),
@@ -92,6 +93,7 @@ urlpatterns = [
     path('calendar/<str:kind>/<int:pk>/cancel/', calendar.learner_calendar_cancel, name='learner-calendar-cancel'),
     path('calendar/<str:kind>/<int:pk>/onboarding-reviews/', calendar.learner_onboarding_reviews, name='learner-onboarding-reviews'),
     path('calendar/<str:kind>/<int:pk>/first-session/', calendar.learner_first_session, name='learner-first-session'),
+    path('calendar/<str:kind>/<int:pk>/external-first-session/', external_first_session.external_first_session_action, name='external-first-session'),
     path('reviews/<str:kind>/<int:pk>/', review_form.enrolment_review_documents, name='enrolment-review-documents'),
     path('reviews/<str:kind>/<int:pk>/onboarding/', review_form.onboarding_reviews, name='enrolment-onboarding-reviews'),
     path('reviews/<str:kind>/<int:pk>/issue/', review_form.issue_onboarding_review, name='enrolment-review-issue'),

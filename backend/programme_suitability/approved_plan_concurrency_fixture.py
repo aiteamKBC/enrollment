@@ -65,8 +65,11 @@ def main():
             deliverySelections=selection)
         draft = case.save(payload)
         calculation = draft.source_versions['rplAssessment']
-        jobs.append((identifier, {**payload, 'revision': draft.revision, 'finalise': True,
-            'financialReduction': calculation['suggestedDiscount'], 'financialContext': calculation['contextKey']}))
+        reviewed = {**payload, 'revision': draft.revision,
+            'financialReduction': calculation['suggestedDiscount'],
+            'financialContext': calculation['contextKey']}
+        draft = case.save(reviewed)
+        jobs.append((identifier, {**reviewed, 'revision': draft.revision, 'finalise': True}))
     case.doCleanups()
     root = Path(__file__).resolve().parents[2] / '.cache'
     directory = root / ('approved-plan-concurrency-' + uuid.uuid4().hex)
@@ -113,14 +116,14 @@ def main():
     for thread in threads: thread.join(30)
     assert not any(t.is_alive() for t in threads), 'Concurrency fixture timed out'
     assert not unexpected, unexpected
-    assert sorted(outcomes) == ['approved', 'full'], outcomes
-    assert SuitabilityRplReport.objects.filter(status='finalised').count() == 1
-    assert len(guest_members(group.pk)[str(delivery.pk)]) == 1
-    assert EnrolmentUser.all_learners.exclude(learning_plan__isnull=True).count() == 1
-    winner = EnrolmentUser.all_learners.exclude(learning_plan__isnull=True).get()
-    assert winner.planned_hours == '236.26', winner.planned_hours
-    print(json.dumps({'outcomes': sorted(outcomes), 'finalisedReports': 1, 'guestSeats': 1,
-                      'officialPlans': 1, 'assignedHours': winner.planned_hours,
+    assert sorted(outcomes) == ['approved', 'approved'], outcomes
+    assert SuitabilityRplReport.objects.filter(status='finalised').count() == 2
+    assert guest_members(group.pk) == {}
+    learners = list(EnrolmentUser.all_learners.exclude(learning_plan__isnull=True))
+    assert len(learners) == 2
+    assert all(learner.planned_hours == '236.26' for learner in learners)
+    print(json.dumps({'outcomes': sorted(outcomes), 'finalisedReports': 2, 'guestSeats': 0,
+                      'officialPlans': 2, 'assignedHours': '236.26 each',
                       'database': 'isolated file-backed SQLite', 'fixtureDirectory': str(directory)}))
 
 

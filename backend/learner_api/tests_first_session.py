@@ -147,7 +147,8 @@ class BookingTests(SimpleTestCase):
         self.assertIs(flag.call_args.kwargs["booked"], True)
 
     def test_a_graph_failure_still_reports_the_booking_and_its_warning(self):
-        result = self._book(learner(), warning="Microsoft rejected the request.")
+        with patch.object(first_session, '_write_booking_columns'):
+            result = self._book(learner(), warning="Microsoft rejected the request.")
 
         # The reservation is durable, so the booking is real...
         self.assertTrue(result["booked"])

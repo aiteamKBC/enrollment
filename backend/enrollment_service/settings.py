@@ -53,6 +53,7 @@ if DEBUG:
     # Local Vite must stay trusted even when a deployment-origin env override is present.
     CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
         *CSRF_TRUSTED_ORIGINS, 'http://localhost:3001', 'http://127.0.0.1:3001',
+        'https://localhost:3002', 'https://127.0.0.1:3002',
     ]))
 ENROLLMENT_SESSION_COOKIE_NAME = 'enrollment_session'
 LMS_URL = os.environ.get('LMS_URL', '').rstrip('/')

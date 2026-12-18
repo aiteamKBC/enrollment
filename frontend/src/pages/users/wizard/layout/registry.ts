@@ -365,15 +365,9 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('xilr.otherCircumstances', 'Other personal circumstances', (d, r) =>
         text('Other personal circumstances', d.ilr.circumstances.other, r), { defaultRequired: false }),
       field('xilr.careLeaver', 'Care leaver', (d, r) => yesNo('Care leaver', d.ilr.circumstances.careLeaver, r)),
-      heading('xilr.h.understanding', 'Programme understanding'),
-      field('xilr.programmeUnderstanding', 'Understanding of the programme', (d, r) =>
-        text('Understanding of the programme', d.ilr.understanding.programmeUnderstanding, r)),
-      field('xilr.careerProgression', 'Career progression', (d, r) => text('Career progression', d.ilr.understanding.careerProgression, r)),
       heading('xilr.h.additional', 'Additional Information'),
       // Read defensively: answers saved before the section existed have no
       // `additionalInformation` until the wizard's defaults are merged in.
-      field('xilr.jobRoleRelevance', 'Job role and the programme', (d, r) =>
-        text('Job role and the programme', d.ilr.additionalInformation?.jobRoleRelevance, r)),
       field('xilr.residenceNotFte', 'Residence not for full-time education', (d, r) =>
         text('Residence not for full-time education', d.ilr.additionalInformation?.residenceNotForFullTimeEducation, r), {
         options: () => YES_NO_SELECT,
@@ -405,6 +399,13 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
     label: 'CV/Job Description',
     sectionStyle: 'section',
     items: [
+      heading('cv.h.understanding', 'Programme understanding'),
+      field('cv.programmeUnderstanding', 'Understanding of the programme', (d, r) =>
+        text('Understanding of the programme', d.cvJob.programmeUnderstanding, r)),
+      field('cv.careerProgression', 'Career progression', (d, r) =>
+        text('Career progression', d.cvJob.careerProgression, r)),
+      field('cv.jobRoleRelevance', 'Job role and the programme', (d, r) =>
+        text('Job role and the programme', d.cvJob.jobRoleRelevance, r)),
       heading('cv.h.experience', 'Your Work Experience'),
       field('cv.cvUpload', 'CV upload', undefined, { requirable: false, defaultRequired: false }),
       field('cv.experience', 'Previous experience (or N/A)', (d, r) => text('Previous experience (or N/A)', d.cvJob.experienceText, r)),
@@ -528,7 +529,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
   {
     slug: 'next-steps',
     label: 'What Happens Now?',
-    items: [page('block.nextSteps', 'Next steps and compliance meeting booking')],
+    items: [page('block.nextSteps', 'First Learning Session and next steps')],
   },
 ];
 

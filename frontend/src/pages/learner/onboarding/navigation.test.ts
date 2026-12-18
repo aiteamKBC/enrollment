@@ -7,6 +7,13 @@ it('keeps the optional Inclusion route reachable after submission even if earlie
   expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 10, reachable: 3, stepSlug: 'policies', submitted: true })).toBe(true);
 });
 
+it('keeps the final booking step reachable after authoritative submission', () => {
+  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 14, reachable: 8,
+    stepSlug: 'next-steps', submitted: true })).toBe(false);
+  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 14, reachable: 8,
+    stepSlug: 'next-steps', submitted: false })).toBe(true);
+});
+
 describe('learner onboarding navigation guard', () => {
   it.each(['policies', 'initial-assessments', 'next-steps'])('keeps %s locked until preceding steps are complete', (stepSlug) => {
     expect(shouldRedirectLearnerWizardStep({

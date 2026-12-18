@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { RplPlanReview, RplProposalSummary } from './RplPlanReview';
 import type { RplCalculation, SuitabilityRplEvidence, SuitabilityRplReport, SuitabilityRplSavePayload } from '@/api/suitabilityRplReport';
 
@@ -107,12 +108,22 @@ it('shows backend validation and never substitutes a suggestion for invalid manu
   expect(screen.getByText('Adjusted programme cost: Not available')).toBeInTheDocument();
 });
 
+it('asks the parent to reconcile a stale calculation revision', async () => {
+  const onStaleRevision = vi.fn();
+  api.calculate.mockRejectedValue(new Error('This report changed in another session. Reload before calculating.'));
+  render(<RplPlanReview kind="apprenticeship" learnerId="synthetic" evidence={evidence}
+    report={{ revision: 2, status: 'draft' } as SuitabilityRplReport}
+    form={{ relevantPriorLearning: true, reductionJustified: true, reductions: [] } as Form}
+    onChange={vi.fn()} onStaleRevision={onStaleRevision} />);
+  await waitFor(() => expect(onStaleRevision).toHaveBeenCalledOnce());
+});
+
 it('shows full standard modules and unchanged price for the no-RPL outcome', async () => {
   render(<Harness rpl={false} />);
   expect(screen.getByRole('heading', { name: 'Standard Training Plan' })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Confirmed financial reduction')).not.toBeInTheDocument();
-  expect(screen.getByText(/original programme price remains unchanged/)).toBeInTheDocument();
+  expect(screen.getByText(/Finalising retains the original Programme Structure price/)).toBeInTheDocument();
 });
 
 it('shows proposal preferences without applying deliveries, and identifies differing exclusions', async () => {
@@ -137,11 +148,70 @@ it('shows proposal preferences without applying deliveries, and identifies diffe
 
 });
 
+it('keeps the proposed Commercial Intelligence ID distinct from a Customer Journey assessor selection', async () => {
+  const source = structuredClone(evidence);
+  source.trainingPlan.modules[0] = { ...source.trainingPlan.modules[0], moduleId: 'customer-id', title: 'Customer Journey Optimisation' };
+  source.trainingPlan.modules[1] = { ...source.trainingPlan.modules[1], moduleId: 'commercial-id', title: 'Commercial Intelligence' };
+  source.proposedPlan = { status: 'provisional', submittedAt: '2026-12-03',
+    data: { modules: [
+      { id: 'customer-id', name: 'Customer Journey Optimisation' },
+      { id: 'commercial-id', name: 'Commercial Intelligence' },
+    ] }, state: { fixedModuleIds: [], excludedModuleIds: ['commercial-id'] },
+    saved: { selections: [], complete: true, contextKey: 'frozen' },
+  } as any;
+  render(<Harness source={source} />);
+  fireEvent.click(screen.getByLabelText('Reduce Customer Journey Optimisation'));
+  expect(state().reductions.map((row: { moduleId: string }) => row.moduleId)).toEqual(['customer-id']);
+  expect(screen.getByText(/Proposed: Commercial Intelligence\. Assessor: Customer Journey Optimisation/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Reduce Commercial Intelligence')).not.toBeChecked();
+  await waitFor(() => expect(api.calculate).toHaveBeenCalledWith('apprenticeship', 'synthetic',
+    expect.objectContaining({ reductions: [expect.objectContaining({ moduleId: 'customer-id' })] })));
+});
+
 it('keeps missing hours unselectable rather than reducing them as zero', async () => {
   const source = structuredClone(evidence);
   source.trainingPlan.modules[1].plannedHours = null;
-  render(<Harness source={source} />);
+  source.trainingPlan.available = false;
+  source.trainingPlan.programmeId = 'programme-feb-2027';
+  render(<MemoryRouter><Harness source={source} /></MemoryRouter>);
   expect(screen.getByLabelText('Reduce Social')).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Authoritative hours are missing for Social.');
+  expect(screen.getByRole('link', { name: 'Open Programme Structure in a new tab' }))
+    .toHaveAttribute('href', '/users/programme-structure?programme=programme-feb-2027');
+});
+
+it('edits existing and missing hours inline for a draft-only calculation', async () => {
+  const source = structuredClone(evidence);
+  source.trainingPlan.modules[1].plannedHours = null;
+  render(<Harness source={source} />);
+  expect(screen.getAllByRole('button', { name: /^Edit hours for/ })).toHaveLength(3);
+  expect(screen.getByLabelText('Reduce Social')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit hours for Social' }));
+  expect(screen.getByLabelText('Temporary module hours')).toHaveValue(null);
+  fireEvent.change(screen.getByLabelText('Temporary module hours'), { target: { value: '120.50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(screen.getByLabelText('Reduce Social')).toBeEnabled();
+  fireEvent.click(screen.getByLabelText('Reduce Social'));
+  expect(state().reductions[0].reducedHours).toBe(120.5);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit hours for Planning' }));
+  expect(screen.getByLabelText('Temporary module hours')).toHaveValue(138);
+  fireEvent.change(screen.getByLabelText('Temporary module hours'), { target: { value: '150.25' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(api.calculate).toHaveBeenCalledWith('apprenticeship', 'synthetic',
+    expect.objectContaining({ draftHoursOverrides: { a: '150.25', b: '120.50' } })));
+  expect(screen.getByLabelText('Confirmed financial reduction')).toBeDisabled();
+  expect(screen.getByText(/draft preview only/)).toBeInTheDocument();
+});
+
+it('rejects invalid hours and cancels without changing the calculation basis', async () => {
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit hours for Planning' }));
+  fireEvent.change(screen.getByLabelText('Temporary module hours'), { target: { value: '1.001' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('at most two decimal places');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByText('Draft override')).not.toBeInTheDocument();
+  expect(screen.getByText(/138 hours · 20 weeks/)).toBeInTheDocument();
 });
 
 

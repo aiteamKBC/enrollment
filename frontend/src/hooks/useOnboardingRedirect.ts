@@ -26,7 +26,7 @@ export const REVIEWS_LOCKED_REASON = 'Available once you submit your enrolment';
 
 /**
  * Whether the learner has handed in their enrolment wizard — 'Submitted' when
- * they press Submit enrolment, 'Completed' once staff sign it off.
+ * they press Submit & Book First Learning Session, 'Completed' once staff sign it off.
  */
 export function isEnrolmentSubmitted(onboardingStatus?: string | null): boolean {
   const status = (onboardingStatus || '').trim().toLowerCase();
@@ -80,13 +80,12 @@ export const DELIVERY_NAV_IDS = [
 /** Where a Delivery apprentice books their first learning session. */
 export const FIRST_SESSION_ROUTE = '/learner/first-session';
 
-/** Why it is locked: the session follows the learner's own document signatures. */
-export const FIRST_SESSION_LOCKED_REASON = 'Available once you sign all your compliance documents';
+/** Why it is locked before the authoritative enrolment submission. */
+export const FIRST_SESSION_LOCKED_REASON = 'Available after you submit your enrolment';
 
 /**
- * A Delivery apprentice's First Learning Session tab. Only this stage has it:
- * before Delivery there are no documents to sign, and from Ready to enrol the
- * full-page first-session gate takes over.
+ * First Learning Session stays visible after submission. The page and booking
+ * endpoint check the coach assignment and configuration independently.
  */
 export function firstSessionNavItem(unlocked: boolean): SidebarNavItem {
   return {
@@ -183,7 +182,7 @@ export function navItemsForStatus(
   // Unknown counts as submitted, for the same lock-out reason as isFreshStatus.
   enrolmentSubmitted = true,
   // Unknown leaves the tab open; the page itself checks with the server.
-  firstSessionUnlocked = true,
+  _firstSessionUnlocked = true,
 ): SidebarNavItem[] {
   const commercial = learnerKind?.toLowerCase() === 'commercial';
   const availableNav = navItemsForLearnerKind(fullNav, learnerKind);
@@ -195,12 +194,15 @@ export function navItemsForStatus(
       .filter((item): item is SidebarNavItem => Boolean(item));
 
   if (isFreshStatus(programmeStatus)) return pick(FRESH_NAV_IDS);
-  if (isOnboardingStatus(programmeStatus)) return commercial ? pick(FRESH_NAV_IDS) : onboardingNavItems(enrolmentSubmitted);
+  if (isOnboardingStatus(programmeStatus)) return commercial ? pick(FRESH_NAV_IDS) : [
+    ...onboardingNavItems(enrolmentSubmitted),
+    ...(enrolmentSubmitted ? [firstSessionNavItem(true)] : []),
+  ];
   if (isDeliveryStatus(programmeStatus)) {
     if (commercial && readyForLearning) return availableNav;
     const ids = commercial ? FRESH_NAV_IDS : DELIVERY_NAV_IDS;
     const items = pick(hasPreviousLearning ? [...ids, 'learner-my-learning'] : ids);
-    return commercial ? items : [...items, firstSessionNavItem(firstSessionUnlocked)];
+    return commercial ? items : [...items, firstSessionNavItem(true)];
   }
   return availableNav;
 }

@@ -120,7 +120,8 @@ def register_enrolment_records():
         context=('position', 'access', 'organization'),
         parent='organization',
         status='status',
-        json_columns=('access_extra',),
+        # Access_extra is comma-separated text, not JSON. Parsing it as JSON
+        # erased explicit secondary grants from the audit snapshot.
         using='enrolment',
         columns=(
             'id', 'uuid', 'username', 'email', 'title', 'preferred_name',

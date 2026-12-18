@@ -3,28 +3,24 @@
 A learner moves through the programme on evidence, not on someone remembering to
 change a dropdown:
 
-    Onboarding      --> Delivery         once the 3 onboarding reviews are signed
-                                         (see learning_plan.promote_to_delivery_if_ready)
-    Delivery        --> Ready to enrol   once all 4 compliance documents are
-                                         fully signed by every party they need
-    Ready to enrol  --> Active           once the programme start date arrives
+    Onboarding      --> Ready to enrol   after suitable report/plan approval and
+                                         confirmation of the official dates
+    Ready to enrol  --> Delivery         after current mandatory documents and
+                                         onboarding reviews are fully signed
+
+    Commercial learners retain their separate invitation/Active progression.
 
 Each step only ever moves a learner FORWARD, and only out of the status directly
 before it. A withdrawn signature, a reissued document or a late edit can never
 drag someone backwards — see the note on demotion in the gap analysis (§9).
 
-Two triggers, deliberately:
-
-  * the signing endpoints call advance_learner() the moment the last signature
-    lands, which covers the document-driven step; and
-  * the date-driven step has no user action behind it — a start date simply
-    arrives — so it is also swept by the `advance_learner_statuses` management
-    command (run it daily) and re-checked whenever a learner's record is read.
+Report finalisation, official date confirmation and signing callbacks each
+re-evaluate the learner. Ordinary reads recover a missed callback.
 """
 import logging
 from datetime import date, datetime
 
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
@@ -163,6 +159,35 @@ def compliance_documents_complete(learner_kind, learner_id):
     return all(compliance_document_state(learner_kind, learner_id).values())
 
 
+def approved_plan_and_dates(learner):
+    """Only the current suitable finalised report and explicit official dates count."""
+    if _s(getattr(learner, 'onboarding_status', '')).casefold() not in {'submitted', 'completed'}:
+        return False
+    from programme_suitability.models import Assessment, SuitabilityRplReport
+    from programme_suitability.programme_dates import current as date_state
+
+    assessment = Assessment.objects.using('default').filter(
+        learner_id=learner.pk, learner_kind='apprenticeship').only('review').first()
+    review = assessment.review if assessment and isinstance(assessment.review, dict) else {}
+    marker = review.get('trainingPlanApproval') or {}
+    report_id = marker.get('reportId')
+    if (marker.get('status') != 'approved' or not date_state(learner, review)['confirmed']
+            or not str(report_id or '').isdigit()):
+        return False
+    return SuitabilityRplReport.objects.using('default').filter(
+        pk=int(report_id), learner_kind='apprenticeship', learner_id=learner.pk,
+        status=SuitabilityRplReport.STATUS_FINALISED,
+        suitability_outcome=SuitabilityRplReport.SUITABILITY_SUITABLE,
+    ).exists()
+
+
+def delivery_signatures_complete(learner):
+    """Current applicable document versions and all required review parties."""
+    from .learning_plan import onboarding_complete
+    kind = _learner_kind(learner)
+    return onboarding_complete(kind, learner.pk) and compliance_documents_complete(kind, learner.pk)
+
+
 def _programme_start_date(learner):
     """The date the learner's programme starts.
 
@@ -234,7 +259,7 @@ def access_gate(learner):
 
         # An apprenticeship learner's documents come before their start date:
         # they cannot be enrolled, let alone started, until all four are signed.
-        if not commercial and status in {"", "Fresh user", "Onboarding", DELIVERY_PROGRAMME_STATUS}:
+        if not commercial and status in {"", "Fresh user", "Onboarding", READY_TO_ENROL_STATUS}:
             state = compliance_document_state(kind, learner.pk)
             outstanding = [name for name, done in state.items() if not done]
             if outstanding:
@@ -262,7 +287,7 @@ def access_gate(learner):
         return result
 
 
-def advance_learner(learner):
+def advance_learner(learner, *, allow_delivery=True):
     """Move a learner as far forward as their evidence allows.
 
     Runs the steps in order so one call can carry a learner from Delivery to
@@ -308,37 +333,40 @@ def advance_learner(learner):
                 return changed
             return None
 
-        # ---- Delivery -> Ready to enrol ----
-        if _s(learner.programme_status) == DELIVERY_PROGRAMME_STATUS:
-            if compliance_documents_complete(_learner_kind(learner), learner.pk):
-                learner.programme_status = READY_TO_ENROL_STATUS
-                learner.save(update_fields=["programme_status"])
+        # Lock the authoritative enrolment row. Repeated signing callbacks and
+        # concurrent date/report completions can then record each transition once.
+        with transaction.atomic(using='default'):
+            current = EnrolmentUser.all_learners.using('default').select_for_update().get(pk=learner.pk)
+            status = _s(current.programme_status)
+            if status not in {'Onboarding', READY_TO_ENROL_STATUS}:
+                return None  # Historical Delivery/Active/terminal states stay put.
+            if not approved_plan_and_dates(current):
+                return None
+            from .models import LearnerProfile
+            if status == 'Onboarding':
+                current.programme_status = READY_TO_ENROL_STATUS
+                current.save(using='default', update_fields=['programme_status'])
+                LearnerProfile.objects.using('default').filter(enrolment_id=current.pk).update(
+                    programme_status=READY_TO_ENROL_STATUS)
                 changed = READY_TO_ENROL_STATUS
-
-        # ---- Ready to enrol -> Active ----
-        if _s(learner.programme_status) == READY_TO_ENROL_STATUS:
-            start = _programme_start_date(learner)
-            if start and start <= timezone.localdate():
-                learner.programme_status = ACTIVE_STATUS
-                learner.save(update_fields=["programme_status"])
-                # Becoming Active also creates/refreshes the permanent learner
-                # profile used by the learning workspace, coach tools and plan.
-                from .active_users import sync_active_user
-
-                sync_active_user(learner)
-                changed = ACTIVE_STATUS
-
-        return changed
+            if allow_delivery and delivery_signatures_complete(current):
+                current.programme_status = DELIVERY_PROGRAMME_STATUS
+                current.save(using='default', update_fields=['programme_status'])
+                LearnerProfile.objects.using('default').filter(enrolment_id=current.pk).update(
+                    programme_status=DELIVERY_PROGRAMME_STATUS)
+                changed = DELIVERY_PROGRAMME_STATUS
+            learner.programme_status = current.programme_status
+            return changed
     except DatabaseError:
         logger.exception("advance_learner: failed for learner %s", getattr(learner, "pk", "?"))
         return None
 
 
-def advance_learner_by_id(learner_id):
+def advance_learner_by_id(learner_id, *, allow_delivery=True):
     """advance_learner() for a learner id, for callers that hold only the id."""
     try:
         learner = EnrolmentUser.all_learners.filter(pk=learner_id).first()
     except DatabaseError:
         logger.exception("advance_learner_by_id: lookup failed for %s", learner_id)
         return None
-    return advance_learner(learner) if learner is not None else None
+    return advance_learner(learner, allow_delivery=allow_delivery) if learner is not None else None

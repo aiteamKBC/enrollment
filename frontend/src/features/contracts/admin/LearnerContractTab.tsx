@@ -6,7 +6,7 @@ import { AssessmentOverrideControl } from './AssessmentOverrideControl';
 import { ContractPdfCanvasPreview } from './ContractPdfCanvasPreview';
 
 type Contract = { id: string; status: string };
-type SystemPdf = { kind: 'draft' | 'issued' | 'employer' | 'signed'; issueId: string | null; issuedAt: string | null };
+type SystemPdf = { kind: 'draft' | 'issued' | 'employer' | 'signed'; issueId: string | null; issuedAt: string | null; current: boolean };
 type ExternalPdf = { id: string; filename: string; status: string; uploadedAt: string; uploadedBy: string;
   events: { action: string; reason: string; actor: string; at: string }[] };
 const actionStyle = 'text-[11px] font-semibold text-primary-700 hover:underline disabled:opacity-50';
@@ -29,12 +29,18 @@ export function LearnerContractTab({ learnerId, legacyDocuments = [], onOpenLega
   const [systemPdfs, setSystemPdfs] = useState<SystemPdf[]>([]);
   const [externalPdfs, setExternalPdfs] = useState<ExternalPdf[]>([]);
   const [externalAvailable, setExternalAvailable] = useState(true);
-  const [preview, setPreview] = useState<{ url: string; name: string } | null>(null);
+  const [preview, setPreview] = useState<{ url: string; name: string; learnerId: string } | null>(null);
+  const [previewVisible, setPreviewVisible] = useState(false);
   const [decision, setDecision] = useState<{ row: ExternalPdf; action: 'approved' | 'rejected'; reason: string } | null>(null);
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const uploadInput = useRef<HTMLInputElement>(null);
+  const learnerGeneration = useRef(0);
+  // Issued and signed PDFs are immutable per issue ID. Keep their authenticated
+  // Blob URLs only for this learner tab; a new tab/session still fetches with
+  // normal authorisation. Failed requests are never cached.
+  const pdfCache = useRef(new Map<string, Promise<Awaited<ReturnType<typeof contractPdf>>>>());
   const learner = encodeURIComponent(String(learnerId));
   const externalPath = `/admin/learners/${learner}/external-documents/`;
   const refresh = useCallback(async () => {
@@ -54,22 +60,33 @@ export function LearnerContractTab({ learnerId, legacyDocuments = [], onOpenLega
     } else setSystemPdfs([]);
   }, [learner, learnerId, externalPath]);
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
-  const current = [...systemPdfs].sort((a, b) => (b.issuedAt || '').localeCompare(a.issuedAt || '') ||
+  useEffect(() => {
+    const cache = pdfCache.current;
+    const generation = learnerGeneration;
+    return () => { generation.current++;
+      for (const pending of cache.values()) void pending.then(pdf => URL.revokeObjectURL(pdf.url), () => {}); cache.clear(); };
+  }, [learnerId]);
+  const current = [...systemPdfs].filter(row => row.current).sort((a, b) => (b.issuedAt || '').localeCompare(a.issuedAt || '') ||
     ({ signed: 3, employer: 2, issued: 1, draft: 0 }[b.kind] - { signed: 3, employer: 2, issued: 1, draft: 0 }[a.kind]))[0];
   const systemPath = current && contracts[0] ? `/admin/${contracts[0].id}/pdf/?kind=${current.kind}${current.issueId ? `&issueId=${current.issueId}` : ''}` : '';
   const pdfPath = (row: ExternalPdf) => `${externalPath}${row.id}/pdf/`;
   const open = async (path: string, name: string, download = false) => {
+    const generation = learnerGeneration.current;
     setBusy(true); setError('');
     try {
-      const pdf = await contractPdf(path);
+      let pending = pdfCache.current.get(path);
+      if (!pending) {
+        pending = contractPdf(path).catch(cause => { pdfCache.current.delete(path); throw cause; });
+        pdfCache.current.set(path, pending);
+      }
+      const pdf = await pending;
+      if (generation !== learnerGeneration.current) return;
       if (download) {
         const link = document.createElement('a'); link.href = pdf.url; link.download = name;
         document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(pdf.url), 30000);
-      } else { setPage(1); setPreview({ url: pdf.url, name }); }
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not open PDF.'); }
-    finally { setBusy(false); }
+      } else { setPage(1); setPreview({ url: pdf.url, name, learnerId: String(learnerId) }); setPreviewVisible(true); }
+    } catch (cause) { if (generation === learnerGeneration.current) setError(cause instanceof Error ? cause.message : 'Could not open PDF.'); }
+    finally { if (generation === learnerGeneration.current) setBusy(false); }
   };
   const upload = async (file: File) => {
     setBusy(true); setError('');
@@ -141,9 +158,9 @@ export function LearnerContractTab({ learnerId, legacyDocuments = [], onOpenLega
             onClick={() => void decide(decision.row, decision.action, decision.reason)}>{decision.action === 'approved' ? 'Approve' : 'Reject'}</button></div>
       </div>
     </div>}
-    {preview && <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={`${preview.name} preview`}>
+    {preview && preview.learnerId === String(learnerId) && <div className="fixed inset-0 z-[2000] items-center justify-center bg-black/70 p-4" style={{ display: previewVisible ? 'flex' : 'none' }} role="dialog" aria-modal="true" aria-hidden={!previewVisible} aria-label={`${preview.name} preview`}>
       <div className="flex max-h-[95vh] w-full max-w-5xl flex-col rounded-xl bg-white p-4 shadow-xl">
-        <div className="flex justify-between gap-3"><strong>{preview.name}</strong><button className={actionStyle} onClick={() => setPreview(null)}>Close</button></div>
+        <div className="flex justify-between gap-3"><strong>{preview.name}</strong><button className={actionStyle} onClick={() => setPreviewVisible(false)}>Close</button></div>
         <div className="mt-2 flex gap-3"><button className={actionStyle} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button><span>Page {page}</span><button className={actionStyle} onClick={() => setPage(page + 1)}>Next page</button></div>
         <div className="mt-2 overflow-auto"><ContractPdfCanvasPreview url={preview.url} page={page} zoom="fit" /></div>
       </div>

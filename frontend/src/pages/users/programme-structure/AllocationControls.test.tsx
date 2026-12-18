@@ -15,7 +15,7 @@ const availability = { assigned: 5, available: 15, status: 'Available', maximumC
 const onSaved = vi.fn();
 
 function renderTable() {
-  render(<GroupCapacityTable programmeId="programme-1" cohortId="cohort-1" groups={[group]}
+  render(<GroupCapacityTable programmeId="programme-1" groups={[group]}
     canEdit preview={false} onSaved={onSaved} onOpenGroup={vi.fn()} />);
   return screen.getByRole('row', { name: /G1/ });
 }
@@ -28,6 +28,19 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('explicit group capacity editing', () => {
+  it('shows derived occupancy without a roster action and explains ambiguous placements', async () => {
+    const row = renderTable();
+    expect(await within(row).findByText('Available')).toBeVisible();
+    expect(within(row).getByText('5')).toBeVisible();
+    expect(within(row).queryByRole('button', { name: 'Verify roster' })).not.toBeInTheDocument();
+    cleanup();
+    request.mockResolvedValue({ ...availability, assigned: null, available: null,
+      status: 'Review learner profiles without a linked enrolment.' });
+    const unresolved = renderTable();
+    expect(await within(unresolved).findByText('Review learner profiles without a linked enrolment.')).toBeVisible();
+    expect(within(unresolved).getByRole('checkbox', { name: 'Accept new learners for G1' })).toBeDisabled();
+    expect(within(unresolved).queryByRole('button', { name: 'Verify roster' })).not.toBeInTheDocument();
+  });
   it('keeps typing and blur local, then Cancel restores the saved capacity', async () => {
     const row = renderTable();
     await waitFor(() => expect(within(row).getByText('15')).toBeVisible());

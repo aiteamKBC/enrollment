@@ -1,4 +1,5 @@
 import type { LearnerKind } from '@/api/learnerDetail';
+import type { ProgrammeDateDecision } from '@/api/programmeDates';
 import { invalidateWizardLearningReads, prefetchAssessmentSecurity } from '@/features/programme-suitability/api';
 import type { YourModulesData, YourModulesProposal, ProposalContext, Offering } from '@/features/programme-suitability/your-modules/model';
 
@@ -9,6 +10,7 @@ export interface RplCalculation {
   originalPrice: string | null; epaCost: string | null; trainingCost: string | null;
   suggestedDiscount: string | null; suggestedAdjustedPrice: string | null;
   confirmedDiscount: string | null; adjustedPrice: string | null; financialReason: string;
+  draftEstimate?: boolean; draftHoursOverrides?: Record<string, string>;
   deliverySelections: Array<{ moduleId: string; deliveryId: string }>;
   financialReviewedBy?: string | null; financialReviewedAt?: string | null;
 }
@@ -89,6 +91,7 @@ export interface SuitabilityRplEvidence {
     plannedHours: number | string | null;
     modules: SuitabilityRplTrainingModule[];
     message: string;
+    programmeId?: string;
     deliveries?: RplDelivery[];
     homeCohort?: { id: string; name: string };
     pricing?: { originalPrice: string | null; epaCost: string | null; currency: string };
@@ -129,7 +132,7 @@ export interface SuitabilityRplReport {
   reductionJustified: boolean | null;
   assessorEvidenceReview: string;
   noReductionReason: string;
-  suitabilityOutcome: 'not_assessed' | 'suitable' | 'further_assessment';
+  suitabilityOutcome: 'not_assessed' | 'suitable' | 'further_assessment' | 'unsuitable';
   finalSummary: string;
   suitabilityJustification: string;
   suitabilityAiMetadata?: Record<string, unknown>;
@@ -145,6 +148,7 @@ export interface SuitabilityRplReport {
   cvExtractionAcknowledgedBy: string | null;
   cvExtractionAcknowledgedAt: string | null;
   cvEvidenceVersion: { documentId: string; container: string; blobName: string; sha256: string; extractorVersion: string };
+  cvExtractionCurrent?: { status: string; errorCode: string; filename: string };
   sourceSnapshot: SuitabilityRplEvidence;
   sourceVersions: Record<string, unknown>;
   sourceSnapshotHash: string;
@@ -186,6 +190,7 @@ export interface SuitabilityRplSavePayload {
   cvExtractionAcknowledgementReason?: string;
   reductions: SuitabilityRplReduction[];
   finalise: boolean;
+  programmeDates?: ProgrammeDateDecision;
   deliverySelections?: Array<{ moduleId: string; deliveryId: string }>;
   financialReduction?: string;
   financialReason?: string;
@@ -193,7 +198,7 @@ export interface SuitabilityRplSavePayload {
   baselineHash?: string;
 }
 
-export async function calculateRplReview(kind: LearnerKind, learnerId: string, payload: SuitabilityRplSavePayload) {
+export async function calculateRplReview(kind: LearnerKind, learnerId: string, payload: SuitabilityRplSavePayload & { draftHoursOverrides?: Record<string, string> }) {
   const { csrfToken } = await prefetchAssessmentSecurity();
   return readJson<{ calculation: RplCalculation | null }>(await fetch(`${base(kind, learnerId)}calculations/`, {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
@@ -241,6 +246,8 @@ export interface RplAnalysisMetadata {
   generatedAt: string;
   sourceSnapshotHash: string;
   cvEvidenceVersion: { documentId: string; container: string; blobName: string; sha256: string; extractorVersion: string };
+  preliminary?: boolean;
+  cvExtractionStatus?: string;
   usage?: Record<string, unknown> | null;
   finishReason?: string | null;
 }
@@ -285,19 +292,21 @@ const base = (kind: LearnerKind, learnerId: string) =>
 
 export class SuitabilityRplRequestError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'SuitabilityRplRequestError';
     this.status = status;
+    this.code = code;
   }
 }
 
 async function readJson<T>(response: Response): Promise<T> {
   const text = await response.text();
-  let data: { error?: string } | null = null;
-  try { data = JSON.parse(text) as { error?: string }; } catch { data = null; }
-  if (!response.ok) throw new SuitabilityRplRequestError(data?.error || `The report request failed (${response.status}).`, response.status);
+  let data: { error?: string; code?: string } | null = null;
+  try { data = JSON.parse(text) as { error?: string; code?: string }; } catch { data = null; }
+  if (!response.ok) throw new SuitabilityRplRequestError(data?.error || `The report request failed (${response.status}).`, response.status, data?.code);
   if (!data || typeof data !== 'object') throw new Error('The report service returned an invalid response.');
   return data as T;
 }
@@ -385,6 +394,64 @@ export async function analyseSuitabilityRplEvidence(kind: LearnerKind, learnerId
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
     body: '{}',
   }));
+}
+
+/** A completed SSE event is the only result that may replace a saved draft. */
+export async function streamSuitabilityRplAi<T>(
+  kind: LearnerKind, learnerId: string, type: 'suitability' | 'rpl' | 'rpl-analysis',
+  onDelta: (text: string) => void, signal: AbortSignal,
+): Promise<T> {
+  const { csrfToken } = await prefetchAssessmentSecurity();
+  if (signal.aborted) throw new DOMException('Generation cancelled.', 'AbortError');
+  const timeout = AbortSignal.timeout(135_000);
+  const combined = AbortSignal.any([signal, timeout]);
+  const response = await fetch(`${base(kind, learnerId)}ai/stream/${type}/`, {
+    method: 'POST', credentials: 'include', cache: 'no-store', signal: combined,
+    headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+    body: '{}',
+  });
+  if (!response.ok) return readJson<T>(response);
+  if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream'))
+    throw new Error('The AI service did not start a streaming response.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let completed: T | undefined;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      buffer = buffer.replace(/\r\n/g, '\n');
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary >= 0) {
+        if (boundary > 250_000) throw new Error('The AI stream exceeded the safe response limit.');
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const event = frame.match(/^event: ([^\n]+)/m)?.[1];
+        const raw = frame.match(/^data: (.*)$/m)?.[1];
+        if (event && raw) {
+          let data: { text?: string; error?: string } & Partial<T>;
+          try { data = JSON.parse(raw); } catch { throw new Error('The AI service returned an invalid stream event.'); }
+          if (event === 'delta' && typeof data.text === 'string') onDelta(data.text);
+          if (event === 'error') throw new Error(data.error || 'The AI stream failed. No partial draft was saved.');
+          if (event === 'complete') completed = data as T;
+        }
+        boundary = buffer.indexOf('\n\n');
+      }
+      // Bound only an incomplete frame. A network read may contain many small,
+      // valid events; its total size is not the size of an SSE event.
+      if (buffer.length > 250_000) throw new Error('The AI stream exceeded the safe response limit.');
+      if (done) break;
+    }
+  } catch (cause) {
+    if (timeout.aborted) throw new Error('The AI response timed out. Check the saved report before retrying.');
+    throw cause;
+  } finally {
+    reader.releaseLock();
+  }
+  if (signal.aborted) throw new DOMException('Generation cancelled.', 'AbortError');
+  if (!completed) throw new Error('The AI connection ended before a complete response. Check the saved report before retrying.');
+  return completed;
 }
 
 export async function issueSuitabilityRplReport(

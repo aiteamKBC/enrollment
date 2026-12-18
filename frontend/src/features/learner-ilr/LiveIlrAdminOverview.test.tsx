@@ -32,6 +32,14 @@ it('does not show the onboarding notice once onboarding is completed', () => {
   expect(screen.getByText('Programme and Learning Delivery Aims')).toBeTruthy();
 });
 
+it('shows a date discrepancy as a review warning without changing recorded ILR aims', () => {
+  render(<LiveIlrAdminOverview preview={{ ...preview, missing: [],
+    warnings: ['The recorded ILR learning start differs from the programme Start Date.'] }}
+    episodes={[]} onOpenIlr={vi.fn()} onOpenExtended={vi.fn()} onRefresh={vi.fn()} loading={false} />);
+  expect(screen.getByText('Programme and ILR reconciliation')).toBeVisible();
+  expect(screen.getByText(/recorded ILR learning start differs/)).toBeVisible();
+});
+
 it('shows provisional Programme Aims during incomplete onboarding without claiming learner-specific dates', () => {
   render(<LiveIlrAdminOverview preview={{ ...preview, placement: {
     programme_id: 'p', programme: 'Programme A', cohort: 'Cohort A', confirmed: false },

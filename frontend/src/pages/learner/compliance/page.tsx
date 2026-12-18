@@ -3,15 +3,12 @@ import {MEETING_SCHEDULE_CHANGED} from '@/features/personal-calendar/api';
 import { DocumentSignatureTarget } from '@/features/pending-signatures/DocumentSignatureTarget';
 import { LearnerDocumentRevisions } from '@/features/compliance-documents/LearnerDocumentRevisions';
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
 import { useMyLearner } from '@/hooks/useMyLearner';
 import { useToast } from "@/hooks/useToast.helpers";
-import { useAuth } from "@/hooks/useAuth.helpers";
 import { invalidateLearnerDetailCache } from '@/api/learnerDetail';
-import { markFirstSessionUnlocked } from '@/hooks/useLearnerNavGate';
-import { FIRST_SESSION_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { formatHoursMinutes } from '@/lib/format';
 import {
   fetchAgreement,
@@ -61,6 +58,9 @@ import { DocumentPreview } from '@/features/compliance-documents/DocumentPreview
 import { previewPdf } from '@/features/compliance-documents/previewPdf';
 import { PENDING_SIGNATURES_CHANGED } from '@/features/pending-signatures/events';
 import type { PreviewResponse } from '@/features/compliance-documents/types';
+import { fetchBulkSignManifest, confirmAndSignAll, type BulkDocument, type BulkSignManifest } from '@/features/compliance-documents/bulkSignApi';
+import { BulkSignPanel } from './BulkSignPanel';
+import { fetchReviewForm } from '@/api/reviewForm';
 
 // ============================================================================
 // Compliance documents — the learner's statutory paperwork.
@@ -83,8 +83,6 @@ export default function LearnerCompliancePage() {
   const { kind, id } = useMyLearner();
   const isCommercial = kind === 'commercial';
   const toast = useToast();
-  const navigate = useNavigate();
-  const { auth } = useAuth();
 
   const [agreementData, setAgreementData] = useState<AgreementResponse | null>(null);
   const [ilrData, setIlrData] = useState<IlrResponse | null>(null);
@@ -92,36 +90,51 @@ export default function LearnerCompliancePage() {
   const [writtenData, setWrittenData] = useState<WrittenAgreementResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState<Partial<Record<'agreement' | 'ilr' | 'plan' | 'written', RevisionDetail>>>({});
   const [currentPreview, setCurrentPreview] = useState<PreviewResponse | null>(null);
+  const [bulk, setBulk] = useState<BulkSignManifest | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setWarnings([]);
     if (isCommercial) {
       setLoading(false);
       return;
     }
     try {
-      const [agreement, ilr, plan, written] = await Promise.all([
+      const [agreement, ilr, plan, written] = await Promise.allSettled([
         fetchAgreement(id),
         fetchIlrDocument(id),
         fetchTrainingPlanDocument(id),
         fetchWrittenAgreement(id),
       ]);
-      const [a, i, p, w] = await Promise.all([
-        currentDocument(id, 'apprenticeship-agreement', agreement.agreement),
-        currentDocument(id, 'ilr', ilr.document),
-        currentDocument(id, 'training-plan', plan.document),
-        currentDocument(id, 'written-agreement', written.document),
-      ]);
-      const resolved = { agreement: { ...agreement, agreement: a.document }, ilr: { ...ilr, document: i.document },
-        plan: { ...plan, document: p.document }, written: { ...written, document: w.document } };
-      setCurrent({ agreement: a.revision, ilr: i.revision, plan: p.revision, written: w.revision });
-      setAgreementData(resolved.agreement); setIlrData(resolved.ilr);
-      setPlanData(resolved.plan); setWrittenData(resolved.written);
-      return resolved;
+      const results = [agreement, ilr, plan, written];
+      const labels = ['Apprenticeship Agreement', 'Individual Learner Record', 'Training Plan', 'Written Agreement'];
+      const failures = results.flatMap((result, index) => result.status === 'rejected'
+        ? [`${labels[index]}: ${result.reason instanceof Error ? result.reason.message : 'Could not load this document.'}`] : []);
+      setWarnings(failures);
+      const allFailed = results.every(result => result.status === 'rejected');
+      const a = agreement.status === 'fulfilled' ? await currentDocument(id, 'apprenticeship-agreement', agreement.value.agreement)
+        .catch(() => ({ document: agreement.value.agreement, revision: null })) : null;
+      const i = ilr.status === 'fulfilled' ? await currentDocument(id, 'ilr', ilr.value.document)
+        .catch(() => ({ document: ilr.value.document, revision: null })) : null;
+      const p = plan.status === 'fulfilled' ? await currentDocument(id, 'training-plan', plan.value.document)
+        .catch(() => ({ document: plan.value.document, revision: null })) : null;
+      const w = written.status === 'fulfilled' ? await currentDocument(id, 'written-agreement', written.value.document)
+        .catch(() => ({ document: written.value.document, revision: null })) : null;
+      setCurrent({ agreement: a?.revision || undefined, ilr: i?.revision || undefined,
+        plan: p?.revision || undefined, written: w?.revision || undefined });
+      setAgreementData(agreement.status === 'fulfilled' ? { ...agreement.value, agreement: a?.document ?? null } : null);
+      setIlrData(ilr.status === 'fulfilled' ? { ...ilr.value, document: i?.document ?? null } : null);
+      setPlanData(plan.status === 'fulfilled' ? { ...plan.value, document: p?.document ?? null } : null);
+      setWrittenData(written.status === 'fulfilled' ? { ...written.value, document: w?.document ?? null } : null);
+      let manifest: BulkSignManifest | null = null;
+      try { manifest = await fetchBulkSignManifest(id); } catch { /* Individual documents remain available. */ }
+      setBulk(manifest);
+      if (allFailed && !manifest?.documents.length) throw new Error('Could not load your compliance documents. Try again.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load your compliance documents.');
     } finally {
@@ -206,6 +219,51 @@ export default function LearnerCompliancePage() {
     if (doc) window.open(doc.output('bloburl'), '_blank', 'noopener');
   };
 
+  const bulkDocumentAction = (item: BulkDocument, download: boolean) => {
+    if (item.key.startsWith('review-')) {
+      if (!item.eventKey) { toast.error('Review unavailable', 'Refresh the document list before opening this review.'); return; }
+      if (download) {
+        void Promise.all([
+          fetchReviewForm(kind, id, item.eventKey),
+          import('@/pages/learner/onboarding/reviews/reviewDocument'),
+          import('@/pages/learner/onboarding/reviews/questions'),
+        ]).then(([data, { downloadReviewPdf }, { REVIEW_QUESTION_LABELS }]) => downloadReviewPdf(data, REVIEW_QUESTION_LABELS))
+          .catch(err => toast.error('Could not download review', err instanceof Error ? err.message : 'Try again.'));
+      } else {
+        window.open(`/learner/onboarding/reviews/${encodeURIComponent(item.eventKey)}`, '_blank', 'noopener');
+      }
+    } else if (item.key === 'apprenticeship-agreement') {
+      const filename = download ? agreementFilename(agreementName) : undefined;
+      if (!currentPdf('agreement', filename) && !storedPdfAction(agreement, filename)) {
+        if (download) agreementPdf()?.save(filename); else openPdf(agreementPdf());
+      }
+    } else if (item.key === 'training-plan') {
+      const filename = download ? trainingPlanFilename(planData?.learner.name || '') : undefined;
+      if (!currentPdf('plan', filename) && !storedPdfAction(plan, filename)) {
+        if (download) planPdf()?.save(filename); else openPdf(planPdf());
+      }
+    } else {
+      const filename = download ? writtenAgreementFilename(writtenData?.learner.name || '') : undefined;
+      if (!currentPdf('written', filename) && !storedPdfAction(written, filename)) {
+        if (download) writtenPdf()?.save(filename); else openPdf(writtenPdf());
+      }
+    }
+  };
+
+  const bulkSign = async () => {
+    if (!bulk?.manifest || busy) return;
+    setBusy(true);
+    try {
+      const result = await confirmAndSignAll(id, bulk.manifest);
+      toast.success('Documents signed', `${result.count} current document${result.count === 1 ? '' : 's'} signed.`);
+      invalidateLearnerDetailCache('apprenticeship', id);
+      await load();
+    } catch (err) {
+      toast.error('Could not sign documents', err instanceof Error ? err.message : 'Refresh and try again.');
+      try { setBulk(await fetchBulkSignManifest(id)); } catch { setBulk(null); }
+    } finally { setBusy(false); }
+  };
+
   if (isCommercial) {
     return (
       <WorkspaceShell
@@ -248,17 +306,7 @@ export default function LearnerCompliancePage() {
       else await signIlrDocument(id, 'learner', name, mark);
       toast.success('Signed', `Your ${otherParty} still needs to sign this document.`);
       invalidateLearnerDetailCache('apprenticeship', id);
-      const documents = await load();
-      if (auth.account?.role === 'learner' && documents
-        && documents.agreement.agreement?.signatures.apprentice.signed
-        && documents.ilr.document?.signatures.learner.signed
-        && documents.plan.document?.signatures.apprentice.signed
-        && documents.written.document?.signatures.learner.signed) {
-        // Every document now carries their signature, which is what opens the
-        // first learning session booking — so that is where they go next.
-        markFirstSessionUnlocked('apprenticeship', id);
-        navigate(FIRST_SESSION_ROUTE, { replace: true });
-      }
+      await load();
     } catch (err) {
       toast.error('Could not sign', err instanceof Error ? err.message : 'Please try again.');
     } finally {
@@ -290,6 +338,12 @@ export default function LearnerCompliancePage() {
           </div>
         ) : (
           <>
+            {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <strong>Some documents need attention</strong>
+              <ul className="mt-1 list-disc pl-5">{warnings.map(message => <li key={message}>{message}</li>)}</ul>
+            </div>}
+            <BulkSignPanel data={bulk} busy={busy} onView={item => bulkDocumentAction(item, false)}
+              onDownload={item => bulkDocumentAction(item, true)} onConfirm={bulkSign} />
             <DocumentSignatureTarget documentKey="apprenticeship-agreement" sourceId={agreement?.id}>
             <DocumentCard
               title="Apprenticeship Agreement"

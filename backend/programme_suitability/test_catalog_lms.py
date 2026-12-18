@@ -177,6 +177,38 @@ class LmsCatalogueQueryTests(SimpleTestCase):
         self.assertIsNone(curriculum['planned_otj_hours'])
         self.assertEqual(curriculum['hours_state'], 'missing_curriculum')
 
+    def test_explicitly_inactive_components_contribute_zero_without_masking_unknown_hours(self):
+        source = raw_snapshot()
+        source['components'][1]['status'] = 'inactive'
+        source['components'][1]['expected_otjh'] = None
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        curriculum = result['modules'][0]['source_curriculum']
+        week = curriculum['weeks'][1]
+        self.assertEqual(week['source_status'], 'active')
+        self.assertEqual(week['hours_state'], 'excluded_inactive_components')
+        self.assertEqual(week['planned_otj_hours'], '0.00')
+        self.assertEqual(week['components'][0]['hours_state'], 'missing')
+        self.assertEqual(curriculum['planned_otj_hours'], '0.00')
+        self.assertEqual(curriculum['hours_state'], 'available')
+
+        source['components'] = source['components'][:1]
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        self.assertIsNone(result['modules'][0]['source_curriculum']['planned_otj_hours'])
+
+        source['components'].append({**raw_snapshot()['components'][1], 'status': 'unknown', 'expected_otjh': None})
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        self.assertIsNone(result['modules'][0]['source_curriculum']['planned_otj_hours'])
+
+    def test_explicitly_inactive_week_contributes_zero(self):
+        source = raw_snapshot()
+        source['weeks'][1]['status'] = 'inactive'
+        source['components'][1]['expected_otjh'] = None
+        result = normalize_snapshot(source, programme_id='PROG-ME-L4')
+        curriculum = result['modules'][0]['source_curriculum']
+        self.assertEqual(curriculum['weeks'][1]['planned_otj_hours'], '0.00')
+        self.assertEqual(curriculum['weeks'][1]['hours_state'], 'excluded_inactive_week')
+        self.assertEqual(curriculum['planned_otj_hours'], '0.00')
+
     def test_possible_classification_is_validated_without_losing_any_weight_class(self):
         source = raw_snapshot()
         value = source['ksbs'][0]['module_weights'][0]

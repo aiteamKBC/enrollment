@@ -87,6 +87,10 @@ export function WizardShell({
   onFinish,
   validationRequest,
   finishLabel = 'Finish',
+  enrolmentSubmitted = false,
+  firstSessionBookable = false,
+  firstSessionBooked = false,
+  firstSessionExternalUrl,
   header,
   sidebar,
 }: {
@@ -97,6 +101,10 @@ export function WizardShell({
   onFinish: () => Promise<void>;
   validationRequest?: { stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null;
   finishLabel?: string;
+  enrolmentSubmitted?: boolean;
+  firstSessionBookable?: boolean;
+  firstSessionBooked?: boolean;
+  firstSessionExternalUrl?: string;
   header?: ReactNode;
   sidebar?: ReactNode;
 }) {
@@ -123,6 +131,7 @@ export function WizardShell({
   const showSaveButton = mode === 'staff';
   const tabScrollRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
+  const finishInFlight = useRef(false);
   const [compactStepsOpen, setCompactStepsOpen] = useState(false);
 
   /**
@@ -210,6 +219,7 @@ export function WizardShell({
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
   const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
+    && !(enrolmentSubmitted && steps[i]?.slug === 'next-steps')
     && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
 
   // Count Next Steps once its saved review marker and earlier requirements are
@@ -310,6 +320,12 @@ export function WizardShell({
   const [advancing, setAdvancing] = useState(false);
   const navigateTo = useCallback(async (target: number, viaNext = false) => {
     if (target < 0 || target >= steps.length) return;
+    // A submitted learner can revisit booking even if a later catalogue refresh
+    // makes a historical module proposal appear incomplete. No draft write is needed.
+    if (mode === 'learner' && enrolmentSubmitted && steps[target]?.slug === 'next-steps') {
+      onNavigateStep(target);
+      return;
+    }
     const unfinished = mode === 'learner' ? stepLeaveMessage(target > currentIndex) : null;
     if (unfinished) { error('Finish this step first', unfinished); return; }
     if (navigatingSignature.current) return;
@@ -438,7 +454,7 @@ export function WizardShell({
     }
 
     await leaveStep();
-  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation, stepLeaveMessage]);
+  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, enrolmentSubmitted, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation, stepLeaveMessage]);
 
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
   const BuiltinBody = currentStep && currentStep.builtin && !BLOCK_STEPS.has(currentStep.slug) ? getWizardStepBody(currentStep.slug) : undefined;
@@ -471,9 +487,12 @@ export function WizardShell({
   const scrollTabs = (dir: number) => tabScrollRef.current?.scrollBy({ left: dir * 220, behavior: 'smooth' });
 
   const finish = useCallback(async () => {
+    if (finishInFlight.current) return;
+    if (enrolmentSubmitted && mode === 'learner') return;
     if (mode === 'learner' && !bodyReady) return;
     const unfinished = mode === 'learner' ? stepLeaveMessage(true) : null;
     if (unfinished) { error('Finish this step first', unfinished); return; }
+    finishInFlight.current = true;
     setSubmitting(true);
     try {
       if (mode === 'learner' && assessmentMissing && assessmentIndex >= 0) {
@@ -491,9 +510,10 @@ export function WizardShell({
       }
       await onFinish();
     } finally {
+      finishInFlight.current = false;
       setSubmitting(false);
     }
-  }, [mode, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish, stepLeaveMessage]);
+  }, [mode, enrolmentSubmitted, bodyReady, assessmentMissing, modulesMissing, assessmentIndex, error, currentIndex, suitability, onNavigateStep, onValidationNavigate, onFinish, stepLeaveMessage]);
 
   // The default registry includes every built-in step. Rendering it while the
   // learner's published layout loads briefly exposes steps removed by admins.
@@ -503,7 +523,8 @@ export function WizardShell({
     </div>
   );
 
-  if (mode === 'learner' && assessmentIndex >= 0 && currentIndex > assessmentIndex && (assessmentMissing || modulesMissing)) return (
+  if (mode === 'learner' && !enrolmentSubmitted && assessmentIndex >= 0 &&
+      currentIndex > assessmentIndex && (assessmentMissing || modulesMissing)) return (
     <div role="alert" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
       <p>{assessmentMissing ? REQUIRED_MESSAGE : moduleMessage}</p>
       <button type="button" className={`${btnPrimary} mt-3`} onClick={() => onNavigateStep(assessmentIndex)}>Return to {SUITABILITY_STEP.label}</button>
@@ -591,8 +612,8 @@ export function WizardShell({
                         {done ? <AppIcon className="ri-check-line text-[13px]" /> : isLocked ? <AppIcon className="ri-lock-line text-[12px]" /> : i + 1}
                       </span>
                       )}
-                      <span className="min-w-0 flex-1">
-                        <span className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[12.5px] ${active ? 'font-semibold' : 'font-medium'} ${mode === 'learner' ? enrolmentStyles.timelineLabel : ''}`}><span className="truncate">{step.label}</span>{step.slug === 'inclusion' && <OptionalBadge />}</span>
+                      <span className={`min-w-0 flex-1 ${mode === 'learner' ? enrolmentStyles.timelineText : ''}`}>
+                        <span className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[12.5px] ${active ? 'font-semibold' : 'font-medium'} ${mode === 'learner' ? enrolmentStyles.timelineLabel : ''}`}><span className={mode === 'learner' ? 'min-w-0 whitespace-normal break-words' : 'truncate'}>{step.label}</span>{step.slug === 'inclusion' && <OptionalBadge />}</span>
                         <span className={`block text-[10.5px] text-foreground-400 ${mode === 'learner' ? enrolmentStyles.timelineStatus : ''}`}>
                           {/* "Not started" is a claim about the learner's saved
                               work, so it is withheld until that work has loaded;
@@ -617,7 +638,7 @@ export function WizardShell({
               <div className="mb-2 flex items-center justify-between gap-3">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Step {currentIndex + 1} of {steps.length}</span>
                 {mode === 'learner'
-                  ? <h1 aria-label={currentStep?.slug === 'inclusion' ? `${currentStep.label}, optional` : undefined} className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-700"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</h1>
+                  ? <h1 aria-label={currentStep?.slug === 'inclusion' ? `${currentStep.label}, optional` : undefined} className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold text-primary-700"><span className="min-w-0 whitespace-normal break-words">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</h1>
                   : <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-700"><span className="truncate">{currentStep?.label}</span>{currentStep?.slug === 'inclusion' && <OptionalBadge />}</span>}
               </div>
               {mode === 'learner' && (
@@ -764,8 +785,21 @@ export function WizardShell({
                   {ilrSaving ? <><AppIcon className="ri-loader-4-line animate-spin" />Saving…</> : <><AppIcon className="ri-save-line" />Save progress</>}
                 </button>
               )}
+              {mode === 'learner' && enrolmentSubmitted && !isLast && steps[lastIndex]?.slug === 'next-steps' && (
+                <button type="button" onClick={() => navigateTo(lastIndex)} className={btnPrimary}>
+                  Go to What Happens Now?<AppIcon className="ri-arrow-right-line" />
+                </button>
+              )}
               {/* Assessment submission is independent; ordinary step data saves behind navigation. */}
-              {isLast ? (
+              {isLast && mode === 'learner' && enrolmentSubmitted ? (
+                (firstSessionBooked || (firstSessionBookable && !firstSessionExternalUrl)) &&
+                <button type="button"
+                  onClick={() => document.getElementById('first-session-booking')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+                  className={btnSuccess}>
+                  <AppIcon className="ri-calendar-check-line" />
+                  {firstSessionBooked ? 'View First Learning Session' : 'Book First Learning Session'}
+                </button>
+              ) : isLast ? (
                 <button onClick={finish} disabled={submitting || (mode === 'learner' && !bodyReady)} className={btnSuccess}>
                   {submitting ? <><AppIcon className="ri-loader-4-line animate-spin" />Submitting…</> : <><AppIcon className="ri-check-double-line" />{finishLabel}</>}
                 </button>

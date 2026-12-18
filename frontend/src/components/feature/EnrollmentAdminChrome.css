@@ -7,6 +7,9 @@
   box-shadow: 0 2px 9px #3c164529;
 }
 .up-sidebar-logo { display: flex; flex-shrink: 0; align-items: center; height: 84px; padding-top: 12px; color: #fff; }
+.up-sidebar-toggle { display: none; align-items: center; justify-content: center; gap: 9px; flex-shrink: 0; width: 100%; min-height: 36px; margin: 2px 0 10px; border: 1px solid #ffffff38; border-radius: 10px; color: #fff; background: #ffffff0c; font-size: 12px; font-weight: 600; cursor: pointer; }
+.up-sidebar-toggle:hover { background: #ffffff1d; }
+.up-sidebar-toggle:focus-visible { outline: 2px solid #efd288; outline-offset: 2px; }
 .up-sidebar-logo .up-brand-divider { display: none; }
 .up-college-lockup { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
 .up-college-lockup > img { display: block; width: auto; height: 72px; object-fit: contain; mix-blend-mode: screen; }
@@ -55,6 +58,15 @@
 
 .enrolment-admin-shell > header :is(button, a):focus-visible { outline-color: #efd288; }
 @media (min-width: 768px) {
+  .up-sidebar-toggle { display: flex; }
+  .enrolment-admin-shell, .enrolment-admin-shell > header, .enrolment-admin-content, .enrolment-admin-shell .up-navigation { transition: width 180ms ease, margin-left 180ms ease, left 180ms ease; }
+  .enrolment-admin-collapsed { --up-sidebar-width: 72px; }
+  .enrolment-admin-collapsed .up-sidebar-logo { height: 68px; overflow: hidden; }
+  .enrolment-admin-collapsed .up-college-lockup { display: none; }
+  .enrolment-admin-collapsed .up-sidebar-brand, .enrolment-admin-collapsed .up-sidebar-art, .enrolment-admin-collapsed .up-nav-label { display: none; }
+  .enrolment-admin-collapsed .up-navigation { padding-inline: 8px; }
+  .enrolment-admin-collapsed .up-sidebar-toggle { width: 46px; align-self: center; }
+  .enrolment-admin-collapsed .up-navigation > ul a { justify-content: center; padding-inline: 0; border-radius: 12px; }
   .enrolment-admin-shell {
     display: flex; flex-direction: column; min-height: 0;
     height: 100vh; height: 100dvh; overflow: hidden;

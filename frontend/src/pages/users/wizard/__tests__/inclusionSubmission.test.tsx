@@ -75,13 +75,61 @@ it('records the final page review and allows Submit while the Inclusion rail sta
     board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
     draft: { ...fixture.wizard.draft, completedContentSteps: {} } };
   const onFinish = vi.fn(async () => {});
-  const shell = <WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish} finishLabel="Submit enrolment" />;
+  const shell = <WizardShell currentIndex={1} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish} finishLabel="Submit & Book First Learning Session" />;
   const { rerender } = render(shell);
   await waitFor(() => expect(setSection).toHaveBeenCalledWith('completedContentSteps', { 'next-steps': true }));
   rerender(<WizardShell {...shell.props} />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit enrolment' })).toBeEnabled(), { timeout: 5000 });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Submit & Book First Learning Session' })).toBeEnabled(), { timeout: 5000 });
   expect(within(screen.getByRole('tab', { name: 'Inclusion, optional' })).queryByText('Complete')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Submit enrolment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Submit & Book First Learning Session' }));
   await waitFor(() => expect(onFinish).toHaveBeenCalledOnce());
   expect(fixture.wizard.draft.inclusion.completed).toBe(false);
+});
+
+it('replaces Submit with a booking action after authoritative submission', async () => {
+  const layout = defaultLayout();
+  layout.steps = layout.steps.filter(step => step.slug === 'next-steps');
+  fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
+    steps: layout.steps, isCommercial: false, setSection: vi.fn(), saveIlr: vi.fn(),
+    board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
+    draft: { ...fixture.wizard.draft, completedContentSteps: { 'next-steps': true } } };
+  const onFinish = vi.fn();
+  render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish}
+    enrolmentSubmitted firstSessionBookable />);
+  expect(await screen.findByRole('button', { name: 'Book First Learning Session' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Submit enrolment' })).not.toBeInTheDocument();
+  expect(onFinish).not.toHaveBeenCalled();
+});
+
+it('uses the verified coach-specific external link in the submitted footer', async () => {
+  const layout = defaultLayout();
+  layout.steps = layout.steps.filter(step => step.slug === 'next-steps');
+  fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
+    steps: layout.steps, isCommercial: false, setSection: vi.fn(), saveIlr: vi.fn(),
+    board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
+    draft: { ...fixture.wizard.draft, completedContentSteps: { 'next-steps': true } } };
+  render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={vi.fn()} onFinish={vi.fn()}
+    enrolmentSubmitted firstSessionBookable firstSessionExternalUrl="https://outlook.office.com/book/assigned-coach" />);
+  expect(await screen.findByRole('link', { name: 'Book First Learning Session' })).toHaveAttribute('href', 'https://outlook.office.com/book/assigned-coach');
+  expect(screen.queryByRole('button', { name: 'Submit enrolment' })).not.toBeInTheDocument();
+});
+
+it('does not invoke Finish twice while the submission request is pending', async () => {
+  const layout = defaultLayout();
+  layout.steps = layout.steps.filter(step => step.slug === 'next-steps');
+  fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
+    steps: layout.steps, isCommercial: false, setSection: vi.fn(), saveIlr: vi.fn(),
+    board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
+    draft: { ...fixture.wizard.draft, completedContentSteps: { 'next-steps': true } } };
+  let release!: () => void;
+  const onFinish = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+  render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={vi.fn()} onFinish={onFinish}
+    finishLabel="Submit & Book First Learning Session" />);
+  const submit = await screen.findByRole('button', { name: 'Submit & Book First Learning Session' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit); fireEvent.click(submit);
+  expect(onFinish).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
+  release();
+  await waitFor(() => expect(submit).toBeEnabled());
 });

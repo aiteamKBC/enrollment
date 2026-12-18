@@ -69,6 +69,32 @@ it('does not bypass an incomplete delivery selection', () => {
   expect(state.wizard.saveIlr).not.toHaveBeenCalled();
 });
 
+it('lets an already submitted learner open booking despite a stale module selection', () => {
+  const layout = defaultLayout();
+  layout.steps = ['introduction', 'programme-suitability', 'your-modules', 'next-steps'].map(slug => ({
+    ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [],
+  }));
+  layout.programmeSuitability = { ...layout.programmeSuitability, enabled: true };
+  state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout),
+    draft: { ...state.wizard.draft, yourModulesProposal: null,
+      programmeModulesCompletion: { required: true, complete: false },
+      programmeSuitability: { required: true, status: 'PENDING' } } };
+  const navigate = vi.fn();
+  const finish = vi.fn();
+  const { unmount } = render(<WizardShell currentIndex={2} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('tab', { name: 'What Happens Now?' })).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(screen.getByRole('button', { name: 'Go to What Happens Now?' }));
+  expect(navigate).toHaveBeenCalledWith(3);
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  unmount();
+  render(<WizardShell currentIndex={3} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('button', { name: 'Book First Learning Session' })).toBeInTheDocument();
+  expect(screen.queryByText(/Return to Programme Suitability/)).not.toBeInTheDocument();
+});
+
 it('preserves the required checkpoint when entering Skills Radar forwards', async () => {
   const navigate = page(0);
   fireEvent.click(screen.getByRole('tab', { name: 'Skills Radar' }));

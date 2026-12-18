@@ -79,18 +79,36 @@ If you have any questions, feel free to email us at: [office@kentbusinesscollege
 
 **Good luck with your application!**`;
 
-const NEXT_STEPS = `## Next Step: Book Your Compliance Meeting
-The next step in your apprenticeship application process is to **book a compliance meeting as soon as possible**. This meeting is a key part of your onboarding and must be **attended by both you and your line manager**. Book a meeting using the following link:
+const NEXT_STEPS = `## Your Next Step: Book Your First Learning Session
 
-[Book Compliance Meeting](https://outlook.office.com/book/StudentSupport1@kentbusinesscollege.com/s/EmOovIV5H0GGd131KDuFJQ2) (select “Compliance Meeting”)
+Thank you for completing your enrolment!
 
-## What Needs to Be Completed Before the Meeting?
-**Before attending your compliance meeting, please ensure you have:**
-- Ensured your employer has signed the apprenticeship agreement
-- Asked your employer to add Kent Business College to the Digital Apprenticeship Service (DAS)
-- Completed the initial Maths and English assessments at least 24 hours before the compliance meeting appointment (this is essential)
+Your next step is to book your First Learning Session with your assigned Skills Coach. Your Skills Coach will guide and support you throughout your apprenticeship journey.
 
-**Thank you!** Please don’t hesitate to reach out if you have any questions: [office@kentbusinesscollege.com](mailto:office@kentbusinesscollege.com)`;
+Choose a suitable date and time for your first learning session. The date you choose is intended to become your official apprenticeship Start Date, subject to confirmation by our enrolment team.
+
+## What Happens After You Book?
+
+**1. We Review Your Application**
+
+Our enrolment team will review your Programme Suitability, Recognition of Prior Learning (RPL), and proposed Training Plan.
+
+**2. We Confirm Your Training Plan and Start Date**
+
+Once your application has been reviewed and approved, we will confirm your Training Plan and official Start Date. We will notify you when everything is ready.
+
+**3. You Review and Sign Your Documents**
+
+Once the relevant documents are ready, you and the appropriate employer representative will be able to review and electronically sign them, including:
+
+- Training Plan
+- Apprenticeship Agreement
+- Written Agreement
+- Applicable onboarding reviews and other required documents
+
+Documents and Reviews will become available in your learner portal according to their individual readiness requirements.
+
+For assistance, contact [office@kentbusinesscollege.com](mailto:office@kentbusinesscollege.com).`;
 
 const PRIVACY_NOTICE = `**Training providers should ensure that all learners have seen this privacy notice as part of their enrolment process.**
 
@@ -305,6 +323,10 @@ const SLOTS: Record<string, Def[]> = {
   'xilr.otherCircumstances': [['xilr.otherCircumstances.label', 'Question', 'line', 'Are there any other personal circumstances you want to tell us about?']],
   'xilr.careLeaver': [['xilr.careLeaver.label', 'Question', 'line', 'Care leaver']],
   'xilr.h.understanding': [['xilr.h.understanding.title', 'Section heading', 'line', 'Programme understanding']],
+  'cv.h.understanding': [['cv.h.understanding.title', 'Section heading', 'line', 'Programme understanding']],
+  'cv.programmeUnderstanding': [['cv.programmeUnderstanding.label', 'Question', 'line', 'What is your understanding of the programme you are applying for?']],
+  'cv.careerProgression': [['cv.careerProgression.label', 'Question', 'line', 'How will this programme help you in your career development/aspirations, and/or with your progression?']],
+  'cv.jobRoleRelevance': [['cv.jobRoleRelevance.label', 'Question', 'paragraph', IlrText.jobRoleRelevance]],
   'xilr.programmeUnderstanding': [['xilr.programmeUnderstanding.label', 'Question', 'line', 'What is your understanding of the programme you are applying for?']],
   'xilr.careerProgression': [['xilr.careerProgression.label', 'Question', 'line', 'How will this programme help you in your career development/aspirations, and/or with your progression?']],
   'xilr.h.additional': [['xilr.h.additional.title', 'Section heading', 'line', 'Additional Information']],

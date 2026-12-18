@@ -291,6 +291,7 @@ def _learner_team(u):
     """Return explicit staff assignments without legacy Owner fallbacks."""
     from .coach_assignment import case_owner_coach, current_coach
     from .identity import learner_profile_for_source
+    from .models import EnrolmentUser
 
     case_owner_name = _s(getattr(u, "case_owner", ""))
     case_owner = case_owner_coach(case_owner_name) if case_owner_name else {"coach_email": ""}
@@ -299,7 +300,12 @@ def _learner_team(u):
         if getattr(u, "coach_name", None) is None and getattr(u, "coach_email", None) is None
         else None
     )
-    coach = current_coach(u, profile)
+    if isinstance(u, EnrolmentUser) and u.pk:
+        from .coach_assignment_state import effective
+        resolved = effective(u, using=u._state.db or 'default')
+        coach = {'coach_name': resolved['coachName'], 'coach_email': resolved['coachEmail']}
+    else:
+        coach = current_coach(u, profile)
     return {
         "caseOwner": ({"name": case_owner_name, "email": _s(case_owner["coach_email"])}
                       if case_owner_name else None),
@@ -1116,7 +1122,8 @@ def write_staff_fields(payload, *, require_create=False):
     # The additional grants are derived, never written straight through: the
     # primary lives in "Access" and only the REST belong in "Access_extra", so
     # storing the raw set would duplicate the primary in both columns.
-    # super-admin means everything, so it is held alone and clears the extras.
+    # Super Admin retains its platform role. Operational Coach/Tutor identity
+    # is explicit even for an admin, so preserve those additional grants.
     if "accesses" in payload:
         granted = {
             str(value).strip().lower()
@@ -1128,7 +1135,8 @@ def write_staff_fields(payload, *, require_create=False):
         )
         if ACCESS_SUPER_ADMIN in granted:
             fields["access"] = ACCESS_SUPER_ADMIN
-            fields["access_extra"] = None
+            extras = sorted(granted - {ACCESS_SUPER_ADMIN})
+            fields["access_extra"] = ",".join(extras) if extras else None
         else:
             # With no primary named, the first granted access becomes the
             # landing page rather than leaving the account with grants it holds

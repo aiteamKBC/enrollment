@@ -622,7 +622,7 @@ def replace_training_plan(learner, plan, *, using=None):
 
     module_rows = LearnerTrainingPlanModule.objects.using(using).bulk_create([
         LearnerTrainingPlanModule(
-            learner=learner,
+            learner_id=learner.pk,
             position=module_position,
             module_ref=_s(module.get("moduleId")) or None,
             module_title=_s(module.get("moduleTitle")),
@@ -645,7 +645,7 @@ def replace_training_plan(learner, plan, *, using=None):
 
     week_rows = LearnerTrainingPlanWeek.objects.using(using).bulk_create([
         LearnerTrainingPlanWeek(
-            plan_module=module_row,
+            plan_module_id=module_row.pk,
             position=week_position,
             week_ref=_s(week.get("weekId")) or None,
             week_title=_s(week.get("weekTitle")),
@@ -662,7 +662,7 @@ def replace_training_plan(learner, plan, *, using=None):
 
     LearnerTrainingPlanComponent.objects.using(using).bulk_create([
         LearnerTrainingPlanComponent(
-            plan_week=week_row,
+            plan_week_id=week_row.pk,
             position=position,
             component_ref=_s(component.get("componentId")) or None,
             component_title=_s(component.get("componentTitle")),

@@ -157,14 +157,10 @@ export default function Ilr() {
     'xilr.otherCircumstances': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('xilr.otherCircumstances.label')} missingKey="Other personal circumstances" value={ilr.circumstances.other} onChange={(v) => set({ circumstances: { ...ilr.circumstances, other: v } })} />,
     'xilr.careLeaver': ({ required }) => <YesNoRadio required={required} legend={t('xilr.careLeaver.label')} name="pc-care" error={yn('Care leaver')} value={ilr.circumstances.careLeaver} onChange={(v) => set({ circumstances: { ...ilr.circumstances, careLeaver: v } })} />,
 
-    'xilr.h.understanding': ({ children }) => <Fieldset legend={t('xilr.h.understanding.title')}>{children}</Fieldset>,
-    'xilr.programmeUnderstanding': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('xilr.programmeUnderstanding.label')} missingKey="Understanding of the programme" value={ilr.understanding.programmeUnderstanding} onChange={(v) => set({ understanding: { ...ilr.understanding, programmeUnderstanding: v } })} />,
-    'xilr.careerProgression': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('xilr.careerProgression.label')} rows={5} missingKey="Career progression" value={ilr.understanding.careerProgression} onChange={(v) => set({ understanding: { ...ilr.understanding, careerProgression: v } })} />,
 
     // Replaced the age questions, media consent, the learning declaration and
     // the provider declaration. Wording shared with the PDF (ilrAdditionalText).
     'xilr.h.additional': ({ children }) => <Fieldset legend={t('xilr.h.additional.title')}>{children}</Fieldset>,
-    'xilr.jobRoleRelevance': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('xilr.jobRoleRelevance.label')} rows={4} missingKey="Job role and the programme" value={ai.jobRoleRelevance} onChange={(v) => setAi({ jobRoleRelevance: v })} />,
     'xilr.residenceNotFte': ({ required }) => <LabeledSelect required={required} label={t('xilr.residenceNotFte.label')} missingKey="Residence not for full-time education" value={ai.residenceNotForFullTimeEducation} options={YES_NO_SELECT} onChange={(v) => setAi({ residenceNotForFullTimeEducation: v })} />,
     'xilr.ehcp': ({ required }) => (
       <>

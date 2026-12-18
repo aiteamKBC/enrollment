@@ -73,6 +73,7 @@ export interface LearnerAdminPreview {
     configuration: { version: number; effective_from: string; effective_to: string | null;
       reporting_scope: Record<string, unknown>; he_applicability: string } | null } | null;
   missing: string[];
+  warnings?: string[];
 }
 
 export interface ReconciliationCandidate {

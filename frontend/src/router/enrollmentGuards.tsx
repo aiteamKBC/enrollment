@@ -63,7 +63,6 @@ export function LearnerStart() {
       }
       const session = await fetchLearnerFirstSession(kind, id);
       if (session.access === 'open') return '/lms';
-      if (kind === 'apprenticeship' && session.canBook === false) return '/learner/compliance-documents';
       return '/learner/first-session';
     }
     resolve().then(value => { if (!cancelled) setDestination(value); }).catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load your enrolment.'); });

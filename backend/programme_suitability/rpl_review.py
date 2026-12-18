@@ -28,10 +28,11 @@ def text(value):
     return format(value, 'f') if value is not None else None
 
 
-def catalogue_baseline(kind, learner_id, *, using=None):
+def catalogue_baseline(kind, learner_id, *, using=None, as_of=None):
     from .your_modules import learner_data
     from .catalog_models import CatalogProgramme, CatalogModuleRevision
-    data = learner_data(kind, learner_id, require_layout=False, **({'placement_using': using} if using else {}))
+    data = learner_data(kind, learner_id, today=as_of, require_layout=False,
+                        **({'placement_using': using} if using else {}))
     if data['status'] != 'ready':
         return {'available': False, 'source': 'programme_structure', 'modules': [],
                 'plannedHours': None, 'message': data.get('message', 'Catalogue unavailable.'),
@@ -47,6 +48,10 @@ def catalogue_baseline(kind, learner_id, *, using=None):
         curriculum = revision.source_curriculum or {}
         deliveries.append({**offer, 'plannedHours': text(number(curriculum.get('planned_otj_hours'))),
                            'durationWeeks': revision.weeks, 'ksbs': revision.ksbs,
+                           'originalTrainingContent': [
+                               {'week': topic.get('week'), 'content': str(topic.get('content') or '')}
+                               for topic in (revision.weekly_topics or []) if isinstance(topic, dict) and topic.get('content')
+                           ],
                            'sourceCurriculum': curriculum})
     modules = []
     for module in data['modules']:
@@ -57,6 +62,7 @@ def catalogue_baseline(kind, learner_id, *, using=None):
                         'durationWeeks': offering.get('durationWeeks'),
                         'authoritativeKsbMappings': offering.get('ksbs', []),
                         'content': (offering.get('sourceCurriculum') or {}).get('description', ''),
+                        'originalTrainingContent': offering.get('originalTrainingContent', []),
                         'ksbCodes': [k['code'] for k in offering.get('ksbs', []) if isinstance(k, dict) and k.get('code')],
                         'deliveryId': offering.get('id'), 'revisionId': offering.get('revisionId'),
                         'start': offering.get('start'), 'end': offering.get('end'),

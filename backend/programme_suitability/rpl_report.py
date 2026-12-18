@@ -6,23 +6,26 @@ import base64
 import binascii
 import json
 import logging
+import time
 import re
 import uuid
+from copy import deepcopy
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import DatabaseError, connections, transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 
-from enrolment_api.models import ExtendedIlr, WizardCvJob, WizardIlrLearnerDetails
+from enrolment_api.models import ExtendedIlr, WizardCvJob, WizardIlrLearnerDetails, WizardPlrRecord
 from enrolment_api.skills_radar.catalogue import CatalogueError, PROGRAMMES
 from enrolment_api.skills_radar.service import applicable, programme_for, read_legacy_radar
 from enrolment_api.wizard_layout import CONN, effective_layout
-from enrolment_api.wizard_steps import LEVEL_SCORES
+from enrolment_api.wizard_steps import LEVEL_SCORES, read_plr
 from learner_api.models import EnrolmentUser
 from learner_api.training_plan_document import derive_content
 from login.permissions import require_role
@@ -34,7 +37,7 @@ from enrolment_api.document_templates import service as document_service
 
 from .configuration import PROGRAMMES as SUITABILITY_PROGRAMMES
 from .models import Assessment, SuitabilityCvExtraction, SuitabilityRplDocumentSignature, SuitabilityRplReduction, SuitabilityRplReport
-from .cv_extraction import CvExtractionError, extract_approved_cv
+from .cv_extraction import CvExtractionError, EXTRACTOR_VERSION, extract_approved_cv
 from .server_pdf import render_finalised_report, render_report
 from .training_hours import training_hours_summary
 
@@ -55,6 +58,11 @@ class ReportInputError(ValueError):
 
 
 class ReportContextConflict(ReportInputError):
+    pass
+
+
+class CvExtractionUnavailable(ReportInputError):
+    """The frozen CV cannot currently supply text; other evidence stays usable."""
     pass
 
 
@@ -253,6 +261,12 @@ def _validate_suitability_narrative(value):
 def _validate_rpl_narrative(value, report, payload):
     """Keep RPL drafts report-ready and aligned with the recorded decision."""
     text = _normalise_suitability_narrative(value)
+    cv_evidence = payload.get('cvEvidence') or {}
+    if cv_evidence.get('preliminary'):
+        prefix = _cv_disclosure(payload)
+        if prefix.casefold() not in text.casefold():
+            text = prefix + ' ' + text
+        _reject_unreviewed_cv_claim(text)
     if not text:
         raise ReportInputError('The AI service returned an empty RPL draft.')
     if '\ufffd' in text:
@@ -284,6 +298,12 @@ def _validate_rpl_narrative(value, report, payload):
                      r'\b(?:a|an|the)\s+(?:module\s+)?reduction\s+is\s+'
                      r'(?:approved|justified|authorised)\b', lowered):
             raise ReportInputError('The RPL draft contradicts the recorded no-reduction decision.')
+    if relevant is True and justified is True:
+        if re.search(r'\b(?:no|zero)\s+(?:training\s+)?reduction\s+(?:was|is|has been)\s+'
+                     r'(?:recorded|selected|approved|applied)\b|'
+                     r'\b(?:the\s+)?full\s+(?:standard\s+)?(?:training\s+)?plan\s+'
+                     r'(?:remains|is)\s+unchanged\b', lowered):
+            raise ReportInputError('The RPL draft contradicts the assessor-selected training reduction.')
 
     modules = ((payload.get('trainingPlan') or {}).get('modules') or []) if isinstance(payload, dict) else []
     authoritative_ksbs = {
@@ -306,6 +326,35 @@ def _validate_rpl_narrative(value, report, payload):
     ):
         raise ReportInputError('The RPL draft claims employer evidence that is not recorded.')
     return text
+
+
+def _cv_disclosure(payload):
+    return ('The approved CV document was not independently examined.'
+            if (payload.get('cvEvidence') or {}).get('status') == 'provided'
+            else 'No CV document was available for independent review.')
+
+
+def _cv_acknowledgement_version(report):
+    snapshot = report.source_snapshot if isinstance(report.source_snapshot, dict) else {}
+    evidence = snapshot.get('evidence') if isinstance(snapshot.get('evidence'), dict) else {}
+    cv = evidence.get('cv') if isinstance(evidence.get('cv'), dict) else {}
+    sources = cv.get('sourceDocuments') or []
+    source = sources[0] if sources and isinstance(sources[0], dict) else {}
+    return {
+        'sourceSnapshotHash': report.source_snapshot_hash,
+        'cvEvidenceHash': _json_hash(cv),
+        'documentId': _s(source.get('id')),
+        'container': _s(source.get('container')),
+        'blobName': _s(source.get('blobName')),
+    }
+
+
+def _reject_unreviewed_cv_claim(text):
+    if re.search(r'\b(?:the|their|approved)?\s*(?:CV|curriculum vitae)\s+'
+                 r'(?:shows|demonstrates|confirms|proves|establishes|indicates|states)\b|'
+                 r'\b(?:according to|as shown in|based on)\s+(?:the|their)?\s*'
+                 r'(?:CV|curriculum vitae)\b', text, re.IGNORECASE):
+        raise ReportInputError('The AI response claimed to examine a CV that was not reviewed. Retry or edit the draft.')
 
 
 def _s(value):
@@ -351,7 +400,9 @@ def _layout(kind, learner_id):
 
 
 def _question(layout, key, fallback):
-    value = (layout.get('texts') or {}).get(key) if isinstance(layout, dict) else None
+    texts = (layout.get('texts') or {}) if isinstance(layout, dict) else {}
+    legacy_key = key.replace('cv.', 'xilr.', 1) if key.startswith('cv.') else key
+    value = texts.get(key) or texts.get(legacy_key)
     return _s(value) or fallback
 
 
@@ -593,6 +644,78 @@ def _skills_radar(layout, draft, programme_id, kind, learner_id):
     }
 
 
+def _plr_evidence(kind, learner_id):
+    """Freeze the merged PLR view with the evidence-file manifest, never file paths.
+
+    Imported records and uploads are sources, not independent verification.
+    Only an explicit verification record could change that state.
+    """
+    saved = read_plr(kind, learner_id)
+    if saved.get('loadError'):
+        return {'status': 'unavailable', 'records': [], 'message': saved['loadError']}
+    rows = {row.record_ref: row for row in WizardPlrRecord.objects.filter(
+        learner_kind=kind, learner_id=learner_id)}
+    records = []
+    for item in saved.get('records') or []:
+        if not isinstance(item, dict) or not _s(item.get('id')):
+            continue
+        reference = _s(item['id'])
+        row = rows.get(reference)
+        files = row.evidence if row and isinstance(row.evidence, list) else []
+        attachments = [
+            {'id': _s(file.get('id')), 'kind': _s(file.get('contentType')),
+             'status': 'provided_unverified'}
+            for file in files if isinstance(file, dict) and _s(file.get('id'))
+        ]
+        records.append({
+            'sourceId': reference,
+            'sourceModel': 'WizardPlrRecord' if row else 'ExtendedIlr.wizard_draft.plr',
+            'provenance': 'imported_record_unverified' if item.get('recordType') == 'Imported' else 'learner_declared',
+            'verificationStatus': 'unverified',
+            'recordType': _s(item.get('recordType')),
+            'qualificationType': _s(item.get('qualificationType'))[:2000],
+            'subject': _s(item.get('subject'))[:2000],
+            'level': _s(item.get('level'))[:200],
+            'placeOfStudy': _s(item.get('placeOfStudy'))[:500],
+            'startDate': _s(item.get('startDate')),
+            'endDate': _s(item.get('endDate')),
+            'awardDate': _s(item.get('awardDate')),
+            'credits': item.get('credits'),
+            'grade': _s(item.get('grade'))[:200],
+            'sourceSection': _s(item.get('sourceSection')),
+            'completionStatus': _s(item.get('completionStatus')),
+            'outcomeStatus': _s(item.get('outcomeStatus')),
+            'evidence': attachments,
+            'claimedKsbMappings': [],
+        })
+    return {'status': 'available' if records else 'no_records', 'source': 'WizardPlr/WizardPlrRecord',
+            'records': records, 'verificationStatus': 'unverified',
+            'message': 'Records and attachments require assessor verification.' if records else 'No PLR records supplied.'}
+
+
+def _current_programme_understanding(draft, answers):
+    """Current CV answers win; legacy ILR is a labelled read-only fallback."""
+    cv = draft.get('cvJob') if isinstance(draft.get('cvJob'), dict) else {}
+    custom = draft.get('custom') if isinstance(draft.get('custom'), dict) else {}
+    old = answers.get('understanding') if isinstance(answers.get('understanding'), dict) else {}
+    additional = answers.get('additionalInformation') if isinstance(answers.get('additionalInformation'), dict) else {}
+    result = []
+    for key, custom_key, legacy in (
+        ('programmeUnderstanding', 'cf_understanding_of_the_programme', old),
+        ('careerProgression', 'cf_career_progression', old),
+        ('jobRoleRelevance', 'cf_job_role_and_the_programme', additional),
+    ):
+        current = key in cv
+        custom_current = not current and bool(_s(custom.get(custom_key)))
+        value = cv.get(key) if current else custom.get(custom_key) if custom_current else legacy.get(key)
+        source = ('ExtendedIlr.wizard_draft.cvJob' if current else
+                  f'ExtendedIlr.wizard_draft.custom.{custom_key}' if custom_current else
+                  'ExtendedIlr.answers (historical compatibility)')
+        result.append({'key': key, 'answer': _s(value), 'source': source,
+                       'availability': 'available' if _s(value) else 'missing'})
+    return result
+
+
 def _cv_evidence(kind, learner_id, draft, details=None):
     row = WizardCvJob.objects.filter(learner_kind=kind, learner_id=learner_id).first()
     cv = (draft or {}).get('cvJob') if isinstance(draft, dict) else {}
@@ -629,13 +752,14 @@ def _cv_evidence(kind, learner_id, draft, details=None):
         extraction_status = latest.status if latest else 'pending'
     has_qualifications = bool(qualifications) or any(item['kind'] == 'transcript' for item in document_rows)
     return {
-        'cv': {'status': 'provided' if has_cv else 'not_provided', 'extractionStatus': extraction_status, 'experience': '',
+        'cv': {'status': 'provided' if has_cv else 'not_provided', 'extractionStatus': extraction_status,
+               'experience': experience[:4000], 'experienceSource': 'WizardCvJob.experience_text' if row and _s(row.experience_text) else 'ExtendedIlr.wizard_draft.cvJob.experienceText',
                'sourceDocuments': [item for item in document_rows if item['kind'] == 'cv'],
                'documents': [item for item in document_rows if item['kind'] == 'cv']},
         'qualifications': {'status': 'provided' if has_qualifications else 'not_provided',
                            'items': qualifications,
                            'documents': [item for item in document_rows if item['kind'] != 'cv']},
-        'plr': {'status': 'not_available', 'message': 'Not available - integration not implemented'},
+        'plr': _plr_evidence(kind, learner_id),
     }
 
 
@@ -682,13 +806,22 @@ def build_source_snapshot(learner, kind, assessment, context):
     skills = _skills_radar(layout, draft, programme['id'], kind, learner.pk)
     evidence = _cv_evidence(kind, learner.pk, draft, details)
     from .rpl_review import catalogue_baseline
-    training = catalogue_baseline(kind, learner.pk)
-    understanding = answers.get('understanding') if isinstance(answers.get('understanding'), dict) else {}
+    proposal = ((assessment.review or {}).get('yourModulesProposal')
+                if assessment and isinstance(assessment.review, dict) else None)
+    evaluated_on = (proposal.get('data') or {}).get('evaluatedOn') if isinstance(proposal, dict) else None
+    try:
+        proposal_date = date.fromisoformat(evaluated_on) if isinstance(evaluated_on, str) else None
+    except ValueError:
+        proposal_date = None
+    if proposal_date and proposal_date > timezone.localdate():
+        proposal_date = None
+    training = catalogue_baseline(kind, learner.pk, as_of=proposal_date)
+    understanding = _current_programme_understanding(draft, answers)
     additional = answers.get('additionalInformation') if isinstance(answers.get('additionalInformation'), dict) else {}
     employer = answers.get('employer') if isinstance(answers.get('employer'), dict) else {}
     responsibilities = []
     for value in (
-        additional.get('jobRoleRelevance'),
+        understanding[2]['answer'],
         evidence['cv'].get('experience'),
     ):
         text = _s(value)
@@ -705,18 +838,18 @@ def build_source_snapshot(learner, kind, assessment, context):
         },
         'programme': {**programme, 'startDate': context['practicalStartDate']},
         'programmeUnderstanding': [
-            {'question': _question(layout, 'xilr.programmeUnderstanding.label', QUESTION_ONE),
-             'answer': _s(understanding.get('programmeUnderstanding'))},
-            {'question': _question(layout, 'xilr.careerProgression.label', QUESTION_TWO),
-             'answer': _s(understanding.get('careerProgression'))},
+            {**understanding[0], 'question': _question(layout, 'cv.programmeUnderstanding.label', QUESTION_ONE)},
+            {**understanding[1], 'question': _question(layout, 'cv.careerProgression.label', QUESTION_TWO)},
         ],
+        'jobDescription': understanding[2],
         'programmeSuitability': suitability,
         'skillsRadar': skills,
         'evidence': evidence,
         'trainingPlan': training,
-        'proposedPlan': ((assessment.review or {}).get('yourModulesProposal')
-                         if assessment and isinstance(assessment.review, dict) else None),
-        'limitations': ['PLR integration is not implemented. Missing PLR data is not evidence that prior learning is absent.'],
+        'trainingPlanAsOf': proposal_date.isoformat() if proposal_date else None,
+        'proposedPlan': proposal,
+        'limitations': ([] if evidence['plr']['status'] == 'available' else
+                        ['PLR evidence is missing or unavailable; this does not establish absence of prior learning.']),
         'capturedAt': timezone.now().isoformat(),
     }
     versions = {
@@ -730,8 +863,33 @@ def build_source_snapshot(learner, kind, assessment, context):
         'moduleConfigurationVersion': getattr(assessment, 'modules_configuration_version', None),
         'moduleSelectionRevision': getattr(assessment, 'modules_revision', None),
         'learningPlanHash': _json_hash(learner.learning_plan or learner.training_plan or []),
+        'plrEvidenceHash': _json_hash(evidence['plr']),
+        'cvEvidenceHash': _json_hash(evidence['cv']),
+        'programmeUnderstandingSource': [item['source'] for item in understanding],
     }
     return snapshot, versions
+
+
+def _current_cv_extraction(report, cv):
+    sources = cv.get('sourceDocuments') or []
+    source = sources[0] if sources and isinstance(sources[0], dict) else {}
+    pinned_id = _s(getattr(report, 'cv_source_document_id', ''))
+    if pinned_id and pinned_id != _s(source.get('id')):
+        return {'status': 'stale', 'errorCode': 'source_changed',
+                'filename': _s(source.get('filename'))}
+    extraction = (SuitabilityCvExtraction.objects.filter(
+        learner_kind=report.learner_kind, learner_id=report.learner_id,
+        source_document_id=_s(source.get('id')),
+        source_container=_s(source.get('container')),
+        source_blob_name=_s(source.get('blobName')),
+    ).order_by('-updated_at').first() if source.get('id') else None)
+    pinned_hash = _s(getattr(report, 'cv_source_blob_hash', ''))
+    if extraction and pinned_hash and extraction.source_blob_hash != pinned_hash:
+        return {'status': 'stale', 'errorCode': 'source_changed',
+                'filename': _s(source.get('filename'))}
+    return {'status': extraction.status if extraction else cv.get('extractionStatus', 'not_provided'),
+            'errorCode': extraction.error_code if extraction else '',
+            'filename': _s(source.get('filename'))}
 
 
 def _report_json(report):
@@ -739,6 +897,7 @@ def _report_json(report):
         return None
     reductions = list(report.reductions.all())
     snapshot = report.source_snapshot if isinstance(report.source_snapshot, dict) else {}
+    cv = (snapshot.get('evidence') or {}).get('cv') or {}
     training = snapshot.get('trainingPlan')
     planned = training.get('plannedHours') if isinstance(training, dict) else None
     hours = training_hours_summary(planned, (row.reduced_hours for row in reductions))
@@ -776,8 +935,9 @@ def _report_json(report):
         'cvExtractionAcknowledgedAt': report.cv_extraction_acknowledged_at.isoformat() if report.cv_extraction_acknowledged_at else None,
         'cvExtractionAcknowledgementReason': report.cv_extraction_acknowledgement_reason,
         'cvEvidenceVersion': {'documentId': report.cv_source_document_id, 'container': report.cv_source_container, 'blobName': report.cv_source_blob_name, 'sha256': report.cv_source_blob_hash, 'extractorVersion': report.cv_extractor_version},
+        'cvExtractionCurrent': _current_cv_extraction(report, cv),
         'sourceSnapshot': report.source_snapshot, 'sourceVersions': report.source_versions,
-        'sourceSnapshotHash': report.source_snapshot_hash,
+        'sourceSnapshotHash': getattr(report, 'source_snapshot_hash', _json_hash(snapshot)),
         'trainingHours': {key: float(value) if value is not None else None for key, value in hours.items()},
         'assessmentReview': (getattr(report, 'source_versions', {}) or {}).get('rplAssessment'),
         'evidenceRefreshHistory': [{key: item.get(key) for key in ('at', 'actor', 'reason', 'previousHash')}
@@ -848,7 +1008,16 @@ def _validated_reductions(data, snapshot, relevant, justified):
         raise ReportInputError('Add at least one module reduction.')
     training = snapshot.get('trainingPlan') if isinstance(snapshot.get('trainingPlan'), dict) else {}
     if not training.get('available'):
-        raise ReportInputError('Authoritative Training Plan hours are unavailable; reductions cannot be saved.')
+        missing = [item.get('title') or item.get('moduleId') for item in training.get('modules', [])
+                   if isinstance(item, dict) and item.get('plannedHours') is None]
+        if missing:
+            raise ReportInputError('Authoritative Training Plan hours are missing for '
+                                   + ', '.join(missing[:5])
+                                   + '. Review the LMS source and approve the relevant Programme Structure update; '
+                                   'if source hours are still missing, correct them in LMS. Then refresh this report’s '
+                                   'frozen evidence before saving reductions.')
+        raise ReportInputError('The authoritative Training Plan or pinned deliveries are incomplete. '
+                               'Correct Programme Structure and refresh this report’s frozen evidence before saving reductions.')
     modules = {item.get('moduleId'): item for item in training.get('modules', []) if isinstance(item, dict)}
     seen, result = set(), []
     for index, item in enumerate(raw):
@@ -901,14 +1070,27 @@ def _review_state(report, data, prefix, text_changed, request):
 
 def _validate_finalisation(report, reductions):
     cv = (report.source_snapshot.get('evidence') or {}).get('cv') if isinstance(report.source_snapshot, dict) else {}
+    acknowledgement = (getattr(report, 'source_versions', {}) or {}).get('cvAcknowledgement') or {}
+    if report.cv_extraction_acknowledged and acknowledgement.get('version') and acknowledgement['version'] != _cv_acknowledgement_version(report):
+        raise ReportInputError('The CV acknowledgement belongs to an earlier evidence version. Review and acknowledge the current evidence.')
+    if isinstance(cv, dict) and cv.get('status') == 'not_provided' and not report.cv_extraction_acknowledged:
+        raise ReportInputError('Acknowledge that no CV could be reviewed before finalising this assessment.')
     if cv and cv.get('status') == 'provided' and not report.cv_extraction_acknowledged:
         _private_cv_text(report, cv)
     if cv and cv.get('status') == 'provided' and not report.cv_extraction_acknowledged:
         version = (report.rpl_ai_metadata or {}).get('cvEvidenceVersion') or {}
         if version.get('sha256') != report.cv_source_blob_hash or version.get('documentId') != report.cv_source_document_id:
             raise ReportInputError('RPL justification evidence is outdated. Generate and review a new justification.')
+    if report.suitability_outcome == SuitabilityRplReport.SUITABILITY_NOT_ASSESSED:
+        raise ReportInputError('Choose an explicit suitability outcome before finalising.')
     if not report.suitability_justification or not report.suitability_reviewed_at:
         raise ReportInputError('Review and approve the programme suitability justification before finalising.')
+    if report.suitability_outcome in {
+            SuitabilityRplReport.SUITABILITY_FURTHER_ASSESSMENT,
+            SuitabilityRplReport.SUITABILITY_UNSUITABLE}:
+        if not report.final_summary:
+            raise ReportInputError('Explain the further assessment or unsuitable decision in the final summary.')
+        return
     if report.relevant_prior_learning is None or report.reduction_justified is None:
         raise ReportInputError('Complete the prior learning decision before finalising.')
     if report.reduction_justified and not reductions:
@@ -918,9 +1100,12 @@ def _validate_finalisation(report, reductions):
 
 
 def _save_report(request, learner, kind, context, assessment, data):
+    if data.get('draftHoursOverrides') is not None:
+        raise ReportInputError('Temporary module hours are calculation-only and cannot be saved or finalised.')
     with transaction.atomic():
         # Serialize first-draft creation and finalisation for the same learner.
-        Assessment.objects.select_for_update().filter(learner_id=learner.pk, learner_kind=kind).first()
+        assessment = (Assessment.objects.select_for_update().filter(
+            learner_id=learner.pk, learner_kind=kind).first() or assessment)
         reports = _reports_for_context(kind, learner.pk, context).select_for_update()
         report = reports.filter(status=SuitabilityRplReport.STATUS_DRAFT).first()
         if report is None:
@@ -951,6 +1136,12 @@ def _save_report(request, learner, kind, context, assessment, data):
                     setattr(report, field, getattr(finalised, field))
         elif data.get('revision') != report.revision:
             raise ReportInputError('This report changed in another session. Reload before saving.')
+
+        prior_revision = report.revision
+        prior_summary = report.final_summary
+        prior_evidence_review = report.assessor_evidence_review
+        prior_no_reduction_reason = report.no_reduction_reason
+        prior_cv_acknowledged = report.cv_extraction_acknowledged
 
         if data.get('baselineHash') and data['baselineHash'] != _json_hash(report.source_snapshot.get('trainingPlan')):
             raise ReportInputError('The Programme Structure baseline changed. Reload and review it before saving.')
@@ -994,12 +1185,30 @@ def _save_report(request, learner, kind, context, assessment, data):
         )
 
         suitability = _text(data, 'suitabilityJustification')
+        prior_suitability_justification = report.suitability_justification
         rpl = _text(data, 'rplJustification')
-        suitability_changed = suitability != report.suitability_justification
         rpl_changed = rpl != report.rpl_justification
         outcome = data.get('suitabilityOutcome', SuitabilityRplReport.SUITABILITY_NOT_ASSESSED)
         if outcome not in dict(SuitabilityRplReport.SUITABILITY_CHOICES):
             raise ReportInputError('Choose a valid suitability outcome.')
+        requested_confirmation = data.get('suitabilityReviewed', False)
+        if not isinstance(requested_confirmation, bool):
+            raise ReportInputError('suitabilityReviewed must be true or false.')
+        if outcome in {SuitabilityRplReport.SUITABILITY_SUITABLE,
+                       SuitabilityRplReport.SUITABILITY_NOT_ASSESSED}:
+            # The hidden outcome field cannot approve a learner by itself.
+            # A changed approved narrative needs a separate fresh confirmation.
+            confirmed = (outcome == SuitabilityRplReport.SUITABILITY_SUITABLE
+                         and requested_confirmation
+                         and not (report.suitability_reviewed_at
+                                  and suitability != prior_suitability_justification))
+            if confirmed and len(suitability.strip()) < 30:
+                raise ReportInputError('Provide a specific assessment justification before confirming suitability.')
+            outcome = (SuitabilityRplReport.SUITABILITY_SUITABLE if confirmed
+                       else SuitabilityRplReport.SUITABILITY_NOT_ASSESSED)
+            data = {**data, 'suitabilityReviewed': confirmed}
+        suitability_changed = (suitability != report.suitability_justification
+                               or outcome != report.suitability_outcome)
 
         report.relevant_prior_learning = relevant
         report.reduction_justified = justified
@@ -1010,15 +1219,28 @@ def _save_report(request, learner, kind, context, assessment, data):
         report.suitability_justification = suitability
         report.rpl_justification = rpl
         if data.get('cvExtractionAcknowledged') is True:
-            reason = _text(data, 'cvExtractionAcknowledgementReason')
-            if not reason:
-                raise ReportInputError('Record a reason before acknowledging unavailable CV evidence.')
+            version = _cv_acknowledgement_version(report)
+            previous = (report.source_versions or {}).get('cvAcknowledgement') or {}
+            if not report.cv_extraction_acknowledged or (previous.get('version') and previous['version'] != version):
+                report.cv_extraction_acknowledged_by = _actor_id(request)
+                report.cv_extraction_acknowledged_at = timezone.now()
+                report.cv_extraction_acknowledgement_reason = _text(data, 'cvExtractionAcknowledgementReason')
+            elif not previous and not report.cv_extraction_acknowledged_at:
+                report.cv_extraction_acknowledged_by = _actor_id(request)
+                report.cv_extraction_acknowledged_at = timezone.now()
             report.cv_extraction_acknowledged = True
-            report.cv_extraction_acknowledged_by = _actor_id(request)
-            report.cv_extraction_acknowledged_at = timezone.now()
-            report.cv_extraction_acknowledgement_reason = reason
+            report.source_versions = {**report.source_versions, 'cvAcknowledgement': {
+                'version': version, 'actorId': report.cv_extraction_acknowledged_by,
+                'acknowledgedAt': report.cv_extraction_acknowledged_at.isoformat(),
+            }}
             report.cv_source_blob_hash = ''
         elif data.get('cvExtractionAcknowledged') is False:
+            if report.cv_extraction_acknowledged:
+                history = list((report.source_versions or {}).get('cvAcknowledgementHistory') or [])
+                history.append({**((report.source_versions or {}).get('cvAcknowledgement') or {}),
+                                'reason': report.cv_extraction_acknowledgement_reason})
+                report.source_versions = {**report.source_versions, 'cvAcknowledgementHistory': history}
+            report.source_versions = {key: value for key, value in report.source_versions.items() if key != 'cvAcknowledgement'}
             report.cv_extraction_acknowledged = False
             report.cv_extraction_acknowledged_by = None
             report.cv_extraction_acknowledged_at = None
@@ -1026,7 +1248,20 @@ def _save_report(request, learner, kind, context, assessment, data):
         amendment_draft = report.parent_report_id is not None and report.revision == 0
         if amendment_draft:
             data = {**data, 'suitabilityReviewed': False, 'rplReviewed': False}
-        _review_state(report, data, 'suitability', suitability_changed, request)
+        if report.suitability_reviewed_at and suitability != prior_suitability_justification:
+            data = {**data, 'suitabilityReviewed': False}
+        # The simplified positive confirmation is unchecked for historical
+        # non-positive outcomes. Merely saving such a draft must not erase its
+        # unchanged assessor review record.
+        preserve_negative_review = (
+            outcome in {SuitabilityRplReport.SUITABILITY_FURTHER_ASSESSMENT,
+                        SuitabilityRplReport.SUITABILITY_UNSUITABLE}
+            and not suitability_changed and not amendment_draft
+            and report.suitability_reviewed_at is not None
+            and data.get('suitabilityReviewed') is False
+        )
+        if not preserve_negative_review:
+            _review_state(report, data, 'suitability', suitability_changed, request)
         _review_state(report, data, 'rpl', rpl_changed, request)
         if decision_changed:
             report.rpl_reviewed_by = None
@@ -1049,6 +1284,16 @@ def _save_report(request, learner, kind, context, assessment, data):
                 if relevant and justified and review['suggestedDiscount'] is not None and review['confirmedDiscount'] is None:
                     raise ReportInputError('Explicitly confirm the financial reduction before finalising.')
             _validate_finalisation(report, reductions)
+            plan_status = (((getattr(assessment, 'review', None) or {}).get('trainingPlanApproval')) or {}).get('status')
+            if (report.suitability_outcome == SuitabilityRplReport.SUITABILITY_SUITABLE
+                    and plan_status == 'awaiting_assessment'):
+                if (decision_changed or suitability_changed or rpl_changed
+                        or prior_summary != report.final_summary
+                        or prior_evidence_review != report.assessor_evidence_review
+                        or prior_no_reduction_reason != report.no_reduction_reason
+                        or prior_cv_acknowledged != report.cv_extraction_acknowledged
+                        or old_review != review):
+                    raise ReportInputError('Save and review the updated suitable decision and Programme cost adjustment before finalising.')
             report.status = SuitabilityRplReport.STATUS_FINALISED
             report.finalised_by = _actor_id(request)
             report.finalised_at = timezone.now()
@@ -1061,7 +1306,7 @@ def _save_report(request, learner, kind, context, assessment, data):
                 evidence=item['evidence'], assessor_comments=item['assessorComments'], display_order=item['displayOrder'])
             for item in reductions
         ])
-        if data.get('finalise'):
+        if data.get('finalise') and report.suitability_outcome == SuitabilityRplReport.SUITABILITY_SUITABLE:
             from .approved_plan import apply, PlanApplicationError
             from .allocation_service import AllocationError
             from .programme_assignment import ProgrammeAssignmentError
@@ -1070,6 +1315,30 @@ def _save_report(request, learner, kind, context, assessment, data):
                       confirmed_plan=data.get('confirmReviewedPlan') is True)
             except (PlanApplicationError, AllocationError, ProgrammeAssignmentError) as exc:
                 raise ReportInputError(str(exc)) from exc
+            if plan_status == 'awaiting_assessment':
+                from .learner_price import approve_finalised_report
+                from .catalog_models import CatalogProgramme
+                try:
+                    approve_finalised_report(report, _actor_id(request))
+                except (ValueError, KeyError, CatalogProgramme.DoesNotExist) as exc:
+                    raise ReportInputError(str(exc)) from exc
+            if plan_status == 'awaiting_assessment':
+                from .programme_dates import confirm_during_finalisation, current as current_dates
+                from .duration import DurationError
+                dated_learner = EnrolmentUser.all_learners.using('default').select_for_update().get(pk=learner.pk)
+                if data.get('programmeDates') is not None:
+                    try:
+                        confirm_during_finalisation(report, dated_learner, data['programmeDates'],
+                                                    _actor_id(request))
+                    except DurationError as exc:
+                        raise ReportInputError(str(exc)) from exc
+                else:
+                    latest_review = Assessment.objects.using('default').get(
+                        learner_id=learner.pk, learner_kind=kind).review
+                    if not current_dates(dated_learner, latest_review)['confirmed']:
+                        raise ReportInputError('Select and confirm programme dates in the report before finalising.')
+                from learner_api.learner_progression import advance_learner_by_id
+                advance_learner_by_id(learner.pk, allow_delivery=False)
         return SuitabilityRplReport.objects.prefetch_related('reductions').get(pk=report.pk)
 
 
@@ -1095,6 +1364,43 @@ def _assessment_review(snapshot, reductions, data, relevant, justified):
         raise ReportInputError(str(exc)) from exc
 
 
+def _preview_hours_snapshot(snapshot, raw):
+    """Apply session-only test hours to a copy; never persist or approve them."""
+    if raw in (None, {}):
+        return snapshot, {}
+    if not isinstance(raw, dict) or len(raw) > 100:
+        raise ReportInputError('Temporary module hours must identify at most 100 modules.')
+    preview = deepcopy(snapshot)
+    plan = preview.get('trainingPlan') or {}
+    if plan.get('source') != 'programme_structure':
+        raise ReportInputError('Temporary hours are available only for Programme Structure assessment previews.')
+    modules = {item.get('moduleId'): item for item in plan.get('modules', []) if isinstance(item, dict)}
+    if not modules:
+        raise ReportInputError('No frozen Programme Structure modules are available for this preview.')
+    overrides = {}
+    for module_id, value in raw.items():
+        if module_id not in modules or isinstance(value, bool):
+            raise ReportInputError('Choose a module from this report’s frozen Programme Structure.')
+        hours = _decimal(value, 'Temporary module hours')
+        if hours <= 0 or hours > Decimal('10000') or Decimal(str(value)) != hours:
+            raise ReportInputError('Temporary module hours must be greater than zero, at most 10,000, and have at most two decimal places.')
+        modules[module_id]['plannedHours'] = format(hours, 'f')
+        overrides[module_id] = format(hours, 'f')
+        for delivery in plan.get('deliveries') or []:
+            if delivery.get('id') == modules[module_id].get('deliveryId'):
+                delivery['plannedHours'] = format(hours, 'f')
+    missing = [item.get('title') or item.get('moduleId') for item in modules.values() if item.get('plannedHours') is None]
+    if missing:
+        raise ReportInputError('Set temporary hours for these modules before calculating: ' + ', '.join(missing[:5]))
+    total = sum((Decimal(str(item['plannedHours'])) for item in modules.values()), Decimal('0'))
+    if total > Decimal('100000'):
+        raise ReportInputError('Temporary programme hours exceed the 100,000-hour preview limit.')
+    plan['plannedHours'] = format(total, 'f')
+    plan['available'] = True
+    plan['message'] = ''
+    return preview, overrides
+
+
 @require_role('admin')
 @csrf_protect
 def rpl_calculations(request, kind, learner_id):
@@ -1114,10 +1420,23 @@ def rpl_calculations(request, kind, learner_id):
         snapshot = report.source_snapshot if report else build_source_snapshot(learner, kind, assessment, context)[0]
         if data.get('baselineHash') and data['baselineHash'] != _json_hash(snapshot.get('trainingPlan')):
             raise ReportInputError('The Programme Structure baseline changed. Reload and review it before calculating.')
+        snapshot, overrides = _preview_hours_snapshot(snapshot, data.get('draftHoursOverrides'))
         relevant = _nullable_bool(data, 'relevantPriorLearning')
         justified = relevant is True and _nullable_bool(data, 'reductionJustified') is True
+        if justified:
+            missing_hours = [module.get('title') or module.get('moduleId') for module in
+                             (snapshot.get('trainingPlan') or {}).get('modules', [])
+                             if module.get('plannedHours') is None]
+            if missing_hours:
+                raise ReportInputError('Set temporary hours for these modules before calculating: '
+                                       + ', '.join(missing_hours[:5]))
         reductions = _validated_reductions(data, snapshot, relevant, justified) if data.get('reductions') else []
-        result = _assessment_review(snapshot, reductions, data, relevant, justified)
+        preview_data = {**data, 'financialReduction': None, 'financialContext': None} if overrides else data
+        result = _assessment_review(snapshot, reductions, preview_data, relevant, justified)
+        if result is not None and overrides:
+            result = {**result, 'draftEstimate': True, 'draftHoursOverrides': overrides,
+                      'confirmedDiscount': None, 'adjustedPrice': None,
+                      'financialReviewedAt': None, 'financialReviewedBy': None}
         return JsonResponse({'calculation': result})
     except (ReportInputError, ReportContextConflict) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
@@ -1162,7 +1481,14 @@ def refresh_rpl_evidence(request, kind, learner_id):
                 setattr(report, f'{prefix}_reviewed_by_name', '')
                 setattr(report, f'{prefix}_ai_metadata', {})
             report.cv_extraction_acknowledged = False
+            report.cv_extraction_acknowledged_by = None
+            report.cv_extraction_acknowledged_at = None
+            report.cv_extraction_acknowledgement_reason = ''
+            report.cv_source_document_id = ''
+            report.cv_source_container = ''
+            report.cv_source_blob_name = ''
             report.cv_source_blob_hash = ''
+            report.cv_extractor_version = ''
             report.revision += 1
             report.updated_by = _actor_id(request)
             report.save()
@@ -1209,9 +1535,30 @@ def suitability_rpl_report(request, kind, learner_id):
     context = _context(learner, kind, assessment)
     try:
         if request.method == 'PUT':
-            report = _save_report(request, learner, kind, context, assessment, _read_body(request))
-            return JsonResponse({'report': _report_json(report), 'history': _report_history(kind, learner_id),
-                                 'aiEnabled': bool(getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False))})
+            data = _read_body(request)
+            started = time.perf_counter()
+            try:
+                report = _save_report(request, learner, kind, context, assessment, data)
+            except (ReportContextConflict, ReportInputError, DatabaseError):
+                raise
+            except Exception:
+                logger.exception('Suitability/RPL report transaction failed elapsed_ms=%s',
+                                 round((time.perf_counter() - started) * 1000))
+                return JsonResponse({'error': 'Report save failed before commit. The previous assessment was retained. Check report status before retrying.',
+                                     'code': 'report_transaction_failed'}, status=500)
+            transaction_ms = round((time.perf_counter() - started) * 1000)
+            try:
+                response = JsonResponse({'report': _report_json(report), 'history': _report_history(kind, learner_id),
+                                         'aiEnabled': bool(getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False))})
+            except Exception:
+                logger.exception('Suitability/RPL report response failed after transaction commit elapsed_ms=%s',
+                                 round((time.perf_counter() - started) * 1000))
+                return JsonResponse({'error': 'The report was saved, but its response could not be prepared. Reload the report to confirm its status.',
+                                     'code': 'report_response_failed'}, status=500)
+            logger.info('Suitability/RPL save timing transaction_ms=%s response_ms=%s finalise=%s',
+                        transaction_ms, round((time.perf_counter() - started) * 1000) - transaction_ms,
+                        data.get('finalise') is True)
+            return response
         context_error = None
         try:
             report = _current_report(kind, learner_id, context)
@@ -1548,11 +1895,51 @@ def suitability_rpl_signatures(request, kind, learner_id, issue_id):
     return JsonResponse({'status': _signature_status(issue, artifact)}, status=201)
 
 
+def _cv_ai_context(report, cv, learner_name=''):
+    """Use available frozen CV evidence without making extraction an AI gate."""
+    status = _s(cv.get('status')) if isinstance(cv, dict) else ''
+    if status != 'provided':
+        return {'text': '', 'status': status or 'not_provided', 'preliminary': True,
+                'warning': 'No approved CV document was available for independent review.'}
+    if getattr(report, 'cv_extraction_acknowledged', False):
+        return {'text': '', 'status': 'acknowledged_unavailable', 'preliminary': True,
+                'warning': 'The assessor acknowledged that the approved CV could not be examined.'}
+    try:
+        text = _cv_excerpt(_private_cv_text(report, cv), learner_name)
+        extraction_status = _current_cv_extraction(report, cv)['status']
+        return {'text': text, 'status': extraction_status, 'preliminary': False, 'warning': ''}
+    except (ReportInputError, DatabaseError) as exc:
+        try:
+            extraction_status = _current_cv_extraction(report, cv)['status']
+        except DatabaseError:
+            extraction_status = 'unavailable'
+        return {'text': '', 'status': extraction_status, 'preliminary': True,
+                'warning': str(exc) if isinstance(exc, ReportInputError)
+                else 'CV extraction is temporarily unavailable. The document was not examined.'}
+
+
 def _ai_input(report, draft_type):
     snapshot = report.source_snapshot or {}
+    evidence = snapshot.get('evidence') if isinstance(snapshot.get('evidence'), dict) else {}
+    cv = evidence.get('cv') if isinstance(evidence.get('cv'), dict) else {}
+    training = snapshot.get('trainingPlan') if isinstance(snapshot.get('trainingPlan'), dict) else {}
+    provenance = {
+        'sourceSnapshotHash': getattr(report, 'source_snapshot_hash', _json_hash(snapshot)),
+        'capturedAt': snapshot.get('capturedAt'),
+        'sourceVersions': {key: value for key, value in (getattr(report, 'source_versions', {}) or {}).items()
+                           if key in {'wizardLayoutVersion', 'catalogueBaselineHash', 'plrEvidenceHash',
+                                      'cvEvidenceHash', 'programmeUnderstandingSource',
+                                      'skillsRadarEffectiveCatalogueVersion'}},
+        'assessorReviewState': (
+            'reviewed' if getattr(report, 'suitability_reviewed_at' if draft_type == 'suitability' else 'rpl_reviewed_at', None)
+            else 'decision_recorded_unapproved' if draft_type == 'rpl' and getattr(report, 'relevant_prior_learning', None) is not None
+            else 'pending_assessor_review'
+        ),
+    }
     if draft_type == 'suitability':
         learner = snapshot.get('learner') if isinstance(snapshot.get('learner'), dict) else {}
-        qualifications = ((snapshot.get('evidence') or {}).get('qualifications') or {})
+        cv_context = _cv_ai_context(report, cv, learner.get('name'))
+        qualifications = (evidence.get('qualifications') or {})
         suitability = snapshot.get('programmeSuitability')
         suitability = suitability if isinstance(suitability, dict) else {}
         # The AI explains the selected current programme only.  Historical
@@ -1564,7 +1951,11 @@ def _ai_input(report, draft_type):
             if key not in {'recommendedProgramme', 'outcome', 'review'}
         }
         return {
+            'evidenceProvenance': provenance,
             'programme': snapshot.get('programme', {}),
+            'programmeRequirements': [{key: module.get(key) for key in
+                                      ('moduleId', 'title', 'content', 'originalTrainingContent', 'authoritativeKsbMappings')}
+                                     for module in training.get('modules', []) if isinstance(module, dict)],
             # Deliberately omit the learner's name, reference, employer and all
             # uploaded-document metadata from the external drafting payload.
             'learnerEvidence': {
@@ -1572,6 +1963,13 @@ def _ai_input(report, draft_type):
                 'responsibilities': learner.get('responsibilities', []),
             },
             'programmeUnderstanding': snapshot.get('programmeUnderstanding', []),
+            'jobDescription': snapshot.get('jobDescription', {}),
+            'cvEvidence': {'status': cv.get('status'), 'experience': cv.get('experience'),
+                           'experienceSource': cv.get('experienceSource'),
+                           'extractionStatus': cv_context['status'],
+                           'extractedText': cv_context['text'],
+                           'preliminary': cv_context['preliminary'],
+                           'extractionWarning': cv_context['warning']},
             'programmeSuitability': suitability,
             'skillsRadarSummary': [
                 {
@@ -1581,35 +1979,42 @@ def _ai_input(report, draft_type):
                 }
                 for item in (snapshot.get('skillsRadar') or {}).get('items', [])
             ],
+            'skillsRadarIsSelfAssessment': True,
+            'plr': (evidence.get('plr') or {}),
             'qualifications': {
                 'status': qualifications.get('status'),
                 'items': qualifications.get('items', []),
             },
         }
     learner = snapshot.get('learner') if isinstance(snapshot.get('learner'), dict) else {}
-    evidence = snapshot.get('evidence') if isinstance(snapshot.get('evidence'), dict) else {}
-    cv = evidence.get('cv') if isinstance(evidence.get('cv'), dict) else {}
     qualifications = evidence.get('qualifications') if isinstance(evidence.get('qualifications'), dict) else {}
     skills = snapshot.get('skillsRadar') if isinstance(snapshot.get('skillsRadar'), dict) else {}
-    training = snapshot.get('trainingPlan') if isinstance(snapshot.get('trainingPlan'), dict) else {}
-    cv_text = _private_cv_text(report, cv)
+    cv_context = _cv_ai_context(report, cv, learner.get('name'))
     cv_version = {'documentId': getattr(report, 'cv_source_document_id', ''), 'sha256': getattr(report, 'cv_source_blob_hash', ''), 'extractorVersion': getattr(report, 'cv_extractor_version', '')}
     return {
+        'evidenceProvenance': provenance,
         'programme': snapshot.get('programme', {}),
         'learnerEvidence': {
             'jobTitle': learner.get('jobTitle'),
             'responsibilities': learner.get('responsibilities', []),
         },
+        'programmeUnderstanding': snapshot.get('programmeUnderstanding', []),
+        'jobDescription': snapshot.get('jobDescription', {}),
         'cvEvidence': {
             'status': cv.get('status'),
-            'extractedText': cv_text,
+            'experience': cv.get('experience'),
+            'experienceSource': cv.get('experienceSource'),
+            'extractionStatus': cv_context['status'],
+            'extractedText': cv_context['text'],
+            'preliminary': cv_context['preliminary'],
+            'extractionWarning': cv_context['warning'],
             'evidenceVersion': cv_version,
         },
         'qualifications': {
             'status': qualifications.get('status'),
             'items': qualifications.get('items', []),
         },
-        'plrStatus': (evidence.get('plr') or {}),
+        'plr': (evidence.get('plr') or {}),
         'skillsRadar': {
             'scaleMaximum': skills.get('scaleMaximum', 9),
             'catalogueVersion': skills.get('catalogueVersion'),
@@ -1629,10 +2034,15 @@ def _ai_input(report, draft_type):
             'available': training.get('available'),
             'source': training.get('source'),
             'plannedHours': training.get('plannedHours'),
-            'modules': training.get('modules', []),
+            'modules': [{key: module.get(key) for key in
+                         ('moduleId', 'title', 'plannedHours', 'content', 'originalTrainingContent',
+                          'authoritativeKsbMappings', 'durationWeeks')}
+                        for module in training.get('modules', []) if isinstance(module, dict)],
         },
-        'proposedLearningPlan': snapshot.get('proposedPlan'),
-        'assessmentReview': (getattr(report, 'source_versions', {}) or {}).get('rplAssessment'),
+        'assessmentReview': {key: value for key, value in
+                             ((getattr(report, 'source_versions', {}) or {}).get('rplAssessment') or {}).items()
+                             if key in {'originalHours', 'reductionHours', 'remainingHours',
+                                        'reductionPercentage', 'projectedDeliveryHours', 'deliveryHoursDifference'}},
         'relevantPriorLearning': report.relevant_prior_learning,
         'reductionJustified': report.reduction_justified,
         'assessorEvidenceReview': report.assessor_evidence_review,
@@ -1669,6 +2079,9 @@ def _rpl_analysis_payload(report):
             'moduleName': _s(item.get('title') or item.get('moduleTitle') or item.get('moduleName')),
             'plannedHours': item.get('plannedHours'),
             'content': _s(item.get('content') or item.get('description')),
+            'originalTrainingContent': [
+                topic for topic in (item.get('originalTrainingContent') or []) if isinstance(topic, dict)
+            ],
             'authoritativeKsbMappings': [
                 mapping for mapping in (item.get('authoritativeKsbMappings') or item.get('ksbMappings') or [])
                 if isinstance(mapping, dict)
@@ -1711,15 +2124,10 @@ def _rpl_analysis_payload(report):
             # The recommendation must then expose the limitation, never fabricate it.
             pass
 
-    private_cv = ''
-    extraction_warning = ''
-    if cv.get('status') == 'provided' and not getattr(report, 'cv_extraction_acknowledged', False):
-        try:
-            private_cv = _private_cv_text(report, cv)
-        except ReportInputError as exc:
-            extraction_warning = str(exc)
-    elif cv.get('status') == 'provided':
-        extraction_warning = 'The assessor acknowledged that the approved CV could not be used.'
+    learner_name = (snapshot.get('learner') or {}).get('name') if isinstance(snapshot.get('learner'), dict) else ''
+    cv_context = _cv_ai_context(report, cv, learner_name)
+    private_cv = cv_context['text']
+    extraction_warning = cv_context['warning']
 
     # Evidence references are deliberately namespaced and deterministic. They
     # are identifiers for the evidence catalogue sent in this private request,
@@ -1737,7 +2145,7 @@ def _rpl_analysis_payload(report):
         if _s(responsibility):
             add_reference(f'evidence.learner.responsibility.{index}', 'learner_record', f'Saved responsibility {index}')
     for index, answer in enumerate(snapshot.get('programmeUnderstanding') or [], start=1):
-        if answer:
+        if isinstance(answer, dict) and _s(answer.get('answer')):
             add_reference(f'evidence.programme-understanding.{index}', 'programme_understanding', f'Saved programme understanding response {index}')
     for index, item in enumerate(skills.get('items') or [], start=1):
         if isinstance(item, dict) and (_s(item.get('code')) or _s(item.get('description'))):
@@ -1745,22 +2153,37 @@ def _rpl_analysis_payload(report):
     for index, item in enumerate(qualifications.get('items') or [], start=1):
         if item:
             add_reference(f'evidence.qualification.{index}', 'qualification_record', f'Saved qualification record {index}')
-    if cv.get('status') == 'provided':
-        add_reference('evidence.cv.approved', 'approved_cv_extraction', 'Approved CV extraction')
-    if evidence.get('plr'):
-        add_reference('evidence.plr.status', 'plr_record', 'Recorded prior learning status')
+    if private_cv:
+        add_reference('evidence.cv.extracted', 'approved_cv_extraction', 'Extracted CV text; claims unverified')
+    if _s(cv.get('experience')):
+        add_reference('evidence.cv.experience', 'learner_entered_cv_job', 'Learner-entered experience')
+    plr = evidence.get('plr') if isinstance(evidence.get('plr'), dict) else {}
+    for record in plr.get('records') or []:
+        if isinstance(record, dict) and _s(record.get('sourceId')):
+            add_reference(f'evidence.plr.record.{record["sourceId"]}', 'plr_record',
+                          'Prior-learning claim; verification status in PLR evidence')
     for item in modules:
         module_id = _s(item.get('moduleId'))
         if module_id:
             add_reference(f'evidence.training-plan.module.{module_id}', 'training_plan', f'Saved Training Plan module {module_id}')
 
     return {
+        'evidenceProvenance': {
+            'sourceSnapshotHash': report.source_snapshot_hash, 'capturedAt': snapshot.get('capturedAt'),
+            'sourceVersions': {key: value for key, value in (getattr(report, 'source_versions', {}) or {}).items()
+                               if key in {'wizardLayoutVersion', 'catalogueBaselineHash', 'plrEvidenceHash',
+                                          'cvEvidenceHash', 'programmeUnderstandingSource',
+                                          'skillsRadarEffectiveCatalogueVersion'}},
+            'assessorReviewState': 'pre_decision',
+        },
         'programme': snapshot.get('programme', {}),
         'learnerEvidence': {
             'jobTitle': ((snapshot.get('learner') or {}).get('jobTitle') if isinstance(snapshot.get('learner'), dict) else ''),
             'responsibilities': ((snapshot.get('learner') or {}).get('responsibilities', []) if isinstance(snapshot.get('learner'), dict) else []),
         },
         'programmeUnderstanding': snapshot.get('programmeUnderstanding', []),
+        'jobDescription': snapshot.get('jobDescription', {}),
+        'cvExperience': {'value': cv.get('experience'), 'source': cv.get('experienceSource')},
         'skillsRadar': {
             'catalogueVersion': skills.get('catalogueVersion'),
             'cataloguePinned': skills.get('cataloguePinned'),
@@ -1771,7 +2194,7 @@ def _rpl_analysis_payload(report):
             ],
         },
         'qualifications': {'status': qualifications.get('status'), 'items': qualifications.get('items', [])},
-        'plr': evidence.get('plr') or {'status': 'not_available'},
+        'plr': plr or {'status': 'unavailable', 'records': []},
         'trainingPlan': {
             'available': training.get('available'),
             'plannedHours': training.get('plannedHours'),
@@ -1781,13 +2204,16 @@ def _rpl_analysis_payload(report):
                     # Make the authority boundary explicit to the model. Skills
                     # Radar codes are evidence, not module mappings.
                     'authoritativeKsbMappingStatus': 'available' if item.get('authoritativeKsbMappings') else 'not_available',
+                    'contentStatus': 'available' if item.get('content') or item.get('originalTrainingContent') else 'missing',
+                    'plannedHoursStatus': 'available' if item.get('plannedHours') is not None else 'missing',
                     'authoritativeKsbCodes': [_s(mapping.get('code')) for mapping in item.get('authoritativeKsbMappings', []) if _s(mapping.get('code'))],
                 }
                 for item in modules
             ],
         },
-        'proposedLearningPlan': snapshot.get('proposedPlan'),
         'privateCvText': private_cv,
+        'cvExtractionStatus': cv_context['status'],
+        'preliminary': cv_context['preliminary'],
         'extractionWarning': extraction_warning,
         'evidenceReferences': evidence_references,
         'evidenceVersion': {
@@ -1911,7 +2337,16 @@ def _validate_rpl_analysis(result, payload):
             'warnings': _analysis_strings(result.get('warnings', []))}
 
 
-def generate_rpl_evidence_analysis(report):
+def _mark_preliminary_analysis(recommendation, payload):
+    if payload.get('preliminary'):
+        _reject_unreviewed_cv_claim(json.dumps(recommendation, ensure_ascii=False))
+        gap = 'CV document not independently reviewed.'
+        if not any('CV document' in item for item in recommendation['evidenceGaps']):
+            recommendation['evidenceGaps'].insert(0, gap)
+    return recommendation
+
+
+def generate_rpl_evidence_analysis(report, *, stream=False):
     if not getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False):
         raise ReportInputError('AI drafting is disabled for this environment.')
     api_key = getattr(settings, 'SUITABILITY_RPL_AI_API_KEY', '') or getattr(settings, 'OPENAI_API_KEY', '')
@@ -1938,10 +2373,12 @@ def generate_rpl_evidence_analysis(report):
         '"explanation":"complete-module assessment"}. '
         'Use each module\'s authoritativeKsbMappings/authoritativeKsbCodes only as analysis context; never return KSB codes or mapping objects. '
         'Skills Radar codes and moduleKey values are learner evidence only and are never authoritative module mappings. '
-        'Use partial, insufficient, or needs-review when authoritative mappings are unavailable; never invent or reproduce a replacement mapping. '
+        'Use partial, insufficient, or needs-review when authoritative mappings, module content, outcomes, or planned hours are unavailable; never invent or reproduce a replacement mapping. '
         'wholeModuleReductionRecommended may be true only when the supplied verified evidence '
         'covers the complete module outcomes and every supplied authoritative KSB mapping, with no missing evidence. '
         'Never recommend removing a module because of partial topic coverage, a job title, self-assessment scores, or a generic qualification. '
+        'Treat PLR records, attached files, and Skills Radar ratings as claims or supplied support until independently verified. '
+        'When cvExtractionStatus is not ready, the CV document was not independently reviewed. Use other available evidence, identify that gap, and never claim the file was examined. '
         'Distinguish reported experience from demonstrated competence. Missing PLR, employer agreement, KSB mappings or verification is a gap, '
         'not proof that prior learning is absent. Never invent evidence, mappings, hours, costs or employer agreement. '
         'The evidenceReferences array is the canonical allowlist for supportingEvidence. Each supportingEvidence item must be exactly '
@@ -1964,7 +2401,11 @@ def generate_rpl_evidence_analysis(report):
     }
     if request['model'].lower().startswith('gpt-5'):
         request['reasoning_effort'] = 'minimal'
-    response = OpenAI(api_key=api_key, base_url=getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None).chat.completions.create(**request)
+    client = OpenAI(api_key=api_key, base_url=getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None,
+                    timeout=70.0, max_retries=0) if stream else OpenAI(api_key=api_key, base_url=getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None)
+    if stream:
+        return client.chat.completions.create(**request, stream=True, stream_options={'include_usage': True}), payload, request['model']
+    response = client.chat.completions.create(**request)
     choice = response.choices[0] if response.choices else None
     finish_reason = getattr(choice, 'finish_reason', None) if choice else None
     usage = response.usage.model_dump() if getattr(response, 'usage', None) else None
@@ -1975,26 +2416,68 @@ def generate_rpl_evidence_analysis(report):
         result = json.loads(content)
     except json.JSONDecodeError as exc:
         raise ReportInputError('The AI service returned an invalid RPL recommendation.') from exc
-    recommendation = _validate_rpl_analysis(result, payload)
+    recommendation = _mark_preliminary_analysis(_validate_rpl_analysis(result, payload), payload)
     metadata = {
         'provider': getattr(settings, 'SUITABILITY_RPL_AI_PROVIDER', 'openai'),
         'model': request['model'], 'generatedAt': timezone.now().isoformat(),
         'sourceSnapshotHash': report.source_snapshot_hash,
         'cvEvidenceVersion': payload.get('evidenceVersion'), 'usage': usage,
+        'preliminary': bool(payload.get('preliminary')),
+        'cvExtractionStatus': payload.get('cvExtractionStatus'),
         'finishReason': finish_reason,
     }
     return recommendation, metadata
+
+
+def _existing_cv_text(report, cv):
+    """Read a ready extraction for the frozen CV only; never trigger extraction."""
+    sources = cv.get('sourceDocuments') if isinstance(cv, dict) else []
+    source = sources[0] if sources and isinstance(sources[0], dict) else {}
+    document_id = _s(source.get('id'))
+    if not document_id:
+        return ''
+    pinned_id = _s(getattr(report, 'cv_source_document_id', ''))
+    if pinned_id and pinned_id != document_id:
+        return ''
+    container = _s(source.get('container'))
+    blob_name = _s(source.get('blobName'))
+    if not container or not blob_name or container != _s(getattr(settings, 'AZURE_APPROVED_CONTAINER', 'evidence-approved')):
+        return ''
+    rows = SuitabilityCvExtraction.objects.filter(
+        learner_kind=report.learner_kind, learner_id=report.learner_id,
+        source_document_id=document_id, source_container=container, source_blob_name=blob_name,
+        status=SuitabilityCvExtraction.STATUS_READY,
+    ).order_by('-extracted_at')
+    pinned_hash = _s(getattr(report, 'cv_source_blob_hash', ''))
+    if pinned_hash:
+        rows = rows.filter(source_blob_hash=pinned_hash)
+    row = rows.first()
+    return (row.extracted_text or '')[:12000] if row else ''
+
+
+def _cv_excerpt(text, learner_name=''):
+    """Bound an extracted CV to relevant text without contact identifiers."""
+    excerpt = _s(text)
+    if _s(learner_name):
+        excerpt = re.sub(re.escape(_s(learner_name)), '[name redacted]', excerpt, flags=re.IGNORECASE)
+    excerpt = re.sub(r'\b[^\s@]+@[^\s@]+\.[^\s@]+\b', '[email redacted]', excerpt)
+    excerpt = re.sub(r'(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)', '[phone redacted]', excerpt)
+    return excerpt[:12000]
 
 
 def _private_cv_text(report, cv):
     """Resolve only the exact frozen CV source; never expose it in snapshots/API."""
     sources = cv.get('sourceDocuments') if isinstance(cv, dict) else []
     if not sources:
+        if cv.get('status') == 'provided':
+            raise CvExtractionUnavailable('The frozen report has no approved CV document reference. Upload or approve a readable CV, then refresh report evidence.')
         return ''
     source = sources[0] if isinstance(sources[0], dict) else {}
     document_id = _s(source.get('id'))
     if not document_id:
-        return ''
+        raise CvExtractionUnavailable('The frozen CV document reference is incomplete. Correct the approved manifest and refresh report evidence.')
+    if report.cv_source_document_id and report.cv_source_document_id != document_id:
+        raise ReportInputError('The approved CV source changed. Refresh the evidence and review the RPL justification again.')
     # Frozen report snapshots use the privacy-safe normalized ``kind`` field,
     # while the extraction service consumes the upload manifest's ``docKind``.
     # Restore that vocabulary at this boundary without changing the snapshot
@@ -2002,21 +2485,30 @@ def _private_cv_text(report, cv):
     source = dict(source)
     if not source.get('docKind') and source.get('kind'):
         source['docKind'] = source['kind']
-    try:
-        current = extract_approved_cv(report.learner_kind, report.learner_id, source)
-    except CvExtractionError as exc:
-        raise ReportInputError(f'CV extraction is unavailable: {exc}') from exc
-    row = SuitabilityCvExtraction.objects.filter(
+    if _s(source.get('container')) != _s(getattr(settings, 'AZURE_APPROVED_CONTAINER', 'evidence-approved')):
+        raise ReportInputError('The frozen CV is not in approved storage. Refresh the evidence after approving the document.')
+    rows = SuitabilityCvExtraction.objects.filter(
         learner_kind=report.learner_kind, learner_id=report.learner_id,
-        source_document_id=document_id, source_blob_hash=current.source_blob_hash,
-        status=SuitabilityCvExtraction.STATUS_READY,
-    ).order_by('-extracted_at').first()
+        source_document_id=document_id, source_container=_s(source.get('container')),
+        source_blob_name=_s(source.get('blobName')),
+    ).order_by('-updated_at')
+    current = rows.first()
+    if current and current.status == SuitabilityCvExtraction.STATUS_UNSUPPORTED:
+        raise CvExtractionUnavailable('The approved CV is an unsupported image or file type. Upload a readable PDF or DOCX CV, then refresh report evidence; alternatively record an assessor reason for proceeding without its text.')
+    if not current or current.status != SuitabilityCvExtraction.STATUS_READY or current.extractor_version != EXTRACTOR_VERSION:
+        try:
+            current = extract_approved_cv(report.learner_kind, report.learner_id, source)
+        except CvExtractionError as exc:
+            raise CvExtractionUnavailable(f'CV extraction is unavailable: {exc}. Retry or provide a readable PDF or DOCX CV and refresh evidence.') from exc
+    row = current if current.status == SuitabilityCvExtraction.STATUS_READY else None
     if not row:
-        raise ReportInputError('The approved CV has not been extracted.')
+        if current.status == SuitabilityCvExtraction.STATUS_UNSUPPORTED:
+            raise CvExtractionUnavailable('The approved CV is an unsupported image or file type. Upload a readable PDF or DOCX CV, then refresh report evidence; alternatively record an assessor reason for proceeding without its text.')
+        raise CvExtractionUnavailable('The approved CV could not be text-extracted. Retry or provide a readable PDF or DOCX CV and refresh evidence.')
+    if not _s(row.extracted_text):
+        raise CvExtractionUnavailable('The approved CV contains no extractable text. Provide a searchable PDF or DOCX CV and refresh evidence, or record an assessor acknowledgement.')
     if report.cv_source_blob_hash and report.cv_source_blob_hash != row.source_blob_hash:
         raise ReportInputError('The approved CV changed. Refresh the evidence and review the RPL justification again.')
-    if report.cv_source_document_id and report.cv_source_document_id != document_id:
-        raise ReportInputError('The approved CV source changed. Refresh the evidence and review the RPL justification again.')
     report.cv_source_document_id = row.source_document_id
     report.cv_source_container = row.source_container
     report.cv_source_blob_name = row.source_blob_name
@@ -2025,7 +2517,7 @@ def _private_cv_text(report, cv):
     return row.extracted_text
 
 
-def generate_ai_justification(report, draft_type):
+def generate_ai_justification(report, draft_type, *, stream=False):
     if not getattr(settings, 'SUITABILITY_RPL_AI_ENABLED', False):
         raise ReportInputError('AI drafting is disabled for this environment.')
     api_key = getattr(settings, 'SUITABILITY_RPL_AI_API_KEY', '') or getattr(settings, 'OPENAI_API_KEY', '')
@@ -2045,33 +2537,40 @@ def generate_ai_justification(report, draft_type):
             'Aim for approximately 150-200 words in two coherent paragraphs; if evidence is limited, stay concise rather than padding the narrative. '
             'Prioritise the learner-specific saved job title, responsibilities, Programme Understanding answers, selected Programme Suitability answers, '
             'and qualifications only where specific verified details are supplied. Explain two or three specific connections between demonstrated responsibilities '
-            'or selected answers and the selected ME_L4 requirements. Ground the conclusion in the saved learner evidence, not in the programme description alone. '
+            'or selected answers and the selected programme requirements. Ground the conclusion in the saved learner evidence, not in the programme description alone. '
             'Explain why the apprenticeship would develop significant new occupational knowledge, skills and behaviours only where authoritative standard outcomes '
             'and supporting learner evidence are supplied; if those mappings or evidence are absent, identify that limitation for assessor review rather than claiming coverage. '
             'Do not repeat the full programme specification, produce a list, infer responsibilities or achievements, or make generic or exaggerated claims. '
             'Do not claim KSB coverage unless authoritative mappings and supporting learner evidence are explicitly supplied. '
-            'Treat missing, empty, or placeholder-like information as insufficient evidence and say only what cannot be substantiated. '
+            'Where the supplied responsibilities, answers and requirements support a positive suitability decision, explain their connection and the learner\'s development needs in a balanced, supportive assessment. '
+            'Treat missing, empty, or placeholder-like information as an evidence gap; do not turn a limited record into invented positive findings. '
+            'When cvEvidence.preliminary is true, use the remaining evidence and explicitly say the CV document was not independently reviewed. Never imply its file was examined. '
             'Discuss programme suitability only. Do not mention exemptions, prior-learning reductions, training hours, duration, funding, costs, or any other RPL decision. '
             'Keep the selected programme distinct from any recommended future programme. Do not claim employer discussion, agreement or sign-off unless it is explicitly recorded in the supplied evidence. '
             'Do not claim DfE compliance or audit approval. Never mention AI, JSON, technical fields, prompts, or internal workflow instructions. '
+            'Keep material gaps and assessor verification visible without letting them replace the main evidence-grounded suitability rationale. '
             'Do not invent facts. Return JSON with one key: justification.'
         )
     else:
         system = (
-            'Draft a professional, report-ready UK apprenticeship assessment narrative. '
-            'Use only the supplied evidence and write directly about the learner and the assessor-recorded decision, with complete sentences and a clear conclusion. '
+            'Act as a professional drafting assistant for the assessor\'s recorded RPL decision, not as a second decision-maker. '
+            'Draft a report-ready UK apprenticeship assessment narrative in favour of that selected decision using only the supplied evidence. '
+            'Identify the strongest genuine evidence and explain its connection to the affected modules, topics and authoritative KSB mappings where available. '
             'Aim for approximately 150-200 words in one or two coherent paragraphs. '
             'Do not include internal workflow instructions, approval instructions, prompts, metadata, field names, JSON, or technical details. '
             'Do not invent facts, infer verified learning from a job title or self-assessment, make a decision, change modules, change hours, calculate prices, '
             'or treat unavailable PLR as evidence of no prior learning. '
             'Treat missing, empty, or placeholder-like learner information as an evidence limitation and flag only genuine gaps or contradictions. '
-            'For No Relevant Prior Learning, distinguish the recorded label from the evidence conclusion: say No Relevant Prior Learning identified only when the supplied verified evidence supports that conclusion; otherwise say that the evidence is insufficient to justify a reduction. '
-            'Distinguish reported experience or self-assessment from demonstrated occupational competence. Use specific supplied qualification details, Skills Radar results, module names, and the authoritative planned hours where available, without calling a source verified unless the evidence says so. '
+            'For No Relevant Prior Learning, explain why the saved full programme remains appropriate on the available evidence; do not infer that missing records prove an absence of prior learning. '
+            'Distinguish reported experience or self-assessment from demonstrated occupational competence. Use specific supplied PLR records, qualification details, CV experience, Skills Radar results, module names, and the authoritative planned hours where available, without calling a source verified unless the evidence says so. '
             'Assess evidence against the saved Training Plan and occupational-standard outcomes only where authoritative mappings are supplied. If module KSB mappings, PLR, employer discussion or other mandatory evidence are absent, flag the deficiency for assessor review and never treat the absence as proof that prior learning does not exist. '
-            'Explain why the full standard Training Plan remains unchanged, including its total hours when supplied. '
+            'Explain the assessor decision using the frozen evidence, recorded reductions and verified hour calculations. State gaps and human verification needed. '
+            'If no reduction was recorded, explain why the full standard Training Plan remains unchanged, including its total hours only when supplied. '
             'For RPL without reduction, explain why the supplied evidence does not substantiate exemption or reduction against the relevant modules and available KSB evidence. '
-            'For approved reductions, connect only the supplied CV, qualification, and work evidence to the affected modules and mapped KSBs, '
-            'explain the recorded reduction for each affected module without changing it, and do not invent employer agreement, competence, hours or financial values. '
+            'For a selected reduction, make the assessor\'s rationale and the exact recorded module hours the centre of the narrative. Connect genuine PLR, qualifications, declared experience and other saved evidence to the affected module content and mapped KSBs where supported. '
+            'If a material link remains unverified, name the specific verification needed without presenting the reduction as independently proven or writing a generic opposing recommendation. '
+            'Never change selected modules or hours, and do not invent employer agreement, competence or financial values. '
+            'If approved CV extraction is unavailable, write a preliminary draft from the remaining evidence and explicitly state that the approved CV document was not independently examined. Never imply that its file was analysed. '
             'Write ordinary report prose, not a description of the supplied data. Never quote field names such as relevantPriorLearning, '
             'reductionJustified, plannedHours, reducedHours, remainingHours or assessorEvidenceReview. '
             'Express them as the assessor decision, original hours, reduction hours and remaining hours. '
@@ -2079,15 +2578,24 @@ def generate_ai_justification(report, draft_type):
             'Return JSON with one key: justification.'
         )
     if draft_type == 'suitability':
-        purpose = ('Explain why the selected ME_L4 programme is suitable using the learner\'s saved role, responsibilities, '
-                   'Programme Understanding answers, selected Programme Suitability answers, qualifications, and only the most relevant programme requirements.')
+        purpose = ('Draft a balanced, supportive suitability rationale for assessor review using the learner\'s saved role, responsibilities, '
+                   'Programme Understanding answers, selected Programme Suitability answers, qualifications, development needs and the most relevant programme requirements. Do not approve the outcome.')
     elif report.relevant_prior_learning is False and report.reduction_justified is False:
         plan = payload.get('trainingPlan') if isinstance(payload.get('trainingPlan'), dict) else {}
         module_names = ', '.join(_s(item.get('title')) for item in plan.get('modules', []) if isinstance(item, dict) and _s(item.get('title')))
-        purpose = (f'The assessor recorded No Relevant Prior Learning. Explain why the supplied verified evidence does not establish a justified '
-                   f'module-specific exemption or training reduction, while preserving the full standard Training Plan of {plan.get("plannedHours")} planned hours. '
+        hours = plan.get('plannedHours')
+        hours_text = f' of {hours} planned hours' if hours is not None else ' with hours unconfirmed'
+        purpose = (f'The assessor selected No Relevant Prior Learning and retained the full standard Training Plan{hours_text}. Draft a coherent justification for retaining it, explaining why the available evidence does not substantiate a module-specific training reduction. '
                    f'Connect the evidence to these saved modules where supported: {module_names or "the saved modules"}. '
-                   'State genuine evidence limitations without treating unavailable PLR or missing KSB mappings as proof that prior learning does not exist.')
+                   'State any material verification gap briefly without treating unavailable PLR or missing KSB mappings as proof that prior learning does not exist.')
+    elif report.relevant_prior_learning is True and report.reduction_justified is True:
+        reductions = payload.get('reductions') or []
+        selected = ', '.join(f'{row.get("module")}: {row.get("reducedHours")} hours' for row in reductions)
+        purpose = ('The assessor selected Relevant Prior Learning — Training Reduction Required. Draft a professional justification supporting the selected reduction '
+                   f'for these recorded modules and hours: {selected or "the saved reduction rows"}. Use only genuine supplied evidence and explain the strongest supported links to module content and KSBs. '
+                   'If a material link is not verified, distinguish the assessor rationale from an independently established finding and state the exact outstanding verification. Do not oppose the selected decision generically or portray an unsupported full-module exclusion as proven.')
+    elif report.relevant_prior_learning is True and report.reduction_justified is False:
+        purpose = ('The assessor identified relevant prior learning but selected no training reduction. Explain how the prior experience relates to the programme while justifying retention of the full training plan. State material verification gaps without proposing an unselected reduction.')
     else:
         purpose = 'Explain the assessor-entered RPL decision and training adjustment exactly as supplied, without changing modules, hours, or costs.'
     model = getattr(settings, 'OPENAI_MODEL', 'gpt-4.1-mini')
@@ -2103,7 +2611,10 @@ def generate_ai_justification(report, draft_type):
     }
     if model.lower().startswith('gpt-5'):
         request['reasoning_effort'] = 'minimal'
-    response = OpenAI(api_key=api_key, base_url=base_url).chat.completions.create(**request)
+    client = OpenAI(api_key=api_key, base_url=base_url, timeout=70.0, max_retries=0) if stream else OpenAI(api_key=api_key, base_url=base_url)
+    if stream:
+        return client.chat.completions.create(**request, stream=True, stream_options={'include_usage': True}), payload, model
+    response = client.chat.completions.create(**request)
     finish_reason = getattr(response.choices[0], 'finish_reason', None) if response.choices else None
     usage = response.usage.model_dump() if getattr(response, 'usage', None) else None
     if finish_reason not in (None, 'stop'):
@@ -2122,6 +2633,11 @@ def generate_ai_justification(report, draft_type):
     if draft_type == 'suitability':
         try:
             justification = _validate_suitability_narrative(justification)
+            if (payload.get('cvEvidence') or {}).get('preliminary'):
+                _reject_unreviewed_cv_claim(justification)
+                disclosure = _cv_disclosure(payload)
+                if disclosure.casefold() not in justification.casefold():
+                    justification = disclosure + ' ' + justification
         except ReportInputError as exc:
             diagnostics = _narrative_diagnostics(_normalise_suitability_narrative(justification), finish_reason, usage)
             raise ReportInputError(f'{exc} {diagnostics}') from exc
@@ -2134,6 +2650,8 @@ def generate_ai_justification(report, draft_type):
     version = payload.get('cvEvidence', {}).get('evidenceVersion', {}) if draft_type == 'rpl' else {}
     return justification, {'provider': getattr(settings, 'SUITABILITY_RPL_AI_PROVIDER', 'openai'), 'model': model, 'generatedAt': timezone.now().isoformat(),
                            'inputHash': _json_hash(payload), 'cvEvidenceVersion': version,
+                           'preliminary': bool((payload.get('cvEvidence') or {}).get('preliminary')),
+                           'cvExtractionWarning': (payload.get('cvEvidence') or {}).get('extractionWarning', ''),
                            'usage': usage, 'finishReason': finish_reason, 'generatedText': justification}
 
 
@@ -2161,6 +2679,8 @@ def suitability_rpl_ai(request, kind, learner_id, draft_type):
             setattr(report, f'{draft_type}_reviewed_by', None)
             setattr(report, f'{draft_type}_reviewed_by_name', '')
             setattr(report, f'{draft_type}_reviewed_at', None)
+            if draft_type == 'suitability' and report.suitability_outcome == SuitabilityRplReport.SUITABILITY_SUITABLE:
+                report.suitability_outcome = SuitabilityRplReport.SUITABILITY_NOT_ASSESSED
             report.updated_by = _actor_id(request)
             report.revision += 1
             report.save()
@@ -2198,3 +2718,135 @@ def suitability_rpl_analysis(request, kind, learner_id):
         return JsonResponse({'error': str(exc)}, status=503 if 'disabled' in str(exc) or 'configured' in str(exc) else 400)
     except DatabaseError:
         return JsonResponse({'error': 'The RPL evidence analysis could not be completed.'}, status=503)
+
+
+def _stream_result(report, draft_type, payload, model, content, finish_reason, usage):
+    if finish_reason != 'stop':
+        raise ReportInputError('The AI service stopped before the response was complete.')
+    try:
+        result = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ReportInputError('The AI service returned incomplete JSON. Retry the draft.') from exc
+    if draft_type == 'rpl-analysis':
+        recommendation = _mark_preliminary_analysis(_validate_rpl_analysis(result, payload), payload)
+        return {'recommendation': recommendation, 'metadata': {
+            'provider': getattr(settings, 'SUITABILITY_RPL_AI_PROVIDER', 'openai'),
+            'model': model, 'generatedAt': timezone.now().isoformat(),
+            'sourceSnapshotHash': report.source_snapshot_hash,
+            'cvEvidenceVersion': payload.get('evidenceVersion'),
+            'preliminary': bool(payload.get('preliminary')),
+            'cvExtractionStatus': payload.get('cvExtractionStatus'),
+            'usage': usage, 'finishReason': finish_reason}}
+    justification = _s(result.get('justification')) if isinstance(result, dict) else ''
+    if not justification or len(justification) > MAX_TEXT or '\ufffd' in justification:
+        raise ReportInputError('The AI service returned an empty, invalid or oversized draft.')
+    justification = (_validate_suitability_narrative(justification) if draft_type == 'suitability'
+                     else _validate_rpl_narrative(justification, report, payload))
+    if draft_type == 'suitability' and (payload.get('cvEvidence') or {}).get('preliminary'):
+        _reject_unreviewed_cv_claim(justification)
+        disclosure = _cv_disclosure(payload)
+        if disclosure.casefold() not in justification.casefold():
+            justification = disclosure + ' ' + justification
+    version = payload.get('cvEvidence', {}).get('evidenceVersion', {}) if draft_type == 'rpl' else {}
+    return {'justification': justification, 'metadata': {
+        'provider': getattr(settings, 'SUITABILITY_RPL_AI_PROVIDER', 'openai'),
+        'model': model, 'generatedAt': timezone.now().isoformat(),
+        'inputHash': _json_hash(payload), 'cvEvidenceVersion': version,
+        'preliminary': bool((payload.get('cvEvidence') or {}).get('preliminary')),
+        'cvExtractionWarning': (payload.get('cvEvidence') or {}).get('extractionWarning', ''),
+        'usage': usage, 'finishReason': finish_reason, 'generatedText': justification}}
+
+
+def _sse(event, data):
+    return f'event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
+
+
+@require_role('admin')
+@csrf_protect
+def suitability_rpl_ai_stream(request, kind, learner_id, draft_type):
+    """Stream provider output, then validate and commit only a completed draft."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Method not allowed.'}, status=405)
+    if draft_type not in {'suitability', 'rpl', 'rpl-analysis'}:
+        return JsonResponse({'error': 'Unknown AI draft type.'}, status=404)
+    learner = _learner(kind, learner_id)
+    if learner is None:
+        return JsonResponse({'error': 'Learner not found.'}, status=404)
+    try:
+        context = _context(learner, kind, _programme_assessment(learner_id))
+        report = _reports_for_context(kind, learner_id, context).prefetch_related('reductions').filter(
+            status=SuitabilityRplReport.STATUS_DRAFT).first()
+        if report is None:
+            raise ReportInputError('Save the report draft before using AI.')
+        revision = report.revision
+        if draft_type == 'rpl-analysis':
+            provider, payload, model = generate_rpl_evidence_analysis(report, stream=True)
+            field = 'reasoning'
+            private_text = _s(payload.get('privateCvText'))
+        else:
+            provider, payload, model = generate_ai_justification(report, draft_type, stream=True)
+            field = 'justification'
+            private_text = _s((payload.get('cvEvidence') or {}).get('extractedText')) if draft_type == 'rpl' else ''
+    except (ReportInputError, ReportContextConflict) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except Exception:
+        logger.exception('Could not start Suitability/RPL AI stream')
+        return JsonResponse({'error': 'The AI service could not start. Retry shortly.'}, status=503)
+
+    def events():
+        from .ai_stream import collect
+        reader = collect(provider, field, private_text=private_text)
+        committed = False
+        try:
+            while True:
+                try:
+                    delta = next(reader)
+                except StopIteration as done:
+                    content, finish_reason, usage = done.value
+                    break
+                yield _sse('delta', {'text': delta})
+            completed = _stream_result(report, draft_type, payload, model, content, finish_reason, usage)
+            if draft_type == 'rpl-analysis':
+                yield _sse('complete', completed)
+                return
+            with transaction.atomic():
+                current = SuitabilityRplReport.objects.select_for_update().get(pk=report.pk)
+                if current.status != SuitabilityRplReport.STATUS_DRAFT or current.revision != revision:
+                    raise ReportInputError('The report changed while AI was generating. Reload and retry.')
+                setattr(current, f'{draft_type}_justification', completed['justification'])
+                setattr(current, f'{draft_type}_ai_metadata', completed['metadata'])
+                setattr(current, f'{draft_type}_reviewed_by', None)
+                setattr(current, f'{draft_type}_reviewed_by_name', '')
+                setattr(current, f'{draft_type}_reviewed_at', None)
+                if draft_type == 'suitability' and current.suitability_outcome == SuitabilityRplReport.SUITABILITY_SUITABLE:
+                    current.suitability_outcome = SuitabilityRplReport.SUITABILITY_NOT_ASSESSED
+                current.updated_by = _actor_id(request)
+                current.revision += 1
+                current.save()
+            committed = True
+            # The frozen evidence can be hundreds of kilobytes. It is already held
+            # by the client and does not change when an AI draft is saved.
+            yield _sse('complete', {'reportPatch': {
+                'id': str(current.pk), 'revision': current.revision,
+                'sourceSnapshotHash': current.source_snapshot_hash,
+                'updatedAt': current.updated_at.isoformat(),
+                f'{draft_type}Justification': completed['justification'],
+                f'{draft_type}AiMetadata': completed['metadata'],
+                f'{draft_type}Reviewed': False,
+                **({'suitabilityOutcome': current.suitability_outcome} if draft_type == 'suitability' else {}),
+            }})
+        except GeneratorExit:
+            raise
+        except ReportInputError as exc:
+            yield _sse('error', {'error': str(exc)})
+        except Exception:
+            logger.exception('Suitability/RPL AI stream failed')
+            yield _sse('error', {'error': 'The AI draft was saved, but its confirmation was interrupted. Check the report before retrying.'
+                                  if committed else 'The AI stream was interrupted. No partial draft was saved; retry.'})
+        finally:
+            reader.close()
+
+    response = StreamingHttpResponse(events(), content_type='text/event-stream; charset=utf-8')
+    response['Cache-Control'] = 'no-store, no-transform'
+    response['X-Accel-Buffering'] = 'no'
+    return response

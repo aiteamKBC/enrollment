@@ -250,7 +250,7 @@ export default function OnboardingReviewsPage() {
               <i className="ri-lock-line text-3xl text-primary-600" aria-hidden="true" />
               <h2 className="mt-3 text-lg font-heading font-semibold text-foreground-900">Reviews open once your enrolment is submitted</h2>
               <p className="mt-2 text-[13px] leading-relaxed text-foreground-600">
-                Please complete all required steps of your enrolment and press Submit enrolment. Your enrolment officer will
+                Please complete all required steps of your enrolment and select Submit &amp; Book First Learning Session. Your enrolment officer will
                 then issue your four enrolment reviews here.
               </p>
               <button className={`${btnPrimary} mt-5`} onClick={() => navigate(ONBOARDING_ROUTE)}>
@@ -281,6 +281,13 @@ export default function OnboardingReviewsPage() {
           <button type="button" className={btnSecondary} onClick={() => navigate('/learner/onboarding/inclusion')}>Return to inclusion assessment</button>
         </div>
         {!loading && !error && data && <ReviewStatusSummary reviews={data.reviews} />}
+
+        {!loading && !error && data?.reviews.some(review => review.completed && !review.signatures?.learner.signed) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-200 bg-primary-50/50 px-4 py-3">
+            <p className="text-sm text-foreground-700">Completed reviews awaiting your signature can be reviewed and signed with your issued compliance documents.</p>
+            <button type="button" className={btnPrimary} onClick={() => navigate('/learner/compliance-documents')}>Read &amp; Sign All</button>
+          </div>
+        )}
 
         {loading && (
           <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
