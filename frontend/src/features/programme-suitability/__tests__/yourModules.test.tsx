@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { defaultLayout, layoutForLearner, resolveLayout, visibleSteps } from '@/pages/users/wizard/layout/resolve';
 import { missingForStep } from '@/pages/users/wizard/validation';
 import type { WizardDraft } from '@/pages/users/types';
-import { bindImpactModules, screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
+import { bindImpactModules, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
 import { deliveryOverlap, moduleResults, nextDeliveryOptions, permittedOfferings, reconcileProposal, type Offering, type YourModulesData } from '../your-modules/model';
 import { invalidateCachedResource } from '@/api/cachedRequest';
 
@@ -78,7 +78,9 @@ beforeEach(() => {
   impact = { status: 'ready', programmeId: 'ME_L4', minimumQualifyingRating: 5, maximumQualifyingRating: 9,
     minimumHighRatedHardKsbs: 2, savedLevels: { 'question-1': 'mastery', 'question-2': 'consistently' },
     modules: data.modules.map(module => ({ id: `academic-${module.id}`, name: module.name,
-      status: 'ready', catalogueModuleId: module.id, revisionId: `revision-${module.id}`, ksbs: [1, 2].map(index => ({
+      status: 'ready', catalogueModuleId: module.id, revisionId: `revision-${module.id}`,
+      screening: module.id === 'social' ? { status: 'potential', qualifyingCodes: ['K1', 'K2'] } : { status: 'none', qualifyingCodes: [] },
+      ksbs: [1, 2].map(index => ({
         id: `ksb-${index}`, code: `K${index}`, description: `Synthetic ${index}`, kind: 'Knowledge', standard: 'ST0596', standardVersion: '1.0',
         weight: { total_weight: '10', hard_weight: module.id === 'social' ? '10' : '0', hard_count: module.id === 'social' ? 1 : 0, mapping_count: 1 },
       })) })) };
@@ -171,13 +173,9 @@ it('keeps old pinned journeys and their progress denominator unchanged until exp
   expect(visibleSteps(layoutForLearner(resolveLayout(resolved), false)).map(step => step.slug)).toContain('your-modules');
 });
 
-it('reuses the exact existing module-level calculator with saved answers and configured thresholds', () => {
-  const result = moduleResults(data, impact, bound);
-  const record = bound[1].impact!;
-  const answers = Object.fromEntries(Object.entries(impact.savedLevels!).map(([id, level]) => [id, { ksbId: id, level, evidenceFiles: [], actionPlan: null }])) as any;
-  expect(result.results.get('social')).toBe(screenModule(record, answers, new Map([['K1', 'question-1'], ['K2', 'question-2']]), screeningRuleFromImpact(impact)).status);
-  expect([...result.results.values()]).toEqual(['none', 'potential', 'none']);
-  impact.minimumHighRatedHardKsbs = 3;
+it('displays the status returned by the shared screening service', () => {
+  expect([...moduleResults(data, impact, bound).results.values()]).toEqual(['none', 'potential', 'none']);
+  bound[1].impact!.screening = { status: 'none', qualifyingCodes: ['K1', 'K2'] };
   expect(moduleResults(data, impact, bound).results.get('social')).toBe('none');
 });
 

@@ -7,7 +7,7 @@
 // The final page carries the learning declaration and the two signature blocks.
 // ============================================================================
 import jsPDF from 'jspdf';
-import type { EnrolmentBoard, IlrForm } from '../../types';
+import type { WizardBoard, IlrForm } from '../../types';
 import { IlrText } from './ilrAdditionalText';
 import { cleanTexts } from '../layout/texts';
 import { plainText } from '../layout/richFormat';
@@ -96,7 +96,7 @@ function fmtList(files: string[]): string {
  * wording was edited is printed as edited — as the learner was asked it;
  * everything else keeps the document's own wording.
  */
-export function buildRows(ilr: IlrForm, board: EnrolmentBoard, texts?: Record<string, string>): Row[] {
+export function buildRows(ilr: IlrForm, board: WizardBoard, texts?: Record<string, string>): Row[] {
   const rows: Row[] = [];
   const w = (slot: string, printed: string): string => {
     const edited = cleanTexts(texts)?.[slot];
@@ -226,7 +226,7 @@ function drawSignature(doc: jsPDF, signed: string, x: number, baselineY: number)
   }
 }
 
-export async function buildIlrPdf(ilr: IlrForm, board: EnrolmentBoard, texts?: Record<string, string>): Promise<jsPDF> {
+export async function buildIlrPdf(ilr: IlrForm, board: WizardBoard, texts?: Record<string, string>): Promise<jsPDF> {
   const kentLogo = await loadKentLogo();
   const raw = new jsPDF({ unit: 'mm', format: 'a4' });
 
@@ -460,19 +460,19 @@ export async function buildIlrPdf(ilr: IlrForm, board: EnrolmentBoard, texts?: R
 }
 
 /** Filename used both for the local download and the stored Azure blob. */
-export function ilrDocumentFilename(board: EnrolmentBoard): string {
+export function ilrDocumentFilename(board: WizardBoard): string {
   const safe = (board.user.name || 'learner').replace(/[^\w-]+/g, '-');
   return `Extended-ILR-${safe}.pdf`;
 }
 
 /** `texts`: the wording published from the wizard builder (see buildRows). */
-export async function downloadIlrDocument(ilr: IlrForm, board: EnrolmentBoard, texts?: Record<string, string>): Promise<void> {
+export async function downloadIlrDocument(ilr: IlrForm, board: WizardBoard, texts?: Record<string, string>): Promise<void> {
   const document = await buildIlrPdf(ilr, board, texts);
   document.save(ilrDocumentFilename(board));
 }
 
 /** The same PDF as a Blob, for filing into the enrolment-docs container. */
-export async function ilrDocumentBlob(ilr: IlrForm, board: EnrolmentBoard, texts?: Record<string, string>): Promise<Blob> {
+export async function ilrDocumentBlob(ilr: IlrForm, board: WizardBoard, texts?: Record<string, string>): Promise<Blob> {
   const document = await buildIlrPdf(ilr, board, texts);
   return document.output('blob');
 }

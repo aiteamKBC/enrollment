@@ -83,6 +83,24 @@ def _radar_score(value, maximum):
     return score if isfinite(score) and 1 <= score <= maximum else None
 
 
+# Match the five score bands used in the Skills Radar questionnaire.
+RADAR_BANDS = (
+    (2, '#15803D', '#DCFCE7', '#14532D', '1'),
+    (4, '#65A30D', '#ECFCCB', '#365314', '2–3'),
+    (6, '#CA8A04', '#FEF9C3', '#713F12', '4–5'),
+    (8, '#EA580C', '#FFEDD5', '#7C2D12', '6–7'),
+    (10, '#B91C1C', '#FEE2E2', '#7F1D1D', '8–9'),
+)
+RADAR_UNANSWERED = ('#64748B', '#F1F5F9', '#475569', 'Unanswered')
+
+
+def _radar_colours(score):
+    if score is None:
+        return RADAR_UNANSWERED[:3]
+    rounded = int(score + .5)
+    return next((fill, tint, text) for upper, fill, tint, text, _ in RADAR_BANDS if rounded < upper)
+
+
 def _radar_categories(items):
     """Group frozen responses, never substitute precomputed summary averages."""
     categories = {'Knowledge': [], 'Skills': [], 'Behaviours': []}
@@ -194,11 +212,12 @@ def render_report(report) -> bytes:
     def radar_panels(categories):
         chart_height, card_height, gap = 65 * mm, 21 * mm, 3 * mm
         width = (content_width - 2 * gap) / 3
-        height = chart_height + card_height + gap
+        legend_height = 8 * mm
+        height = chart_height + card_height + gap + legend_height
         drawing = Drawing(content_width, height)
         for column, category in enumerate(categories):
             left = column * (width + gap)
-            bottom = card_height + gap
+            bottom = legend_height + card_height + gap
             drawing.add(Rect(left, bottom, width, chart_height, rx=7, ry=7,
                              strokeColor=purple_line, strokeWidth=0.6, fillColor=white))
             drawing.add(String(left + width / 2, height - 8 * mm, category['name'],
@@ -227,21 +246,28 @@ def render_report(report) -> bytes:
                                     fillColor=colors.Color(purple.red, purple.green, purple.blue, alpha=0.18),
                                     strokeColor=purple, strokeWidth=1.4))
             # Missing answers have no plotted point and never become zero.
-            for xy in points:
+            for xy, (_, score) in zip(points, rows):
                 if xy is not None:
-                    drawing.add(Circle(*xy, 1.8, fillColor=purple_dark, strokeColor=white, strokeWidth=0.4))
+                    drawing.add(Circle(*xy, 2.1, fillColor=colors.HexColor(_radar_colours(score)[0]),
+                                       strokeColor=white, strokeWidth=0.4))
             answered = sum(score is not None for _, score in rows)
             drawing.add(String(cx, bottom + 5 * mm,
                                f'{answered} saved responses' if answered else 'No saved scores',
                                fontName='Helvetica', fontSize=7, fillColor=muted, textAnchor='middle'))
-            drawing.add(Rect(left, 0, width, card_height, rx=7, ry=7,
-                             strokeColor=purple_line, strokeWidth=0.6, fillColor=purple_wash))
-            drawing.add(String(cx, card_height - 6 * mm, category['name'] + ' average',
-                               fontName='Helvetica', fontSize=8, fillColor=purple_dark, textAnchor='middle'))
             average = category['average']
-            drawing.add(String(cx, 5 * mm, f'{average:.1f}/9' if average is not None else 'Not available',
+            _, tint, text = _radar_colours(average)
+            drawing.add(Rect(left, legend_height, width, card_height, rx=7, ry=7,
+                             strokeColor=purple_line, strokeWidth=0.6, fillColor=colors.HexColor(tint)))
+            drawing.add(String(cx, legend_height + card_height - 6 * mm, category['name'] + ' average',
+                               fontName='Helvetica', fontSize=8, fillColor=purple_dark, textAnchor='middle'))
+            drawing.add(String(cx, legend_height + 5 * mm, f'{average:.1f}/9' if average is not None else 'Not available',
                                fontName='Helvetica-Bold', fontSize=16 if average is not None else 10,
-                               fillColor=purple_dark, textAnchor='middle'))
+                               fillColor=colors.HexColor(text), textAnchor='middle'))
+        legend = [(fill, label) for _, fill, _, _, label in RADAR_BANDS] + [(RADAR_UNANSWERED[0], RADAR_UNANSWERED[3])]
+        for index, (colour, label) in enumerate(legend):
+            x = (index + .35) * content_width / len(legend)
+            drawing.add(Circle(x, 3 * mm, 2.6, fillColor=colors.HexColor(colour), strokeColor=None))
+            drawing.add(String(x + 5, 3 * mm - 2.5, label, fontName='Helvetica', fontSize=7, fillColor=ink))
         return drawing
 
     status = _text(getattr(report, 'status', 'draft'), 'draft').upper()
@@ -339,10 +365,15 @@ def render_report(report) -> bytes:
                 'the detailed competency table appears below. This is initial evidence, not independent proof of prior learning.', small),
               Spacer(1, 3 * mm)]
     if items:
-        story += [data_table(('KSB', 'SAVED ASSESSMENT ITEM', 'SCORE / 9'), [
+        score_table = data_table(('KSB', 'SAVED ASSESSMENT ITEM', 'SCORE / 9'), [
             (item.get('code') or item.get('id'), item.get('description'),
              item.get('score') if _radar_score(item.get('score'), scale) is not None else 'Not answered') for item in items
-        ], [24 * mm, 118 * mm, 32 * mm])]
+        ], [24 * mm, 118 * mm, 32 * mm])
+        score_table.setStyle(TableStyle([
+            ('BACKGROUND', (2, row), (2, row), colors.HexColor(_radar_colours(_radar_score(item.get('score'), scale))[1]))
+            for row, item in enumerate(items, start=1)
+        ]))
+        story += [score_table]
 
     story += [section(5, SECTION_TITLES[4], 'Available sources')]
     cv = _safe_dict(evidence.get('cv')); qualifications = _safe_dict(evidence.get('qualifications')); plr = _safe_dict(evidence.get('plr'))

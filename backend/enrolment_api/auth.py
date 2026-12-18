@@ -252,7 +252,8 @@ def enrolment_login_required(view):
                     == DEFAULT_PROGRAMME_STATUS.casefold()):
                 from .eligibility_link import may_enter_onboarding
                 if not may_enter_onboarding(account.subject_id):
-                    return JsonResponse({"error": "Onboarding is not available yet."}, status=403)
+                    return JsonResponse({"error": "Onboarding is not available yet.",
+                                         "code": "onboarding_not_available"}, status=403)
 
         from personal_calendar.reservations import progression_error
         reservation_error = progression_error(request,view.__name__)

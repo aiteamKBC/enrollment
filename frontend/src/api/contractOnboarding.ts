@@ -78,8 +78,9 @@ const statusReads = createCachedResource<ContractOnboardingStatus>('contract-onb
   const read = { invalidated: false };
   activeReads.set(learnerId, read);
   try {
-    const result = await contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`)
-      .then(status => ({ status }), error => ({ error }));
+    const signal = AbortSignal.timeout(25_000);
+    const result = await contractRequest<ContractOnboardingStatus>(`${base(learnerId)}/`, { signal })
+      .then(status => ({ status }), error => ({ error: signal.aborted ? new Error('Contract status check timed out.') : error }));
     checkSession(version);
     // An older GET can still resolve for callers after cache invalidation.
     if (read.invalidated) return fetchContractOnboarding(learnerId);

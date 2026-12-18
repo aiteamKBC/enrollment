@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchEnrolmentBoard } from '../enrolmentUsers';
-import { fetchWizardBootstrap, invalidateWizardCache } from '../extendedIlr';
+import { fetchExtendedIlr, fetchWizardBootstrap, invalidateWizardCache } from '../extendedIlr';
 import { clearAllCachedResources } from '../cachedRequest';
 
 const board = { user: { id: '41', name: 'Synthetic' }, programme: { name: '' } };
@@ -21,6 +21,22 @@ it('primes the board from the real bootstrap response without another request', 
   await fetchWizardBootstrap('apprenticeship', '41');
   expect(await fetchEnrolmentBoard('41')).toEqual(board);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('shares the compact bootstrap and keeps its projection out of the full Board cache', async () => {
+  const ilr = { answers: null, draft: { completedContentSteps: { introduction: true } }, meta: {} };
+  const compact = { boardView: 'wizard', board, ilr };
+  const full = { ...board, documents: [{ id: 'synthetic' }] };
+  const fetch = vi.fn().mockResolvedValueOnce(response(compact)).mockResolvedValueOnce(response(full));
+  vi.stubGlobal('fetch', fetch);
+
+  await expect(Promise.all([fetchWizardBootstrap('apprenticeship', '41'), fetchWizardBootstrap('apprenticeship', '41')]))
+    .resolves.toEqual([compact, compact]);
+  expect(await fetchExtendedIlr('apprenticeship', '41')).toEqual(ilr);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toContain('/apprenticeship/41/?view=wizard');
+  expect(await fetchEnrolmentBoard('41')).toEqual(full);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it('invalidates the saved learner without discarding another learner', async () => {

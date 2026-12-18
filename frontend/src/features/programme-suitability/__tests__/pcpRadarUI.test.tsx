@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { KsbAssessment, SkillsRadarState } from '@/pages/users/types';
+import type { KsbAssessment, RagLevel, SkillsRadarState } from '@/pages/users/types';
 import type { WizardContextValue } from '@/pages/users/wizard/WizardContext.helpers';
 import SkillsRadar from '@/pages/users/wizard/steps/SkillsRadar';
 import { allocatePcpQuestions } from '../skills-radar/allocation';
 import source from '../skills-radar/pcp_l6_ksb_full_descriptions_and_mapping.json';
 import { confirmedPcp, pcpModules, pcpProfile } from './pcpRadarFixtures';
 
-import { expectPublishedQuestionRows, radarProgress, selectRadarCategory } from './radarUiAssertions';
+import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, savedRadar } from './radarUiAssertions';
 
 const mock = vi.hoisted(() => ({ context: {} as WizardContextValue, profile: [] as typeof pcpProfile, write: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.context }));
@@ -20,7 +20,11 @@ function Harness({ modules = pcpModules(), saved = {}, readOnly = false }: { mod
   mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
     board: { programme: { name: 'Project Controls Professional Level 6' } }, draft: { skillsRadar: radar,
     programmeModules: { programme: 'PCP_L6', pathway: 'chartered' } }, suitability: { state: confirmedPcp }, modules: { data: modules, error: '' }, readOnly,
-    setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
+    saveRadarRatings: async (ratings: Record<string, RagLevel>) => {
+      const value = savedRadar(radar, ratings);
+      mock.write(value);
+      setRadar(value);
+    } } as unknown as WizardContextValue;
   return <SkillsRadar />;
 }
 
@@ -60,7 +64,7 @@ it('reuses the 9-option popup without new note/evidence and advances to the next
   expect(dialog.queryByLabelText(/Add a note/)).toBeNull();
   expect(screen.getByRole('dialog').querySelector('input[type="file"]')).toBeNull();
   await userEvent.click(dialog.getByRole('button', { name: /Confirm & next/i }));
-  expect(mock.write.mock.lastCall![0].assessments['st0845-v1-1-K1']).toMatchObject({ level: 'champion', note: '', evidenceFiles: [] });
+  await waitFor(() => expect(mock.write.mock.lastCall?.[0].assessments['st0845-v1-1-K1']).toMatchObject({ level: 'champion', evidenceFiles: [] }));
   expect(within(screen.getByRole('dialog')).getByText(mock.profile.find(question => question.codes[0] === 'K2')!.title, { exact: false })).toBeVisible();
 });
 
@@ -126,8 +130,8 @@ it('saves the last rating in a category and allows the learner to choose the nex
   await userEvent.click(dialog.getByRole('button', { name: 'Confirm' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   radarProgress(1, mock.profile);
-  expect(mock.write).toHaveBeenCalledTimes(1);
-  expect(mock.write.mock.lastCall![0].assessments[last.id]).toMatchObject({ ksbId: last.id, level: 'never' });
+  await waitFor(() => expect(mock.write).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mock.write.mock.lastCall?.[0].assessments[last.id]).toMatchObject({ ksbId: last.id, level: 'never' }));
   selectRadarCategory('S1');
   expect(screen.getByRole('button', { name: 'Answer S1' })).toBeVisible();
 });

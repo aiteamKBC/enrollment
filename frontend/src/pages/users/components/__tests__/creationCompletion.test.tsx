@@ -66,7 +66,11 @@ it('requires explicit admin confirmation before switching the default Learning P
     <CreateOrganisationModal organisation={organisation} onClose={vi.fn()} onSaved={vi.fn()} />
   </AuthContext.Provider>);
 
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Default Learning Provider' }));
+  const fundingCard = screen.getByRole('heading', { name: 'Funding & compliance' }).closest('section');
+  const defaultProvider = screen.getByRole('checkbox', { name: 'Default Learning Provider' });
+  expect(fundingCard?.nextElementSibling).toContainElement(defaultProvider);
+
+  fireEvent.click(defaultProvider);
   const save = screen.getByRole('button', { name: 'Save changes' });
   fireEvent.click(save);
   expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('Existing users will keep their assigned Learning Provider'));

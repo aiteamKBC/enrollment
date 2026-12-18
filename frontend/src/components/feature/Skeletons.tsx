@@ -342,7 +342,7 @@ export function ModalContentSkeleton({ fields = 4 }: { fields?: number }) {
  * The rail width is imported rather than typed as a class so it cannot drift
  * away from the real sidebar's.
  */
-export function PageSkeleton({ workspaceRole, hideSidebar = false, content }: { workspaceRole?: string; hideSidebar?: boolean; content?: ReactNode } = {}) {
+export function PageSkeleton({ workspaceRole, hideSidebar = false, hideBreadcrumb = false, content }: { workspaceRole?: string; hideSidebar?: boolean; hideBreadcrumb?: boolean; content?: ReactNode } = {}) {
   const learnerShell = workspaceRole === 'learner';
   const [sidebarExpanded] = useState(() => {
     try {
@@ -375,7 +375,8 @@ export function PageSkeleton({ workspaceRole, hideSidebar = false, content }: { 
 
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* Header — same height, border and surface as Header.tsx. */}
-        <div className={`flex h-16 shrink-0 items-center gap-3 px-2 sm:px-3 md:px-4 lg:px-5 ${learnerShell ? 'kbc-learner-route-skeleton-header' : 'mx-2 mb-2 mt-2 rounded-[20px] border-b border-foreground-100 bg-background-50 lg:ml-0 lg:mr-3 lg:mt-3'}`}>
+        <div className={`flex h-16 shrink-0 items-center gap-3 px-2 sm:px-3 md:px-4 lg:px-5 ${learnerShell ? 'kbc-learner-route-skeleton-header' : 'mx-2 mb-2 mt-2 rounded-[20px] border-b border-foreground-100 bg-background-50 lg:ml-0 lg:mr-3 lg:mt-3'}`}
+          style={learnerShell && hideBreadcrumb ? { height: 64 } : undefined}>
           <div className="min-w-0 flex-1 space-y-2">
             <SkeletonBlock className="h-3 w-48 max-w-[45%]" />
             <SkeletonBlock className="h-2 w-64 max-w-[60%]" />
@@ -385,9 +386,9 @@ export function PageSkeleton({ workspaceRole, hideSidebar = false, content }: { 
         </div>
 
         {/* Breadcrumb strip — same height, border and surface as the shell's. */}
-        <div className="mx-2 flex h-8 shrink-0 items-center rounded-xl border-b border-background-300/40 bg-background-200 px-3 md:px-5 lg:ml-0 lg:mr-3">
+        {!hideBreadcrumb && <div className="mx-2 flex h-8 shrink-0 items-center rounded-xl border-b border-background-300/40 bg-background-200 px-3 md:px-5 lg:ml-0 lg:mr-3">
           <SkeletonBlock className="h-2 w-40" />
-        </div>
+        </div>}
 
         <div className="flex-1 overflow-y-auto bg-background-200">{content}</div>
       </div>

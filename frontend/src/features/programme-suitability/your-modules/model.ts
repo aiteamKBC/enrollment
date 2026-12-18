@@ -1,5 +1,4 @@
-import type { KsbAssessment } from '@/pages/users/types';
-import { screenModule, screeningRuleFromImpact, type BoundModule, type ModuleImpact } from '../skills-radar/moduleImpact';
+import type { BoundModule, ModuleImpact } from '../skills-radar/moduleImpact';
 
 export interface AcademicModule { id: string; name: string; weeks: number; revisionIds?: string[] }
 export interface Offering {
@@ -107,29 +106,19 @@ export function reconcileProposal(data: YourModulesData, context: ProposalContex
     complete: context.scheduleReady && context.selectionKnown && selections.length === context.selectableModuleIds.length };
 }
 
-/** Reuse Skills Radar's verified home-module binding, saved answers and calculator.
+/** Reuse Skills Radar's verified home-module binding and server screening.
  * Module identity survives revision changes. Never infer it from a title or
  * require equality with an older wizard publication's revision list.
  */
 export function moduleResults(data: YourModulesData, impact: ModuleImpact | null | undefined, bound: BoundModule[]) {
   const matches = new Map<string, BoundModule[]>();
-  const answers = Object.fromEntries(Object.entries(impact?.savedLevels ?? {}).map(([id, level]) =>
-    [id, { ksbId: id, level, evidenceFiles: [], actionPlan: null }])) as Record<string, KsbAssessment>;
-  const rule = screeningRuleFromImpact(impact ?? null);
-  const byCode = new Map<string, string>();
-  const ambiguous = new Set<string>();
-  for (const module of bound) for (const question of module.questions) for (const code of question.codes) {
-    if (byCode.has(code) && byCode.get(code) !== question.id) ambiguous.add(code);
-    else byCode.set(code, question.id);
-  }
-  for (const code of ambiguous) byCode.delete(code);
   for (const module of data.modules) matches.set(module.id, impact?.status === 'ready' && impact.programmeId === data.selectedProgramme
     ? bound.filter(item => item.impact?.catalogueModuleId === module.id) : []);
   const results = new Map<string, Result>();
   for (const module of data.modules) {
     const records = matches.get(module.id) ?? [];
     const record = records.length === 1 ? records[0].impact : undefined;
-    results.set(module.id, impact?.savedLevels == null ? 'unavailable' : screenModule(record, answers, byCode, rule).status);
+    results.set(module.id, record?.status === 'ready' ? record.screening?.status ?? 'unavailable' : 'unavailable');
   }
   // PCP elective/pathway scope comes from the existing saved Skills Radar
   // module selection. Never substitute every optional module when it is absent.

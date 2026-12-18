@@ -17,6 +17,8 @@ import { FieldValidationError } from '@/api/fieldValidation';
 const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
 const beginIlrCorrection = vi.fn();
+const fetchPublishedLayout = vi.fn();
+const fetchContractStatus = vi.fn();
 
 vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: async (...args: unknown[]) => { const res = await fetchExtendedIlr(...args); return { ...res, meta: { ...res.meta, ilrFieldPolicy: res.meta?.ilrFieldPolicy ?? { version: 1, fields: {} } } }; },
@@ -28,6 +30,15 @@ vi.mock('@/api/extendedIlr', () => ({
   peekExtendedIlr: () => undefined,
 }));
 vi.mock('@/api/enrolmentDocuments', () => ({ uploadEnrolmentDocument: vi.fn() }));
+vi.mock('@/api/wizardLayout', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/api/wizardLayout')>(),
+  peekWizardLayout: () => undefined,
+  fetchWizardLayout: (...args: unknown[]) => fetchPublishedLayout(...args),
+}));
+vi.mock('@/api/contractOnboarding', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/api/contractOnboarding')>(),
+  fetchContractOnboarding: (...args: unknown[]) => fetchContractStatus(...args),
+}));
 // The Inclusion step's status comes from the Safeguarding database; not answered yet.
 vi.mock('@/api/wizardInclusion', () => ({
   fetchInclusionStatus: vi.fn(async () => ({ applicable: true, completed: false, respondedAt: null })),
@@ -113,13 +124,17 @@ const COMPLETE_EXTENDED_ILR: IlrForm = {
   providerSignature: { printName: '', date: '' },
 } as IlrForm;
 
-function renderShell(mode: 'learner' | 'staff', onNavigateStep = vi.fn(), children?: ReactNode, currentIndex = 2) {
+function renderShell(mode: 'learner' | 'staff', onNavigateStep = vi.fn(), children?: ReactNode, currentIndex = 2, publishedContract = false) {
   const layout = defaultLayout();
   layout.steps.find((step) => step.slug === 'personal-details')!.hidden = true;
+  if (publishedContract) {
+    layout.steps.find((step) => step.slug === 'contract-of-services')!.hidden = false;
+    fetchPublishedLayout.mockResolvedValue({ layout, version: 7 });
+  }
   render(
     <ToastProvider>
       <AuthContext.Provider value={{ auth: { account: { role: mode === 'staff' ? 'staff' : 'learner' } } } as unknown as RbacContextValue}>
-        <WizardProvider userId="20" board={BOARD} layout={layout}>
+        <WizardProvider userId="20" board={BOARD} layout={publishedContract ? undefined : layout}>
           {/* This fixture explicitly removes Personal Details, so ILR is step 3. */}
           <WizardShell currentIndex={currentIndex} mode={mode} onNavigateStep={onNavigateStep} onFinish={vi.fn()} />
           {children}
@@ -142,6 +157,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   beginIlrCorrection.mockReset();
+  fetchPublishedLayout.mockResolvedValue({ layout: null, version: null });
   // This fixture opens on ILR, after the learner continued past both guidance pages.
   fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
     completedContentSteps: { introduction: true, 'before-you-begin': true },
@@ -662,6 +678,32 @@ describe('learner step gating', () => {
     // Now measurable: the unrated Skills Radar and unreviewed pages stay outstanding.
     await waitFor(() => expect(screen.getAllByText(/3 of 12 required steps complete/i)[0]).toBeInTheDocument());
     expect(screen.queryByText(/4 of 12 required steps complete/i)).not.toBeInTheDocument();
+  });
+
+  it('shows only confirmed steps while Contract verification is pending or fails, then settles after retry', async () => {
+    let fail!: (reason: Error) => void;
+    fetchContractStatus.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    fetchContractStatus.mockResolvedValueOnce({ required: true, complete: true });
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+      completedContentSteps: { introduction: true, 'before-you-begin': true, 'initial-assessments': true },
+    }, meta: { updatedAt: '' } });
+    renderShell('learner', vi.fn(), undefined, 2, true);
+
+    const progress = within(await screen.findByRole('navigation', { name: 'Enrolment progress' }));
+    expect(await progress.findByText('Verifying Contract status…')).toBeInTheDocument();
+    expect(progress.queryByText(/^\d+%$/)).not.toBeInTheDocument();
+    const provisional = (await progress.findByText(/^\d+ of \d+ required steps confirmed$/)).textContent!;
+    const [, confirmed, total] = provisional.match(/^(\d+) of (\d+)/)!;
+    expect(within(progress.getByRole('tab', { name: 'Initial Assessments' })).getByText('Verifying')).toBeInTheDocument();
+
+    await act(async () => fail(new Error('Contract status check timed out.')));
+    expect(await progress.findByText('Contract status unavailable.')).toBeInTheDocument();
+    expect(progress.queryByText(/^\d+%$/)).not.toBeInTheDocument();
+    await userEvent.click(progress.getByRole('button', { name: 'Retry' }));
+
+    expect(await progress.findByText(`${Number(confirmed) + 2} of ${total} required steps complete`)).toBeInTheDocument();
+    expect(fetchContractStatus).toHaveBeenCalledTimes(2);
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
   });
 
   it('does not gate the staff wizard, and keeps its Save progress button', async () => {

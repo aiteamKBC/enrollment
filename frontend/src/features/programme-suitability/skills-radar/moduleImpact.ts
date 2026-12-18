@@ -23,6 +23,7 @@ export interface ImpactModule {
   id: string; name: string; status: 'ready' | 'unavailable'; reason?: string;
   catalogueModuleId?: string; revisionId?: string; revisionNumber?: number; ksbs: ImpactKsb[];
   catalogueModuleIds?: string[]; revisionIds?: string[];
+  screening?: { status: 'potential' | 'none' | 'unavailable'; qualifyingCodes: string[] };
 }
 export interface ModuleImpact {
   status: 'ready' | 'unavailable'; reason?: string; programmeId?: string;
@@ -37,61 +38,11 @@ export interface ScreeningRule {
   minimumHighRatedHardKsbs: number;
 }
 
-export function screeningRuleFromImpact(impact: ModuleImpact | null): ScreeningRule | null {
-  if (!impact) return null;
-  const { minimumQualifyingRating: low, maximumQualifyingRating: high,
-    minimumHighRatedHardKsbs: count } = impact;
-  if (!Number.isInteger(low) || !Number.isInteger(high) || !Number.isInteger(count) ||
-      low! < 1 || high! > MAX_COMPETENCE_SCORE || low! > high! || count! < 1 || count! > 500) return null;
-  return { minimumQualifyingRating: low!, maximumQualifyingRating: high!, minimumHighRatedHardKsbs: count! };
-}
-
-export function screenModule(module: ImpactModule | undefined, answers: Record<string, KsbAssessment>,
-  answerIdByCode: Map<string, string>, rule: ScreeningRule | null) {
-  if (!rule || !module || module.status !== 'ready' || !module.revisionId || !module.ksbs.length)
-    return { status: 'unavailable' as const, qualifyingCodes: [] as string[] };
-  const qualified = new Map<string, string>();
-  let incompleteMapping = false;
-  for (const ksb of module.ksbs) {
-    const weight = ksb.weight;
-    const hard = Number(weight?.hard_weight);
-    const total = Number(weight?.total_weight);
-    if (!weight || weight.hard_weight == null || !Number.isInteger(weight.hard_count) ||
-        !Number.isInteger(weight.mapping_count) || weight.mapping_count < 0 ||
-        weight.hard_count! < 0 || weight.hard_count! > weight.mapping_count ||
-        !Number.isFinite(hard) || hard < 0 || !Number.isFinite(total) || total < hard ||
-        (weight.hard_count === 0 && hard !== 0)) {
-      incompleteMapping = true;
-      continue;
-    }
-    const rating = competenceScore(answers[answerIdByCode.get(ksb.code) ?? '']?.level);
-    if (weight.hard_count! > 0 && rating != null && rating >= rule.minimumQualifyingRating &&
-        rating <= rule.maximumQualifyingRating)
-      qualified.set(ksb.id, ksb.code);
-  }
-  const qualifyingCodes = [...qualified.values()];
-  return { status: qualifyingCodes.length >= rule.minimumHighRatedHardKsbs ? 'potential' as const
-    : incompleteMapping ? 'unavailable' as const : 'none' as const, qualifyingCodes };
-}
-
-export function isPotentialPriorLearning(screening: ReturnType<typeof screenModule>): boolean {
-  return screening.status === 'potential';
-}
-
 /** The profile summary uses only persisted answers and the verified, pinned revision. */
 export function screenedModules(impact: ModuleImpact): { id: string; name: string; qualifyingCodes: string[] }[] {
   if (impact.status !== 'ready') return [];
-  const rule = screeningRuleFromImpact(impact);
-  const answers = Object.fromEntries(Object.entries(impact.savedLevels ?? {}).map(([id, level]) =>
-    [id, { ksbId: id, level, evidenceFiles: [], actionPlan: null }]));
-  return impact.modules.flatMap((module) => {
-    if (module.status !== 'ready' || !module.revisionId) return [];
-    const ids = new Map(module.ksbs.map((ksb) => [ksb.code,
-      `${ksb.standard.toLowerCase()}-v${ksb.standardVersion.replace(/\./g, '-')}-${ksb.code}`]));
-    const screening = screenModule(module, answers as Record<string, KsbAssessment>, ids, rule);
-    return isPotentialPriorLearning(screening)
-      ? [{ id: module.id, name: module.name, qualifyingCodes: screening.qualifyingCodes }] : [];
-  });
+  return impact.modules.flatMap(module => module.status === 'ready' && module.revisionId && module.screening?.status === 'potential'
+    ? [{ id: module.id, name: module.name, qualifyingCodes: module.screening.qualifyingCodes }] : []);
 }
 
 export function matchesQuestionStandard(questions: { id: string }[], declared: string, ksbs: ImpactKsb[]): boolean {

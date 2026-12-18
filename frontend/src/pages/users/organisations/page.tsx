@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Building2, Download, Pencil } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
-import { TablePanelSkeleton } from '@/components/feature/Skeletons';
+import { SkeletonBlock, TableBodySkeleton } from '@/components/feature/Skeletons';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { DataPanel, Pager, StatusBadge } from '@/pages/admin/_shared/AdminPage';
 import { roleNavMap } from '@/mocks/navigation';
@@ -88,6 +88,23 @@ function CategoryFilter({ options, selected, onToggle }: {
       </div>
     </div>
   );
+}
+
+function OrganisationsTable({ children, placeholder = false }: { children: ReactNode; placeholder?: boolean }) {
+  return <div className="relative overflow-x-auto" aria-hidden={placeholder || undefined}>
+    <table id={placeholder ? undefined : 'organisations-directory-table'} className="od-table">
+      <colgroup>
+        <col className="od-name-column" /><col className="od-type-column" /><col className="od-status-column" /><col />
+        <col className="od-postcode-column" /><col className="od-contact-column" /><col className="od-action-column" />
+      </colgroup>
+      <thead><tr>
+        <th scope="col">Organisation</th><th scope="col">Type</th><th scope="col">Status</th>
+        <th scope="col">Full address</th><th scope="col">Postcode</th><th scope="col">Contact</th>
+        <th scope="col"><span className="sr-only">Actions</span></th>
+      </tr></thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>;
 }
 
 export default function OrganisationsPage() {
@@ -302,7 +319,7 @@ export default function OrganisationsPage() {
           <div className="od-panel-heading flex-wrap justify-between">
             <div className="flex items-center gap-3">
               <span className="od-panel-icon" aria-hidden="true"><Building2 size={19} strokeWidth={1.7} /></span>
-              <h2 id="organisations-directory-title">Organisations ({visibleResult?.count ?? 0})</h2>
+              <h2 id="organisations-directory-title">Organisations{visibleResult ? ` (${visibleResult.count})` : ''}</h2>
             </div>
             <button
               type="button"
@@ -314,26 +331,13 @@ export default function OrganisationsPage() {
               <span aria-live="polite">{exportState === 'queued' ? 'Export queued…' : exportState === 'running' ? 'Preparing export…' : exporting ? 'Exporting…' : exportState === 'completed' ? 'Export complete' : exportState === 'failed' ? 'Retry export' : 'Export'}</span>
             </button>
           </div>
-          <DataPanel loading={pageLoading} error={visibleError} onRetry={() => setReload((value) => value + 1)} className="rounded-none border-0 shadow-none" skeleton={<TablePanelSkeleton rows={6} columns={7} />}>
+          <DataPanel loading={pageLoading} error={visibleError} onRetry={() => setReload((value) => value + 1)}
+            className="rounded-none border-0 shadow-none aria-busy:!p-0" skeleton={<>
+              <OrganisationsTable placeholder><TableBodySkeleton rows={DIRECTORY_PAGE_SIZE} columns={7} leading={false} /></OrganisationsTable>
+              <div className="od-pager-placeholder" aria-hidden="true"><SkeletonBlock className="h-7 w-28" /></div>
+            </>}>
             {visibleResult?.results.length ? (
-              <div className="relative overflow-x-auto">
-                <table id="organisations-directory-table" className="od-table">
-                  <colgroup>
-                    <col className="od-name-column" /><col className="od-type-column" /><col className="od-status-column" /><col />
-                    <col className="od-postcode-column" /><col className="od-contact-column" /><col className="od-action-column" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th scope="col">Organisation</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Full address</th>
-                      <th scope="col">Postcode</th>
-                      <th scope="col">Contact</th>
-                      <th scope="col"><span className="sr-only">Actions</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <OrganisationsTable>
                     {visibleResult.results.map((organisation) => (
                       <tr key={organisation.id}>
                         <td className="od-org-name">
@@ -373,9 +377,7 @@ export default function OrganisationsPage() {
                         </td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+              </OrganisationsTable>
             ) : <p className="od-empty">No organisations match your search or filters.</p>}
             {visibleResult && <div className="od-pager"><Pager page={page} pageSize={visibleResult.pageSize} count={visibleResult.count} onPage={setPage} /></div>}
           </DataPanel>

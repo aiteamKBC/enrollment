@@ -41,3 +41,16 @@ it('lets one caller leave a shared read and isolates the next account', async ()
   await expect(fetchDirectorySupport(query)).resolves.toMatchObject({ totalCount: 9 });
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it('reuses a full summary for the same matches and can refresh metadata explicitly', async () => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
+  vi.stubGlobal('fetch', fetcher);
+  await fetchDirectorySupport(query);
+  await expect(fetchDirectorySupport({ ...query, includeMetadata: false })).resolves.toMatchObject({ count: 2 });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+
+  await fetchDirectorySupport({ ...query, search: 'beta', includeMetadata: false });
+  expect(fetcher).toHaveBeenLastCalledWith(expect.stringContaining('includeMetadata=false'), expect.anything());
+  await fetchDirectorySupport(query, undefined, { revalidate: true });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});

@@ -17,6 +17,14 @@ it('accepts the current bounded learner-directory contract', async () => {
   await expect(fetchEnrolmentUsersPage(query)).resolves.toMatchObject({ count: 1, totalCount: 1 });
 });
 
+it('requests and accepts a bounded result without whole-directory metadata', async () => {
+  const resultsOnly = { count: page.count, results: page.results };
+  const fetcher = vi.fn(async () => new Response(JSON.stringify(resultsOnly), { status: 200 }));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(fetchEnrolmentUsersPage({ ...query, includeMetadata: false })).resolves.toEqual(resultsOnly);
+  expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('includeMetadata=false'), expect.anything());
+});
+
 it('reports an incompatible legacy response before its unbounded rows reach the page', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ count: 100, results: page.results }), { status: 200 })));
   await expect(fetchEnrolmentUsersPage(query)).rejects.toThrow('incompatible with this application version');

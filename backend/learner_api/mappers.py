@@ -84,15 +84,10 @@ def _maybe_json(value):
 # --------------------------------------------------------------------------- #
 # outbound: list row                                                           #
 # --------------------------------------------------------------------------- #
-def to_list_row(u):
+def to_list_row(u, *, include_action_metadata=True):
     status = _s(u.status)
     utype = _s(u.type) or "User"
-    has_plan = getattr(u, "_directory_has_learning_plan", None)
-    if has_plan is None:
-        # Create/update responses still pass a fully loaded learner. Directory
-        # reads supply the boolean without fetching either deferred JSON field.
-        has_plan = bool(u.learning_plan) or bool(u.training_plan)
-    return {
+    row = {
         "id": str(u.id),
         # Permanent identifier, stable across the enrolment/active phases.
         # "id" stays the integer the existing routes are built on.
@@ -103,15 +98,6 @@ def to_list_row(u):
         "group": _s(u.group),
         "subscriptionStatus": status,
         "subscriptionVerified": status.lower() == "fulluser",
-        # True for every row this mapper produces, which are all learner rows.
-        # It used to read `utype == "User"`, but Type is an editable label on the
-        # row (User, Referrer, Caseowner...) — so relabelling a learner took away
-        # their learning plan. What the row *is* comes from which table it came
-        # from, not from a column somebody can type over.
-        "learningPlan": True,
-        # Whether a plan has actually been saved, so the users table can offer
-        # "Add" vs "Edit" without fetching every learner's plan.
-        "hasLearningPlan": has_plan,
         "programmeStatus": programme_status(u),
         # The programme itself, not just its status — the directory shows both.
         # Staff and employer rows have no programme, so their mappers leave it
@@ -125,7 +111,6 @@ def to_list_row(u):
         # roster, so an owner who leaves or joins needs no code change.
         "caseOwner": _s(getattr(u, "case_owner", "")),
         "notesCount": 0,
-        # Same reasoning as learningPlan above.
         "hasTasks": True,
         "reference": _s(u.organization),
         # Which kind of learner this is. Rows predating the Commercial_users merge
@@ -135,6 +120,13 @@ def to_list_row(u):
         # while both kinds share one table.
         "source": "commercial" if _s(getattr(u, "learner_type", "")) == "commercial" else "apprenticeship",
     }
+    if include_action_metadata:
+        has_plan = getattr(u, "_directory_has_learning_plan", None)
+        if has_plan is None:
+            # Create/update callers can supply a full record instead of the annotation.
+            has_plan = bool(u.learning_plan) or bool(u.training_plan)
+        row.update(learningPlan=True, hasLearningPlan=has_plan)
+    return row
 
 
 def to_edit_fields(u):
@@ -180,7 +172,8 @@ def to_edit_fields(u):
     if getattr(u, "coach_name", None) is None and getattr(u, "coach_email", None) is None:
         from .coach_assignment import current_coach
         from .identity import learner_profile_for_source
-        coach = current_coach(u, learner_profile_for_source(u, heal=False))
+        profile = learner_profile_for_source(u, heal=False, fields=("coach_name", "coach_email"))
+        coach = current_coach(u, profile)
         fields["coachName"] = _s(coach["coach_name"])
         fields["coachEmail"] = _s(coach["coach_email"])
     return fields
@@ -387,17 +380,16 @@ def _employment_details(u):
     }
 
 
-def to_board(u):
+def to_board(u, *, wizard_only=False, wizard_ilr=None):
     # Imported here, not at module scope: enrolment_api.models imports from
     # learner_api.models, so a top-level import would be circular.
-    from .board_wizard import fmt_date, merge_wizard_sections, record_address, saved_signature
+    from .board_wizard import fmt_date, merge_wizard_profile, merge_wizard_sections, record_address, saved_signature
     from programme_suitability.home_cohort import home_cohort_for_board
-    from programme_suitability.approved_plan import profile_status
+    from programme_suitability.approved_plan import plan_report_id, profile_status
     from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
     from enrolment_api.eligibility_link import may_enter_onboarding
 
     home_cohort = home_cohort_for_board(u)
-    plan_review = profile_status(u)
     resolved_home = home_cohort if home_cohort and home_cohort['status'] == 'resolved' else {}
     placement = None
     if catalogue_enabled() and str(getattr(u, 'learner_type', '') or 'apprenticeship').casefold() == 'apprenticeship':
@@ -440,8 +432,6 @@ def to_board(u):
             "lineManagerContactId": employer_id,
             "representativeContactId": getattr(u, "representative_contact_id", None),
         },
-        "learnerTeam": _learner_team(u),
-        "employmentDetails": _employment_details(u),
         "contact": {
             "title": _s(getattr(u, "title", None)),
             "country": _s(getattr(u, 'country', None)),
@@ -463,17 +453,6 @@ def to_board(u):
             "address": record_address(u),
             "savedSignature": saved_signature_value,
             "savedSignatureDate": saved_signature_date,
-        },
-        "activity": {
-            "aptemUsage": "00:00",
-            "daysTillNextReporting": 0,
-            "lastLoggedIn": None,
-            "logins": 0,
-            "tasksAddedByUser": 0,
-            "uncompletedTasks": 0,
-            "adviceItemsAccessed": 0,
-            "adviceLastAccessed": None,
-            "actionPlans": "No plans created",
         },
         "programme": {
             "type": "Delivery",
@@ -500,14 +479,40 @@ def to_board(u):
             "onboardingStatus": _s(u.onboarding_status) or "Not started",
             "onboardingCompletedAt": _s(u.onboarding_completed) or None,
         },
-        "subProgrammes": _as_list(u.sub_programme),
-        "aims": _as_list(u.aims_qualifications),
-        "previousProgrammes": [],
         "functionalSkills": {
             "english": _fs_block(english_assessments, u.english_exemption),
             "maths": _fs_block(maths_assessments, u.maths_exemption),
             "ict": _fs_block(u.ict_assessments, u.ict_exemption),
         },
+    }
+    if wizard_only:
+        from enrolment_api.personal_details import personal_record
+
+        report_id = plan_report_id(u)
+        if report_id is not None:
+            board['trainingPlanReview'] = {'reportId': report_id}
+        personal = (personal_record(wizard_ilr.learner_kind, u.id, row=wizard_ilr)
+                    if wizard_ilr else None)
+        return merge_wizard_profile(board, wizard_ilr, personal)
+
+    plan_review = profile_status(u)
+    board.update({
+        "learnerTeam": _learner_team(u),
+        "employmentDetails": _employment_details(u),
+        "activity": {
+            "aptemUsage": "00:00",
+            "daysTillNextReporting": 0,
+            "lastLoggedIn": None,
+            "logins": 0,
+            "tasksAddedByUser": 0,
+            "uncompletedTasks": 0,
+            "adviceItemsAccessed": 0,
+            "adviceLastAccessed": None,
+            "actionPlans": "No plans created",
+        },
+        "subProgrammes": _as_list(u.sub_programme),
+        "aims": _as_list(u.aims_qualifications),
+        "previousProgrammes": [],
         "managedJobs": _as_list(_maybe_json(u.managed_jobs)),
         "tracker": _as_list(u.tracker),
         "milestones": _as_list(u.milestones),
@@ -523,7 +528,7 @@ def to_board(u):
         "auditTrail": [],
         "trainingPlan": plan_review['modules'] if plan_review else (stored_training_plan(u) or []),
         "trainingPlanReview": plan_review,
-    }
+    })
     # For a learner who came in through the enrolment wizard the JSON columns
     # above are all NULL, but the same facts were captured during onboarding.
     # Fill the empty sections from the Extended_ILR / Wizard_* tables.
@@ -566,6 +571,15 @@ APTEM_BOOL_FIELDS = {
     "allowConsole": "allow_access_to_console",
     "allowClassic": "allow_access_to_classic",
 }
+
+# Keep the Edit response independent of plan documents and other large JSON fields.
+EDIT_DETAIL_FIELDS = (
+    "id", "username", "email", "phone_number", "date_of_birth", "type", "status",
+    "programme_status", "aptem_id", "programme", "cohort", "group", "employer",
+    "line_manager_contact_id", "representative_contact_id", "organisation_id",
+    "learning_provider_id", "reference_number", "organization", "line_manager", "learner_type",
+    *APTEM_TEXT_FIELDS.values(), *APTEM_BOOL_FIELDS.values(),
+)
 
 
 def _bool_or_none(value):
@@ -1030,7 +1044,7 @@ STAFF_WRITABLE_FIELDS = {
 }
 
 
-def to_staff_row(u):
+def to_staff_row(u, *, include_action_metadata=True):
     """A staff account, shaped like a UserListRow so the directory can list
     learners and staff in one table."""
     status = _s(u.status)
@@ -1048,7 +1062,7 @@ def to_staff_row(u):
         "subscriptionStatus": status,
         "subscriptionVerified": status.lower() == "fulluser",
         # Staff have no training plan or programme.
-        "learningPlan": False,
+        **({"learningPlan": False} if include_action_metadata else {}),
         "programmeStatus": "",
         "position": _s(u.position),
         "access": _s(u.access).lower(),

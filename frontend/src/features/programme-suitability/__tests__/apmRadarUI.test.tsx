@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { KsbAssessment, SkillsRadarState } from '@/pages/users/types';
+import type { KsbAssessment, RagLevel, SkillsRadarState } from '@/pages/users/types';
 import type { WizardContextValue } from '@/pages/users/wizard/WizardContext.helpers';
 import { COMPETENCE_LEVELS } from '@/mocks/enrolment-console';
 import SkillsRadar from '@/pages/users/wizard/steps/SkillsRadar';
@@ -10,7 +10,7 @@ import { allocateApmQuestions } from '../skills-radar/associateProjectManager';
 import source from '../skills-radar/associate_project_manager_l4_ksb_full_mapping.json';
 import { confirmedApm, apmModules, apmProfile } from './apmRadarFixtures';
 
-import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, verifiedModule } from './radarUiAssertions';
+import { expectPublishedQuestionRows, radarProgress, selectRadarCategory, verifiedModule, savedRadar } from './radarUiAssertions';
 
 const mock = vi.hoisted(() => ({ context: {} as WizardContextValue, profile: [] as typeof apmProfile, write: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/pages/users/wizard/WizardContext.helpers', () => ({ useWizard: () => mock.context }));
@@ -22,7 +22,11 @@ function Harness({ modules = apmModules(), saved = {}, readOnly = false, radarIm
   mock.context = { getStepState: () => undefined, setStepState: vi.fn(), registerStepLeaveGuard: () => () => {},
     board: { programme: { name: programme === 'APM_L4' ? 'Associate Project Manager Level 4' : programme } }, draft: { skillsRadar: radar },
     suitability: { state: { ...confirmedApm, selectedProgramme: programme } }, modules: { data: modules, error: '' }, readOnly, radarImpact,
-    setSection: (_key: string, value: SkillsRadarState) => { mock.write(value); setRadar(value); } } as unknown as WizardContextValue;
+    saveRadarRatings: async (ratings: Record<string, RagLevel>) => {
+      const value = savedRadar(radar, ratings);
+      mock.write(value);
+      setRadar(value);
+    } } as unknown as WizardContextValue;
   return <SkillsRadar />;
 }
 beforeEach(() => {
@@ -65,7 +69,7 @@ it('uses all nine ratings without new notes or evidence and advances to the next
   expect(screen.getByRole('dialog').querySelector('input[type="file"]')).toBeNull();
   expect(mock.write).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole('button', { name: /Confirm & next/i }));
-  expect(mock.write.mock.lastCall![0].assessments['st0310-v1-5-K1']).toMatchObject({ ksbId: 'st0310-v1-5-K1', level: 'champion', note: '', evidenceFiles: [] });
+  await waitFor(() => expect(mock.write.mock.lastCall?.[0].assessments['st0310-v1-5-K1']).toMatchObject({ ksbId: 'st0310-v1-5-K1', level: 'champion', evidenceFiles: [] }));
   expect(within(screen.getByRole('dialog')).getByText((text) => text.includes(source.ksbs.find((item) => item.code === 'K2')!.full_description))).toBeVisible();
   radarProgress(1, mock.profile);
 }, 15000);
@@ -124,6 +128,7 @@ it('keeps overlapping K1 responses scoped to the APM profile and preserves a his
   expect(dialog.queryByText('pcp.pdf')).toBeNull();
   await userEvent.click(dialog.getByRole('radio', { name: /Frequently/ }));
   await userEvent.click(dialog.getByRole('button', { name: /Confirm & next/i }));
+  await waitFor(() => expect(mock.write).toHaveBeenCalledOnce());
   const saved = mock.write.mock.lastCall![0].assessments;
   expect(saved[own.ksbId]).toMatchObject({ level: 'frequently', note: 'APM K1 note', evidenceFiles: ['apm.pdf'] });
   expect(saved[foreign.ksbId]).toEqual(foreign);

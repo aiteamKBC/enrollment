@@ -138,7 +138,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
   return (
     <div className={`min-h-screen bg-background-200 text-foreground-900 ${adminChrome ? 'enrolment-admin-shell' : ''} ${adminChrome && sidebarCollapsed ? 'enrolment-admin-collapsed' : ''} ${usersPortal ? 'users-portal' : ''} ${brandedLearner ? learnerStyles.theme : ''}`}>
       <header className={`flex items-center justify-between gap-4 border-b border-foreground-200 bg-background-50 px-5 py-4 ${brandedLearner ? learnerStyles.header : ''}`} inert={open}>
-        {!adminChrome && <Link to="/enrollment" aria-label="Enrolment Corner" className={brandedLearner ? learnerStyles.brand : 'font-heading text-lg font-semibold text-primary-700'}>{brandedLearner && <><OrganisationLogo branding={providerBranding} fallback={enrolmentAsset('assets/document-branding/kbc-logo.png')} /><span className={learnerStyles.brandDivider} aria-hidden="true" /></>}Enrolment Corner</Link>}
+        {!adminChrome && <Link to="/enrollment" aria-label="Enrolment Corner" className={brandedLearner ? learnerStyles.brand : 'font-heading text-lg font-semibold text-primary-700'}>{brandedLearner && <><OrganisationLogo branding={providerBranding} fallback={enrolmentAsset('assets/document-branding/kbc-logo.webp')} /><span className={learnerStyles.brandDivider} aria-hidden="true" /></>}Enrolment Corner</Link>}
         <div className="flex items-center gap-3">
           {auth.account?.role === 'learner' && <SignatureNotifications {...signatures} />}
           <div ref={accountRef} className={`relative ${brandedLearner ? learnerStyles.account : ''}`}>

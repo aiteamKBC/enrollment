@@ -8,9 +8,7 @@ import { useResetWorkspaceScroll } from '@/hooks/useResetWorkspaceScroll';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { updateCommercialBoard } from '@/api/commercialUsers';
 import { fetchWizardBootstrap } from '@/api/extendedIlr';
-import { fetchWizardLayout } from '@/api/wizardLayout';
-import { getAssessment } from '@/features/programme-suitability/api';
-import type { EnrolmentBoard } from '@/pages/users/types';
+import type { WizardBoard } from '@/pages/users/types';
 import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { useWizard } from "@/pages/users/wizard/WizardContext.helpers";
@@ -22,7 +20,7 @@ import { FieldValidationError } from '@/api/fieldValidation';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
 import { isEnrolmentSubmitted, ONBOARDING_REVIEWS_ROUTE } from '@/hooks/useOnboardingRedirect';
 import { markEnrolmentSubmitted, syncLearnerStatus } from '@/hooks/useLearnerNavGate';
-import { RowsSkeleton } from '@/components/feature/Skeletons';
+import { WizardLoadingContent } from '@/features/learner-enrolment/WizardLoadingContent';
 import { shouldRedirectLearnerWizardStep } from './navigation';
 import { EnrolmentHero } from '@/features/learner-enrolment/EnrolmentVisuals';
 import enrolmentStyles from '@/features/learner-enrolment/learnerEnrolment.module.css';
@@ -203,7 +201,7 @@ export default function LearnerOnboardingPage() {
   const myLearner = useMyLearner();
   const isCommercial = myLearner.kind === 'commercial';
 
-  const [board, setBoard] = useState<EnrolmentBoard | null>(null);
+  const [board, setBoard] = useState<WizardBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -239,14 +237,6 @@ export default function LearnerOnboardingPage() {
       } })
       .catch((e: Error) => { if (!cancelled) setLoadError(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    // These reads used to start only AFTER bootstrap and provider mounting.
-    // Prime their existing caches in parallel; the provider still owns all
-    // readiness/validation and handles failures through its normal read path.
-    void fetchWizardLayout({ kind: 'apprenticeship', learnerId }).then(result =>
-      getAssessment('apprenticeship', learnerId, result.version),
-    ).catch(() => {});
-    // Initial Assessments reads its saved snapshot when that step is opened.
-    // Its potentially slow BKSB read must not compete with opening ILR.
     return () => { cancelled = true; };
   }, [learnerId, isCommercial, reloadToken]);
 
@@ -277,11 +267,7 @@ export default function LearnerOnboardingPage() {
       {/* w-full, matching the other learner pages — the shell already offsets for
           the collapsed sidebar rail, so an extra centred max-width fought it. */}
       <main ref={topRef} className={`page-container min-w-0 w-full space-y-3 p-3 md:space-y-4 md:p-6 ${enrolmentStyles.onboardingPage}`}>
-        {loading && (
-          <div className="rounded-2xl border border-foreground-200/60 bg-background-50 p-5">
-            <RowsSkeleton rows={5} />
-          </div>
-        )}
+        {loading && <WizardLoadingContent plr={resolvedStepSlug === 'plr'} />}
         {!loading && loadError && (
           <div className="py-20 text-center text-[13px]">
             <p className="text-red-600 mb-3"><AppIcon className="ri-error-warning-line mr-1.5" />{loadError}</p>

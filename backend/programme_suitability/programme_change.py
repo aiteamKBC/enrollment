@@ -351,10 +351,11 @@ def change(kind, learner_id, body, actor):
         return row, True
 
 
-def stale_draft_message(kind, learner_id, incoming):
+def stale_draft_message(kind, learner_id, incoming, *, stored=None):
     """Called after the existing learner lock, before any wizard write."""
-    scope = {'learner_kind': kind, 'learner_id': learner_id}
-    stored = ExtendedIlr.objects.filter(**scope).values_list('wizard_draft', flat=True).first() or {}
+    if stored is None:
+        scope = {'learner_kind': kind, 'learner_id': learner_id}
+        stored = ExtendedIlr.objects.filter(**scope).values_list('wizard_draft', flat=True).first() or {}
     expected = stored.get('programmeChangeRevision')
     if type(expected) is int and (not isinstance(incoming, dict) or incoming.get('programmeChangeRevision') != expected):
         return 'Your programme changed. Reload the enrolment wizard before saving; the previous programme answers have not been restored.'

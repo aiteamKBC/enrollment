@@ -185,7 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const epoch = authEpoch.current;
     void (async () => {
       try {
-        const account = await apiMe();
+        const account = await (initializationAttempt === 0 ? apiMe({ initial: true }) : apiMe());
         if (!cancelled && epoch === authEpoch.current) {
           setAuth(account ? stateFromAccount(account) : signedOutState());
           setInitializationError(null);

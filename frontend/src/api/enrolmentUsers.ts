@@ -216,9 +216,11 @@ async function request<T>(url: string, init?: Parameters<typeof fetch>[1]): Prom
  * List learners from the single learner table. Both kinds are returned unless
  * `learnerType` narrows it — each row carries its own `learnerType`/`source`.
  */
-export async function fetchEnrolmentUsers(learnerType?: LearnerType): Promise<UserListRow[]> {
-  const qs = learnerType ? `?learnerType=${encodeURIComponent(learnerType)}` : '';
-  const data = await request<{ count: number; results: UserListRow[] }>(`${BASE}/${qs}`);
+export async function fetchEnrolmentUsers(learnerType?: LearnerType, options?: { includeActionMetadata?: boolean }): Promise<UserListRow[]> {
+  const params = new URLSearchParams();
+  if (learnerType) params.set('learnerType', learnerType);
+  if (options?.includeActionMetadata === false) params.set('includeActionMetadata', 'false');
+  const data = await request<{ count: number; results: UserListRow[] }>(`${BASE}/${params.size ? `?${params}` : ''}`);
   return data.results;
 }
 
@@ -230,9 +232,15 @@ export interface LearnerDirectoryFacets {
   groups: string[];
 }
 
-export interface LearnerDirectoryPage {
+interface LearnerDirectoryResults {
   count: number;
   results: UserListRow[];
+  countToken?: string;
+  countAsOf?: number;
+  attendanceAvailable?: boolean;
+}
+
+export interface LearnerDirectoryPage extends LearnerDirectoryResults {
   totalCount: number;
   activeCount: number;
   facets: LearnerDirectoryFacets;
@@ -242,6 +250,8 @@ export interface LearnerDirectoryQuery {
   limit: number;
   offset: number;
   search?: string;
+  searchBy?: 'name';
+  countToken?: string;
   summary?: string;
   name?: string;
   email?: string;
@@ -253,10 +263,12 @@ export interface LearnerDirectoryQuery {
   programmeStatus?: string;
   caseOwner?: string;
   attendanceMode?: string;
+  includeMetadata?: boolean;
+  includeActionMetadata?: boolean;
 }
 
 /** Only the visible learner slice is transferred; legacy full-list callers remain unchanged. */
-export async function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, signal?: AbortSignal): Promise<LearnerDirectoryPage> {
+export async function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, signal?: AbortSignal): Promise<LearnerDirectoryPage | LearnerDirectoryResults> {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
     const encoded = Array.isArray(value) ? value.join('~') : String(value ?? '');
@@ -268,16 +280,23 @@ export async function fetchEnrolmentUsersPage(query: LearnerDirectoryQuery, sign
   const facets = object?.facets && typeof object.facets === 'object' && !Array.isArray(object.facets)
     ? object.facets as Record<string, unknown> : null;
   const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-  const valid = object && facets && Array.isArray(object.results) && object.results.length <= query.limit
-    && count(object.count) && object.count >= object.results.length
+  const validMetadata = query.includeMetadata === false || (object && facets
     && count(object.totalCount) && count(object.activeCount) && object.activeCount <= object.totalCount
     && (['programmes', 'caseOwners', 'types', 'cohorts', 'groups'] as const)
       .every(key => {
         const values = facets[key];
         return Array.isArray(values) && values.every((value: unknown) => typeof value === 'string');
-      });
+      }));
+  const valid = object && Array.isArray(object.results) && object.results.length <= query.limit
+    && count(object.count) && object.count >= object.results.length && validMetadata;
   if (!valid) throw new Error('The learner directory response is incompatible with this application version. Check that the local backend is running the matching code, then try again.');
-  return data as LearnerDirectoryPage;
+  return data as LearnerDirectoryPage | LearnerDirectoryResults;
+}
+
+export function fetchLearnerDirectoryMetadata(signal: AbortSignal, refreshKey?: string): Promise<Pick<LearnerDirectoryPage, 'totalCount' | 'activeCount' | 'facets'>> {
+  const params = new URLSearchParams({ metadataOnly: 'true' });
+  if (refreshKey) params.set('refresh', refreshKey);
+  return request(`${BASE}/?${params}`, { signal });
 }
 
 export function fetchLearnerDirectoryOptions(programme: string, cohort = '', signal?: AbortSignal): Promise<LearnerDirectoryFacets> {

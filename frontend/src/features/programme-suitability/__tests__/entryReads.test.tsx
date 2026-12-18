@@ -21,6 +21,17 @@ it('shares the initial module read in StrictMode but fetches again on explicit r
   unmount();
 });
 
+it('starts the initial wizard modules read even when the wizard opens in a hidden tab', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  try {
+    const data = { selectedProgramme: 'ME_L4', configuration: { programmes: [] } } as Awaited<ReturnType<typeof getModules>>;
+    vi.mocked(getModules).mockResolvedValue(data);
+    const { result } = renderHook(() => useModulesConfiguration('apprenticeship', '41', true, 1, false), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(data));
+    expect(getModules).toHaveBeenCalledOnce();
+  } finally { visibility.mockRestore(); }
+});
+
 it('shares catalogue replay but preserves explicit refresh and learner isolation', async () => {
   vi.mocked(getLearnerCatalogue).mockResolvedValue({ catalogue: null } as Awaited<ReturnType<typeof getLearnerCatalogue>>);
   const { result, rerender } = renderHook(({ id, refresh }) => useCatalogue(true, 'apprenticeship', id, 'ME_L4', null, '', false, refresh), {

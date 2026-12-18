@@ -99,7 +99,9 @@ class CohortCoverageTests(unittest.TestCase):
                    side_effect=AssertionError('Academic coverage must not choose a scheduling group.')):
             result = programme_modules(self.assessment)
         self.assertEqual(result['curriculumCoverage'], {**expected, 'minimumQualifyingRating': 5,
-            'maximumQualifyingRating': 9, 'minimumHighRatedHardKsbs': 2})
+            'maximumQualifyingRating': 9, 'minimumHighRatedHardKsbs': 2,
+            'modules': [{**item, 'screening': {'status': 'none', 'qualifyingCodes': ['K1'] if
+                         item['catalogueModuleId'] == str(a.pk) else []}} for item in expected['modules']]})
         self.assertEqual({m['id'] for m in result['catalogueProgramme']['modules']}, {str(a.pk), str(b.pk)})
         self.assertEqual(result['curriculumContext']['cohortId'], str(self.cohort.pk))
         self.assertNotIn('_configuration', result['curriculumCoverage'])

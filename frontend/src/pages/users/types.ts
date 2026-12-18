@@ -35,7 +35,7 @@ export interface UserListRow {
   group: string;
   subscriptionStatus: string; // "FullUser"
   subscriptionVerified: boolean; // false -> red ✗
-  learningPlan: boolean; // show "Learning plan" link (User rows only)
+  learningPlan?: boolean; // Omitted by directory reads without action metadata.
   /** Whether a learning plan has actually been saved — drives Add vs Edit. */
   hasLearningPlan?: boolean;
   /** True when this person has a sign-in account at all. Creating somebody
@@ -275,6 +275,10 @@ export interface AimRow {
   endDate: string;
   exempt: boolean;
 }
+
+export type WizardBoard = Pick<EnrolmentBoard, 'user' | 'contact' | 'programme' | 'functionalSkills'> & {
+  trainingPlanReview?: { reportId?: number } | null;
+};
 
 export interface EnrolmentBoard {
   reviewHandover?: import('@/api/reviewHandover').ReviewHandover;

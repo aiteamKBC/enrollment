@@ -36,16 +36,27 @@ export interface CompetenceLevelMeta extends RagLevelMeta {
   score: number;
 }
 
+// Fixed colours preserve the five score bands in both the learner and staff themes.
+const competenceColours = {
+  green: { cellFill: 'bg-[#15803d]', dot: 'bg-[#15803d]', tintBg: 'bg-[#dcfce7]', tintBorder: 'border-[#86d99e]', tintText: 'text-[#14532d]' },
+  lightGreen: { cellFill: 'bg-[#65a30d]', dot: 'bg-[#65a30d]', tintBg: 'bg-[#ecfccb]', tintBorder: 'border-[#bade80]', tintText: 'text-[#365314]' },
+  yellow: { cellFill: 'bg-[#ca8a04]', dot: 'bg-[#ca8a04]', tintBg: 'bg-[#fef9c3]', tintBorder: 'border-[#e3c765]', tintText: 'text-[#713f12]' },
+  orange: { cellFill: 'bg-[#ea580c]', dot: 'bg-[#ea580c]', tintBg: 'bg-[#ffedd5]', tintBorder: 'border-[#f6be88]', tintText: 'text-[#7c2d12]' },
+  red: { cellFill: 'bg-[#b91c1c]', dot: 'bg-[#b91c1c]', tintBg: 'bg-[#fee2e2]', tintBorder: 'border-[#f5aaaa]', tintText: 'text-[#7f1d1d]' },
+} satisfies Record<string, Pick<RagLevelMeta, 'cellFill' | 'dot' | 'tintBg' | 'tintBorder' | 'tintText'>>;
+
+export const UNRATED_COMPETENCE = { tintBg: 'bg-[#f1f5f9]', tintText: 'text-[#475569]' };
+
 export const COMPETENCE_LEVELS: CompetenceLevelMeta[] = [
-  { level: 'champion', score: 9, label: 'Champion', help: 'I set the standard in this area: I am recognised as a role model, train others and lead improvements across the organisation.', cellFill: 'bg-emerald-700', dot: 'bg-emerald-700', tintBg: 'bg-emerald-50', tintBorder: 'border-emerald-400', tintText: 'text-emerald-800' },
-  { level: 'mastery', score: 8, label: 'Mastery', help: 'I do not need any training as I am fully competent and can evidence my abilities.', cellFill: 'bg-emerald-600', dot: 'bg-emerald-600', tintBg: 'bg-emerald-50', tintBorder: 'border-emerald-300', tintText: 'text-emerald-700' },
-  { level: 'expert', score: 7, label: 'Expert', help: 'I coach others, solve complex problems, and drive improvements with minimal oversight.', cellFill: 'bg-emerald-500', dot: 'bg-emerald-500', tintBg: 'bg-emerald-50', tintBorder: 'border-emerald-300', tintText: 'text-emerald-700' },
-  { level: 'proficient', score: 6, label: 'Proficient', help: 'I work independently on typical tasks; targeted training would enhance advanced competence.', cellFill: 'bg-teal-500', dot: 'bg-teal-500', tintBg: 'bg-teal-50', tintBorder: 'border-teal-300', tintText: 'text-teal-700' },
-  { level: 'consistently', score: 5, label: 'Consistently', help: 'I am confident in my ability but would benefit from further training to be fully competent.', cellFill: 'bg-amber-400', dot: 'bg-amber-400', tintBg: 'bg-amber-50', tintBorder: 'border-amber-300', tintText: 'text-amber-700' },
-  { level: 'frequently', score: 4, label: 'Frequently', help: 'I can perform routine tasks with occasional support; additional training would improve consistency.', cellFill: 'bg-amber-500', dot: 'bg-amber-500', tintBg: 'bg-amber-50', tintBorder: 'border-amber-300', tintText: 'text-amber-700' },
-  { level: 'occasionally', score: 3, label: 'Occasionally', help: 'I can support simple tasks but still need training and close supervision.', cellFill: 'bg-orange-500', dot: 'bg-orange-500', tintBg: 'bg-orange-50', tintBorder: 'border-orange-300', tintText: 'text-orange-700' },
-  { level: 'rarely', score: 2, label: 'Rarely', help: 'I have some basic experience but still need training.', cellFill: 'bg-rose-500', dot: 'bg-rose-500', tintBg: 'bg-rose-50', tintBorder: 'border-rose-300', tintText: 'text-rose-700' },
-  { level: 'never', score: 1, label: 'Never', help: 'I have no experience and need training.', cellFill: 'bg-red-500', dot: 'bg-red-500', tintBg: 'bg-red-50', tintBorder: 'border-red-300', tintText: 'text-red-700' },
+  { level: 'champion', score: 9, label: 'Champion', help: 'I set the standard in this area: I am recognised as a role model, train others and lead improvements across the organisation.', ...competenceColours.red },
+  { level: 'mastery', score: 8, label: 'Mastery', help: 'I do not need any training as I am fully competent and can evidence my abilities.', ...competenceColours.red },
+  { level: 'expert', score: 7, label: 'Expert', help: 'I coach others, solve complex problems, and drive improvements with minimal oversight.', ...competenceColours.orange },
+  { level: 'proficient', score: 6, label: 'Proficient', help: 'I work independently on typical tasks; targeted training would enhance advanced competence.', ...competenceColours.orange },
+  { level: 'consistently', score: 5, label: 'Consistently', help: 'I am confident in my ability but would benefit from further training to be fully competent.', ...competenceColours.yellow },
+  { level: 'frequently', score: 4, label: 'Frequently', help: 'I can perform routine tasks with occasional support; additional training would improve consistency.', ...competenceColours.yellow },
+  { level: 'occasionally', score: 3, label: 'Occasionally', help: 'I can support simple tasks but still need training and close supervision.', ...competenceColours.lightGreen },
+  { level: 'rarely', score: 2, label: 'Rarely', help: 'I have some basic experience but still need training.', ...competenceColours.lightGreen },
+  { level: 'never', score: 1, label: 'Never', help: 'I have no experience and need training.', ...competenceColours.green },
 ];
 
 /** The top of the scale, for anything drawn in proportion to it. */

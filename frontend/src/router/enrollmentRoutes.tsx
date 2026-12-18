@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { AccessGate, Home, LearnerOnboardingGate, LearnerStart, WelcomeEntry } from './enrollmentGuards';
 import { contractSigningUiEnabled, contractUiEnabled } from '@/features/contracts/featureFlags';
-import { UsersRouteFrame } from './UsersRouteFrame';
 import { UsersRouteContentSkeleton } from '@/components/feature/RouteLoadingSkeleton';
 import { RenderErrorBoundary } from '@/components/feature/RenderErrorBoundary';
 
@@ -10,7 +9,12 @@ const Login = lazy(() => import('@/pages/login/page'));
 const ForgotPassword = lazy(() => import('@/pages/forgot-password/page'));
 const SetPassword = lazy(() => import('@/pages/set-password/page'));
 const Application = lazy(() => import('@/pages/apprenticeship-application/page'));
-const UsersContent = lazy(() => import('@/pages/users/page').then(module => ({ default: module.UsersDirectoryContent })));
+const loadUsersContent = () => import('@/pages/users/page').then(module => ({ default: module.UsersDirectoryContent }));
+const UsersContent = lazy(loadUsersContent);
+const UsersRouteFrame = lazy(() => {
+  void loadUsersContent().catch(() => {});
+  return import('./UsersRouteFrame').then(module => ({ default: module.UsersRouteFrame }));
+});
 const Organisations = lazy(() => import('@/pages/users/organisations/page'));
 const OrganisationProfile = lazy(() => import('@/pages/users/organisations/OrganisationProfilePage'));
 const Board = lazy(() => import('@/pages/users/BoardPage'));
@@ -28,7 +32,8 @@ const CoachDirectory = lazy(() => import('@/pages/admin/coach-directory/page'));
 const CoachBooking = lazy(() => import('@/pages/coach-booking/page'));
 const Introduction = lazy(() => import('@/pages/lms-introduction/page'));
 const Welcome = lazy(() => import('@/pages/learner/welcome/page'));
-const Onboarding = lazy(() => import('@/pages/learner/onboarding/page'));
+const loadOnboarding = () => import('@/pages/learner/onboarding/page');
+const Onboarding = lazy(loadOnboarding);
 const PendingOnboarding = lazy(() => import('@/pages/learner/pending/page'));
 const Reviews = lazy(() => import('@/pages/learner/onboarding/reviews/page'));
 const ReviewForm = lazy(() => import('@/pages/learner/onboarding/reviews/form'));
@@ -97,10 +102,10 @@ export const enrollmentRoutes: RouteObject[] = [
     { path: '/users/:userId/wizard/:stepSlug', element: <LearnerOnboardingGate><Wizard /></LearnerOnboardingGate> },
     { path: '/learner/welcome', element: <WelcomeEntry><Welcome /></WelcomeEntry> },
     { path: '/learner/pending', element: <PendingOnboarding /> },
-    { path: '/learner/onboarding', element: <LearnerOnboardingGate><Onboarding /></LearnerOnboardingGate> },
+    { path: '/learner/onboarding', element: <LearnerOnboardingGate preload={loadOnboarding}><Onboarding /></LearnerOnboardingGate> },
     { path: '/learner/onboarding/reviews', element: <LearnerOnboardingGate><Reviews /></LearnerOnboardingGate> },
     { path: '/learner/onboarding/reviews/:eventKey', element: <LearnerOnboardingGate><ReviewForm /></LearnerOnboardingGate> },
-    { path: '/learner/onboarding/:stepSlug', element: <LearnerOnboardingGate><Onboarding /></LearnerOnboardingGate> },
+    { path: '/learner/onboarding/:stepSlug', element: <LearnerOnboardingGate preload={loadOnboarding}><Onboarding /></LearnerOnboardingGate> },
     { path: '/learner/compliance-documents', element: <Documents /> },
     { path: '/learner/first-session', element: <FirstSession /> },
     { path: '/learner/learning-calendar', element: <LearningCalendar /> },
