@@ -75,7 +75,7 @@ describe('CreateStaffModal — roles', () => {
     expect(onCreated).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
-  it('grants Super Admin exclusively, even after Coach was selected', async () => {
+  it('preserves an explicit Coach grant alongside Super Admin', async () => {
     const user = userEvent.setup();
     render(<CreateStaffModal onClose={vi.fn()} onCreated={vi.fn()} />);
     await fillRequired(user);
@@ -86,7 +86,7 @@ describe('CreateStaffModal — roles', () => {
 
     const payload = createStaffUser.mock.calls[0][0];
     expect(payload.position).toBe('Admin');
-    expect(payload.accesses).toEqual(['super-admin']);
+    expect(payload.accesses).toEqual(['coach', 'super-admin']);
   });
 });
 

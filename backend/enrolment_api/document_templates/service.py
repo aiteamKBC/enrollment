@@ -37,6 +37,38 @@ def final_learner_document_ready(learner):
     return bool(review.get('learnerFinishCompleted'))
 
 
+def issue_blocker(key, learner):
+    """Independent readiness for new-workflow final agreements and plans.
+
+    Historical records without a Training Plan approval marker keep their
+    established issue routes. An ILR issue has its own wizard readiness.
+    """
+    if key not in {'apprenticeship-agreement', 'training-plan', 'written-agreement'}:
+        return ''
+    if str(getattr(learner, 'learner_type', '') or '').casefold() != 'apprenticeship':
+        return ''
+    from programme_suitability.models import Assessment
+    row = Assessment.objects.using('default').filter(learner_id=learner.pk).only('review').first()
+    review = row.review if row and isinstance(row.review, dict) else {}
+    approval = review.get('trainingPlanApproval') or {}
+    if not approval:
+        return ''
+    if approval.get('status') != 'approved':
+        return 'Approve a suitable Suitability and RPL decision and Training Plan before issuing this document.'
+    from programme_suitability.programme_dates import current as date_approval
+    if not date_approval(learner, review)['confirmed']:
+        return 'Confirm the exact learner-specific programme Start and End Dates before issuing this document.'
+    from .learner_sources import document_dates
+    start, end, _ = document_dates(learner)
+    if not start or not end or end < start:
+        return 'Confirm valid learner-specific programme Start and End Dates before issuing this document.'
+    if key == 'written-agreement':
+        from programme_suitability.learner_price import approved_quote
+        if not approved_quote(review):
+            return 'Finalise a suitable Suitability and RPL report with an approved learner-specific price before issuing the Written Agreement.'
+    return ''
+
+
 def ready(force=False):
     """Old installations continue using their original renderer until deployment.
 

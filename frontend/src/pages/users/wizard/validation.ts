@@ -20,10 +20,21 @@ import { ILR_SIGNATURE_LABEL, INCLUSION_ASSESSMENT_LABEL } from './layout/regist
 import { DEFAULT_LAYOUT, missingForLayoutStep, visibleSteps } from './layout/resolve';
 import type { WizardLayout } from './layout/types';
 import type { WizardDraft } from '../types';
+import type { Review } from '@/features/programme-suitability/types';
+import type { YourModulesProposal } from '@/features/programme-suitability/your-modules/model';
 import { ASSESSMENT_LABEL } from '@/features/programme-suitability/useSuitability';
 import { SUITABILITY_STEP } from '@/features/programme-suitability/wizardStep';
 
 const REVIEW_ON_NEXT = new Set(['introduction', 'before-you-begin', 'plr', 'your-modules', 'initial-assessments']);
+
+/** Use the validated proposal captured at submission for historical progress.
+ * The editable draft can later be cleared by a curriculum refresh. */
+export function submittedModuleProposal(status: string | null | undefined, review?: Review): YourModulesProposal | null {
+  if (!['submitted', 'completed'].includes(String(status || '').toLowerCase()) ||
+      !review?.learnerFinishCompleted || !review.yourModulesProposal?.saved?.complete) return null;
+  const saved = review.yourModulesProposal.saved;
+  return typeof saved.contextKey === 'string' && Array.isArray(saved.selections) ? saved : null;
+}
 
 function hasLaterEvidence(slug: string, draft: WizardDraft): boolean {
   const radarAnswered = Object.values(draft.skillsRadar?.assessments ?? {}).some(answer => answer.level != null);

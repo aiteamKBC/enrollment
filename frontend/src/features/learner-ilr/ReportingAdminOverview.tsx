@@ -211,6 +211,10 @@ export function ReportingAdminOverview({ profile, preview, baseEpisodes = [], uk
   const allOpen = aims.length > 0 && aims.every(({ aim }) => opened.includes(aim.logical_aim_id));
   const isOpen = (aim: Aim) => opened.includes(aim.logical_aim_id) || (opened.length === 0 && aim.aim_type === '1');
   return <div className={styles.overview}>
+    {!!preview?.warnings?.length && <section className="rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm text-violet-950" aria-label="Programme and ILR reconciliation">
+      <h3 className="font-semibold">Programme and ILR reconciliation</h3>
+      <ul className="mt-2 list-disc space-y-1 pl-5">{preview.warnings.map(item => <li key={item}>{item}</li>)}</ul>
+    </section>}
     <section className={styles.identity}><div className={styles.sectionHeading}><div><h3>Learner reporting identity</h3>
       <p>Core ILR identifiers and provider references for this learner.</p></div>
       <button type="button" className={styles.smallAction} onClick={() => onEdit('learner')}>Edit</button></div>

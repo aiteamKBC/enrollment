@@ -127,6 +127,74 @@ it('does not bypass an incomplete delivery selection', () => {
   expect(state.wizard.saveIlr).not.toHaveBeenCalled();
 });
 
+it('lets an already submitted learner open booking despite a stale module selection', () => {
+  const layout = defaultLayout();
+  layout.steps = ['introduction', 'programme-suitability', 'your-modules', 'next-steps'].map(slug => ({
+    ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [],
+  }));
+  layout.programmeSuitability = { ...layout.programmeSuitability, enabled: true };
+  state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout),
+    draft: { ...state.wizard.draft, yourModulesProposal: null,
+      programmeModulesCompletion: { required: true, complete: false },
+      programmeSuitability: { required: true, status: 'PENDING' } } };
+  const navigate = vi.fn();
+  const finish = vi.fn();
+  const { unmount } = render(<WizardShell currentIndex={2} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('tab', { name: 'What Happens Now?' })).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(screen.getByRole('button', { name: 'Go to What Happens Now?' }));
+  expect(navigate).toHaveBeenCalledWith(3);
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  unmount();
+  render(<WizardShell currentIndex={3} mode="learner" enrolmentSubmitted firstSessionBookable
+    onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('button', { name: 'Book First Learning Session' })).toBeInTheDocument();
+  expect(screen.queryByText(/Return to Programme Suitability/)).not.toBeInTheDocument();
+});
+
+it('waits for a pending Skills Radar save before a submitted learner returns to booking', async () => {
+  let complete!: () => void;
+  state.flushRadar = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  const layout = defaultLayout();
+  layout.steps = ['introduction', 'skills-radar', 'next-steps'].map(slug => ({
+    ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [],
+  }));
+  state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout) };
+  const navigate = vi.fn();
+  render(<WizardShell currentIndex={1} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={vi.fn()} />);
+  fireEvent.click(screen.getByRole('tab', { name: 'What Happens Now?' }));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(state.flushRadar).toHaveBeenCalledOnce();
+  await act(async () => complete());
+  await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(2));
+});
+
+it('submits only once on rapid clicks and offers booking after the submitted state arrives', async () => {
+  const layout = defaultLayout();
+  layout.steps = ['introduction', 'next-steps'].map(slug => ({
+    ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [],
+  }));
+  state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout) };
+  let complete!: () => void;
+  const finish = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));
+  const navigate = vi.fn();
+  const { rerender } = render(<WizardShell currentIndex={1} mode="learner" firstSessionBookable
+    finishLabel="Submit & Book First Learning Session" onNavigateStep={navigate} onFinish={finish} />);
+  const submit = await screen.findByRole('button', { name: 'Submit & Book First Learning Session' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(finish).toHaveBeenCalledOnce();
+  await act(async () => complete());
+  rerender(<WizardShell currentIndex={1} mode="learner" enrolmentSubmitted firstSessionBookable
+    finishLabel="Submit & Book First Learning Session" onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('button', { name: 'Book First Learning Session' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Submit & Book First Learning Session' })).not.toBeInTheDocument();
+  expect(finish).toHaveBeenCalledOnce();
+});
+
 it('preserves the required checkpoint when entering Skills Radar forwards', async () => {
   const navigate = page(0);
   fireEvent.click(screen.getByRole('tab', { name: 'Skills Radar' }));

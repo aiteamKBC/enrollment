@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { DatePickerField } from '@/components/feature/DatePickerField';
 import { useToast } from "@/hooks/useToast.helpers";
-import { updateStaffUser, POSITION_OPTIONS, type StaffUserRow } from '@/api/staffUsers';
+import { updateStaffUser, POSITION_OPTIONS, ACCESS_OPTIONS, type CreateStaffUserInput, type StaffAccess, type StaffUserRow } from '@/api/staffUsers';
 import { STATUS_OPTIONS } from '@/api/enrolmentUsers';
 import { Modal } from './Modal';
 import { inputClass, btnPrimary, btnSecondary } from './ui';
@@ -76,10 +76,12 @@ function initialValues(row: StaffUserRow): Record<string, string> {
 
 export function EditStaffModal({
   row,
+  canManageAccess,
   onClose,
   onSaved,
 }: {
   row: StaffUserRow;
+  canManageAccess: boolean;
   onClose: () => void;
   onSaved: (updated: StaffUserRow) => void;
 }) {
@@ -87,6 +89,7 @@ export function EditStaffModal({
   const [formData, setFormData] = useState<Record<string, string>>(() => initialValues(row));
   const [position, setPosition] = useState(row.position || row.type || '');
   const [status, setStatus] = useState(row.subscriptionStatus || 'FullUser');
+  const [accesses, setAccesses] = useState<StaffAccess[]>(() => row.accesses?.length ? [...row.accesses] : row.access ? [row.access] : []);
   const [submitting, setSubmitting] = useState(false);
 
   const setField = (name: string, value: string) => setFormData((prev) => ({ ...prev, [name]: value }));
@@ -104,13 +107,17 @@ export function EditStaffModal({
     }
 
     const base = initialValues(row);
-    const patch: Record<string, string> = {};
+    const patch: Partial<CreateStaffUserInput> = {};
     for (const key of Object.keys(base)) {
       const next = (formData[key] ?? '').trim();
       if (next !== (base[key] ?? '')) patch[key] = next;
     }
     if (position !== (row.position || row.type || '')) patch.position = position;
     if (status !== (row.subscriptionStatus || '')) patch.status = status;
+    const originalAccesses = row.accesses?.length ? row.accesses : row.access ? [row.access] : [];
+    if (canManageAccess && [...accesses].sort().join(',') !== [...originalAccesses].sort().join(',')) {
+      patch.accesses = accesses;
+    }
 
     if (Object.keys(patch).length === 0) {
       onClose();
@@ -245,6 +252,20 @@ export function EditStaffModal({
             </div>
           </div>
         </section>
+
+        {canManageAccess && <section className="rounded-xl border border-foreground-200/70 overflow-hidden">
+          <header className="flex items-center gap-2 px-4 py-2.5 bg-background-100/70 border-b border-foreground-200/60">
+            <i className="ri-shield-keyhole-line text-primary-500" />
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-foreground-600">Access roles</h3>
+          </header>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-4">
+            {ACCESS_OPTIONS.map(option => <label key={option.id} className="flex items-center gap-2 text-[13px] text-foreground-700">
+              <input type="checkbox" checked={accesses.includes(option.id)} onChange={() => setAccesses(current => current.includes(option.id) ? current.filter(value => value !== option.id) : [...current, option.id])} className="accent-primary-500" />
+              {option.label}
+            </label>)}
+          </div>
+          <p className="px-4 pb-4 text-[12px] text-foreground-500">Super Admin retains full workspace access. Assign Coach explicitly to make this account eligible for Skills Coach allocations.</p>
+        </section>}
 
         {/* allow Enter-to-submit without a visible duplicate button */}
         <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />

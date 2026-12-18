@@ -53,6 +53,9 @@ def initial_issue(key):
                     if learner is None: return view(request, *args, **kwargs)
                     if not service.final_learner_document_ready(learner):
                         return JsonResponse({'error': 'Final learner documents become available after successful Wizard Finish.'}, status=409)
+                    blocker = service.issue_blocker(actual_key, learner)
+                    if blocker:
+                        return JsonResponse({'error': blocker}, status=409)
                     existing = source_record(actual_key, learner.pk)
                     if existing is not None:
                         if (key == 'review' and review_payload.get('eventKey')

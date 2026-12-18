@@ -1084,7 +1084,7 @@ export function UsersDirectoryContent() {
       {importModalOpen && <ImportLearnersModal onClose={() => setImportModalOpen(false)} onImported={applyLearnerImport} />}
       {bulkOpen && <BulkAttendanceModeModal rows={bulkRows} onClose={() => { setBulkOpen(false); refreshInPlace(); }} />}
       {createAdminOpen && <CreateStaffModal onClose={() => setCreateAdminOpen(false)} onCreated={load} />}
-      {editStaff && <EditStaffModal row={editStaff} onClose={() => setEditStaff(null)} onSaved={applyStaffUpdate} />}
+      {editStaff && <EditStaffModal row={editStaff} canManageAccess={isAdmin} onClose={() => setEditStaff(null)} onSaved={applyStaffUpdate} />}
       {/* The create form again, in edit mode — one form per record, so the
           fields cannot drift apart between adding a learner and correcting one. */}
       {editLearner && (

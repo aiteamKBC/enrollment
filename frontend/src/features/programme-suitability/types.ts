@@ -38,6 +38,9 @@ export interface Result {
   reasons: string[]; missingRequired: string[]; strongestEvidence: Evidence[]; breakdown?: Evidence[];
 }
 export interface Review {
+  learnerFinishCompleted?: { at: string };
+  yourModulesProposal?: { saved?: import('./your-modules/model').YourModulesProposal;
+    submittedAt?: string };
     pathwayChange?: { pathway: string; at: string; revision: number };
   programmeChange?: { fromProgramme: ProgrammeId; toProgramme: ProgrammeId; at: string; requestId: string };
   cohortReview?: { status: string; skillsRadarReviewed?: boolean; yourModulesReviewed?: boolean; reason?: string };

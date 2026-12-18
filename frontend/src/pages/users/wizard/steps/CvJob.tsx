@@ -13,7 +13,7 @@ import {
 } from '@/api/cvJobDocuments';
 import { cvDocumentsSnapshot } from '../stepSnapshots';
 import { EmptyState, FieldRow, YesNoRadio, inputClass } from '../../components/ui';
-import { LabeledInput, LabeledSelect, StepHeading } from './fields';
+import { LabeledInput, LabeledSelect, LabeledTextarea, StepHeading } from './fields';
 import { FieldError, invalidClass } from '../stepErrors';
 import { requiredMessage, useMissing, useMissingCheck } from "../stepErrors.helpers";
 import { CvJobText, fieldQualificationLabels, programmeField } from './cvJobText';
@@ -198,6 +198,10 @@ export default function CvJob() {
   // One renderer per item in layout/registry.ts; the layout decides order,
   // which are shown and which are required.
   const renderers: Record<string, ItemRenderer> = {
+    'cv.h.understanding': ({ children }) => <Section title={t('cv.h.understanding.title')}>{children}</Section>,
+    'cv.programmeUnderstanding': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('cv.programmeUnderstanding.label')} missingKey="Understanding of the programme" value={cv.programmeUnderstanding ?? ''} onChange={(v) => set({ programmeUnderstanding: v })} />,
+    'cv.careerProgression': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('cv.careerProgression.label')} rows={5} missingKey="Career progression" value={cv.careerProgression ?? ''} onChange={(v) => set({ careerProgression: v })} />,
+    'cv.jobRoleRelevance': ({ required }) => <LabeledTextarea required={required} layout="long" label={t('cv.jobRoleRelevance.label')} rows={4} missingKey="Job role and the programme" value={cv.jobRoleRelevance ?? ''} onChange={(v) => set({ jobRoleRelevance: v })} />,
     'cv.h.experience': ({ children }) => (
       <Section title={t('cv.h.experience.title')}>
         <p className="text-[12px] text-foreground-500 mb-3 leading-relaxed">{t('cv.h.experience.intro')}</p>

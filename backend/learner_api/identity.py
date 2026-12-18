@@ -7,7 +7,7 @@ from .models import EnrolmentUser, LearnerProfile
 logger = logging.getLogger(__name__)
 
 
-def learner_profile_for_source(source, source_pk=None, *, active_only=False, heal=True, fields=None):
+def learner_profile_for_source(source, source_pk=None, *, active_only=False, heal=True, fields=None, using=None):
     """Return the profile belonging to a Created_users row.
 
     ``enrolment_id`` is the real link and is tried first: it is the learner's id
@@ -28,7 +28,9 @@ def learner_profile_for_source(source, source_pk=None, *, active_only=False, hea
     that must never write.
     """
     filters = {"lifecycle_status": "active"} if active_only else {}
-    profiles = LearnerProfile.objects.only(*fields) if fields else LearnerProfile.objects
+    profiles = LearnerProfile.objects.using(using) if using else LearnerProfile.objects
+    if fields:
+        profiles = profiles.only(*fields)
 
     if source_pk is None:
         source_pk = getattr(source, "pk", None) or getattr(source, "id", None)
@@ -44,7 +46,7 @@ def learner_profile_for_source(source, source_pk=None, *, active_only=False, hea
         if profile is not None:
             # A shared address cannot identify which enrolment owns legacy work.
             twins = list(
-                EnrolmentUser.all_learners.filter(email__iexact=email)
+                (EnrolmentUser.all_learners.using(using) if using else EnrolmentUser.all_learners).filter(email__iexact=email)
                 .exclude(pk=source_pk)
                 .values_list("pk", flat=True)[:5]
             )
@@ -67,7 +69,7 @@ def learner_profile_for_source(source, source_pk=None, *, active_only=False, hea
             if heal and source_pk is not None and profile.enrolment_id != source_pk:
                 try:
                     profile.enrolment_id = source_pk
-                    profile.save(update_fields=["enrolment_id"])
+                    profile.save(using=using, update_fields=["enrolment_id"])
                 except Exception:  # noqa: BLE001 - linking is opportunistic
                     pass
         return profile

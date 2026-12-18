@@ -17,8 +17,8 @@ import { inputClass, btnPrimary, btnSecondary } from './ui';
 // Writes to enrolment."Staff_users" via createStaffUser — staff are not learners,
 // so they never touch Enrolment_Users / Commercial_users.
 //
-// Roles are access grants. One staff member can coach and tutor; super-admin
-// already grants every workspace and is therefore selected alone.
+// Roles are access grants. Super Admin grants workspaces, while operational
+// Coach eligibility still requires an explicit Coach grant.
 // ============================================================================
 const ROLE_OPTIONS: { id: StaffAccess; label: string }[] = [
   { id: 'super-admin', label: 'Super Admin' },
@@ -66,7 +66,7 @@ export function CreateStaffModal({ onClose, onCreated }: {
   const setField = (name: string, value: string) => setFormData((prev) => ({ ...prev, [name]: value }));
   const toggleRole = (role: StaffAccess) => setRoles((current) => {
     if (current.includes(role)) return current.filter((selected) => selected !== role);
-    return role === 'super-admin' ? [role] : [...current.filter((selected) => selected !== 'super-admin'), role];
+    return [...current, role];
   });
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -250,7 +250,7 @@ export function CreateStaffModal({ onClose, onCreated }: {
                       {label}
                     </label>
                   ))}
-                  <p className="text-[12px] text-foreground-500">Coach and Tutor can be combined. Super Admin includes all access.</p>
+                  <p className="text-[12px] text-foreground-500">Roles can be combined. Select Coach explicitly when this person will be assigned as a Skills Coach, including if they are a Super Admin.</p>
                 </div>
               </details>
             </fieldset>

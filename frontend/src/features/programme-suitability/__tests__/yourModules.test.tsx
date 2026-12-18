@@ -34,6 +34,17 @@ it('displays the persisted submitted proposal under review without reconciling o
   expect(mock.wizard.setSection).not.toHaveBeenCalledWith('yourModulesProposal', expect.anything());
   expect(screen.queryByText('One delivery option per module')).not.toBeInTheDocument();
 });
+it('shows the approved calendar without stale proposal warnings or selection controls', async () => {
+  data.trainingPlanStatus = 'approved';
+  data.submittedProposal = { contextKey: 'persisted-old-context', complete: true,
+    selections: [{ moduleId: 'technology', deliveryId: 'technology-alternative' }] };
+  render(<YourModules />);
+  await screen.findByText('Training Plan Approved');
+  expect(screen.getByText('Your approved deliveries and scheduled teaching sessions are shown below.')).toBeVisible();
+  expect(screen.queryByText(/Potential prior learning:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Submitted proposal/)).not.toBeInTheDocument();
+  expect(screen.queryByTestId('offering-technology-alternative')).not.toBeInTheDocument();
+});
 afterEach(() => vi.useRealTimers());
 const offering = (id: string, moduleId: string, cohortId: string, start: string): Offering => ({
   id, moduleId, cohortId, programmeId: 'programme-uuid', cohortName: cohortId === 'home' ? 'February 2027' : 'October 2026',

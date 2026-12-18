@@ -463,7 +463,7 @@ def render_report(report) -> bytes:
             ('Training cost excluding EPA', currency(review.get('trainingCost'))),
             ('Suggested reduction - not an approval', currency(review.get('suggestedDiscount'))),
             ('No RPL financial reduction' if no_reduction else 'Assessor-confirmed reduction', currency('0' if no_reduction else review.get('confirmedDiscount'))),
-            ('Programme price - unchanged' if no_reduction else 'Adjusted price - report only', currency(review.get('originalPrice') if no_reduction else review.get('adjustedPrice'))),
+            ('Programme price - unchanged' if no_reduction else ('Approved learner-specific price' if applied else 'Adjusted price - draft'), currency(review.get('originalPrice') if no_reduction else review.get('adjustedPrice'))),
         ], [110 * mm, 64 * mm])]
         story += narrative('Financial adjustment reason', review.get('financialReason'), 'No manual override reason recorded')
         story += narrative('Financial review', f"{review.get('financialReviewedBy') or 'Not yet saved/confirmed'} · {review.get('financialReviewedAt') or ''}")
@@ -472,7 +472,7 @@ def render_report(report) -> bytes:
                 (next((m['title'] for m in training.get('modules', []) if m['moduleId'] == (o.get('requiredModuleId') or o.get('academicModuleId') or o['moduleId'])), o['moduleId']),
                  f"{o['cohortName']} / {o['start']} - {o['end']}", 'Finalise approved' if applied else o.get('equivalence', 'unverified'))
                 for o in review['selectedDeliveries']], [65 * mm, 79 * mm, 30 * mm])]
-        story += narrative('Financial policy', 'Internal suggested calculation only; apprenticeship funding compliance and operational financial application require a separate review.')
+        story += narrative('Financial policy', 'The assessor-confirmed reduction becomes the learner-specific price when this suitable report is finalised. Employer agreement, signatures and funding compliance remain subject to their document and reporting checks.')
     story += [CondPageBreak(34 * mm), section(7, SECTION_TITLES[6], 'Final assessment')]
     outcome_labels = {'not_assessed': 'Not assessed', 'suitable': 'Suitable', 'further_assessment': 'Further assessment required'}
     outcome = _text(getattr(report, 'suitability_outcome', 'not_assessed'), 'not_assessed')

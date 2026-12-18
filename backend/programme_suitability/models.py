@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from django.db.models.deletion import PROTECT
 from django.db.models import Q
 from django.db.models.functions import Now
 
@@ -19,6 +20,86 @@ from .phase4b_models import (IlrProviderReportingConfig, IlrLearnerReportingProf
 from .phase7_models import IlrBatch, IlrBatchMembership, IlrXmlArtifact
 from .phase8b_access_models import (IlrProviderStaffGrant, IlrLearnerProviderAssignment,
     IlrProgrammeProviderAssignment)
+
+
+class LearnerCoachAssignment(models.Model):
+    """Authoritative provenance for new Skills Coach assignments.
+
+    A missing row means a protected historical name/email assignment. The
+    existing learner and profile contact fields remain projections for legacy
+    readers; they are never used to infer that an old assignment is inherited.
+    """
+
+    MODE_INHERIT = 'inherit'
+    MODE_INDIVIDUAL = 'individual'
+    MODE_PROVISIONAL = 'provisional'
+    MODE_UNASSIGNED = 'unassigned'
+    MODES = ((MODE_INHERIT, 'Group default'), (MODE_INDIVIDUAL, 'Individual'),
+             (MODE_PROVISIONAL, 'Automatic provisional'),
+             (MODE_UNASSIGNED, 'Explicitly unassigned'))
+
+    learner_id = models.BigIntegerField(unique=True)
+    mode = models.CharField(max_length=16, choices=MODES)
+    staff = models.ForeignKey('learner_api.StaffUser', to_field='uuid', null=True,
+                              blank=True, on_delete=PROTECT, related_name='+')
+    group = models.ForeignKey(CatalogGroup, null=True, blank=True,
+                              on_delete=PROTECT, related_name='+')
+    booking_review_required = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=1)
+    history = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'learner_coach_assignments'
+
+
+class CoachDirectoryConfiguration(models.Model):
+    """Stable identity and internal booking option for an existing directory row.
+
+    ``directory_id`` references the legacy login.coach_directory table, whose
+    external links and public slug are deliberately left in place.
+    """
+
+    directory_id = models.BigIntegerField(unique=True)
+    staff = models.OneToOneField('learner_api.StaffUser', to_field='uuid',
+                                 on_delete=PROTECT, related_name='+')
+    internal_first_session_enabled = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'coach_directory_configurations'
+
+
+class ExternalFirstSessionBooking(models.Model):
+    """Local evidence for a Microsoft Bookings owned First Learning Session.
+
+    This never represents an Outlook event created by this application. The
+    appointment identity and dates become authoritative only after a Bookings
+    read matches the learner, service, and assigned Skills Coach exactly.
+    """
+
+    learner_id = models.BigIntegerField(unique=True)
+    staff = models.ForeignKey('learner_api.StaffUser', to_field='uuid', on_delete=PROTECT, related_name='+')
+    directory_id = models.BigIntegerField()
+    business_id = models.CharField(max_length=255)
+    service_id = models.CharField(max_length=255)
+    booking_staff_id = models.CharField(max_length=255)
+    appointment_id = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=24, default='pending')
+    start_at = models.DateTimeField(null=True, blank=True)
+    end_at = models.DateTimeField(null=True, blank=True)
+    meeting_link = models.URLField(max_length=1000, blank=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    history = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'external_first_session_bookings'
+        constraints = [models.UniqueConstraint(
+            fields=('business_id', 'appointment_id'),
+            condition=~Q(appointment_id=''), name='unique_external_first_session_appointment')]
 
 
 class CohortGroupPool(models.Model):
@@ -151,10 +232,12 @@ class SuitabilityRplReport(models.Model):
     SUITABILITY_NOT_ASSESSED = 'not_assessed'
     SUITABILITY_SUITABLE = 'suitable'
     SUITABILITY_FURTHER_ASSESSMENT = 'further_assessment'
+    SUITABILITY_UNSUITABLE = 'unsuitable'
     SUITABILITY_CHOICES = (
         (SUITABILITY_NOT_ASSESSED, 'Not assessed'),
         (SUITABILITY_SUITABLE, 'Suitable'),
         (SUITABILITY_FURTHER_ASSESSMENT, 'Further assessment required'),
+        (SUITABILITY_UNSUITABLE, 'Unsuitable'),
     )
 
     learner_kind = models.CharField(max_length=20)

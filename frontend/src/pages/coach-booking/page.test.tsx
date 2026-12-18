@@ -37,3 +37,12 @@ it('ignores an emailed session the coach does not offer', async () => {
   expect(await screen.findByRole('button', { name: /One to one/ })).toBeDisabled();
   expect(screen.queryByTitle(/booking with/)).not.toBeInTheDocument();
 });
+it('explains an unconfigured first session while keeping other booking options available', async () => {
+  vi.mocked(getPublicCoach).mockResolvedValue({ name: 'Med', slug: 'med', links: {
+    ...emptyLinks(), support_session: 'https://example.org/support' } });
+  show();
+  const first = await screen.findByRole('button', { name: /First session/ });
+  expect(first).toBeDisabled();
+  expect(first).toHaveTextContent('Booking link not configured');
+  expect(screen.getByRole('button', { name: /Support sessions/ })).toBeEnabled();
+});

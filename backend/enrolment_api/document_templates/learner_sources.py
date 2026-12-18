@@ -12,12 +12,38 @@ def document_dates(learner):
     return start, end, 'learner-specific'
 
 
-def lms_cohort_end(learner):
-    """Programme delivery end from the learner's saved home LMS cohort only.
+def _approved_learner_end(learner, field, marker_key):
+    """Use a finalised learner-specific date only when its approval still matches.
 
-    Distinct from the EPA-inclusive apprenticeship_end_date. No local End_date,
-    module maximum, other intake, Programme Structure or reassignment fallback.
+    Issued documents hold their own immutable snapshot; this affects new drafts.
+    Cohort-stamped legacy columns without an approval marker remain LMS-sourced.
     """
+    from learner_api.apprenticeship_agreement import _to_date
+    from programme_suitability.models import Assessment
+    learner_id = getattr(learner, 'pk', None) or getattr(learner, 'id', None)
+    saved_start = _s(getattr(learner, 'learner_start_date', ''))
+    saved = _s(getattr(learner, field, ''))
+    if not learner_id or not saved_start or not saved:
+        return None
+    review = Assessment.objects.filter(learner_id=learner_id, learner_kind='apprenticeship').values_list(
+        'review', flat=True).first() or {}
+    marker = review.get('programmeDatesApproval') or {}
+    if marker.get('status') != 'approved':
+        return None
+    if marker.get(marker_key) == saved and marker.get('startDate') == saved_start:
+        return _to_date(saved)
+    return None
+
+
+def lms_cohort_end(learner):
+    """Approved personal practical end, otherwise saved home LMS cohort end.
+
+    An unapproved local End_date or cohort-stamped practical end is never a
+    substitute for the LMS date. Issued documents keep their frozen snapshots.
+    """
+    approved = _approved_learner_end(learner, 'practical_period_end_date', 'practicalTrainingEndDate')
+    if approved:
+        return approved, ''
     from enrollment_service import lms_readonly
     from programme_suitability.lms_placement import curriculum_programme_id, saved_cohort
     from learner_api.programme_meetings import day
@@ -35,11 +61,15 @@ def lms_cohort_end(learner):
 
 
 def lms_apprenticeship_end(learner):
-    """Read the current LMS end of the learner's saved programme/home cohort.
+    """Approved personal EPA-inclusive end, otherwise the saved LMS cohort end.
 
-    Reuse the existing unique intake-name adapter; never reassign a learner,
-    consult Programme Structure, or substitute their local End_date/EPA period.
+    The local override is trusted only with a matching Admin approval marker.
+    Otherwise reuse the unique intake-name adapter without substituting an
+    unapproved local End_date or EPA period.
     """
+    approved = _approved_learner_end(learner, 'apprenticeship_end_date', 'apprenticeshipEndDate')
+    if approved:
+        return approved, ''
     from enrollment_service import lms_readonly
     from programme_suitability.lms_placement import curriculum_programme_id, saved_cohort
     from learner_api.programme_meetings import day
@@ -68,6 +98,21 @@ def date_warnings(learner):
             warnings.append({'field': key, 'code': 'missing_date', 'message': 'The learner-specific date is missing. Enter it on the learner record; programme and cohort dates are not used.'})
     if start and end and start > end:
         warnings.append({'field': 'enrolment.period', 'code': 'conflicting_dates', 'message': 'The apprenticeship start date is after its end date. Correct the learner record before issuance.'})
+    if str(getattr(learner, 'learner_type', '') or '').strip().casefold() == 'apprenticeship':
+        from programme_suitability.models import Assessment
+        review = Assessment.objects.filter(learner_id=learner.pk, learner_kind='apprenticeship').values_list(
+            'review', flat=True).first() or {}
+        if not (review.get('trainingPlanApproval') or {}):
+            return warnings
+        from coach_api.models import CoachCalendarEvent
+        appointment = CoachCalendarEvent.objects.filter(
+            learner_id=learner.pk, event_type='first-session',
+            status=CoachCalendarEvent.STATUS_SCHEDULED,
+            sync_state=CoachCalendarEvent.SYNC_SYNCED,
+        ).order_by('-sequence').values_list('scheduled_date', flat=True).first()
+        if appointment and start and appointment != start:
+            warnings.append({'field': 'learner_start_date', 'code': 'provisional_start_differs',
+                             'message': 'The confirmed learner Start Date differs from the verified First Learning Session appointment. Review the decision before issuing a new document.'})
     return warnings
 
 

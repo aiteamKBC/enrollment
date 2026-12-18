@@ -66,8 +66,31 @@ class InitialSigningTests(TestCase):
         case.setUp()
         self.addCleanup(case.doCleanups)
         case.finalise_home_reduction()
+        # The document-only SQLite runner has no Coach schema; this fixture
+        # has no appointment, so the new provisional-date read is empty.
+        events = self.enterContext(patch('coach_api.models.CoachCalendarEvent.objects'))
+        events.filter.return_value.order_by.return_value.values_list.return_value.first.return_value = None
         self.learner = case.source
         self.learner.refresh_from_db()
+        self.learner.learner_end_date = '2028-01-31'
+        self.learner.save(update_fields=['learner_end_date'])
+        from programme_suitability.catalog_pricing import price_programme
+        from django.utils import timezone
+        case.case.programme.funding_band_maximum = 8000
+        case.case.programme.save(update_fields=['funding_band_maximum'])
+        quote = price_programme(case.case.programme)
+        assessment = case.case.row
+        assessment.refresh_from_db()
+        assessment.review = {**assessment.review,
+            'programmeDatesApproval': {'status': 'approved', 'startDate': str(self.learner.learner_start_date),
+                                       'endDate': str(self.learner.learner_end_date),
+                                       'approvedBy': 9, 'approvedAt': timezone.now().isoformat()},
+            'learnerPriceApproval': {'status': 'approved', 'approvedTotal': quote['total_cost'],
+                                     'pricingSnapshot': quote, 'fundingYear': '2026-27',
+                                     'fundingReviewReference': 'Synthetic compliance review',
+                                     'employerAgreementReference': 'Synthetic employer agreement',
+                                     'approvedBy': 9, 'approvedAt': timezone.now().isoformat()}}
+        assessment.save(update_fields=['review'])
         captured = case.capture()['activitiesOverview']
         self.assertEqual(state(self.learner.pk)['status'], 'approved')
         require_applied_plan(self.learner, captured)
@@ -100,6 +123,21 @@ class InitialSigningTests(TestCase):
         self.result(self.sign(key, 'apprentice'), 409)
         document.status = document.STATUS_SUPERSEDED
         self.assertTrue(revisions.signing_locked(key, document, 'apprentice', fixtures.MARK))
+
+    def test_date_change_blocks_new_training_plan_revision_until_reconfirmed(self):
+        from . import revision_views as views
+        self.use_approved_training_plan()
+        document, _ = self.unsigned('training-plan')
+        draft = self.save_revision(self.draft(document, 'training-plan'), 'sign-again')
+        self.learner.learner_start_date = '2027-01-16'
+        self.learner.save(update_fields=['learner_start_date'])
+        token = self.result(self.request(views.preview_revision, 'POST',
+            {'editVersion': draft['revision']['editVersion']}, pk=self.learner.pk,
+            identifier=draft['revision']['id']))['previewToken']
+        result = self.result(self.request(views.finalize_revision, 'POST',
+            {'previewToken': token}, pk=self.learner.pk,
+            identifier=draft['revision']['id']), 400)
+        self.assertIn('Confirm the exact learner-specific', result['error'])
 
     def test_discarding_a_draft_does_not_leave_the_first_issue_unsignable(self):
         key = 'written-agreement'

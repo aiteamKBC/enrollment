@@ -68,6 +68,7 @@ def price_programme(programme, group=None, module_revisions=(), *, adjusted_tota
         'lecture_hours': money(programme.lecture_hours),
         'training_hours': money(hours),
         'counts': counts,
+        'allocation_percentages': {key: percent for key, percent in ALLOCATION},
         'allocations': {key: money(value) for key, value in lines.items()},
         'rates': {
             'training_hour': _rate(training, hours),

@@ -9,7 +9,7 @@ import json
 from django.test import SimpleTestCase, TestCase, RequestFactory, override_settings
 
 from .rpl_review import calculate, catalogue_baseline
-from .rpl_report import _save_report, _report_json, ReportInputError, refresh_rpl_evidence, rpl_calculations, _render_draft_preview
+from .rpl_report import _save_report, _report_json, ReportInputError, refresh_rpl_evidence, rpl_calculations, _render_draft_preview, _preview_hours_snapshot, _validated_reductions
 from .test_rpl_report import base_payload, source_snapshot
 
 
@@ -33,6 +33,41 @@ def baseline():
 
 
 class RplCalculationTests(SimpleTestCase):
+    def test_temporary_hours_preview_reuses_calculator_without_changing_authority(self):
+        frozen = baseline()
+        preview, overrides = _preview_hours_snapshot(frozen, {'a': '150.25', 'b': '120.50'})
+        rows = _validated_reductions({'reductions': [{'moduleId': 'b', 'reducedHours': '120.50'}]},
+                                     preview, True, True)
+        result = calculate(preview, rows)
+        self.assertEqual(overrides, {'a': '150.25', 'b': '120.50'})
+        self.assertEqual(result['originalHours'], '380.76')
+        self.assertEqual(result['reductionHours'], '120.50')
+        self.assertEqual(result['remainingHours'], '260.26')
+        self.assertEqual(result['trainingCost'], '5100.00')
+        self.assertEqual(result['suggestedDiscount'], '1614.01')
+        self.assertEqual(result['suggestedAdjustedPrice'], '4385.99')
+        self.assertEqual(frozen['trainingPlan']['plannedHours'], '358.00')
+        self.assertEqual(frozen['trainingPlan']['modules'][0]['plannedHours'], '138.00')
+        self.assertEqual(frozen['trainingPlan']['deliveries'][0]['plannedHours'], '138.00')
+
+    def test_missing_and_invalid_temporary_hours_have_precise_errors(self):
+        frozen = baseline()
+        frozen['trainingPlan']['modules'][1]['plannedHours'] = None
+        frozen['trainingPlan']['available'] = False
+        with self.assertRaisesRegex(ReportInputError, 'Set temporary hours for these modules before calculating: Synthetic b'):
+            _preview_hours_snapshot(frozen, {'a': '140'})
+        for value in ('', '0', '-1', '10000.01', '1.001', 'NaN', True):
+            with self.subTest(value=value), self.assertRaises(ReportInputError):
+                _preview_hours_snapshot(baseline(), {'a': value})
+
+    def test_missing_authoritative_hours_names_module_and_required_refresh(self):
+        frozen = baseline()
+        frozen['trainingPlan']['modules'][0]['plannedHours'] = None
+        frozen['trainingPlan']['available'] = False
+        with self.assertRaisesRegex(ReportInputError, 'Synthetic a.*Programme Structure update.*refresh'):
+            _validated_reductions({'reductions': [{'moduleId': 'b', 'reducedHours': '109.99'}]},
+                                  frozen, True, True)
+
     def test_ai_narrative_rejects_internal_catalogue_and_calculation_field_names(self):
         from .rpl_report import _validate_rpl_narrative
         report = SimpleNamespace(relevant_prior_learning=True, reduction_justified=True)
@@ -169,7 +204,7 @@ class RplReviewPersistenceTests(TestCase):
             self.assertIn('358.00', prompt)
             if reducing:
                 self.assertIn('109.99', prompt)
-                self.assertIn('1566.90', prompt)
+                self.assertNotIn('1566.90', prompt)  # Commercial price stays outside narrative AI.
 
     @override_settings(SUITABILITY_RPL_AI_ENABLED=True, OPENAI_API_KEY='synthetic-key', AZURE_STORAGE_ACCOUNT='', AZURE_STORAGE_KEY='', AZURE_APPROVED_CONTAINER='approved')
     def test_ai_missing_storage_returns_actionable_503_without_updating_report(self):
@@ -258,6 +293,72 @@ class RplReviewPersistenceTests(TestCase):
         self.assertFalse(SuitabilityRplReport.objects.exists())
         request.login_account = SimpleNamespace(role='learner', is_active=True)
         self.assertEqual(rpl_calculations(request, 'apprenticeship', 41).status_code, 403)
+
+    def test_calculator_uses_multiple_temporary_hours_only_for_draft_estimate(self):
+        from .models import SuitabilityRplReport
+
+        source = baseline()
+        payload = self.reduction_payload()
+        payload['reductions'][0]['reducedHours'] = '120.50'
+        payload['draftHoursOverrides'] = {'a': '150.25', 'b': '120.50'}
+        payload['financialReduction'] = '1600.00'
+        request = RequestFactory().post('/calculations/', json.dumps(payload), content_type='application/json')
+        request.login_account = self.request.login_account
+        request._dont_enforce_csrf_checks = True
+        with patch('programme_suitability.rpl_report._learner', return_value=self.learner), \
+             patch('programme_suitability.rpl_report._programme_assessment', return_value=None), \
+             patch('programme_suitability.rpl_report._context', return_value=self.context), \
+             patch('programme_suitability.rpl_report.build_source_snapshot', return_value=(source, {})):
+            response = rpl_calculations(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 200)
+        result = json.loads(response.content)['calculation']
+        self.assertEqual((result['originalHours'], result['reductionHours'], result['remainingHours']),
+                         ('380.76', '120.50', '260.26'))
+        self.assertEqual((result['trainingCost'], result['suggestedDiscount'], result['suggestedAdjustedPrice']),
+                         ('5100.00', '1614.01', '4385.99'))
+        self.assertTrue(result['draftEstimate'])
+        self.assertIsNone(result['confirmedDiscount'])
+        self.assertEqual(source['trainingPlan']['plannedHours'], '358.00')
+        self.assertFalse(SuitabilityRplReport.objects.exists())
+
+    def test_calculator_names_missing_authoritative_hours_without_persisting(self):
+        from .models import SuitabilityRplReport
+        source = baseline()
+        source['trainingPlan']['modules'][0]['plannedHours'] = None
+        source['trainingPlan']['plannedHours'] = None
+        source['trainingPlan']['available'] = False
+        request = RequestFactory().post('/calculations/', json.dumps(self.reduction_payload()), content_type='application/json')
+        request.login_account = self.request.login_account
+        request._dont_enforce_csrf_checks = True
+        with patch('programme_suitability.rpl_report._learner', return_value=self.learner), \
+             patch('programme_suitability.rpl_report._programme_assessment', return_value=None), \
+             patch('programme_suitability.rpl_report._context', return_value=self.context), \
+             patch('programme_suitability.rpl_report.build_source_snapshot', return_value=(source, {})):
+            response = rpl_calculations(request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Synthetic a', json.loads(response.content)['error'])
+        self.assertIsNone(source['trainingPlan']['modules'][0]['plannedHours'])
+        self.assertFalse(SuitabilityRplReport.objects.exists())
+
+    def test_same_session_save_then_calculate_uses_current_revision_without_writing(self):
+        saved = self.save(base_payload())
+        saved = self.save(self.reduction_payload(revision=saved.revision))
+        revision = saved.revision
+
+        def calculate_at(expected_revision):
+            request = RequestFactory().post('/calculations/',
+                json.dumps(self.reduction_payload(revision=expected_revision)), content_type='application/json')
+            request.login_account = self.request.login_account
+            request._dont_enforce_csrf_checks = True
+            with patch('programme_suitability.rpl_report._learner', return_value=self.learner), \
+                 patch('programme_suitability.rpl_report._programme_assessment', return_value=None), \
+                 patch('programme_suitability.rpl_report._context', return_value=self.context):
+                return rpl_calculations(request, 'apprenticeship', 41)
+
+        self.assertEqual(calculate_at(revision).status_code, 200)
+        self.assertEqual(calculate_at(revision - 1).status_code, 400)
+        saved.refresh_from_db()
+        self.assertEqual(saved.revision, revision)
 
     def test_preview_and_saved_report_share_exact_financial_results(self):
         report = self.save(self.reduction_payload())

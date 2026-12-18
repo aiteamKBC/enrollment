@@ -4,7 +4,11 @@ Assessment.review holds only lifecycle/audit references. The report freezes the
 applied evidence; Created_users.Learning_plan remains the official plan. All
 mutations run on the caller's default connection, never the LMS connection.
 """
+from datetime import date, datetime
 from decimal import Decimal
+import logging
+import time
+from zoneinfo import ZoneInfo
 
 from django.db import connections
 from django.utils import timezone
@@ -16,6 +20,7 @@ from .rpl_review import digest, number, text
 
 SOURCE = 'assessor_finalised_report'
 KEY = 'trainingPlanApproval'
+logger = logging.getLogger(__name__)
 
 
 class PlanApplicationError(ValueError):
@@ -48,11 +53,7 @@ def defer(row, source, using='default'):
 
 
 def guest_members(group_id, using='default'):
-    """Per-delivery reservations from immutable applied report evidence.
-
-    No second learner/group ledger: only non-home attendance consumes these
-    reservations. Callers serialize on the existing Catalogue group lock.
-    """
+    """Read historical per-delivery reservations; they no longer consume group seats."""
     result = {}
     rows = Assessment.objects.using(using).filter(
         review__trainingPlanApproval__status='approved').values_list('learner_id', 'review')
@@ -73,7 +74,9 @@ def guest_members(group_id, using='default'):
 
 
 def capacity_load(group, members, using='default'):
-    return len(members) + max((len(ids - members) for ids in guest_members(group.pk, using).values()), default=0)
+    # Group capacity is admission capacity for confirmed home members only.
+    # Cross-cohort module attendance has no second group allocation or seat.
+    return len(members)
 
 
 def profile_status(source):
@@ -113,6 +116,50 @@ def _fail(message):
     raise PlanApplicationError(message)
 
 
+def _pinned_baseline(report, learner_id, using):
+    """Compare the frozen curriculum as of capture, without reopening selection.
+
+    The live catalogue still supplies exact IDs, revisions, dates and active
+    records. The capture date only prevents elapsed time from removing a
+    previously selected alternative from the comparison.
+    """
+    from .rpl_review import catalogue_baseline
+    snapshot = report.source_snapshot or {}
+    pinned = snapshot.get('trainingPlanAsOf')
+    try:
+        as_of = date.fromisoformat(pinned) if pinned else None
+    except (TypeError, ValueError):
+        as_of = None
+    if as_of is None:
+        captured = str(snapshot.get('capturedAt') or '')
+        try:
+            as_of = datetime.fromisoformat(captured).astimezone(ZoneInfo('Europe/London')).date()
+        except ValueError:
+            as_of = None
+    return catalogue_baseline(report.learner_kind, learner_id, using=using, as_of=as_of)
+
+
+def _verify_pinned_evidence(baseline, current, selections):
+    """Protect required curriculum and approved deliveries, not unused options."""
+    if not baseline.get('available') or not current.get('available'):
+        _fail('Required Programme Structure modules or hours are unavailable. Correct them and refresh the report draft.')
+    frozen = {key: value for key, value in baseline.items() if key != 'deliveries'}
+    live = {key: value for key, value in current.items() if key != 'deliveries'}
+    if digest(frozen) != digest(live):
+        _fail('Required module curriculum or programme pricing changed. Refresh the report draft and review the decision again.')
+    pinned = {offer['id']: offer for offer in baseline.get('deliveries', [])}
+    available = {offer['id']: offer for offer in current.get('deliveries', [])}
+    ids = {module.get('deliveryId') for module in baseline.get('modules', [])}
+    ids.update(item.get('deliveryId') for item in selections if isinstance(item, dict))
+    for delivery_id in ids:
+        if not delivery_id or delivery_id not in pinned:
+            _fail('An approved delivery ID is missing from the frozen report. Review the delivery choices.')
+        if delivery_id not in available:
+            _fail('An approved delivery is unavailable or archived. Restore that delivery or refresh the report and review another choice.')
+        if digest(pinned[delivery_id]) != digest(available[delivery_id]):
+            _fail('An approved delivery or its pinned curriculum changed. Refresh the report and review that delivery again.')
+
+
 def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=None):
     """Called inside report finalisation, after normal assessor validation.
 
@@ -120,8 +167,11 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
     Amendments and historical reports never silently reapply an official plan.
     """
     using = 'default'
+    started = time.perf_counter()
     if not connections[using].in_atomic_block:
         raise RuntimeError('Report plan application requires the report transaction.')
+    if report.suitability_outcome != SuitabilityRplReport.SUITABILITY_SUITABLE:
+        _fail('Only an explicitly suitable decision can approve a Training Plan or allocate a group.')
     row = Assessment.objects.using(using).select_for_update().filter(
         learner_id=report.learner_id, learner_kind=report.learner_kind).first()
     marker = (row.review or {}).get(KEY) if row else None
@@ -152,15 +202,22 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
     profile = profiles[0] if profiles else None
     if profile and profile.plan_modules.using(using).exists():
         _fail('Existing relational module assignments require reconciliation before plan approval.')
-    allocation = CohortGroupAllocation.objects.using(using).select_for_update().filter(
-        learner_id=source.pk, status='assigned').first()
-    if allocation is None:
-        _fail('Awaiting Group Assignment: allocate a verified home group before finalising the report.')
-    from .allocation_service import _selected_cohort, _pool, _roster, _groups, _occupied, _group_key
+    from .allocation_service import _selected_cohort, _pool, _roster, _groups, _occupied, _group_key, _assign
     from .catalog_models import CatalogDelivery, CatalogGroup
     programme, cohort = _selected_cohort(row, source)
     if not programme or not cohort:
         _fail('The saved programme and home cohort cannot be verified.')
+    allocation = CohortGroupAllocation.objects.using(using).select_for_update().filter(
+        learner_id=source.pk, status='assigned').first()
+    if allocation is None:
+        allocation = _assign(row, source, cohort, actor=f'assessor:{actor}',
+                             reason=f'Suitable report {report.report_reference} approved', using=using)
+        if allocation.status != 'assigned':
+            _fail('No verified group seat is available for this approved plan. Resolve placement and retry finalisation.')
+        if profile is not None:
+            profile.refresh_from_db(using=using)
+    logger.info('Suitability/RPL plan timing phase=home_allocation elapsed_ms=%s',
+                round((time.perf_counter() - started) * 1000))
     # Synchronisation locks the programme before changing its catalogue.
     type(programme).objects.using(using).select_for_update().get(pk=programme.pk)
     homes = list(CatalogGroup.objects.using(using).filter(cohort=cohort, archived_at__isnull=True))
@@ -168,6 +225,10 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
     if len(homes) != 1 or source.group != homes[0].name:
         _fail('The allocation ledger and saved home group disagree. Review placement first.')
     home = homes[0]
+    frozen_home_groups = {module.get('groupId') for module in
+                          ((report.source_snapshot or {}).get('trainingPlan') or {}).get('modules', [])}
+    if frozen_home_groups and frozen_home_groups != {str(home.pk)}:
+        _fail('The selected home group differs from the report’s pinned home curriculum. Review home-group admission and capacity, then refresh the draft before finalising.')
     if profile is None:
         from django.db.models import Q
         from learner_api.learner_dates import learner_date_values
@@ -189,19 +250,17 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
     if (profile.group_id not in {str(home.pk), home.external_id}
             or profile.cohort_id not in {str(cohort.pk), cohort.external_id}):
         _fail('The learner profile and home placement disagree. Review placement first.')
-    from .rpl_review import catalogue_baseline
     baseline = report.source_snapshot.get('trainingPlan') or {}
-    current = catalogue_baseline(report.learner_kind, source.pk, using=using)
-    if not baseline.get('available') or digest(baseline) != digest(current):
-        _fail('Programme Structure evidence is stale or incomplete. Explicitly refresh the draft and review its approvals again.')
+    current = _pinned_baseline(report, source.pk, using)
+    review = report.source_versions.get('rplAssessment') or {}
+    selections = review.get('deliverySelections') or []
+    _verify_pinned_evidence(baseline, current, selections)
     modules = {m['moduleId']: m for m in baseline['modules']}
     reduced = {r['moduleId']: number(r['reducedHours']) for r in reductions}
     excluded = {mid for mid, value in reduced.items() if value == number(modules[mid]['plannedHours'])}
-    review = report.source_versions.get('rplAssessment') or {}
     proposal = report.source_snapshot.get('proposedPlan') or {}
     if digest(proposal) != digest((row.review or {}).get('yourModulesProposal') or {}):
         _fail('The submitted learner proposal changed after the evidence was captured. Refresh the draft and review it again.')
-    selections = review.get('deliverySelections') or []
     proposed = (proposal.get('saved') or {}).get('selections', [])
     proposal_excluded = set((proposal.get('state') or {}).get('excludedModuleIds', []))
     if report.relevant_prior_learning and report.reduction_justified:
@@ -212,7 +271,9 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
         selections = []
     offers = {o['id']: o for o in baseline.get('deliveries', [])}
     choices = {item['moduleId']: item['deliveryId'] for item in selections}
-    from .your_modules_proposal import required_module, options
+    from .your_modules_proposal import required_module
+    if len(choices) != len(selections) or set(choices) & excluded or not set(choices) <= set(modules):
+        _fail('The approved delivery choices contain a duplicate or excluded module. Review the report choices before finalising.')
     selected = []
     for mid, module in modules.items():
         if mid in excluded:
@@ -226,27 +287,12 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
                 or offer.get('programmeId') != str(programme.pk)):
             _fail('A selected delivery does not match the required programme module in Your Modules. Review its catalogue match.')
         selected.append((mid, offer))
-    if selections:
-        boundary = min((modules[mid]['start'] for mid in excluded), default='')
-        fixed = [mid for mid, module in modules.items() if mid not in excluded
-                 and mid not in choices and module['start'] < boundary]
-        schedule = {'programmeId': str(programme.pk), 'homeCohort': baseline['homeCohort'],
-                    'offerings': list(offers.values()), 'evaluatedOn': timezone.localdate().isoformat()}
-        schedule_state = {'fixedModuleIds': fixed, 'selectableModuleIds': list(choices)}
-        accepted = []
-        for selection in selections:
-            eligible = options(schedule, schedule_state, accepted)
-            if not any(o['id'] == selection['deliveryId']
-                       and required_module(o) == selection['moduleId'] for o in eligible):
-                _fail('A selected delivery is unavailable, out of chronological order or exceeds the permitted overlap. Review the remaining plan.')
-            accepted.append(selection)
     selected.sort(key=lambda item: (item[1]['start'], item[1]['end'], item[0]))
-    # Same lock order as allocation: all relevant pools, then groups. Home seat
-    # allocation also checks guest load, preventing concurrent over-allocation.
+    # Keep the home allocation and selected delivery records stable while the
+    # approved plan is applied. Alternative attendance is not group admission.
     group_ids = {o['groupId'] for _, o in selected} | {str(home.pk)}
     groups = list(CatalogGroup.objects.using(using).filter(pk__in=group_ids).select_related('cohort__programme'))
-    pools = {str(c.pk): _pool(c, using=using) for c in sorted(
-        {g.cohort_id: g.cohort for g in groups}.values(), key=lambda c: str(c.pk))}
+    home_pool = _pool(cohort, using=using)
     locked = list(CatalogGroup.objects.using(using).select_for_update().filter(pk__in=group_ids).order_by('pk'))
     if len(locked) != len(group_ids):
         _fail('An approved delivery group is no longer available.')
@@ -254,16 +300,16 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
         pk__in=[o['id'] for _, o in selected], archived_at__isnull=True,
         group__archived_at__isnull=True, group__cohort__archived_at__isnull=True,
         module__archived_at__isnull=True).select_related('module', 'module_revision', 'group__cohort').order_by('pk')}
-    if digest(baseline) != digest(catalogue_baseline(report.learner_kind, source.pk, using=using)):
-        _fail('Programme Structure changed while approval was running. Refresh the draft evidence and review again.')
-    home_pool = pools[str(home.cohort_id)]
+    _verify_pinned_evidence(baseline, _pinned_baseline(report, source.pk, using), selections)
+    logger.info('Suitability/RPL plan timing phase=pinned_catalogue elapsed_ms=%s',
+                round((time.perf_counter() - started) * 1000))
     home_roster = _roster(home_pool, _groups(cohort, using=using))
     if _group_key(home, home_pool) not in home_roster:
         _fail('Home-group occupancy must be verified before approving the plan.')
     members, _ = _occupied(home_pool, home, home_roster, using=using)
     if source.pk not in members or capacity_load(home, members, using) > home.maximum_capacity:
         _fail('Home-group membership or capacity needs review before approving the plan.')
-    plan, reservations = [], []
+    plan, module_attendance = [], []
     from .your_modules_proposal import overlap_allowed
     for i, (_, first) in enumerate(selected):
         for _, second in selected[i + 1:]:
@@ -284,20 +330,8 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
                 or group.cohort.source_status.casefold() in {'cancelled', 'deleted', 'archived', 'inactive'}):
             _fail('A selected delivery belongs to an inactive group or cohort.')
         if group.pk != home.pk:
-            if (not locked_group.accept_new_learners or not locked_group.allocation_enabled
-                    or locked_group.source_status.casefold() in {'cancelled', 'deleted', 'archived', 'inactive'}
-                    or delivery.start_date < timezone.localdate()
-                    or not cohort.start_date <= delivery.start_date <= cohort.effective_training_end_date):
-                _fail('The alternative delivery is closed, has started or is outside the home training window.')
-            pool = pools[str(group.cohort_id)]
-            roster = _roster(pool, _groups(group.cohort, using=using))
-            if _group_key(group, pool) not in roster:
-                _fail('Verify alternative-group occupancy before approving this delivery.')
-            members, _ = _occupied(pool, group, roster, using=using)
-            guests = guest_members(group.pk, using).get(str(delivery.pk), set())
-            if len(members | guests | {source.pk}) > locked_group.maximum_capacity:
-                _fail('The selected alternative delivery is full. No assignments or report finalisation were saved.')
-            reservations.append({'groupId': str(group.pk), 'deliveryId': str(delivery.pk)})
+            module_attendance.append({'cohortId': str(group.cohort_id),
+                'groupId': str(group.pk), 'deliveryId': str(delivery.pk)})
         revision = delivery.module_revision
         original = number((revision.source_curriculum or {}).get('planned_otj_hours'))
         partial = reduced.get(mid, Decimal(0))
@@ -351,10 +385,13 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
         planned_hours=text(total), modules=titles[0], weeks=titles[1], components=titles[2])
     LearnerProfile.objects.using(using).filter(pk=profile.pk).update(learning_plan=plan, planned_hours=total)
     replace_training_plan(profile, plan, using=using)
+    logger.info('Suitability/RPL plan timing phase=relational_projection elapsed_ms=%s',
+                round((time.perf_counter() - started) * 1000))
     at = timezone.now().isoformat()
     application = {'reportId': report.pk, 'reportVersion': report.report_version, 'reportRevision': report.revision,
         'assessor': actor, 'at': at, 'decision': 'adjusted' if reduced else 'standard',
-        'planHash': digest(plan), 'assignedHours': text(total), 'reservations': reservations,
+        'planHash': digest(plan), 'assignedHours': text(total),
+        'moduleAttendance': module_attendance,
         'proposalDifferenceConfirmed': confirmed_plan, 'plan': plan}
     if not _reconciliation:
         report.source_versions = {**report.source_versions, 'planApplication': application,
@@ -367,6 +404,8 @@ def apply(report, reductions, *, actor, confirmed_plan=False, _reconciliation=No
     if row.review.get('yourModulesProposal'):
         row.review['yourModulesProposal'] = {**row.review['yourModulesProposal'], 'status': 'assessed', 'reportId': report.pk}
     row.save(using=using, update_fields=['review'])
+    logger.info('Suitability/RPL plan timing phase=plan_applied elapsed_ms=%s',
+                round((time.perf_counter() - started) * 1000))
     from learner_api.read_model import enqueue_learner_home_refresh
     enqueue_learner_home_refresh('apprenticeship', source.pk, reason='assessor-plan-approved', using=using)
 
@@ -443,9 +482,8 @@ def reconciliation_preview(report):
         blockers.append('The source Training Plan document store is unavailable.')
     elif TrainingPlanDocument.objects.using('default').filter(learner_kind=report.learner_kind, learner_id=source.pk).exists():
         blockers.append('A historical Training Plan document exists; no agreement will be overwritten.')
-    from .rpl_review import catalogue_baseline
     baseline = report.source_snapshot.get('trainingPlan') or {}
-    if not baseline.get('available') or digest(baseline) != digest(catalogue_baseline(report.learner_kind, source.pk, using='default')):
+    if not baseline.get('available') or digest(baseline) != digest(_pinned_baseline(report, source.pk, 'default')):
         blockers.append('The reviewed catalogue baseline is stale or unavailable; the finalised report will not be refreshed silently.')
     before = {'learningPlan': source.learning_plan, 'trainingPlan': source.training_plan,
               'plannedHours': source.planned_hours, 'profiles': [{'id': p.pk, 'plan': p.learning_plan,

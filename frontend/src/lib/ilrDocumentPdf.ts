@@ -210,13 +210,13 @@ export function buildIlrPdf(
     { kind: 'text', label: 'Are there any other personal circumstances you want to tell us about?', value: circ.other ?? '' },
     { kind: 'yesno', label: 'Care leaver', value: circ.careLeaver },
 
-    { kind: 'section', text: 'Programme understanding' },
-    { kind: 'text', label: 'What is your understanding of the programme you are applying for?', value: und.programmeUnderstanding ?? '' },
-    {
-      kind: 'text',
-      label: 'How will this programme help you in your career development/aspirations and/or with your progression?',
-      value: und.careerProgression ?? '',
-    },
+    ...(und.programmeUnderstanding?.trim() || und.careerProgression?.trim() ? [
+      { kind: 'section' as const, text: 'Programme understanding' },
+      { kind: 'text' as const, label: 'What is your understanding of the programme you are applying for?', value: und.programmeUnderstanding ?? '' },
+      { kind: 'text' as const,
+        label: 'How will this programme help you in your career development/aspirations and/or with your progression?',
+        value: und.careerProgression ?? '' },
+    ] : []),
 
     { kind: 'section', text: 'Additional information' },
     { kind: 'yesno', label: 'Are you aged between 16 and 18?', value: add.aged16to18 },

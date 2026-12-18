@@ -605,7 +605,7 @@ export async function fetchFirstSessionSlots(
   );
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(result.error || 'Could not check your case owner’s calendar.');
+    throw new Error(result.error || 'Could not check your Skills Coach’s calendar.');
   }
   // `slots` carries the whole day; `times` is the older free-only shape, kept
   // as a fallback so a frontend deployed ahead of the backend still offers
@@ -619,7 +619,18 @@ export async function fetchFirstSessionSlots(
 /** Where a learner stands on their first session — and whether their
  *  programme is open to them yet. */
 export interface LearnerFirstSession {
+  learnerIdentity?: { id: number; name: string; email: string } | null;
+  adminStartDateApproval?: 'pending' | 'approved';
   caseOwner: { name: string; email: string } | null;
+  skillsCoach?: { name: string; email: string } | null;
+  bookingIssue?: string;
+  /** Microsoft Bookings owns this appointment; opening its link is not confirmation. */
+  externalBookingUrl?: string;
+  bookingStatus?: 'not-booked' | 'awaiting-confirmation' | 'pending' | 'review_required' | 'confirmed';
+  externalAppointment?: { status: string; startsAt?: string | null; endsAt?: string | null;
+    durationMinutes?: number | null; appointmentId?: string | null;
+    meetingLink?: string; lastCheckedAt?: string | null; displayStatus?: string } | null;
+  provisionalStartDate?: string | null;
   booked: boolean;
   event: LearnerCalendarEvent | null;
   /** The session date, "YYYY-MM-DD", or null when nothing is booked. */
@@ -667,4 +678,15 @@ export async function fetchLearnerFirstSession(
   signal?: AbortSignal,
 ): Promise<LearnerFirstSession> {
   return withCallerSignal(firstSessionResource.read(`${kind}:${id}`), signal);
+}
+
+export async function updateExternalFirstSession(kind: LearnerKind, id: string, action: 'begin' | 'verify'): Promise<{
+  status: string; startsAt?: string | null; endsAt?: string | null; displayStatus?: string;
+}> {
+  const result = await request<{ status: string; startsAt?: string | null; endsAt?: string | null; displayStatus?: string }>(`${BASE}/${kind}/${id}/external-first-session/`, {
+    method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    body: JSON.stringify({ action }),
+  });
+  invalidateLearnerCalendarCache(kind, id);
+  return result;
 }

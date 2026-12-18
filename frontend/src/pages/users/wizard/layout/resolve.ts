@@ -41,6 +41,12 @@ const LEGACY_MULTILINE_LABELS = new Set([
   'how will this programme help you in your career development/aspirations, and/or with your progression?',
   'please explain how your current job role relates to the apprenticeship programme you are applying for. in your answer, include your job title, main duties, and how this programme will help you develop new knowledge, skills and behaviours in your role.',
 ]);
+// Historical CV custom questions have real saved answers. The new built-ins
+// display those answers through a compatibility reader, so suppress only these
+// exact duplicate presentation fields. Their stored values remain untouched.
+const MOVED_CV_CUSTOM_KEYS = new Set([
+  'cf_understanding_of_the_programme', 'cf_career_progression', 'cf_job_role_and_the_programme',
+]);
 
 function resolveLegacyCustomType(item: LayoutItem): LayoutItem {
   if (item.builtin || item.type !== 'text') return item;
@@ -189,6 +195,7 @@ export function resolveLayout(saved: WizardLayout | null | undefined): WizardLay
     const items: LayoutItem[] = [];
     for (const item of Array.isArray(raw.items) ? raw.items : []) {
       if (!item || typeof item.key !== 'string' || placed.has(item.key)) continue;
+      if (raw.slug === 'cv-job' && !item.builtin && MOVED_CV_CUSTOM_KEYS.has(item.key)) continue;
       if (item.builtin) {
         const def = BUILTIN_ITEMS[item.key];
         if (!def) continue;
@@ -233,7 +240,19 @@ export function resolveLayout(saved: WizardLayout | null | undefined): WizardLay
     });
   }
 
-  const texts = cleanTexts(saved.texts);
+  // Preserve edited wording from a historical ILR publication in the current
+  // CV presentation. The publication itself remains immutable.
+  const movedTextKeys: Record<string, string> = {
+    'xilr.h.understanding.title': 'cv.h.understanding.title',
+    'xilr.programmeUnderstanding.label': 'cv.programmeUnderstanding.label',
+    'xilr.careerProgression.label': 'cv.careerProgression.label',
+    'xilr.jobRoleRelevance.label': 'cv.jobRoleRelevance.label',
+  };
+  const sourceTexts = { ...(saved.texts ?? {}) };
+  for (const [oldKey, newKey] of Object.entries(movedTextKeys)) {
+    if (!sourceTexts[newKey] && sourceTexts[oldKey]) sourceTexts[newKey] = sourceTexts[oldKey];
+  }
+  const texts = cleanTexts(sourceTexts);
   return { steps, ...radar, ...(texts ? { texts } : {}), ...(saved.programmeSuitability ? { programmeSuitability: saved.programmeSuitability } : {}),
     ...(saved.programmeModules ? { programmeModules: saved.programmeModules } : {}) };
 }

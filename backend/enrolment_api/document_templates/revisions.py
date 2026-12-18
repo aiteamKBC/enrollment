@@ -426,6 +426,12 @@ def clone_for_signing(revision):
 
 def finalize(revision, actor):
     if revision.state != 'draft': raise TemplateError('This revision is already finalized and cannot be changed.')
+    if revision.issue.document_key in {'apprenticeship-agreement', 'training-plan', 'written-agreement'}:
+        from learner_api.models import EnrolmentUser
+        learner = EnrolmentUser.all_learners.get(pk=revision.issue.learner_id)
+        blocker = service.issue_blocker(revision.issue.document_key, learner)
+        if blocker:
+            raise TemplateError(blocker)
     snapshot = revision.data.get('documentTemplateSnapshot', revision.issue.template_snapshot)
     service.require_provider_details(revision.issue.document_key, snapshot.get('learningProvider'))
     if revision.issue.document_key == 'training-plan':

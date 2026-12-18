@@ -248,7 +248,11 @@ def normalize_snapshot(raw, *, programme_id, cohort_start_date=None, standard_re
         if module is not None:
             components = components_by_week.get(week['id'], [])
             active_components = [item for item in components if item['source_status'] == 'active']
-            if not active_components or any(item['planned_otj_hours'] is None for item in active_components):
+            if week['status'] == 'inactive':
+                weekly_total, hours_state = Decimal('0.00'), 'excluded_inactive_week'
+            elif components and all(item['source_status'] == 'inactive' for item in components):
+                weekly_total, hours_state = Decimal('0.00'), 'excluded_inactive_components'
+            elif not active_components or any(item['planned_otj_hours'] is None for item in active_components):
                 weekly_total, hours_state = None, 'missing'
             else:
                 weekly_total = sum(Decimal(item['planned_otj_hours']) for item in active_components)

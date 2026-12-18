@@ -131,7 +131,12 @@ def resolve(kind, learner_id, today=None, *, request_reads=None):
             # already preserves report-pinned revisions and frozen assigned dates.
             from learner_api.catalogue_training_plan import read as read_assignments
             projection = read_assignments(source)
-            verified = not projection.get('blockers') and len(projection['modules']) == len(plan)
+            # A missing narrative description affects document readiness, not
+            # the identity of an already approved module delivery. Keep all
+            # other catalogue and assignment blockers fail-closed here.
+            identity_blockers = [blocker for blocker in projection.get('blockers', [])
+                                 if blocker.get('code') != 'module_description_not_recorded']
+            verified = not identity_blockers and len(projection['modules']) == len(plan)
             if verified:
                 approved = [{'id': entry['catalogueDeliveryId'], 'academicModuleId': entry['academicModuleId'],
                     'moduleId': entry['catalogueModuleId'], 'revisionId': entry['catalogueRevisionId'],

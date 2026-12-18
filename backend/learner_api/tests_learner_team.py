@@ -124,22 +124,31 @@ class CoachAssignmentValidationTests(SimpleTestCase):
         queryset.__getitem__.return_value = staff
         return queryset
 
-    def test_coach_or_tutor_access_allows_assignment(self):
-        for access, extra in [("coach", ""), ("tutor", ""), ("enrolment", "coach"), ("enrolment", "tutor")]:
+    def test_explicit_coach_access_allows_assignment(self):
+        for access, extra in [("coach", ""), ("enrolment", "coach")]:
             with self.subTest(access=access, extra=extra):
                 allowed = SimpleNamespace(
+                    pk=7, uuid='11111111-1111-4111-8111-111111111111', status='Active',
                     username="Skills Coach", email="coach@example.test", access=access, access_extra=extra,
                 )
-                with patch.object(coach_assignment.StaffUser.objects, "all", return_value=self._staff_query([allowed])):
+                with patch.object(coach_assignment.StaffUser.objects, "all", return_value=self._staff_query([allowed])), \
+                     patch('learner_api.skills_coach_eligibility.active_staff_ids', return_value={7}):
                     result = coach_assignment.resolve_coach_assignment("Skills Coach", "coach@example.test")
                 self.assertEqual(result, {"coach_name": "Skills Coach", "coach_email": "coach@example.test"})
+
+    def test_tutor_only_access_is_not_eligible(self):
+        tutor = SimpleNamespace(pk=8, uuid='22222222-2222-4222-8222-222222222222', status='Active',
+                                username='Tutor', email='tutor@example.test', access='tutor', access_extra='')
+        with patch.object(coach_assignment.StaffUser.objects, 'all', return_value=self._staff_query([tutor])), \
+             self.assertRaisesRegex(ValidationError, 'Coach access required'):
+            coach_assignment.resolve_coach_assignment('Tutor', 'tutor@example.test')
 
     def test_tutor_job_title_without_coach_or_tutor_access_is_rejected(self):
         denied = SimpleNamespace(
             username="Case Owner", email="owner@example.test", position="Tutor", access="enrolment", access_extra="",
         )
         with patch.object(coach_assignment.StaffUser.objects, "all", return_value=self._staff_query([denied])):
-            with self.assertRaisesRegex(ValidationError, "must have Coach or Tutor access"):
+            with self.assertRaisesRegex(ValidationError, "Coach access required"):
                 coach_assignment.resolve_coach_assignment("Case Owner", "owner@example.test")
 
     def test_reading_a_saved_coach_never_falls_back_to_case_owner(self):
@@ -268,7 +277,7 @@ class IndependentWriteTests(SimpleTestCase):
         )
         with patch("coach_api.review_handover.save_assignment") as handover:
             learner_dates.save_enrolment_fields(user, {"case_owner": "New Owner"})
-        user.save.assert_called_once_with(update_fields=["case_owner"])
+        user.save.assert_called_once_with(using='enrolment', update_fields=["case_owner"])
         handover.assert_not_called()
         self.assertEqual(user.coach_name, "Existing Coach")
 
@@ -298,32 +307,28 @@ class IndependentWriteTests(SimpleTestCase):
             )
         handover.assert_not_called()
 
-    def test_skills_coach_endpoint_accepts_a_tutor_without_overwriting_case_owner(self):
+    def test_skills_coach_endpoint_uses_staff_uuid_without_overwriting_case_owner(self):
         source = SimpleNamespace(
             pk=3, case_owner="Administrative Owner", coach_name="Old Coach", coach_email="old@example.test"
         )
         request = RequestFactory().patch(
             "/learner_api/learners/3/coach/",
-            json.dumps({"coachName": "New Tutor", "coachEmail": "new@example.test"}),
+            json.dumps({"mode": "individual", "staffUuid": "11111111-1111-4111-8111-111111111111"}),
             content_type="application/json",
         )
         request.login_account = SimpleNamespace(role="staff")
         manager = MagicMock()
         manager.filter.return_value.first.return_value = source
         fake_model = SimpleNamespace(all_learners=manager)
-        staff = MagicMock()
-        staff.filter.return_value = staff
-        staff.only.return_value.__getitem__.return_value = [
-            SimpleNamespace(username="New Tutor", email="new@example.test", access="tutor", access_extra=""),
-        ]
         with patch.object(views, "EnrolmentUser", fake_model), \
-             patch.object(views, "learner_profile_for_source", return_value=SimpleNamespace()), \
-             patch.object(coach_assignment.StaffUser.objects, "all", return_value=staff), \
-             patch.object(views, "save_enrolment_fields", return_value=None) as save:
+             patch('learner_api.coach_assignment_state.set_assignment', return_value={
+                 'source': 'individual', 'staffUuid': '11111111-1111-4111-8111-111111111111',
+                 'coachName': 'New Coach', 'coachEmail': 'new@example.test'}) as assign:
             response = unwrap(views.learner_coach)(request, 3)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(source.case_owner, "Administrative Owner")
-        save.assert_called_once_with(source, {"coach_name": "New Tutor", "coach_email": "new@example.test"})
+        assign.assert_called_once_with(3, mode='individual',
+                                       staff_uuid='11111111-1111-4111-8111-111111111111', actor='account:staff')
 
 
 class LearnerCreationAssignmentTests(SimpleTestCase):

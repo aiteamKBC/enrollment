@@ -480,6 +480,31 @@ class AcademicTests(TestCase):
         self.assertEqual(len(result['deliveries']), 2)
         self.assertEqual(self.read_calendar()['fingerprint'], result['fingerprint'])
 
+    def test_missing_module_description_does_not_hide_approved_teaching_assignments(self):
+        from learner_api.catalogue_training_plan import read as read_assignments
+        self.finalise()
+        canonical = read_assignments(type(self.source).all_learners.get(pk=self.source.pk))
+        self.assertEqual(canonical.get('blockers'), [])
+        with patch('learner_api.catalogue_training_plan.read', return_value={
+            **canonical, 'blockers': [*canonical.get('blockers', []),
+                {'code': 'module_description_not_recorded', 'message': 'A module description is unavailable.'}],
+        }):
+            result = self.read_calendar()
+        self.assertEqual(result['status'], 'approved')
+        self.assertEqual(len(result['deliveries']), 2)
+        self.assertNotIn('pendingReason', result)
+
+    def test_assignment_integrity_blocker_still_hides_unverified_approved_projection(self):
+        from learner_api.catalogue_training_plan import read as read_assignments
+        self.finalise()
+        canonical = read_assignments(type(self.source).all_learners.get(pk=self.source.pk))
+        with patch('learner_api.catalogue_training_plan.read', return_value={
+            **canonical, 'blockers': [{'code': 'delivery_changed', 'message': 'Delivery changed.'}],
+        }):
+            result = self.read_calendar()
+        self.assertEqual(result['status'], 'provisional')
+        self.assertIn('pendingReason', result)
+
     def test_finalised_report_without_applied_marker_retains_provisional(self):
         self.finalise(); self.row.refresh_from_db()
         self.row.review = {**self.row.review, 'trainingPlanApproval': {'status': 'pending'}}; self.row.save()

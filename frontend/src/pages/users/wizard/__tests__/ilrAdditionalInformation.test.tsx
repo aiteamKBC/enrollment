@@ -115,16 +115,16 @@ describe('Extended ILR additional information', () => {
     expect(missing(COMPLETE)).toEqual([]);
   });
 
-  it('requires the three new answers', () => {
+  it('requires the remaining Extended ILR answers', () => {
     const blank = { ...COMPLETE, additionalInformation: { jobRoleRelevance: ' ', residenceNotForFullTimeEducation: '', ehcp: '', otherNames: '' } };
 
-    expect(missing(blank)).toEqual(['Job role and the programme', 'Residence not for full-time education', 'EHCP']);
+    expect(missing(blank)).toEqual(['Residence not for full-time education', 'EHCP']);
   });
 
   it('treats answers saved before the section existed as unanswered rather than crashing', () => {
     const { additionalInformation: _unused, ...legacy } = COMPLETE;
 
-    expect(missing(legacy as IlrForm)).toEqual(['Job role and the programme', 'Residence not for full-time education', 'EHCP']);
+    expect(missing(legacy as IlrForm)).toEqual(['Residence not for full-time education', 'EHCP']);
   });
 
   it('offers Yes/No for residence and EHCP, and the minimum wage rates', async () => {

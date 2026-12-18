@@ -1,6 +1,7 @@
 """Staff/employer directory contracts without connecting to PostgreSQL."""
 import inspect
 import json
+from uuid import UUID
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -23,17 +24,18 @@ class SupportDirectoryTests(SimpleTestCase):
 
     def test_assignment_projection_respects_grants_and_required_contact_fields(self):
         people = [
-            SimpleNamespace(username='Owner', email='owner@example.invalid', access='super-admin', access_extra=''),
-            SimpleNamespace(username='Coach', email='coach@example.invalid', access='enrolment', access_extra='coach'),
-            SimpleNamespace(username='Tutor', email='tutor@example.invalid', access='tutor', access_extra=''),
-            SimpleNamespace(username='Job title only', email='title@example.invalid', access='curriculum', access_extra=''),
-            SimpleNamespace(username='No email', email='', access='coach', access_extra=''),
+            SimpleNamespace(pk=1, uuid=UUID(int=1), status='Active', username='Owner', email='owner@example.invalid', access='super-admin', access_extra=''),
+            SimpleNamespace(pk=2, uuid=UUID(int=2), status='Active', username='Coach', email='coach@example.invalid', access='enrolment', access_extra='coach'),
+            SimpleNamespace(pk=3, uuid=UUID(int=3), status='Active', username='Tutor', email='tutor@example.invalid', access='tutor', access_extra=''),
+            SimpleNamespace(pk=4, uuid=UUID(int=4), status='Active', username='Job title only', email='title@example.invalid', access='curriculum', access_extra=''),
+            SimpleNamespace(pk=5, uuid=UUID(int=5), status='Active', username='No email', email='', access='coach', access_extra=''),
         ]
-        self.assertEqual(directory.staff_assignment_choices(people), {
+        with patch('learner_api.skills_coach_eligibility.active_staff_ids', return_value={1, 2, 3, 4, 5}):
+            choices = directory.staff_assignment_choices(people)
+        self.assertEqual(choices, {
             'caseOwners': ['Owner'],
             'coaches': [
-                {'name': 'Coach', 'email': 'coach@example.invalid'},
-                {'name': 'Tutor', 'email': 'tutor@example.invalid'},
+                {'id': str(UUID(int=2)), 'name': 'Coach', 'email': 'coach@example.invalid'},
             ],
         })
 

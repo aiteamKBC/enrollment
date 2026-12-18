@@ -41,6 +41,18 @@ describe('Admin navigation', () => {
     expect(screen.getAllByRole('link', { name: 'Programme Structure' })[0]).toHaveAttribute('href', '/users/programme-structure');
   });
 
+  it('collapses and restores the existing Admin navigation without losing accessible links', async () => {
+    const user = userEvent.setup();
+    auth.account.role = 'admin';
+    const { container } = renderShell();
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(container.querySelector('.enrolment-admin-shell')).toHaveClass('enrolment-admin-collapsed');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('link', { name: 'Programme Structure' })).toHaveAttribute('href', '/users/programme-structure');
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    expect(container.querySelector('.enrolment-admin-shell')).not.toHaveClass('enrolment-admin-collapsed');
+  });
+
   it('does not show Programme Structure to a non-admin staff account', () => {
     auth.isAdmin = false;
     renderShell();

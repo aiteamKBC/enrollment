@@ -453,27 +453,14 @@ class LearnerProgressionTests(SimpleTestCase):
             save=Mock(),
         )
 
-    @patch("learner_api.learner_progression.compliance_documents_complete", return_value=True)
-    @patch("learner_api.learner_progression._programme_start_date", return_value=date(2026, 9, 1))
-    @patch("learner_api.learner_progression.timezone.localdate", return_value=date(2026, 8, 8))
-    def test_completed_documents_move_delivery_learner_to_ready_to_enrol(self, _today, _start, complete):
+    @patch('learner_api.learner_progression.EnrolmentUser')
+    @patch('learner_api.learner_progression.transaction.atomic', return_value=nullcontext())
+    def test_historical_delivery_learner_is_not_reclassified(self, _atomic, users):
         learner = self._learner("Delivery")
-
-        self.assertEqual(advance_learner(learner), READY_TO_ENROL_STATUS)
-        self.assertEqual(learner.programme_status, READY_TO_ENROL_STATUS)
-        learner.save.assert_called_once_with(update_fields=["programme_status"])
-        complete.assert_called_once_with("apprenticeship", 19)
-
-    @patch("learner_api.active_users.sync_active_user")
-    @patch("learner_api.learner_progression._programme_start_date", return_value=date(2026, 8, 8))
-    @patch("learner_api.learner_progression.timezone.localdate", return_value=date(2026, 8, 8))
-    def test_ready_learner_becomes_active_on_their_start_date(self, _today, _start, sync):
-        learner = self._learner(READY_TO_ENROL_STATUS)
-
-        self.assertEqual(advance_learner(learner), ACTIVE_STATUS)
-        self.assertEqual(learner.programme_status, ACTIVE_STATUS)
-        learner.save.assert_called_once_with(update_fields=["programme_status"])
-        sync.assert_called_once_with(learner)
+        users.all_learners.using.return_value.select_for_update.return_value.get.return_value = learner
+        self.assertIsNone(advance_learner(learner))
+        self.assertEqual(learner.programme_status, "Delivery")
+        learner.save.assert_not_called()
 
     def test_parses_legacy_text_start_dates(self):
         self.assertEqual(_as_date("2026-08-08"), date(2026, 8, 8))
@@ -515,6 +502,23 @@ class LearnerProgressionTests(SimpleTestCase):
         self.assertIsNone(advance_learner(learner))
         self.assertEqual(learner.programme_status, "Active")
         learner.save.assert_not_called()
+        sync.assert_not_called()
+
+
+class LegacyFinishStatusTests(SimpleTestCase):
+    def test_apprentice_finish_endpoint_does_not_claim_active_progression(self):
+        from .views import enrolment_user_finish
+
+        learner = SimpleNamespace(pk=19, email='synthetic@example.invalid',
+            learner_type='apprenticeship', programme_status='Ready to enrol')
+        with patch('personal_calendar.reservations.progression_error', return_value=None), \
+             patch('learner_api.views.EnrolmentUser') as users, \
+             patch('learner_api.views.advance_learner', return_value=None), \
+             patch('learner_api.views.sync_active_user') as sync:
+            users.all_learners.filter.return_value.first.return_value = learner
+            response = enrolment_user_finish.__wrapped__(RequestFactory().post('/'), 19)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(b'Ready to enrol', response.content)
         sync.assert_not_called()
 
 

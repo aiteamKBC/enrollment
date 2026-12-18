@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -12,8 +13,10 @@ from .models import SuitabilityCvExtraction, SuitabilityRplReport
 from .rpl_report import (
     ReportContextConflict,
     ReportInputError,
+    CvExtractionUnavailable,
     _context,
     _current_report,
+    _validate_finalisation,
     _cv_evidence,
     _ai_input,
     _programme_metadata,
@@ -104,6 +107,111 @@ class SuitabilityRplPersistenceTests(TestCase):
             'reference_number': reference, 'aptem_id': 'APT-41', **overrides,
         })
         return _context(learner, 'apprenticeship', None)
+
+    def test_finalisation_requires_explicit_suitability_decision(self):
+        draft = self.save(self.context_a, base_payload(suitabilityOutcome='not_assessed'))
+        with self.assertRaisesMessage(ReportInputError, 'explicit suitability outcome'):
+            self.save(self.context_a, base_payload(revision=draft.revision,
+                                                   suitabilityOutcome='not_assessed', finalise=True))
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, 'draft')
+
+    def test_cv_acknowledgement_needs_no_reason_and_records_evidence_version(self):
+        snapshot = source_snapshot()
+        snapshot['evidence']['cv'] = {'status': 'provided', 'sourceDocuments': [{
+            'id': 'cv-image', 'container': 'synthetic-approved',
+            'blobName': '41/cv-image.png', 'filename': 'cv-image.png',
+        }]}
+        draft = self.save(self.context_a, base_payload(cvExtractionAcknowledged=True), snapshot)
+        audit = draft.source_versions['cvAcknowledgement']
+        self.assertTrue(draft.cv_extraction_acknowledged)
+        self.assertEqual(draft.cv_extraction_acknowledgement_reason, '')
+        self.assertEqual(draft.cv_extraction_acknowledged_by, 9)
+        self.assertEqual(audit['actorId'], 9)
+        self.assertEqual(audit['acknowledgedAt'], draft.cv_extraction_acknowledged_at.isoformat())
+        self.assertEqual(audit['version']['sourceSnapshotHash'], draft.source_snapshot_hash)
+        self.assertEqual(audit['version']['documentId'], 'cv-image')
+        self.assertTrue(audit['version']['cvEvidenceHash'])
+        acknowledged_at = draft.cv_extraction_acknowledged_at
+        draft.cv_extraction_acknowledgement_reason = 'Historical assessor explanation'
+        draft.save(update_fields=['cv_extraction_acknowledgement_reason'])
+        saved = self.save(self.context_a, base_payload(revision=draft.revision,
+            cvExtractionAcknowledged=True), snapshot)
+        self.assertEqual(saved.cv_extraction_acknowledged_at, acknowledged_at)
+        self.assertEqual(saved.cv_extraction_acknowledgement_reason, 'Historical assessor explanation')
+        saved.source_snapshot['evidence']['cv']['sourceDocuments'][0]['id'] = 'new-cv'
+        with self.assertRaisesMessage(ReportInputError, 'earlier evidence version'):
+            _validate_finalisation(saved, [])
+        saved.refresh_from_db()
+        cleared = self.save(self.context_a, base_payload(revision=saved.revision,
+            cvExtractionAcknowledged=False, rplReviewed=False), snapshot)
+        self.assertFalse(cleared.cv_extraction_acknowledged)
+        self.assertNotIn('cvAcknowledgement', cleared.source_versions)
+        self.assertEqual(cleared.source_versions['cvAcknowledgementHistory'][0]['reason'],
+                         'Historical assessor explanation')
+
+    def test_missing_cv_requires_explicit_acknowledgement_for_finalisation(self):
+        report = SimpleNamespace(source_snapshot={'evidence': {'cv': {'status': 'not_provided'}}},
+                                 source_versions={}, cv_extraction_acknowledged=False)
+        with self.assertRaisesMessage(ReportInputError, 'Acknowledge that no CV'):
+            _validate_finalisation(report, [])
+        report.cv_extraction_acknowledged = True
+        report.suitability_outcome = 'not_assessed'
+        with self.assertRaisesMessage(ReportInputError, 'explicit suitability outcome'):
+            _validate_finalisation(report, [])
+
+    def test_positive_suitability_needs_confirmation_and_changed_text_clears_it(self):
+        draft = self.save(self.context_a, base_payload(suitabilityReviewed=False))
+        self.assertEqual(draft.suitability_outcome, 'not_assessed')
+        self.assertIsNone(draft.suitability_reviewed_at)
+        confirmed = self.save(self.context_a, base_payload(revision=draft.revision))
+        self.assertEqual(confirmed.suitability_outcome, 'suitable')
+        self.assertIsNotNone(confirmed.suitability_reviewed_at)
+        edited = self.save(self.context_a, base_payload(revision=confirmed.revision,
+            suitabilityJustification='The revised assessment needs a fresh human confirmation.',
+            suitabilityReviewed=True))
+        self.assertEqual(edited.suitability_outcome, 'not_assessed')
+        self.assertIsNone(edited.suitability_reviewed_at)
+        reconfirmed = self.save(self.context_a, base_payload(revision=edited.revision,
+            suitabilityJustification='The revised assessment needs a fresh human confirmation.'))
+        self.assertEqual(reconfirmed.suitability_outcome, 'suitable')
+        self.assertIsNotNone(reconfirmed.suitability_reviewed_at)
+
+    def test_simplified_card_preserves_unchanged_negative_review_audit(self):
+        draft = self.save(self.context_a, base_payload(suitabilityOutcome='further_assessment'))
+        reviewed_at = draft.suitability_reviewed_at
+        reviewed_by = draft.suitability_reviewed_by_name
+        saved = self.save(self.context_a, base_payload(
+            revision=draft.revision, suitabilityOutcome='further_assessment', suitabilityReviewed=False))
+        self.assertEqual(saved.suitability_outcome, 'further_assessment')
+        self.assertEqual(saved.suitability_reviewed_at, reviewed_at)
+        self.assertEqual(saved.suitability_reviewed_by_name, reviewed_by)
+        edited = self.save(self.context_a, base_payload(
+            revision=saved.revision, suitabilityOutcome='further_assessment',
+            suitabilityJustification='A changed assessment narrative requires renewed review.',
+            suitabilityReviewed=False))
+        self.assertIsNone(edited.suitability_reviewed_at)
+
+    def test_temporary_hours_cannot_enter_saved_assessment(self):
+        with self.assertRaisesMessage(ReportInputError, 'calculation-only'):
+            self.save(self.context_a, base_payload(draftHoursOverrides={'module-a': '25.00'}))
+        self.assertFalse(SuitabilityRplReport.objects.exists())
+
+    def test_non_suitable_decisions_preserve_report_without_approving_plan(self):
+        for learner_id, outcome in ((41, 'further_assessment'), (42, 'unsuitable')):
+            with self.subTest(outcome=outcome):
+                context = {**self.context_a, 'key': str(learner_id) * 64}
+                learner = SimpleNamespace(pk=learner_id)
+                with patch('programme_suitability.rpl_report.build_source_snapshot',
+                           return_value=(source_snapshot(), {'layout': 7})), \
+                     patch('programme_suitability.approved_plan.apply') as apply:
+                    draft = _save_report(self.request, learner, 'apprenticeship', context, None,
+                                         base_payload(suitabilityOutcome=outcome))
+                    final = _save_report(self.request, learner, 'apprenticeship', context, None,
+                                         base_payload(revision=draft.revision, finalise=True,
+                                                      suitabilityOutcome=outcome))
+                self.assertEqual((final.status, final.suitability_outcome), ('finalised', outcome))
+                apply.assert_not_called()
 
     def test_adding_reference_preserves_existing_report_and_amendment_lineage(self):
         legacy_context = self.report_context(None)
@@ -363,8 +471,9 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
         self.assertNotIn('Synthetic Learner', evidence_payload)
         self.assertIn('Project Officer', evidence_payload)
 
+    @override_settings(AZURE_APPROVED_CONTAINER='evidence-approved')
     @patch('programme_suitability.rpl_report.extract_approved_cv')
-    def test_private_cv_text_restores_normalised_snapshot_document_kind(self, extract_mock):
+    def test_private_cv_text_reuses_exact_cached_extraction(self, extract_mock):
         extraction = SimpleNamespace(source_blob_hash='a' * 64, source_container='evidence-approved', source_blob_name='1601/cv.pdf', extractor_version='cv-text-v1', extracted_text='PRIVATE')
         extract_mock.return_value = extraction
         SuitabilityCvExtraction.objects.create(
@@ -382,7 +491,38 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
             'blobName': '1601/cv.pdf', 'filename': 'cv.pdf',
         }]})
         self.assertEqual(text, 'PRIVATE')
+        extract_mock.assert_not_called()  # Reuse the exact ready extraction.
+
+    @override_settings(AZURE_APPROVED_CONTAINER='evidence-approved')
+    @patch('programme_suitability.rpl_report.extract_approved_cv')
+    def test_pending_approved_cv_extracts_with_normalised_document_kind(self, extract_mock):
+        extraction = SimpleNamespace(status='ready', source_document_id='cv-2',
+            source_blob_hash='b' * 64, source_container='evidence-approved',
+            source_blob_name='1602/cv.pdf', extractor_version='cv-text-v1',
+            extracted_text='Approved synthetic experience')
+        extract_mock.return_value = extraction
+        report = SuitabilityRplReport(learner_kind='apprenticeship', learner_id=1602)
+        text = _private_cv_text(report, {'status': 'provided', 'sourceDocuments': [{
+            'id': 'cv-2', 'kind': 'cv', 'container': 'evidence-approved',
+            'blobName': '1602/cv.pdf', 'filename': 'cv.pdf'}]})
+        self.assertEqual(text, 'Approved synthetic experience')
         self.assertEqual(extract_mock.call_args.args[2]['docKind'], 'cv')
+
+    @override_settings(AZURE_APPROVED_CONTAINER='evidence-approved')
+    @patch('programme_suitability.rpl_report.extract_approved_cv')
+    def test_unsupported_approved_image_is_precise_and_not_retried(self, extract_mock):
+        SuitabilityCvExtraction.objects.create(
+            learner_kind='apprenticeship', learner_id=1603,
+            source_document_id='cv-image', source_container='evidence-approved',
+            source_blob_name='1603/kbc-logo.png', source_filename='kbc-logo.png',
+            source_blob_hash='unsupported', status='unsupported', error_code='unsupported_type',
+        )
+        report = SuitabilityRplReport(learner_kind='apprenticeship', learner_id=1603)
+        with self.assertRaisesRegex(CvExtractionUnavailable, 'unsupported image'):
+            _private_cv_text(report, {'status': 'provided', 'sourceDocuments': [{
+                'id': 'cv-image', 'kind': 'cv', 'container': 'evidence-approved',
+                'blobName': '1603/kbc-logo.png', 'filename': 'kbc-logo.png'}]})
+        extract_mock.assert_not_called()
 
     @override_settings(SUITABILITY_RPL_AI_ENABLED=True, OPENAI_API_KEY='synthetic-key', OPENAI_MODEL='synthetic-model')
     @patch('openai.OpenAI')
@@ -411,7 +551,8 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
         )
         report = SuitabilityRplReport(source_snapshot=source_snapshot())
         text, metadata = generate_ai_justification(report, 'suitability')
-        self.assertEqual(text, 'The saved role and selected answers provide evidence of alignment with the ME_L4 programme.\nThe narrative is complete and suitable for assessor review.')
+        self.assertEqual(text, 'No CV document was available for independent review. The saved role and selected answers provide evidence of alignment with the ME_L4 programme.\nThe narrative is complete and suitable for assessor review.')
+        self.assertTrue(metadata['preliminary'])
         self.assertEqual(metadata['usage']['total_tokens'], 22)
 
     @override_settings(SUITABILITY_RPL_AI_ENABLED=True, OPENAI_API_KEY='synthetic-key', OPENAI_MODEL='synthetic-model')
@@ -483,7 +624,8 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
                 reductions=SimpleNamespace(all=lambda: reductions if justified else []),
             )
             text, metadata = generate_ai_justification(report, 'rpl')
-            self.assertEqual(text, 'Synthetic RPL draft for assessor review.')
+            self.assertEqual(text, 'The approved CV document was not independently examined. Synthetic RPL draft for assessor review.')
+            self.assertTrue(metadata['preliminary'])
             self.assertEqual(metadata['provider'], 'openai')
             sent = openai_client.return_value.chat.completions.create.call_args.kwargs['messages'][1]['content']
             self.assertIn('historical-v1', sent)
@@ -501,7 +643,7 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
                                  assessor_evidence_review='', no_reduction_reason='Retain the full programme.',
                                  reductions=SimpleNamespace(all=lambda: []))
         text, _ = generate_ai_justification(report, 'rpl')
-        self.assertEqual(text, 'Synthetic cautious draft.')
+        self.assertEqual(text, 'No CV document was available for independent review. Synthetic cautious draft.')
         sent = openai_client.return_value.chat.completions.create.call_args.kwargs['messages'][1]['content']
         self.assertIn('Not available - integration not implemented', sent)
         self.assertIn('Do not invent facts', openai_client.return_value.chat.completions.create.call_args.kwargs['messages'][0]['content'])
@@ -536,7 +678,7 @@ class SuitabilityRplPermissionAndAiTests(TestCase):
         sent_system = openai_client.return_value.chat.completions.create.call_args.kwargs['messages'][0]['content']
         sent_user = openai_client.return_value.chat.completions.create.call_args.kwargs['messages'][1]['content']
         self.assertIn('reported experience or self-assessment', sent_system)
-        self.assertIn('No Relevant Prior Learning identified only when', sent_system)
+        self.assertIn('explain why the saved full programme remains appropriate', sent_system)
         self.assertIn('reported experience or self-assessment from demonstrated occupational competence', sent_system)
         self.assertIn('employer discussion', sent_system)
         self.assertIn('No Relevant Prior Learning', sent_user)
@@ -818,7 +960,7 @@ class RplEvidenceAnalysisTests(SimpleTestCase):
         evidence_ids = {item['id'] for item in sent_payload['evidenceReferences']}
         self.assertIn('evidence.skills-radar.1', evidence_ids)
         self.assertIn('evidence.qualification.1', evidence_ids)
-        self.assertIn('evidence.plr.status', evidence_ids)
+        self.assertNotIn('evidence.plr.status', evidence_ids)
         self.assertIn('evidence.training-plan.module.module-a', evidence_ids)
         self.assertNotIn('K1', evidence_ids)
 
@@ -971,8 +1113,9 @@ class SuitabilityRplEvidenceMappingTests(SimpleTestCase):
         self.assertEqual(radar['catalogueVersions'], {'PCP_L6': 'historical-v1'})
         self.assertEqual(set(radar['assessments']), {'projected', 'draft'})
 
+    @patch('programme_suitability.rpl_report._plr_evidence', return_value={'status': 'no_records', 'records': []})
     @patch('programme_suitability.rpl_report.WizardCvJob.objects.filter')
-    def test_ilr_highest_qualification_is_fallback_with_provenance(self, filter_mock):
+    def test_ilr_highest_qualification_is_fallback_with_provenance(self, filter_mock, _plr_mock):
         filter_mock.return_value.first.return_value = None
         details = SimpleNamespace(highest_qualification='Level 3 Diploma')
         result = _cv_evidence('apprenticeship', 74, {}, details)
@@ -1042,6 +1185,15 @@ class SuitabilityRplEvidenceMappingTests(SimpleTestCase):
             'id': 'PCP_L6', 'name': 'Project Controls Professional Level 6', 'level': '6', 'startDate': '2026-11-01',
         })
         self.assertEqual(versions['skillsRadarEffectiveCatalogueVersion'], 'v1')
+        assessment.review = {'yourModulesProposal': {
+            'data': {'evaluatedOn': '2026-11-01'}, 'saved': {'selections': []}}}
+        later_snapshot, _ = build_source_snapshot(learner, 'commercial', assessment, {
+            'programmeId': 'PCP_L6', 'programmeName': 'Project Controls Professional Level 6',
+            'enrolmentReference': 'SYN-75', 'practicalStartDate': '2026-11-01',
+        })
+        self.assertEqual(later_snapshot['trainingPlanAsOf'], '2026-11-01')
+        self.assertEqual(later_snapshot['proposedPlan'], assessment.review['yourModulesProposal'])
+        self.assertEqual(training_mock.call_args.kwargs['as_of'], date(2026, 11, 1))
 
     @patch('programme_suitability.rpl_review.catalogue_baseline', return_value={'available': False, 'modules': []})
     @patch('programme_suitability.rpl_report._cv_evidence', return_value={

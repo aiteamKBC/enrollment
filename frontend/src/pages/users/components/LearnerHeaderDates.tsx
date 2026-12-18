@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { updateEnrolmentUser } from '@/api/enrolmentUsers';
 import { DatePickerField } from '@/components/feature/DatePickerField';
+import { confirmProgrammeDates, fetchProgrammeDates, type ProgrammeDatesState } from '@/api/programmeDates';
+import { ukSessionDate, ukSessionTime } from '@/lib/firstSessionDisplay';
 
 function displayDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -32,6 +34,15 @@ export function LearnerDatesEditor({ learnerId, startDate = '', endDate = '', on
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [approval, setApproval] = useState<ProgrammeDatesState | null>(null);
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void fetchProgrammeDates(learnerId).then(value => { if (active) setApproval(value); })
+      .catch(() => { if (active) setApproval(null); });
+    return () => { active = false; };
+  }, [learnerId, startDate, endDate]);
 
   useEffect(() => {
     setStart(startDate);
@@ -58,6 +69,7 @@ export function LearnerDatesEditor({ learnerId, startDate = '', endDate = '', on
         setEnd(next.end);
         setSaved(next);
         setMessage('Dates saved');
+        setApproval(null);
         onSaved();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not save dates. Please try again.');
@@ -81,6 +93,37 @@ export function LearnerDatesEditor({ learnerId, startDate = '', endDate = '', on
       </div>
       {(invalidRange || error) && <p role="alert" className="mt-2 max-w-sm text-xs text-red-700">{invalidRange ? 'End date must be on or after start date.' : error}</p>}
       {message && <p role="status" className="mt-2 text-xs text-emerald-700">{message}</p>}
+      {approval?.externalBooking && <section aria-label="Microsoft First Learning Session" className="mt-3 space-y-1 text-xs text-foreground-700">
+        <p className="font-semibold">First Learning Session · {approval.externalBooking.displayStatus}</p>
+        {approval.externalBookingStatus === 'confirmed' && <>
+          <p>Skills Coach: {approval.externalBooking.skillsCoach}</p>
+          <p>{ukSessionDate(approval.externalBooking.startsAt)} · {ukSessionTime(approval.externalBooking.startsAt)}–{ukSessionTime(approval.externalBooking.endsAt)} UK
+            {approval.externalBooking.durationMinutes ? ` · ${approval.externalBooking.durationMinutes} minutes` : ''}</p>
+          <p>Proposed Start Date: {displayDate(approval.provisionalStartDate || '')} · Official Start Date: {approval.confirmed ? 'Admin confirmed' : 'Pending Admin confirmation'}</p>
+          {approval.externalBooking.meetingLink && <a href={approval.externalBooking.meetingLink} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-700 underline">Verified Teams meeting</a>}
+        </>}
+      </section>}
+      {approval?.confirmed && approval.externalBookingStatus === 'confirmed' && approval.provisionalStartDate
+        && approval.provisionalStartDate !== approval.startDate && <p role="alert" className="mt-2 text-xs text-amber-800">
+          The First Learning Session now proposes a different date. Review it before changing the approved programme Start Date.
+        </p>}
+      {(approval?.planApproved || approval?.reviewReady) && <div className="mt-3 max-w-lg space-y-2 rounded-xl border border-violet-100 bg-violet-50 p-3 text-xs text-foreground-800">
+        <p>{approval.confirmed ? 'Programme dates confirmed by Admin.' : 'Confirm these learner-specific programme dates after reviewing the suitable draft, provisional First Learning Session date and document previews. Final group allocation follows report finalisation.'}</p>
+        {!approval.confirmed && !dirty && start && end && <>
+          <label className="block font-semibold" htmlFor="programme-date-reason">Confirmation reason</label>
+          <textarea id="programme-date-reason" value={reason} maxLength={2000} rows={2} disabled={saving}
+            onChange={event => setReason(event.target.value)} className="w-full rounded-lg border border-violet-200 bg-white p-2 text-sm" />
+          <button type="button" disabled={saving || !reason.trim()} className="rounded-lg bg-violet-700 px-3 py-2 font-semibold text-white disabled:opacity-50"
+            onClick={async () => {
+              setSaving(true); setError(''); setMessage('');
+              try {
+                const result = await confirmProgrammeDates(learnerId, start, end, reason.trim());
+                setApproval(result); setReason(''); setMessage('Programme dates confirmed'); onSaved();
+              } catch (err) { setError(err instanceof Error ? err.message : 'Could not confirm programme dates.'); }
+              finally { setSaving(false); }
+            }}>Confirm programme dates</button>
+        </>}
+      </div>}
     </form>
   );
 }

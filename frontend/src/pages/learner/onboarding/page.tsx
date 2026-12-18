@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { WorkspaceShell } from '@/components/feature/WorkspaceShell';
 import { roleNavMap } from '@/mocks/navigation';
@@ -13,6 +13,8 @@ import { btnSecondary } from '@/pages/users/components/ui';
 import { WizardProvider } from '@/pages/users/wizard/WizardContext';
 import { useWizard } from "@/pages/users/wizard/WizardContext.helpers";
 import { WizardShell } from '@/pages/users/wizard/WizardShell';
+import { FirstSessionStepContext } from '@/pages/users/wizard/steps/FirstSessionStepContext';
+import { fetchLearnerFirstSession, invalidateLearnerCalendarCache, type LearnerFirstSession } from '@/api/learnerCalendar';
 import { serverFieldEntries, type ServerFieldEntry } from '@/pages/users/wizard/backendValidation';
 import { FieldValidationError } from '@/api/fieldValidation';
 import { maxReachableStep, missingAcrossWizard } from '@/pages/users/wizard/validation';
@@ -41,6 +43,26 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
   const { success, error } = useToast();
   const [validationRequest, setValidationRequest] = useState<{ stepIndex: number; token: number; entries?: ServerFieldEntry[] } | null>(null);
   const validationToken = useRef(0);
+  const submissionInFlight = useRef(false);
+  const [submitted, setSubmitted] = useState(() => isEnrolmentSubmitted(board.programme.onboardingStatus));
+  const [firstSession, setFirstSession] = useState<LearnerFirstSession | null>(null);
+  const [firstSessionLoading, setFirstSessionLoading] = useState(true);
+  const [firstSessionError, setFirstSessionError] = useState('');
+  const sessionRequest = useRef(0);
+  const refreshFirstSession = useCallback(() => {
+    const request = ++sessionRequest.current;
+    setFirstSessionLoading(true);
+    setFirstSessionError('');
+    invalidateLearnerCalendarCache('apprenticeship', userId);
+    void fetchLearnerFirstSession('apprenticeship', userId)
+      .then(result => { if (request === sessionRequest.current) setFirstSession(result); })
+      .catch((reason: Error) => { if (request === sessionRequest.current) setFirstSessionError(reason.message); })
+      .finally(() => { if (request === sessionRequest.current) setFirstSessionLoading(false); });
+  }, [userId]);
+  useEffect(() => {
+    if (!isCommercial) refreshFirstSession();
+    return () => { sessionRequest.current += 1; };
+  }, [isCommercial, refreshFirstSession]);
 
   // Resolved against the published layout's steps (see the wizard builder).
   const idx = steps.findIndex((s) => s.slug === stepSlug);
@@ -72,12 +94,13 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
     if (ready && idx === -1 && steps[0]) {
       navigate(`/learner/onboarding/${steps[0].slug}`, { replace: true });
     } else if (!localContractPreview && !changedProgrammeResult && shouldRedirectLearnerWizardStep({ ready, currentIndex, reachable, stepSlug: currentSlug,
-      submitted: isEnrolmentSubmitted(board.programme.onboardingStatus) }) && reachableSlug) {
+      submitted }) && reachableSlug) {
       navigate(`/learner/onboarding/${reachableSlug}`, { replace: true });
     }
-  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, board.programme.onboardingStatus, navigate]);
+  }, [ready, idx, steps, currentIndex, reachable, reachableSlug, currentSlug, localContractPreview, changedProgrammeResult, submitted, navigate]);
 
   const finish = async () => {
+    if (submitted || submissionInFlight.current) return;
     // Backstop to the step gating: completeness is judged live, so the whole
     // form is re-checked before anything is marked submitted.
     const gaps = missingAcrossWizard(draft, steps.length, layout);
@@ -93,6 +116,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
 
     const pd = draft.personalDetails;
     const name = `${pd.firstName} ${pd.lastName}`.trim();
+    submissionInFlight.current = true;
     try {
       // The ILR lives in its own table — save it before touching the learner row
       // so a learner who never pressed Save on that step doesn't lose it.
@@ -107,18 +131,29 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       } else {
         // 'Submitted' — not 'Completed'. Completion is the provider's call once
         // identity/eligibility evidence has been verified and countersigned.
-        await updateEnrolmentUser(userId, {
+        const updated = await updateEnrolmentUser(userId, {
           onboardingStatus: 'Submitted',
           assignHomeCohortModules: true,
         });
+        if (!isEnrolmentSubmitted(updated.programme?.onboardingStatus)) {
+          throw new Error('The server did not confirm Submitted status. Check your enrolment before trying again.');
+        }
         // Record the submitted layout only after the learner record confirms
         // submission, so a failed status update cannot leave a false snapshot.
-        await saveIlr({ submitted: true });
-        // Opens the Reviews tab now, rather than on the learner's next session.
+        setSubmitted(true);
         markEnrolmentSubmitted('apprenticeship', userId);
+        refreshFirstSession();
+        window.requestAnimationFrame(() => document.getElementById('first-session-booking')
+          ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+        try {
+          await saveIlr({ submitted: true });
+        } catch (snapshotError) {
+          error('Enrolment submitted; layout snapshot needs attention', snapshotError instanceof Error ? snapshotError.message : 'Contact the enrolment team.');
+          return;
+        }
       }
       success('Enrolment submitted', 'Thank you — your enrolment has been sent to the team for review.');
-      onDone();
+      if (isCommercial) onDone();
     } catch (err) {
       if (err instanceof FieldValidationError) {
         const entries = serverFieldEntries(err, draft, layout);
@@ -134,10 +169,14 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
         return;
       }
       error('Could not submit your enrolment', err instanceof Error ? err.message : 'Unexpected error');
+    } finally {
+      submissionInFlight.current = false;
     }
   };
 
   return (
+    <FirstSessionStepContext.Provider value={{ submitted, kind: 'apprenticeship', learnerId: userId,
+      session: firstSession, loading: firstSessionLoading, error: firstSessionError, refresh: refreshFirstSession }}>
     <WizardShell
       currentIndex={currentIndex}
       mode="learner"
@@ -145,9 +184,14 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       onValidationNavigate={showErrorsOn}
       onFinish={finish}
       validationRequest={validationRequest}
-      finishLabel="Submit enrolment"
+      finishLabel="Submit & Book First Learning Session"
+      enrolmentSubmitted={submitted}
+      firstSessionBookable={Boolean(firstSession?.canBook && !firstSession.booked)}
+      firstSessionBooked={Boolean(firstSession?.booked)}
+      firstSessionExternalUrl={firstSession?.externalBookingUrl}
       header={<EnrolmentHero />}
     />
+    </FirstSessionStepContext.Provider>
   );
 }
 
@@ -232,8 +276,8 @@ export default function LearnerOnboardingPage() {
         )}
         {!loading && !loadError && board && (
           <WizardProvider userId={myLearner.id} isCommercial={isCommercial} board={board} recoverSavedAssessment>
-            {/* Straight to the reviews they now need to book, not the profile —
-                booking all four is what completes their enrolment. */}
+            {/* Submission stays on What Happens Now? so the learner can book
+                the First Learning Session without leaving the wizard. */}
             <LearnerWizard stepSlug={resolvedStepSlug} onDone={() => navigate(ONBOARDING_REVIEWS_ROUTE)} />
           </WizardProvider>
         )}

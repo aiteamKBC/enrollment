@@ -19,7 +19,7 @@ import type { IlrLearnerRecord, IlrFieldPolicy } from '@/api/ilrLearnerRecord';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
 import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
-import { signedIlrComplete } from './validation';
+import { signedIlrComplete, submittedModuleProposal } from './validation';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
 import { type WizardBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
 import { useSuitability } from '@/features/programme-suitability/useSuitability';
@@ -111,6 +111,7 @@ function makeInitialDraft(b: WizardBoard, isCommercial = false): WizardDraft {
     ilr: emptyIlr(first, last),
     plr: { uln: '', records: [] },
     cvJob: {
+      programmeUnderstanding: '', careerProgression: '', jobRoleRelevance: '',
       pmQualifications: '', experienceText: '', functionalSkillsEnrol: '',
       highestQualification: '', highestQualificationField: '', hasFieldQualification: null,
       highestFieldQualification: '', gcseEnglish: null, gcseMaths: null,
@@ -170,6 +171,26 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
   // Merged per-section over the seeded blanks so a step added after this row was
   // saved still gets its defaults instead of coming back undefined.
   if (res.answers) next.ilr = mergeFields(source.ilr, res.answers);
+  // Older versions stored these answers in Extended ILR. Display them in the
+  // current CV step without changing signed ILR evidence or writing a migration.
+  const legacyUnderstanding = next.ilr.understanding;
+  const legacyAdditional = next.ilr.additionalInformation;
+  const storedCv = res.draft?.cvJob ?? {};
+  const legacyCvCustom = res.draft?.custom ?? {};
+  const customKeys = {
+    programmeUnderstanding: 'cf_understanding_of_the_programme',
+    careerProgression: 'cf_career_progression',
+    jobRoleRelevance: 'cf_job_role_and_the_programme',
+  };
+  const currentOrLegacy = (key: 'programmeUnderstanding' | 'careerProgression' | 'jobRoleRelevance', legacy?: string) =>
+    Object.prototype.hasOwnProperty.call(storedCv, key) ? next.cvJob[key]
+      : (legacyCvCustom[customKeys[key]] || legacy || '');
+  next.cvJob = {
+    ...next.cvJob,
+    programmeUnderstanding: currentOrLegacy('programmeUnderstanding', legacyUnderstanding?.programmeUnderstanding),
+    careerProgression: currentOrLegacy('careerProgression', legacyUnderstanding?.careerProgression),
+    jobRoleRelevance: currentOrLegacy('jobRoleRelevance', legacyAdditional?.jobRoleRelevance),
+  };
   const residency = res.prefill?.answers?.eligibility?.residentPrev3Years;
   if (typeof residency === 'boolean' && next.ilr.eligibility.residentPrev3Years == null) {
     next.ilr = { ...next.ilr, eligibility: { ...next.ilr.eligibility, residentPrev3Years: residency } };
@@ -769,6 +790,8 @@ export function WizardProvider({
       onFunctionalSkillsStatusSaved,
       retryContractProgress: checksContractProgress ? retryContractProgress : undefined,
       draft: { ...draft,
+        yourModulesProposal: submittedModuleProposal(board.programme?.onboardingStatus, suitability.state?.review)
+          ?? draft.yourModulesProposal,
         yourModulesProgrammeReviewRequired: Boolean((suitability.state?.review?.programmeChange || suitability.state?.review?.pathwayChange) && !suitability.state.review.cohortReview?.yourModulesReviewed),
         ...(suitability.enabled ? { programmeSuitability: { required: suitability.required, status: suitability.status, selectionConfirmed: suitability.selectionConfirmed, selectedProgramme: suitability.state?.selectedProgramme },
         programmeModulesCompletion: { required: modulesRequired, complete: modulesComplete } } : {}),

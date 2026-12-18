@@ -50,17 +50,19 @@ export function StaffAssignmentControl({ programmeId, recordId, resource, canEdi
   return <div className="w-full min-w-0 max-w-xs space-y-1 text-sm" aria-label={label}>
     {canEdit && !summary ? <div className="relative" aria-busy={initialStaffLoading}><SelectMenu ariaLabel={label} value={selected?.id ?? ''} onChange={value => void save(value)}
       onOpen={() => { void directory.refresh(); }}
-      options={all.map(person => ({ value: person.id, label: person.name, description: `${person.email || 'No email'} · Staff #${person.staffId ?? person.id}`,
+      options={all.map(person => ({ value: person.id, label: person.name, description: person.email || 'No email',
         disabled: !person.eligible, meta: person.eligible ? undefined : 'Unavailable' }))}
-      searchable clearable size="sm" menuMinWidth={320} placeholder="Unassigned" searchPlaceholder={kind === 'coach' ? 'Search Admin accounts by name' : 'Search Tutor accounts by name'}
-      emptyMessage={kind === 'coach' ? 'No matching Admin accounts.' : 'No matching Tutor accounts.'} disabled={disabled}
+      searchable clearable size="sm" menuMinWidth={320} placeholder="Unassigned" searchPlaceholder={kind === 'coach' ? 'Search Skills Coaches by name' : 'Search Tutor accounts by name'}
+      emptyMessage={kind === 'coach' ? 'No matching Skills Coaches.' : 'No matching Tutor accounts.'} disabled={disabled}
       triggerClassName="!h-10 !rounded-lg !border-purple-200 !bg-white !text-sm" />
       {initialStaffLoading && <span role="status" className="pointer-events-none absolute right-8 top-3 text-primary-700">
         <LoaderCircle size={14} className="animate-spin" aria-hidden /><span className="sr-only">Loading staff options</span>
       </span>}</div>
       : <span className="font-medium">{loading ? 'Loading assignment…' : selected?.name ?? 'Unassigned'}</span>}
-    {selected && <span className="block break-words text-xs text-foreground-600">{selected.email} · Staff #{selected.staffId ?? selected.id}</span>}
-    {selected && !selected.eligible && <p role="status" className="text-xs text-amber-800">{selected.issue}. Assignment retained.</p>}
+    {selected && <span className="block break-words text-xs text-foreground-600">{selected.email}</span>}
+    {selected && !selected.eligible && <p role="status" className="text-xs text-amber-800">{selected.issue === 'Coach access required'
+      ? 'Grant Coach access in Staff management. Assignment retained.'
+      : `${selected.issue}. Assignment retained.`}</p>}
     {saved?.recordUnavailable && <p role="status" className="text-xs text-amber-800">Record archived or unavailable. Assignment retained.</p>}
     {saved?.legacyStaffId && <p className="text-xs text-foreground-600">Previous/source assignment retained separately.</p>}
     {busy && <p role="status" className="text-xs text-primary-700">Saving…</p>}

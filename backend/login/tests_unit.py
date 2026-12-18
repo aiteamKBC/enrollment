@@ -311,6 +311,14 @@ class ClientIpTests(SimpleTestCase):
 # ---------------------------------------------------------------------------
 
 class RoleMappingTests(SimpleTestCase):
+    def test_admin_requires_explicit_coach_grant_for_coach_identity(self):
+        from types import SimpleNamespace
+        admin = SimpleNamespace(access='super-admin', access_extra=None)
+        self.assertEqual(identity.accesses_for_staff(admin), frozenset({'super-admin'}))
+        admin.access_extra = 'coach'
+        self.assertEqual(identity.accesses_for_staff(admin), frozenset({'super-admin', 'coach'}))
+        self.assertEqual(identity.role_for_staff('Admin', identity.accesses_for_staff(admin)), ROLE_ADMIN)
+
     def test_only_super_admin_access_grants_admin(self):
         self.assertEqual(identity.role_for_staff("Admin", "super-admin"), ROLE_ADMIN)
         for access in ("enrolment", "curriculum", "coach"):

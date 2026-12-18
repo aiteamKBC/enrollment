@@ -144,7 +144,7 @@ class BookingEndpointRestrictionTests(SimpleTestCase):
     def test_every_coach_session_type_is_rejected_on_a_weekend(self):
         from . import calendar as module
 
-        learner = SimpleNamespace(username="Test Learner", email="learner@example.com")
+        learner = SimpleNamespace(pk=101, username="Test Learner", email="learner@example.com")
         mirror = SimpleNamespace(
             coach_email="coach@example.com",
             coach_name="Coach",
@@ -161,7 +161,10 @@ class BookingEndpointRestrictionTests(SimpleTestCase):
             with self.subTest(session_type=session_type), \
                     patch.object(module, "SOURCE_MODELS", {"commercial": source_model}), \
                     patch.object(module, "learner_profile_for_source", return_value=mirror), \
+                    patch.object(module, "_first_session_owner", return_value=("coach@example.com", "Coach", 1, "")), \
+                    patch.object(module.CoachCalendarEvent, "objects") as events, \
                     patch("learner_api.booking_calendar.timezone.localdate", return_value=date(2026, 9, 1)):
+                events.filter.return_value.exclude.return_value.exists.return_value = False
                 request = RequestFactory().post(
                     "/learner_api/calendar/commercial/101/book/",
                     data=json.dumps({
@@ -292,6 +295,7 @@ class RescheduleEndpointTests(SimpleTestCase):
         with patch.object(module, "SOURCE_MODELS", {"commercial": Mock()}), \
                 patch.object(module, "_learner_booking_record", return_value=record), \
                 patch("learner_api.booking_calendar.timezone.localdate", return_value=date(2026, 9, 7)), \
+                patch("coach_api.booking_availability.ensure_coach_review_slot_available"), \
                 patch("learner_api.calendar_connections.booking_conflicts", return_value=False), \
                 patch("coach_api.views.build_booked_calendar_event", return_value={}) as build_event, \
                 patch("coach_api.views.persist_calendar_sync_reservation", return_value=record) as persist, \
@@ -318,6 +322,7 @@ class RescheduleEndpointTests(SimpleTestCase):
         with patch.object(module, "SOURCE_MODELS", {"commercial": Mock()}), \
                 patch.object(module, "_learner_booking_record", return_value=record), \
                 patch("learner_api.booking_calendar.timezone.localdate", return_value=date(2026, 9, 7)), \
+                patch("coach_api.booking_availability.ensure_coach_review_slot_available"), \
                 patch("learner_api.calendar_connections.booking_conflicts", return_value=False), \
                 patch("coach_api.views.persist_calendar_sync_reservation", side_effect=LearnerCalendarConflict("This learner already has another session at that time.")), \
                 patch("coach_api.views.synchronize_reserved_calendar_event") as sync:

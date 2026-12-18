@@ -32,8 +32,9 @@ class SuitabilityRunner(DiscoverRunner):
         LoginAccount._meta.db_table = 'Login_accounts'
         LoginSession._meta.db_table = 'Login_sessions'
         with connection.cursor() as cursor:
-            for schema in ('enrolment', 'Learner', 'curriculum', 'login'):
+            for schema in ('enrolment', 'Learner', 'curriculum', 'login', 'Coach'):
                 cursor.execute(f"ATTACH DATABASE ':memory:' AS {schema}")
+            cursor.execute("CREATE TABLE Coach.coach_calendar_event (id INTEGER PRIMARY KEY, learner_id INTEGER NOT NULL, learner_email TEXT NOT NULL DEFAULT '', owner_email TEXT NOT NULL DEFAULT '', status TEXT NOT NULL)")
             cursor.execute("CREATE TABLE curriculum.programmes (programme_id TEXT PRIMARY KEY, name TEXT, level TEXT, is_archived BOOLEAN DEFAULT false, is_active BOOLEAN DEFAULT true, deleted_at TEXT, status TEXT DEFAULT 'active')")
             cursor.execute("CREATE TABLE curriculum.cohorts (cohort_id TEXT PRIMARY KEY, cohort_name TEXT, programme_id TEXT, programme_name TEXT, status TEXT DEFAULT 'active', is_active BOOLEAN DEFAULT true, is_archived BOOLEAN DEFAULT false)")
             cursor.execute('CREATE TABLE curriculum.groups (group_id TEXT PRIMARY KEY, group_name TEXT, cohort_id TEXT, cohort_name TEXT, programme_id TEXT, programme_name TEXT)')
@@ -45,6 +46,19 @@ class SuitabilityRunner(DiscoverRunner):
         with connection.schema_editor() as schema_editor:
             for model in (EnrolmentUser, LearnerProfile, StaffUser, BksbInitialAssessment, ExtendedIlr, WizardSkillsRadar, WizardKsbAssessment, WizardPersonalDetails, WizardIlrLearnerDetails, WizardPlr, WizardPlrRecord, WizardCvJob, WizardPolicyAck):
                 schema_editor.create_model(model)
+            from .ilr_template_models import IlrProgrammeTemplateDraft, IlrProgrammeTemplateVersion, IlrTemplateAim
+            from .learner_ilr_models import IlrLearnerEpisode, IlrLearningDelivery, IlrAimFinancialRecord, IlrLearnerEvent
+            for model in (IlrProgrammeTemplateDraft, IlrProgrammeTemplateVersion, IlrTemplateAim,
+                          IlrLearnerEpisode, IlrLearningDelivery, IlrAimFinancialRecord, IlrLearnerEvent):
+                schema_editor.create_model(model)
+        # The Phase 1 records live beside managed catalogue rows. SQLite cannot
+        # create their cross-schema staff FKs, so this isolated runner supplies
+        # equivalent columns without constraints. The migration retains the
+        # real FK definitions for PostgreSQL deployments.
+        with connection.cursor() as cursor:
+            cursor.execute("CREATE TABLE learner_coach_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, learner_id BIGINT NOT NULL UNIQUE, mode VARCHAR(16) NOT NULL, staff_id CHAR(32), group_id CHAR(32), booking_review_required BOOLEAN NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1, history TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            cursor.execute("CREATE TABLE coach_directory_configurations (id INTEGER PRIMARY KEY AUTOINCREMENT, directory_id BIGINT NOT NULL UNIQUE, staff_id CHAR(32) NOT NULL UNIQUE, internal_first_session_enabled BOOLEAN NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)")
+            cursor.execute("CREATE TABLE external_first_session_bookings (id INTEGER PRIMARY KEY AUTOINCREMENT, learner_id BIGINT NOT NULL UNIQUE, staff_id CHAR(32) NOT NULL, directory_id BIGINT NOT NULL, business_id VARCHAR(255) NOT NULL, service_id VARCHAR(255) NOT NULL, booking_staff_id VARCHAR(255) NOT NULL, appointment_id VARCHAR(255) NOT NULL DEFAULT '', status VARCHAR(24) NOT NULL, start_at TEXT, end_at TEXT, meeting_link VARCHAR(1000) NOT NULL DEFAULT '', last_checked_at TEXT, history TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
         # SQLite rejects schema-qualified FK targets. Keep these existing
         # unmanaged projection tables in the same attached Learner schema.
         with connection.cursor() as cursor:

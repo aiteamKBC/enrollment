@@ -3,6 +3,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));
 vi.mock('@/api/enrolmentUsers', () => ({ updateEnrolmentUser: mocks.update }));
+vi.mock('@/api/programmeDates', () => ({ fetchProgrammeDates: vi.fn().mockResolvedValue({
+  startDate: '', endDate: '', confirmed: false, planApproved: false, approval: {},
+}), confirmProgrammeDates: vi.fn() }));
 vi.mock('@/components/feature/DatePickerField', () => ({
   DatePickerField: ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) =>
     <input type="date" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />,

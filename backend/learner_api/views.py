@@ -654,34 +654,24 @@ def _create_profile_from_delivery_payload(payload, *, apprenticeship):
 # left the GET open to any authenticated caller (coach name/email of any learner).
 @learner_self_or_staff(kwarg="pk")
 def learner_coach(request, pk):
-    """Read/update the coach on the enrolment record and its linked profile.
+    """Read or set the independent Skills Coach before or after activation.
 
-    The Skills Coach is independent of the learner's Case Owner. Persist both
-    coach name and email on the source so reactivation preserves the assignment.
-    This endpoint is available only while the learner is Active.
-
-        GET   /learner_api/learners/<id>/coach/   -> {coachName, coachEmail}
-        PATCH /learner_api/learners/<id>/coach/   -> {coachName?, coachEmail?} -> same
-
+    The assignment record is authoritative; legacy name/email fields remain
+    projections for existing profile and calendar consumers.
     """
+    from .coach_assignment_state import effective, set_assignment
     try:
         source = EnrolmentUser.all_learners.filter(pk=pk).first()
-        active = (
-            learner_profile_for_source(source, pk, active_only=True)
-            if source is not None
-            else None
-        )
     except DatabaseError as exc:
         return _error(f"Database error: {exc}", 502)
-    if active is None:
-        return _error("No active learner record. Coach can be set once the learner is Active.", 404)
+    if source is None:
+        return _error("Learner not found.", 404)
 
     if request.method == "GET":
         try:
-            contact = current_coach(source, active)
+            return JsonResponse(effective(source, using='enrolment'))
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
-        return JsonResponse({"coachName": contact["coach_name"], "coachEmail": contact["coach_email"]})
 
     if request.method in ("PATCH", "PUT"):
         # A coach is assigned by staff from the learner's board, never by the
@@ -700,29 +690,30 @@ def learner_coach(request, pk):
         # fail with an IntegrityError. "" is the table's own "no coach" value —
         # the model declares blank=True and every reader already treats a blank
         # as unassigned.
-        update = {}
-        if "coachName" in payload:
-            update["coach_name"] = str(payload["coachName"] or "").strip()
-        if "coachEmail" in payload:
-            update["coach_email"] = str(payload["coachEmail"] or "").strip()
-        if not update:
-            return _error("Provide coachName and/or coachEmail.", 400)
-
         try:
-            update = resolve_coach_assignment(
-                update.get("coach_name", ""),
-                update.get("coach_email", ""),
-                source,
-            )
-            for attr, value in update.items():
-                setattr(source, attr, value)
-            handover = save_enrolment_fields(source, update)
+            mode = payload.get('mode')
+            staff_uuid = payload.get('staffUuid')
+            if mode is None:
+                if 'coachName' not in payload and 'coachEmail' not in payload:
+                    return _error('Choose a Skills Coach assignment.', 400)
+                contact = resolve_coach_assignment(
+                    str(payload.get('coachName') or '').strip(),
+                    str(payload.get('coachEmail') or '').strip(), source)
+                mode = 'individual' if contact['coach_email'] else 'unassigned'
+                if mode == 'individual':
+                    matches = list(StaffUser.objects.filter(
+                        username__iexact=contact['coach_name'],
+                        email__iexact=contact['coach_email'])[:2])
+                    if len(matches) != 1:
+                        raise ValidationError('Choose one eligible Skills Coach account.')
+                    staff_uuid = str(matches[0].uuid)
+            result = set_assignment(int(pk), mode=mode, staff_uuid=staff_uuid,
+                                    actor=f'account:{getattr(account, "pk", "staff")}')
         except ValidationError as exc:
             return _error(str(exc), 400)
         except DatabaseError as exc:
             return _error(f"Database error: {exc}", 502)
-        return JsonResponse({"coachName": update["coach_name"], "coachEmail": update["coach_email"],
-                             **(handover or {})})
+        return JsonResponse(result)
 
     return _error("Method not allowed.", 405)
 
@@ -906,6 +897,12 @@ def _create_enrolment_user(request, fields, *, require_account=False,
         ))
     owner_contact = case_owner_coach(fields.get("case_owner", ""))
     user = EnrolmentUser.all_learners.create(**fields)
+    if fields.get('coach_email'):
+        from .coach_assignment_state import set_assignment
+        staff = StaffUser.objects.get(email__iexact=fields['coach_email'],
+                                      username__iexact=fields['coach_name'])
+        set_assignment(user.pk, mode='individual', staff_uuid=str(staff.uuid),
+                       actor='staff-creation')
     from enrolment_api.ilr_field_policy import record_staff_profile
     record_staff_profile(user, fields, request, creating=True)
 
@@ -1061,6 +1058,20 @@ def enrolment_user_detail(request, pk):
                 ))
             if (getattr(request, "learner_self_write", False)
                     and str(fields.get("onboarding_status", "")).strip().lower() in {"submitted", "completed"}):
+                # The three programme-understanding questions moved out of
+                # Extended ILR. Check them before persisting Submitted, with a
+                # read-only fallback for learners who answered the old version.
+                from enrolment_api.models import ExtendedIlr
+                from enrolment_api.extended_ilr_validation import validate_cv_programme_understanding
+                saved_wizard = ExtendedIlr.objects.filter(
+                    learner_kind='apprenticeship', learner_id=pk).first()
+                if (saved_wizard is not None and
+                        str(user.onboarding_status or '').strip().casefold() not in {'submitted', 'completed'}):
+                    try:
+                        validate_cv_programme_understanding(
+                            saved_wizard.answers or {}, saved_wizard.wizard_draft or {})
+                    except ValueError as exc:
+                        return _error(str(exc), 400)
                 from programme_suitability.completion import submission_error
                 try:
                     message = submission_error(user)
@@ -1071,10 +1082,9 @@ def enrolment_user_detail(request, pk):
             validate_learner_dates(fields, user)
         except ValidationError as exc:
             return _error(str(exc), 400)
-        if str(fields.get('onboarding_status','')).casefold() in ('submitted','completed'):
-            from personal_calendar.reservations import progression_error
-            reservation_error=progression_error(request,'enrolment_user_finish')
-            if reservation_error is not None:return reservation_error
+        # First Learning Session is booked after onboarding submission. An
+        # expired programme meeting reservation must not block that submission;
+        # document signing retains its separate reservation checks.
         if (getattr(request, 'learner_self_write', False)
                 and str(fields.get('onboarding_status', '')).strip().casefold() == 'submitted'):
             from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
@@ -1107,7 +1117,7 @@ def enrolment_user_detail(request, pk):
                     except ProgrammeAssignmentError as exc:
                         return _error(str(exc), 409)
                     except DatabaseError:
-                        return _error('Could not submit onboarding and verify group allocation. Please retry.', 503)
+                        return _error('Could not submit onboarding. Please retry.', 503)
         if not getattr(request, 'learner_self_write', False):
             from programme_suitability.enrolment_catalogue import enabled as catalogue_enabled
             if catalogue_enabled():
@@ -1152,10 +1162,24 @@ def enrolment_user_detail(request, pk):
                                    for key in protected):
                                 return _error("Your signed ILR details can no longer be changed.", 409)
                             fields = {key: value for key, value in fields.items() if key not in protected}
+                coach_changed = (('coach_name' in fields or 'coach_email' in fields)
+                    and (str(fields.get('coach_name', user.coach_name) or '').strip(),
+                         str(fields.get('coach_email', user.coach_email) or '').strip()) !=
+                        (str(user.coach_name or '').strip(), str(user.coach_email or '').strip()))
                 for attr, value in fields.items():
                     setattr(user, attr, value)
                 if fields:
                     handover = save_enrolment_fields(user, fields)
+                    if coach_changed:
+                        from .coach_assignment_state import set_assignment
+                        if fields.get('coach_email'):
+                            staff = StaffUser.objects.get(
+                                email__iexact=fields['coach_email'],
+                                username__iexact=fields['coach_name'])
+                            set_assignment(user.pk, mode='individual', staff_uuid=str(staff.uuid),
+                                           actor='staff-profile')
+                        else:
+                            set_assignment(user.pk, mode='unassigned', actor='staff-profile')
                     if identity_change and not getattr(request, 'learner_self_write', False):
                         record_staff_profile(user, fields, request, before=identity_before)
                     # The address and name on this row ARE the sign-in identity, and
@@ -1232,16 +1256,8 @@ def enrolment_user_finish(request, pk):
 
         POST /learner_api/enrolment-users/<id>/finish/  -> EnrolmentBoard
 
-    Enrolment happens entirely in enrolment."Created_users": every learner the
-    console creates lives there and nowhere else. This endpoint is the single
-    gate out of it. Only when enrolment is finished does the learner get a
-    "Learner"."learners" row — created by sync_active_user with the SAME id, so
-    the training plan, KSBs, progress, activity and chat rows that key off
-    learners.id all line up — and only then does their journey (learner page,
-    coach caseload, calendar) become reachable.
-
-    Deliberately explicit rather than automatic on create: an in-progress
-    enrolment must not appear as a live learner.
+    This legacy endpoint is for commercial Active progression.
+    Apprenticeships follow separate Ready to enrol and Delivery gates.
     """
     if request.method != "POST":
         return _error("Method not allowed.", 405)
@@ -1264,14 +1280,14 @@ def enrolment_user_finish(request, pk):
         # kept for the UI, but cannot bypass unsigned documents or a future
         # start date.
         advance_learner(user)
-        if str(user.programme_status or "").strip() != ACTIVE_STATUS:
-            if str(getattr(user, "learner_type", "") or "").strip().casefold() == "commercial":
-                return _error(
-                    "This commercial learner becomes Active once a learning plan is assigned and the programme start date has arrived.",
-                    409,
-                )
+        if str(getattr(user, "learner_type", "") or "").strip().casefold() != "commercial":
             return _error(
-                "This learner becomes Active automatically once every compliance document is signed and the programme start date has arrived.",
+                "Apprenticeship status progresses automatically from Onboarding to Ready to enrol after suitable report approval and official date confirmation, then to Delivery after mandatory signing.",
+                409,
+            )
+        if str(user.programme_status or "").strip() != ACTIVE_STATUS:
+            return _error(
+                "This commercial learner becomes Active once a learning plan is assigned and the programme start date has arrived.",
                 409,
             )
         learner = sync_active_user(user)

@@ -6,8 +6,8 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.db import connections
 from django.utils import timezone
 from learner_api.models import StaffUser
-from login.models import LoginAccount
 from login.identity import accesses_for_staff
+from learner_api.skills_coach_eligibility import active_staff_ids, issue as coach_issue
 from .catalog_models import CatalogGroup, CatalogDelivery
 
 MIGRATION = '0032_local_staff_assignments'
@@ -25,22 +25,23 @@ def directory(kind, using='default', *, identities=None):
     staff_rows=StaffUser.objects.using(using).only('id','uuid','username','email','position','status','access','access_extra')
     if identities is not None:
         staff_rows=list(staff_rows.filter(uuid__in=identities))
-    accounts={}
-    account_query=LoginAccount.objects.using(using).filter(subject_type='staff')
-    if identities is not None:
-        account_query=account_query.filter(subject_id__in=[s.pk for s in staff_rows])
-    for row in account_query.values('subject_id','is_active'):
-        accounts[row['subject_id']]=accounts.get(row['subject_id'],False) or row['is_active']
+    staff_rows=list(staff_rows)
+    active_ids=active_staff_ids(staff_rows,using=using)
     model,field=(CatalogGroup,'local_skills_coach_id') if kind=='coach' else (CatalogDelivery,'local_tutor_id')
     assigned=set(identities) if identities is not None else set(model.objects.using(using).exclude(**{field:None}).values_list(field,flat=True)) if ready(using) else set()
     result=[]
     for staff in staff_rows:
-        eligible_role=(staff.position or '').strip().casefold()=='admin' if kind=='coach' else 'tutor' in accesses_for_staff(staff)
+        eligible_role=('coach' in accesses_for_staff(staff) if kind=='coach'
+                       else 'tutor' in accesses_for_staff(staff))
         if not eligible_role and staff.uuid not in assigned:
             continue
         name=(staff.username or '').strip()
-        active=eligible_role and bool(name) and (staff.status or '').strip().casefold() not in INACTIVE and accounts.get(staff.pk,False)
-        reason='' if active else 'Assigned account is no longer eligible for this role' if not eligible_role else 'Inactive staff account' if (staff.status or '').strip().casefold() in INACTIVE else 'No active sign-in account' if not accounts.get(staff.pk) else 'Staff name unavailable'
+        reason=(coach_issue(staff,using=using,active_ids=active_ids) if kind=='coach' else
+                '' if eligible_role and name and (staff.status or '').strip().casefold() not in INACTIVE and staff.pk in active_ids
+                else 'Assigned account is no longer eligible for this role' if not eligible_role
+                else 'Inactive staff account' if (staff.status or '').strip().casefold() in INACTIVE
+                else 'No active sign-in account' if staff.pk not in active_ids else 'Staff name unavailable')
+        active=not reason
         result.append({'id':str(staff.uuid),'name':name or 'Unnamed staff member','email':staff.email or '',
             'staffId':staff.pk,'eligible':active,'issue':reason})
     return sorted(result,key=lambda r:(r['name'].casefold(),r['staffId']))
@@ -95,9 +96,12 @@ def assign(queryset, identity, revision, actor):
             return describe(record,alias)
         kind='coach' if isinstance(record,CatalogGroup) else 'tutor'
         if identity and not any(r['id']==str(identity) and r['eligible'] for r in directory(kind,alias)):
-            raise ValidationError({'staff_id':'Choose an active Admin account.' if kind=='coach' else 'Choose an active account with Tutor access.'})
+            raise ValidationError({'staff_id':'Choose an active account with Coach access.' if kind=='coach' else 'Choose an active account with Tutor access.'})
         history=[*record.staff_assignment_history,{'revision':revision+1,'before':str(before) if before else None,
             'after':str(identity) if identity else None,'actor':actor,'at':timezone.now().isoformat()}]
         queryset.update(**{field+'_id':identity,'staff_assignment_revision':revision+1,'staff_assignment_history':history})
         record.refresh_from_db()
+        if kind=='coach':
+            from learner_api.coach_assignment_state import sync_group_change
+            sync_group_change(record,actor=actor,using=alias)
         return describe(record,alias)

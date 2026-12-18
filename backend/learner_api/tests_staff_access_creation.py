@@ -47,8 +47,8 @@ class StaffAccessCreationTests(SimpleTestCase):
         self.assertEqual(save.call_args.kwargs["access"], "coach")
         self.assertEqual(save.call_args.kwargs["access_extra"], "tutor")
 
-    def test_super_admin_is_saved_without_extra_grants(self):
+    def test_super_admin_and_explicit_coach_are_saved_together(self):
         response, save = self.create("admin", ["coach", "super-admin"])
         self.assertEqual(response.status_code, 201)
         self.assertEqual(save.call_args.kwargs["access"], "super-admin")
-        self.assertIsNone(save.call_args.kwargs["access_extra"])
+        self.assertEqual(save.call_args.kwargs["access_extra"], "coach")

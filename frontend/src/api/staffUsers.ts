@@ -206,12 +206,13 @@ export function fetchStaffUsers(positions?: string[]): Promise<StaffUserRow[]> {
 
 /** A staff member who can be assigned as a learner's skills coach. */
 export interface CoachOption {
+  id: string;
   name: string;
   email: string;
 }
 
 /**
- * The server projects staff with Coach or Tutor access as {name, email} pairs.
+ * The server projects eligible staff with explicit Coach access and UUIDs.
  * Skills coach assignments are independent of the case owner and job title.
  * Staff without email are excluded because both contact fields are required.
  */

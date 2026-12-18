@@ -2,22 +2,23 @@ import { useEffect, useState } from 'react';
 import { DatePickerField } from '@/components/feature/DatePickerField';
 import {
   fetchLearnerCalendarEvents,
+  fetchLearnerFirstSession,
   rescheduleLearnerCalendarSession,
   type LearnerCalendarEvent,
+  type LearnerFirstSession,
 } from '@/api/learnerCalendar';
 import type { LearnerKind } from '@/api/learnerDetail';
+import { ukSessionDate, ukSessionTime } from '@/lib/firstSessionDisplay';
 
 // ============================================================================
 // Move a learner's first session, from the enrolment header.
 //
-// The session is booked during creation (learner_api/first_session.py) and was
-// otherwise only changeable from the learner's own calendar — which is the
-// wrong place for an enrolment officer who is already looking at the record.
+// The learner may book this after submission with an assigned Skills Coach.
+// Older records can still have a case-owner booking from enrolment creation.
 //
 // Only *before* the day: once the session has happened, moving it would
-// rewrite history rather than rearrange a plan, and the programme start date
-// it anchors has already taken effect. A past session is shown, read-only,
-// so the header still says when the learner started.
+// rewrite history. An apprentice booking stays separate from confirmed
+// programme dates. A past session is shown read-only.
 // ============================================================================
 
 /** The hours a first session may start, matching the create form and
@@ -64,13 +65,15 @@ function firstSessionOf(events: LearnerCalendarEvent[]): LearnerCalendarEvent | 
   );
 }
 
-export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
+export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '', onMoved }: {
   kind: LearnerKind;
   learnerId: string;
-  /** The programme start date follows the session, so the header reloads. */
+  confirmedStartDate?: string;
+  /** Refresh the header and booking state after a move. */
   onMoved?: () => void;
 }) {
   const [session, setSession] = useState<LearnerCalendarEvent | null>(null);
+  const [external, setExternal] = useState<LearnerFirstSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState('');
@@ -83,6 +86,7 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
     let cancelled = false;
     setLoading(true);
     setSession(null);
+    setExternal(null);
     setOpen(false);
     setError('');
     setMessage('');
@@ -93,10 +97,28 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
       // session can still be moved from the learner's own calendar.
       .catch(() => { if (!cancelled) setSession(null); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    if (kind === 'apprenticeship') void fetchLearnerFirstSession(kind, learnerId)
+      .then(result => { if (!cancelled) setExternal(result); })
+      .catch(() => { if (!cancelled) setExternal(null); });
     return () => { cancelled = true; };
   }, [kind, learnerId]);
 
-  if (loading || !session || !session.scheduledDate) return null;
+  if (loading) return null;
+  if (!session?.scheduledDate && external?.externalBookingUrl) {
+    const appointment = external.externalAppointment;
+    const confirmed = external.bookingStatus === 'confirmed' && appointment?.startsAt;
+    return <section aria-label="Microsoft First Learning Session" className="min-w-0 text-xs text-foreground-700">
+      <p className="font-semibold">First Learning Session · {appointment?.displayStatus || 'Awaiting booking'}</p>
+      {confirmed && <>
+        <p className="mt-1">{external.skillsCoach?.name} · {ukSessionDate(appointment.startsAt)} · {ukSessionTime(appointment.startsAt)}–{ukSessionTime(appointment.endsAt)} UK
+          {appointment.durationMinutes ? ` · ${appointment.durationMinutes} minutes` : ''}</p>
+        <p>Proposed Start Date: {external.provisionalStartDate || 'Pending'} · Official Start Date: {external.adminStartDateApproval === 'approved' ? 'Admin confirmed' : 'Pending Admin confirmation'}</p>
+        {appointment.meetingLink && <a href={appointment.meetingLink} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-700 underline">Verified Teams meeting</a>}
+      </>}
+      <p className="mt-1">Manage changes in Microsoft Bookings; this application does not move its appointment.</p>
+    </section>;
+  }
+  if (!session?.scheduledDate) return null;
 
   const scheduledDate = session.scheduledDate;
   const scheduledTime = (session.scheduledTime || '').slice(0, 5);
@@ -153,7 +175,7 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
       setMessage(
         result.warning
           ? `Session moved. ${result.warning} Check the learner's calendar before telling them it is confirmed.`
-          : 'Session moved. The case owner and the learner have been sent the new invitation.',
+          : 'Session moved. The organiser and learner have been sent the new invitation.',
       );
       onMoved?.();
     } catch (err) {
@@ -171,13 +193,15 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
   return (
     <div className="min-w-0">
       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-        First session
+        {kind === 'apprenticeship'
+          ? session.syncState === 'synced' ? 'Provisional Start Date · First session' : 'First session · Awaiting confirmation'
+          : 'First session'}
       </span>
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-medium text-slate-800">{when}</span>
         {past ? (
           // Not an error — just why there is no button. The date is still shown
-          // because it is when the learner's programme started.
+          // because it records the original appointment.
           <span className="text-[11px] text-slate-500">already held</span>
         ) : (
           !open && (
@@ -192,6 +216,8 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
           )
         )}
       </div>
+      {kind === 'apprenticeship' && session.syncState === 'synced' && confirmedStartDate && confirmedStartDate !== scheduledDate &&
+        <p role="status" className="mt-2 text-xs text-amber-800">The recorded programme Start Date differs from this provisional appointment. Review the dates and document previews before issuing or revising documents.</p>}
 
       {open && (
         <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3">
@@ -233,8 +259,9 @@ export function FirstSessionReschedule({ kind, learnerId, onMoved }: {
           </div>
 
           <p className="mt-2 text-[11px] text-slate-500">
-            Moves the existing Teams meeting and re-invites the case owner and the learner.
-            The learner’s programme start date follows this session.
+            {kind === 'apprenticeship'
+              ? 'Moves the existing meeting with its recorded organiser. The confirmed programme dates and issued documents do not change.'
+              : 'Moves the existing meeting with its recorded organiser and updates the learner’s start date.'}
           </p>
 
           <div className="mt-2 flex items-center gap-2">

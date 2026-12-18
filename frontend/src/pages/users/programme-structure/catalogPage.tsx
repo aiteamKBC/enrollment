@@ -589,7 +589,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
                 groups={detail.groups.filter(item => item.cohort_id === cohort.id)} canEdit={isAdmin && !cohort.archived_at} onSaved={refresh} />}
               <Heading title="Groups" description="Manage capacity and choose which groups can receive new learners."
                 actions={!cohortLocked && <AddButton label="Add group" onClick={() => editRecord({ resource: 'groups', parentId: cohort.id })} />} />
-              <GroupCapacityTable programmeId={programme.id} cohortId={cohort.id}
+              <GroupCapacityTable programmeId={programme.id}
                 groups={activeRows(detail.groups, showArchived).filter(row => row.cohort_id === cohort.id)}
                 canEdit={isAdmin && !cohort.archived_at} preview={preview} onSaved={refresh}
                 onOpenGroup={navigateGroup} renderSkillsCoach={!preview ? row => <StaffAssignmentControl programmeId={programme.id} recordId={row.id} resource="groups"

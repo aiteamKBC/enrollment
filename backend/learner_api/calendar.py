@@ -28,6 +28,7 @@ from .learner_detail import SOURCE_MODELS
 from .identity import learner_profile_for_source
 from .mappers import _s
 from .models import EnrolmentReview, LearnerProfile, StaffUser
+from .coach_assignment_state import external_first_session, first_session_coach
 from .booking_calendar import booking_calendar_payload, booking_date_restriction, mcm_booking_date_restriction
 # The first session's own vocabulary: its event type, and the college's today.
 # Imported rather than restated so the gate, the booking and the calendar
@@ -200,6 +201,29 @@ def _case_owner_record(learner):
     if staff is None:
         return "", owner_name, None
     return _s(staff.email), _s(staff.username) or owner_name, staff.pk
+
+
+def _is_apprentice(learner):
+    return _s(getattr(learner, 'learner_type', '')).casefold() == 'apprenticeship'
+
+
+def _submitted_for_first_session(learner):
+    return _s(getattr(learner, 'onboarding_status', '')).casefold() in {'submitted', 'completed'}
+
+
+def _first_session_owner(learner):
+    if not _is_apprentice(learner):
+        email, name, staff_id = _case_owner_record(learner)
+        return email, name, staff_id, '' if email else 'No case owner has been assigned yet.'
+    staff, problem = first_session_coach(learner)
+    return (_s(staff.email), _s(staff.username), staff.pk, '') if staff else ('', '', None, problem)
+
+
+def _first_session_event_scope(learner):
+    scope = Q(learner_id=learner.pk)
+    if _s(learner.email):
+        scope |= Q(learner_email__iexact=learner.email)
+    return scope
 
 
 def _record_enrolment_review(record, *, kind, learner_kind_id, coach_id):
@@ -1035,23 +1059,7 @@ def _learner_calendar_record(kind, pk, event_key):
 
 
 def _follow_first_session_start_date(kind, pk, record, scheduled_date):
-    """Move the programme start date with the first session, if that is what moved.
-
-    Booking the first session writes its date to ``learner_start_date``
-    (first_session._stamp) because the programme starts at that session. Moving
-    the session therefore has to move the start date too: leaving it behind
-    would make the record disagree with the meeting, and that column is the
-    strict anchor review scheduling reads -- so the learner's whole review
-    timeline would stay pinned to a day nothing happens on.
-
-    Only ``first-session``. Every other bookable type is a session *within* a
-    programme that has already started, and moving one must not shift the
-    learner's start date.
-
-    Failure is logged, not raised: the meeting has already moved in Graph and
-    everybody has been re-invited by this point, so refusing the whole request
-    would report a failure for something that did happen.
-    """
+    """Retain the legacy commercial date follow-up; apprentice dates need Admin confirmation."""
     if _s(getattr(record, "event_type", "")).lower() != "first-session":
         return
     model = SOURCE_MODELS.get(kind)
@@ -1062,6 +1070,10 @@ def _follow_first_session_start_date(kind, pk, record, scheduled_date):
 
         learner = model.all_learners.filter(pk=pk).first()
         if learner is None:
+            return
+        # An apprentice's verified appointment proposes a provisional date.
+        # The confirmed programme date is set only by the Admin plan workflow.
+        if _is_apprentice(learner):
             return
         learner.learner_start_date = scheduled_date.isoformat()
         save_enrolment_fields(learner, ["learner_start_date"])
@@ -1775,20 +1787,19 @@ def learner_calendar_book(request, kind, pk):
 
     owner_staff_id = None
     if is_onboarding_review or is_first_session:
-        # Booked before the learner is Active and before a coach exists, so
-        # these go to the case owner (enrolment officer) rather than a coach.
-        #
-        # The first session is the clearest case: it is the meeting that starts
-        # the programme, so requiring an Active mirror to book it would be
-        # circular -- the learner cannot become Active until it has happened.
-        owner_email, owner_name, owner_staff_id = _case_owner_record(learner)
+        # Reviews remain with the case owner. An apprentice's first session is
+        # owned by the effective Skills Coach, including before group placement;
+        # the legacy commercial first session retains its case owner.
+        if is_first_session:
+            if _is_apprentice(learner) and not _submitted_for_first_session(learner):
+                return _error('Submit your enrolment before booking the First Learning Session.', 409)
+            owner_email, owner_name, owner_staff_id, owner_problem = _first_session_owner(learner)
+        else:
+            owner_email, owner_name, owner_staff_id = _case_owner_record(learner)
+            owner_problem = 'No case owner has been assigned yet.'
         if not owner_email:
-            return _error(
-                "No case owner has been assigned to you yet. Please contact your programme team.", 400
-            )
-        if is_first_session and _still_enrolling(kind, learner) and not _may_book_first_session_early(kind, learner):
-            # The gate stops offering it, but the calendar still lists the type:
-            # the order is kept here, where a stale tab cannot get round it.
+            return _error(owner_problem, 409)
+        if is_first_session and not _is_apprentice(learner) and _still_enrolling(kind, learner) and not _may_book_first_session_early(kind, learner):
             return _error(
                 "Your first learning session is booked once your enrolment is complete: "
                 "your enrolment form, your onboarding reviews and your signature on "
@@ -1802,7 +1813,8 @@ def learner_calendar_book(request, kind, pk):
             try:
                 existing = (
                     CoachCalendarEvent.objects.filter(
-                        learner_id=pk, event_type=FIRST_SESSION_TYPE
+                        _first_session_event_scope(learner),
+                        event_type=FIRST_SESSION_TYPE
                     )
                     .exclude(status=CoachCalendarEvent.STATUS_CANCELLED)
                     .exists()
@@ -1813,7 +1825,7 @@ def learner_calendar_book(request, kind, pk):
             if existing:
                 return _error(
                     "Your first learning session is already booked. "
-                    "Contact your case owner if you need to change it.", 409
+                    "Use reschedule to change it.", 409
                 )
     else:
         if mirror is None:
@@ -1865,6 +1877,16 @@ def learner_calendar_book(request, kind, pk):
         date_restriction = mcm_booking_date_restriction(scheduled_date)
     if date_restriction is not None:
         return _error(date_restriction.message, 400)
+    if is_first_session and _is_apprentice(learner):
+        from .coach_availability import (AvailabilityUnavailable, free_slots,
+                                         uk_offset_minutes, within_college_hours)
+        try:
+            available = within_college_hours(free_slots(
+                owner_email, scheduled_date, uk_offset_minutes(scheduled_date), duration=duration_minutes))
+        except AvailabilityUnavailable as exc:
+            return _error(str(exc), 503)
+        if duration_minutes != 60 or scheduled_time.strftime('%H:%M') not in available:
+            return _error('This Skills Coach slot is no longer available. Choose another time.', 409)
     if session_type in REVIEW_BOOKING_TYPES:
         try:
             from coach_api.booking_hours import validate_review_interval
@@ -1989,7 +2011,9 @@ def learner_calendar_book(request, kind, pk):
             return _error(message, status_code)
         payload = {**payload, "eventKey": resolved_event_key}
     requires_coach_approval = session_type in COACH_APPROVAL_TYPES and not is_onboarding_review
-    calendar_learner_id = int(mirror.id) if mirror is not None and not is_onboarding_review else pk
+    # First-session identity belongs to the enrolment source even when an LMS
+    # profile already exists; the status endpoint and booking history use it.
+    calendar_learner_id = int(mirror.id) if mirror is not None and not (is_onboarding_review or is_first_session) else pk
 
     if assignment_month:
         if not imported_review_id and not assignment_booking:
@@ -2430,11 +2454,8 @@ def learner_calendar_book(request, kind, pk):
         )
 
     _record_enrolment_review(record, kind=kind, learner_kind_id=pk, coach_id=owner_staff_id)
-    # The programme starts at the first session, so booking one sets the
-    # learner's start date. This used to be done by first_session._stamp when
-    # the enrolment form did the booking; the learner books it themselves now,
-    # and the date has to follow either way -- it is the anchor review
-    # scheduling reads, and the enrolment header states it.
+    # For apprentices the synced booking is a provisional date only. The
+    # legacy commercial path still uses its existing start-date behaviour.
     _follow_first_session_start_date(kind, pk, record, scheduled_date)
 
     if link_report_id is not None:
@@ -2551,6 +2572,16 @@ def learner_calendar_reschedule(request, kind, pk):
                                              duration_minutes, exclude_event_key=record.event_key)
             if busy_error:
                 return busy_error
+        if _s(record.event_type).lower() == "first-session" and kind == "apprenticeship":
+            from .coach_availability import (AvailabilityUnavailable, free_slots,
+                                             uk_offset_minutes, within_college_hours)
+            try:
+                available = within_college_hours(free_slots(
+                    record.owner_email, scheduled_date, uk_offset_minutes(scheduled_date), duration=duration_minutes))
+            except AvailabilityUnavailable as exc:
+                return _error(str(exc), 503)
+            if duration_minutes != 60 or scheduled_time.strftime('%H:%M') not in available:
+                return _error('This Skills Coach slot is no longer available. Choose another time.', 409)
         if (
             not imported_event
             and record.scheduled_date == scheduled_date
@@ -2907,7 +2938,9 @@ def learner_first_session(request, kind, pk):
         if learner is None:
             return _error("Learner not found.", 404)
         record = (
-            CoachCalendarEvent.objects.filter(learner_id=pk, event_type=FIRST_SESSION_TYPE)
+            CoachCalendarEvent.objects.filter(
+                _first_session_event_scope(learner),
+                event_type=FIRST_SESSION_TYPE)
             .exclude(status=CoachCalendarEvent.STATUS_CANCELLED)
             .order_by("-sequence")
             .first()
@@ -2916,8 +2949,34 @@ def learner_first_session(request, kind, pk):
         logger.exception("learner_first_session: lookup failed")
         return _error(f"Database error: {exc}", 502)
 
-    owner_email, owner_name = _case_owner_contact(learner)
-    starts_on = record.scheduled_date if record is not None else None
+    owner_email, owner_name, _owner_staff_id, owner_problem = _first_session_owner(learner)
+    external_staff, external_url = external_first_session(learner) if _is_apprentice(learner) else (None, '')
+    if external_url and external_staff:
+        owner_name = _s(external_staff.username)
+        owner_email = _s(external_staff.email)
+        owner_problem = ''
+    external_state = None
+    if external_url:
+        from programme_suitability.models import ExternalFirstSessionBooking
+        from .external_first_session import _public_state
+        external_record = ExternalFirstSessionBooking.objects.filter(learner_id=pk).first()
+        external_state = _public_state(external_record)
+        if external_state['status'] == 'review_required':
+            owner_problem = 'Your Microsoft booking needs programme team review.'
+    case_owner_email, case_owner_name = _case_owner_contact(learner)
+    date_approved = False
+    if _is_apprentice(learner):
+        from programme_suitability.models import Assessment
+        from programme_suitability.programme_dates import current as programme_date_state
+        assessment = Assessment.objects.using('default').filter(
+            learner_id=pk, learner_kind='apprenticeship').values_list('review', flat=True).first()
+        date_state = programme_date_state(learner, assessment or {})
+        date_approved = date_state['confirmed'] and (
+            not external_state or not external_state['provisionalStartDate']
+            or external_state['provisionalStartDate'] == date_state['startDate'])
+    external_confirmed = bool(external_state and external_state['status'] == 'confirmed')
+    starts_on = record.scheduled_date if record is not None else (
+        date.fromisoformat(external_state['provisionalStartDate']) if external_confirmed else None)
 
     if first_session_imported_from_aptem(learner):
         # An Aptem learner arrives with a start date and a history behind them,
@@ -2932,7 +2991,9 @@ def learner_first_session(request, kind, pk):
         # permanent lockout the Aptem case above avoids, reached by a different
         # route (activated outside this booking flow, or before it existed).
         access = "open"
-    elif _still_enrolling(kind, learner):
+    elif _is_apprentice(learner) and not _submitted_for_first_session(learner):
+        access = "enrolling"
+    elif not _is_apprentice(learner) and _still_enrolling(kind, learner):
         # Checked before the booking itself: an apprentice who booked under the
         # old order must not be held on the waiting screen, away from the
         # enrolment steps still left. The booking is kept, and takes over again
@@ -2940,6 +3001,9 @@ def learner_first_session(request, kind, pk):
         access = "enrolling"
     elif starts_on is None:
         access = "book"
+    elif _is_apprentice(learner) and record is not None and record.sync_state != CoachCalendarEvent.SYNC_SYNCED:
+        # A locally reserved row is not proof that Microsoft created a meeting.
+        access = "waiting"
     else:
         # The college's own day. A learner abroad must not reach their
         # programme a day early, nor be held out a day late, because of where
@@ -2947,15 +3011,27 @@ def learner_first_session(request, kind, pk):
         access = "waiting" if starts_on > first_session_uk_today() else "open"
 
     response = JsonResponse({
-        "caseOwner": {"name": owner_name, "email": owner_email} if owner_email else None,
-        "booked": record is not None,
+        "learnerIdentity": {"id": learner.pk, "name": _s(learner.username), "email": _s(learner.email)}
+            if _is_apprentice(learner) else None,
+        "adminStartDateApproval": 'approved' if date_approved else 'pending',
+        "caseOwner": {"name": case_owner_name, "email": case_owner_email} if case_owner_email else None,
+        "skillsCoach": {"name": owner_name, "email": owner_email} if owner_email and _is_apprentice(learner) else None,
+        "bookingIssue": owner_problem if _is_apprentice(learner) else '',
+        "externalBookingUrl": external_url if _is_apprentice(learner) else '',
+        "booked": record is not None or external_confirmed,
         "event": _serialize_event(record) if record is not None else None,
+        "externalAppointment": external_state if external_url else None,
         "startsOn": starts_on.isoformat() if starts_on else None,
+        "bookingStatus": ('confirmed' if record.sync_state == CoachCalendarEvent.SYNC_SYNCED else 'awaiting-confirmation') if record else
+            external_state['status'] if external_state else 'not-booked',
+        "provisionalStartDate": (starts_on.isoformat() if starts_on and record.sync_state == CoachCalendarEvent.SYNC_SYNCED else None) if record else
+            external_state['provisionalStartDate'] if external_state else None,
         "access": access,
         # Whether the learner may book (or has booked) it from their First
         # Learning Session tab. ``access`` stays "enrolling" for an apprentice
         # in Delivery, so the full-page gate never takes over mid-enrolment.
-        "canBook": access != "enrolling" or _may_book_first_session_early(kind, learner),
+        "canBook": (access != 'enrolling' and bool(owner_email) and (not external_state or external_state['status'] != 'review_required')) if _is_apprentice(learner)
+                   else access != "enrolling" or _may_book_first_session_early(kind, learner),
     })
     # Never cached: ``access`` turns over at midnight UK time, so a stored copy
     # would hold a learner out on the morning of their own session, or let them

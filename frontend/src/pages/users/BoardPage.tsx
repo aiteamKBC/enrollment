@@ -22,6 +22,8 @@ import { LearnerDatesEditor, LearnerHeaderDates } from './components/LearnerHead
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
 import { FirstSessionReschedule } from './components/FirstSessionReschedule';
+import type { DateDraft } from './components/ProgrammeDatesPanel';
+import type { ProgrammeDateDecision } from '@/api/programmeDates';
 import { useAuth } from "@/hooks/useAuth.helpers";
 import {
   fetchTrainingPlanDocument,
@@ -33,7 +35,7 @@ import {
   issueWrittenAgreement,
   type WrittenAgreementDocument,
 } from '@/api/writtenAgreement';
-import { fetchLearnerCoach, updateLearnerCoach } from '@/api/coach';
+import { fetchLearnerCoach, updateLearnerCoach, type CoachContact } from '@/api/coach';
 import { reviewHandoverMessage } from '@/api/reviewHandover';
 import { fetchCaseOwners, fetchCoachOptions, type CoachOption } from '@/api/staffUsers';
 
@@ -114,6 +116,9 @@ const LearnerContractTab = lazy(() => import('@/features/contracts/admin/Learner
 const PersonalLearningCalendar = lazy(() => import('@/features/personal-calendar/PersonalLearningCalendar').then(module => ({ default: module.PersonalLearningCalendar })));
 const SuitabilityRplReportTab = lazy(() => import('./suitability-rpl/SuitabilityRplReportTab').then(module => ({ default: module.SuitabilityRplReportTab })));
 const LearnerIlrProfile = lazy(() => import('@/features/learner-ilr/EditIlr').then(module => ({ default: module.LearnerIlrProfile })));
+const ProgrammeDatesPanel = lazy(() => import('./components/ProgrammeDatesPanel').then(module => ({ default: module.ProgrammeDatesPanel })));
+const ComplianceIssueAll = lazy(() => import('./components/ComplianceIssueAll').then(module => ({ default: module.ComplianceIssueAll })));
+const ReviewIssueAll = lazy(() => import('./components/ReviewIssueAll').then(module => ({ default: module.ReviewIssueAll })));
 
 /**
  * Compliance document types, mirroring DOC_TYPES in
@@ -176,6 +181,7 @@ function LearnerHeader({
   group,
   allocationStatus,
   onboardingStatus,
+  showOnboardingStatus = true,
   programmeStatus,
   enrolledAt,
   dates,
@@ -191,6 +197,7 @@ function LearnerHeader({
   group?: string;
   allocationStatus?: EnrolmentBoard['programme']['allocationStatus'];
   onboardingStatus: string;
+  showOnboardingStatus?: boolean;
   programmeStatus: string;
   enrolledAt: string;
   dates: ReactNode;
@@ -220,93 +227,69 @@ function LearnerHeader({
       </div>
       <div className="ep-status-strip">
         <div className="ep-programme-control">{status}</div>
-        <div className="ep-dates-session">{dates}</div>
-        {onboardingStatus && <span className="ep-onboarding"><i className="ri-road-map-line" aria-hidden="true" />Onboarding: {onboardingStatus}</span>}
+        {dates && <div className="ep-dates-session">{dates}</div>}
+        {showOnboardingStatus && onboardingStatus && <span className="ep-onboarding"><i className="ri-road-map-line" aria-hidden="true" />Onboarding: {onboardingStatus}</span>}
       </div>
     </section>
   );
 }
 
-/**
- * The learner's coach, picked from the staff directory and saved to
- * "Learner"."learners" (columns coach_name / coach_email).
- *
- * Replaces the read-only Owner cell. The options are the Caseowner/Admin staff
- * in enrolment."Staff_users" — the same set the create form's Case owner
- * dropdown offers — and the pick carries both name and email so the two columns
- * are always written together and cannot disagree about who the coach is. That
- * matters because the calendar and absence reports address the coach by
- * `coach_email` while the UI shows `coach_name`.
- *
- * Keyed by email, not name: two staff can share a display name, and the email is
- * the value the rest of the system actually routes on.
- *
- * Only Active learners have a "Learner"."learners" row, so the GET 404s before
- * then. That is the normal state for a learner still in enrolment, not an
- * error — it falls back to showing the enrolment record's case owner as plain
- * text, exactly as this cell did before.
- *
- * The pick is held locally until Save, matching HeroProgrammeStatus, so a
- * mis-click never writes to the learner's record.
- */
+/** Edit the Skills Coach through the assignment source and staff UUID. */
+function coachSelection(coach: CoachContact) {
+  return ['individual', 'provisional'].includes(coach.source) && coach.staffUuid
+    ? coach.staffUuid : `__${coach.source}__`;
+}
+
 function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; initialCoach: EnrolmentBoard['learnerTeam']['skillsCoach'] }) {
   const [options, setOptions] = useState<CoachOption[]>([]);
-  // '' = no coach set. Otherwise the chosen staff member's email.
+  const [current, setCurrent] = useState<CoachContact | null>(null);
   const [val, setVal] = useState('');
   const [saved, setSaved] = useState('');
-  // The stored coach_name, kept so a coach who is not in the staff list (a
-  // legacy or free-text value) can still be shown rather than silently
-  // rendering as "no coach set".
-  const [savedName, setSavedName] = useState('');
-  const [editable, setEditable] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError('');
     void (async () => {
-      // The staff list and the current coach are independent reads; a failure to
-      // load options must not hide a coach that is already set.
-      const [opts, current] = await Promise.all([
+      const [opts, result] = await Promise.all([
         fetchCoachOptions().catch(() => [] as CoachOption[]),
-        fetchLearnerCoach(learnerId).then(
-          (c) => c,
-          // 404 = not Active yet, so there is nothing to edit.
-          () => null,
-        ),
+        fetchLearnerCoach(learnerId).then(coach => ({ coach, error: '' }),
+          error => ({ coach: null, error: error instanceof Error ? error.message : 'Could not load Skills Coach.' })),
       ]);
       if (cancelled) return;
       setOptions(opts);
-      setEditable(current !== null);
-      const email = current?.coachEmail?.trim() || '';
-      setVal(email);
-      setSaved(email);
-      setSavedName(current?.coachName?.trim() || '');
+      setCurrent(result.coach);
+      setLoadError(result.error);
+      const value = result.coach ? coachSelection(result.coach) : '';
+      setVal(value);
+      setSaved(value);
+      setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [learnerId]);
+  }, [learnerId, retry]);
 
   const dirty = val !== saved;
 
   const save = async () => {
     if (!dirty || saving) return;
-    const picked = options.find((o) => o.email === val);
-    // Clearing the field is a legitimate edit — it unassigns the coach.
-    if (val && !picked) return;
+    const mode = val === '__inherit__' ? 'inherit' : val === '__unassigned__' ? 'unassigned' : 'individual';
+    if (mode === 'individual' && !options.some(option => option.id === val)) return;
     setSaving(true);
     setErr(null);
+    setNotice('');
     try {
-      // Both columns in one PATCH: writing only one would leave the name and
-      // the email pointing at different people.
-      const next = await updateLearnerCoach(learnerId, {
-        coachName: picked ? picked.name : '',
-        coachEmail: picked ? picked.email : '',
-      });
-      const email = next.coachEmail?.trim() || '';
-      setVal(email);
-      setSaved(email);
-      setSavedName(next.coachName?.trim() || '');
-      setErr(reviewHandoverMessage(next.reviewHandover));
+      const next = await updateLearnerCoach(learnerId, { mode, ...(mode === 'individual' ? { staffUuid: val } : {}) });
+      const value = coachSelection(next);
+      setCurrent(next);
+      setVal(value);
+      setSaved(value);
+      setNotice(reviewHandoverMessage(next.reviewHandover) || 'Saved');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not save');
     } finally {
@@ -314,20 +297,13 @@ function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; ini
     }
   };
 
-  // Before Active the create/edit learner form owns this assignment. Keep the
-  // saved value visible here without substituting a Case Owner or Line Manager.
-  if (!editable) {
-    return <MetaItem icon="ri-user-star-line" label="Skills Coach" value={initialCoach?.name || 'Not assigned'} />;
+  if (!current) {
+    return <div><MetaItem icon="ri-user-star-line" label="Skills Coach" value={loading ? 'Loading…' : initialCoach?.name || 'Not assigned'} />
+      {loadError && <p role="alert" className="mt-1 text-xs text-red-700">{loadError} <button type="button" className="font-semibold underline" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}</div>;
   }
 
-  // A stored coach who is not among the staff options — keep them visible
-  // rather than dropping to a blank select that misreads as "unassigned".
-  // Also covers a name recorded with no email (the endpoint used to accept one
-  // field at a time): there is no email to key on, so the option carries the
-  // empty value and simply shows who is currently recorded.
-  const unlisted = saved
-    ? !options.some((o) => o.email === saved)
-    : Boolean(savedName);
+  const unlisted = ['individual', 'provisional'].includes(current.source) && current.staffUuid
+    && !options.some(option => option.id === current.staffUuid);
 
   return (
     <div className="min-w-0">
@@ -335,15 +311,16 @@ function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; ini
       <div className="flex items-center gap-2 min-w-0">
         <select
           value={val}
-          onChange={(e) => setVal(e.target.value)}
+          onChange={(e) => { setVal(e.target.value); setNotice(''); }}
           aria-label="Skills Coach"
           className="min-w-0 flex-1 px-2.5 py-1.5 text-[13px] font-medium bg-background-50 border border-foreground-200 rounded-lg text-foreground-800 outline-none cursor-pointer hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-smooth max-w-[220px] [&>option]:text-foreground-900 [&>option]:bg-background-50"
         >
-          <option value="">— Unassigned —</option>
-          {unlisted && saved && <option value={saved} disabled>{savedName || saved} (current assignment)</option>}
-          {unlisted && !saved && <option value="" disabled>{savedName} (no email on record)</option>}
+          <option value="__inherit__" disabled={!current.groupName}>Inherit group Skills Coach</option>
+          <option value="__unassigned__">Explicitly unassigned</option>
+          {current.source === 'legacy' && <option value="__legacy__" disabled>{current.coachName || current.coachEmail} (existing assignment)</option>}
+          {unlisted && <option value={current.staffUuid!} disabled>{current.coachName || current.coachEmail} (current assignment)</option>}
           {options.map((o) => (
-            <option key={o.email} value={o.email}>{o.name}</option>
+            <option key={o.id} value={o.id}>{o.name} · {o.email}</option>
           ))}
         </select>
         {dirty && (
@@ -356,6 +333,17 @@ function SkillsCoachEditor({ learnerId, initialCoach }: { learnerId: string; ini
           </button>
         )}
       </div>
+      <p className="mt-1 text-[11px] text-foreground-600">
+        {current.source === 'inherit' ? 'Inherited from group' : current.source === 'individual' ? 'Individual assignment' : current.source === 'provisional' ? 'Automatically assigned from cohort' : current.source === 'legacy' ? 'Existing assignment; source needs review' : 'No Skills Coach assigned'}
+        {current.coachName ? ` · ${current.coachName}${current.coachEmail ? ` (${current.coachEmail})` : ''}` : ''}
+      </p>
+      {current.source === 'provisional' && current.selectionGroupName && <p className="mt-1 text-[11px] text-foreground-600">Selection based on {current.selectionGroupName}; no group seat reserved.</p>}
+      {current.assignmentIssue && <p role="status" className="mt-1 text-[11px] text-amber-800">{current.assignmentIssue}</p>}
+      {current.groupCoachMismatch && <p role="status" className="mt-1 text-[11px] text-amber-800">Confirmed group has a different default Skills Coach. Review the assignment and any booking organiser.</p>}
+      {current.groupDefault && current.source !== 'inherit' && <p className="mt-1 text-[11px] text-foreground-600">Group default: {current.groupDefault.name}</p>}
+      {current.coachName && <p className="mt-1 text-[11px] text-foreground-600">{current.booking.externalUrl ? 'Microsoft Bookings link configured' : `Internal booking: ${current.booking.status === 'ready' ? 'Ready' : current.booking.status === 'disabled' ? 'Disabled' : 'Incomplete'} · Microsoft connection not verified`}</p>}
+      {current.bookingReviewRequired && <p role="status" className="mt-1 text-[11px] text-amber-800">Existing booking needs Admin review.</p>}
+      {notice && <p role="status" className="mt-1 text-[11px] text-emerald-800">{notice}</p>}
       {err && <span className="block text-[11px] text-red-700 mt-1"><i className="ri-error-warning-line mr-1" />{err}</span>}
     </div>
   );
@@ -530,10 +518,8 @@ function HeroProgrammeStatus({ learnerId, initial }: { learnerId: string; initia
 /**
  * Finish enrolment — the one gate out of enrolment."Created_users".
  *
- * Every learner the console creates lives only as an enrolment record. Pressing
- * this promotes them into the live learner tables (same id), sets them Active
- * and starts their journey, so an in-progress enrolment never shows up as a
- * live learner. Confirmed first because it is not a routine status tweak.
+ * Commercial learners can recheck their existing Active transition here.
+ * Apprenticeship progression is evaluated by report, date and signing events.
  */
 function FinishEnrolment({ learnerId, status, onFinished }: { learnerId: string; status: string; onFinished: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -794,6 +780,16 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
   // The Training Plan is tripartite: apprentice, employer and provider all sign.
   const [plan, setPlan] = useState<TrainingPlanDocument | null>(null);
   const [written, setWritten] = useState<WrittenAgreementDocument | null>(null);
+  const refreshIssued = async () => {
+    const [a, i, p, w] = await Promise.allSettled([
+      fetchAgreement(learnerId), fetchIlrDocument(learnerId),
+      fetchTrainingPlanDocument(learnerId), fetchWrittenAgreement(learnerId),
+    ]);
+    if (a.status === 'fulfilled') setAgreement(a.value.agreement);
+    if (i.status === 'fulfilled') setIlr(i.value.document);
+    if (p.status === 'fulfilled') setPlan(p.value.document);
+    if (w.status === 'fulfilled') setWritten(w.value.document);
+  };
   // Whoever is signed in signs the provider declaration in their own name.
   const { auth } = useAuth();
   const providerName = auth.user?.fullName || 'Enrolment Officer';
@@ -933,7 +929,10 @@ function ComplianceDocuments({ kind, learnerId, programme, showContract = false 
   return (
     <>
       {adminPreview.dialog}
-      <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider">{programme || 'Programme Name'}</p>
+        {loaded && <Suspense fallback={null}><ComplianceIssueAll learnerId={learnerId} onIssued={refreshIssued} /></Suspense>}
+      </div>
       {err && <p role="alert" className="text-[12px] text-red-600 mb-2"><i className="ri-error-warning-line mr-1" />{err}</p>}
       {!loaded && !err && <RowsSkeleton rows={3} avatar={false} className="py-2" />}
       {loaded && docs !== null && docs.length === 0 && !agreement && !ilr && !plan && !written && !showContract && <EmptyState text="No documents" />}
@@ -1299,6 +1298,7 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
   const [cancelMessage, setCancelMessage] = useState<string | null>(null);
   const cancelRequest = useRef<object | null>(null);
   const [rplDocuments, setRplDocuments] = useState<SuitabilityRplIssuedDocument[]>([]);
+  const refreshReviews = async () => { setReviews((await fetchOnboardingReviewSlots(kind, learnerId)).reviews); };
 
   useEffect(() => () => { cancelRequest.current = null; }, [kind, learnerId]);
 
@@ -1373,7 +1373,10 @@ function ReviewDocuments({ kind, learnerId, programme }: { kind: LearnerKind; le
   return (
     <>
       {adminPreview.dialog}
-      <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider mb-2">{programme || 'Programme Name'}</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold text-foreground-500 uppercase tracking-wider">{programme || 'Programme Name'}</p>
+        {reviews && <Suspense fallback={null}><ReviewIssueAll kind={kind} learnerId={learnerId} reviews={reviews} onIssued={refreshReviews} /></Suspense>}
+      </div>
       {rplDocuments.map((document) => <div key={document.issueId} className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-foreground-100 px-3 py-2">
         <span className="text-[12px] text-foreground-700 inline-flex flex-wrap items-center gap-2"><i className="ri-file-pdf-line text-red-500" /><span>Suitability &amp; RPL Report</span><span className="text-[11px] text-foreground-400">Version {document.reportVersion} · Issued {document.issuedAt ? new Date(document.issuedAt).toLocaleDateString('en-GB') : '—'}</span><span className="text-[10px] font-semibold text-primary-700">{document.fullySigned ? 'fully signed' : 'awaiting signatures'}</span></span>
         <span className="flex flex-wrap items-center gap-2"><button type="button" className={btnSecondary} onClick={() => window.open(document.pdfUrl, '_blank', 'noopener,noreferrer')}>Preview</button><a className={btnSecondary} href={document.pdfUrl} download="Suitability-RPL-Report.pdf">Download</a>{document.signingEnabled && !document.signatures.admin.signed && <ActionLink label="Sign" icon="ri-pen-nib-line" onClick={() => navigate(`/users/${learnerId}?tab=suitability-rpl`)} />}</span>
@@ -1682,6 +1685,11 @@ function BoardView({
   const suffix = isCommercial ? '?source=commercial' : '';
   const showWizard = () => navigate(`/users/${userId}/wizard${suffix}`);
   const [dateEditorOpen, setDateEditorOpen] = useState(false);
+  const [dateDecision, setDateDecision] = useState<ProgrammeDateDecision | null>(null);
+  const [dateDraft, setDateDraft] = useState<DateDraft | null>(null);
+  const [datesRefreshKey, setDatesRefreshKey] = useState(0);
+  const updateDateDraft = useCallback((next: DateDraft | null) => setDateDraft(next), []);
+  const updateDateDecision = useCallback((next: ProgrammeDateDecision) => setDateDecision(next), []);
 
   // ---- tabs: kept in the URL, so a reload or a shared link reopens the same one ----
   const tabs: { id: TabId; label: string; icon: LucideIcon; count?: number }[] = [
@@ -1812,34 +1820,42 @@ function BoardView({
             group={board.contact.groupMembership}
             allocationStatus={board.programme.allocationStatus}
             onboardingStatus={board.programme.onboardingStatus}
+            showOnboardingStatus={isCommercial || !isAdmin}
             programmeStatus={board.programme.status}
             enrolledAt={board.programme.enrolledAt}
-            dates={
+            dates={isCommercial ?
               <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
                 <LearnerHeaderDates startDate={board.programme.learnerStartDate} endDate={board.programme.learnerEndDate} />
-                {isAdmin && !isCommercial && <div className="w-full text-[12px]">
+                {isAdmin && <div className="w-full text-[12px]">
                   <button type="button" aria-expanded={dateEditorOpen} className="font-semibold text-primary-700 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
                     onClick={() => setDateEditorOpen(value => !value)}>Edit learner dates</button>
                   {dateEditorOpen && <div className="mt-3"><LearnerDatesEditor learnerId={userId} startDate={board.programme.learnerStartDate}
                     endDate={board.programme.learnerEndDate} onSaved={onReload} /></div>}
                 </div>}
-                {/* Renders nothing unless this learner has a booked first
-                    session. Moving it rewrites the programme start date, hence
-                    the reload. */}
-                <FirstSessionReschedule kind={kind} learnerId={userId} onMoved={onReload} />
+                {/* The appointment is provisional for apprentices. The programme
+                    dates remain separately recorded and are shown above. */}
+                <FirstSessionReschedule kind={kind} learnerId={userId}
+                  confirmedStartDate={board.programme.learnerStartDate} onMoved={onReload} />
               </div>
-            }
+              : null}
             status={<HeroProgrammeStatus learnerId={userId} initial={board.programme.status || ''} />}
             actions={
               <>
                 <button type="button" onClick={showWizard} className={btnSecondary}>
                   <Wand2 size={15} aria-hidden="true" />Show wizard
                 </button>
-                <FinishEnrolment learnerId={userId} status={board.programme.status || ''} onFinished={onReload} />
+                {kind === 'commercial' && <FinishEnrolment learnerId={userId} status={board.programme.status || ''} onFinished={onReload} />}
               </>
             }
           />
         </div>
+
+        {isAdmin && !isCommercial && <Suspense fallback={<RowsSkeleton rows={2} avatar={false} />}><ProgrammeDatesPanel learnerId={userId}
+          onboardingStatus={board.programme.onboardingStatus}
+          confirmedStartDate={board.programme.learnerStartDate}
+          decision={dateDecision} onDecision={updateDateDecision}
+          draft={dateDraft} refreshKey={datesRefreshKey}
+          onMoved={() => { setDatesRefreshKey(value => value + 1); onReload(); }} /></Suspense>}
 
         {(refreshing || refreshError) && (
           <p role="status" className={`text-[12px] ${refreshError ? 'text-red-700' : 'text-foreground-400'}`}>
@@ -1859,7 +1875,10 @@ function BoardView({
         <div role="tabpanel" id={`board-panel-${tab}`} aria-labelledby={`board-tab-${tab}`} className="space-y-4">
           {tab === 'suitability-rpl' && isAdmin && (
             <Suspense fallback={<RowsSkeleton rows={5} avatar={false} />}>
-              <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name} onFinalised={onReload} />
+              <SuitabilityRplReportTab kind={kind} learnerId={userId} learnerName={board.user.name}
+                programmeDates={dateDecision} onDraftChange={updateDateDraft}
+                allocationStatus={board.programme.allocationStatus} programmeStatus={board.programme.status}
+                onFinalised={() => { setDatesRefreshKey(value => value + 1); onReload(); }} />
             </Suspense>
           )}
 

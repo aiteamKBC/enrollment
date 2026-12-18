@@ -19,8 +19,7 @@ FIELDS = {
     'lineManagerName': 'employer.lineManagerName', 'lineManagerEmail': 'employer.lineManagerEmail',
     'lineManagerPhone': 'employer.lineManagerPhone', 'otherTraining': 'otherTraining.attended12m',
     'caring': 'circumstances.caringResponsibilities', 'otherCircumstances': 'circumstances.other',
-    'careLeaver': 'circumstances.careLeaver', 'programmeUnderstanding': 'understanding.programmeUnderstanding',
-    'careerProgression': 'understanding.careerProgression', 'jobRoleRelevance': 'additionalInformation.jobRoleRelevance',
+    'careLeaver': 'circumstances.careLeaver',
     'residenceNotFte': 'additionalInformation.residenceNotForFullTimeEducation', 'ehcp': 'additionalInformation.ehcp',
     'over50Percent': 'declarations.over50PercentEngland', 'wageRate': 'declarations.wageRateBand',
     'knownByOtherName': 'declarations.knownByOtherName', 'plrAccessAware': 'declarations.plrAccessAware',
@@ -34,6 +33,25 @@ def value_at(data, path):
     for part in path.split('.'):
         data = data.get(part) if isinstance(data, dict) else None
     return data
+
+
+def validate_cv_programme_understanding(answers, draft):
+    """Require the relocated questions before the authoritative Submit write."""
+    cv = (draft or {}).get('cvJob') or {}
+    cv = cv if isinstance(cv, dict) else {}
+    custom = (draft or {}).get('custom') or {}
+    custom = custom if isinstance(custom, dict) else {}
+    missing = []
+    for key, custom_key, old_path in (
+        ('programmeUnderstanding', 'cf_understanding_of_the_programme', 'understanding.programmeUnderstanding'),
+        ('careerProgression', 'cf_career_progression', 'understanding.careerProgression'),
+        ('jobRoleRelevance', 'cf_job_role_and_the_programme', 'additionalInformation.jobRoleRelevance'),
+    ):
+        value = cv[key] if key in cv else custom.get(custom_key) or value_at(answers, old_path)
+        if not isinstance(value, str) or not value.strip():
+            missing.append('cvJob.' + key)
+    if missing:
+        raise ValueError('Complete the required CV/Job Description answers: ' + ', '.join(missing) + '.')
 
 
 def validate_extended_ilr(answers, layout=None, draft=None):

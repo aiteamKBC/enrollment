@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ChevronDown, Menu, X } from 'lucide-react';
+import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.helpers';
 import type { SidebarNavItem } from './Sidebar';
 import styles from './EnrollmentShell.module.css';
@@ -32,6 +32,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
   const { pathname } = useLocation();
   const usersPortal = pathname === '/users';
   const [open, setOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -135,7 +136,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
     };
   }, [accountOpen]);
   return (
-    <div className={`min-h-screen bg-background-200 text-foreground-900 ${adminChrome ? 'enrolment-admin-shell' : ''} ${usersPortal ? 'users-portal' : ''} ${brandedLearner ? learnerStyles.theme : ''}`}>
+    <div className={`min-h-screen bg-background-200 text-foreground-900 ${adminChrome ? 'enrolment-admin-shell' : ''} ${adminChrome && sidebarCollapsed ? 'enrolment-admin-collapsed' : ''} ${usersPortal ? 'users-portal' : ''} ${brandedLearner ? learnerStyles.theme : ''}`}>
       <header className={`flex items-center justify-between gap-4 border-b border-foreground-200 bg-background-50 px-5 py-4 ${brandedLearner ? learnerStyles.header : ''}`} inert={open}>
         {!adminChrome && <Link to="/enrollment" aria-label="Enrolment Corner" className={brandedLearner ? learnerStyles.brand : 'font-heading text-lg font-semibold text-primary-700'}>{brandedLearner && <><OrganisationLogo branding={providerBranding} fallback={enrolmentAsset('assets/document-branding/kbc-logo.webp')} /><span className={learnerStyles.brandDivider} aria-hidden="true" /></>}Enrolment Corner</Link>}
         <div className="flex items-center gap-3">
@@ -183,6 +184,7 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
       <div className={`md:flex ${adminChrome ? 'enrolment-admin-body' : ''} ${brandedLearner ? learnerStyles.portalLayout : ''}`}>
         <nav id="enrolment-navigation" aria-label="Enrolment navigation" data-open={open} className={`${styles.navigation} shrink-0 border-r border-foreground-200 bg-background-50 p-4 ${adminChrome ? 'up-navigation' : ''} ${brandedLearner ? learnerStyles.navigation : ''}`}>
           {adminChrome && <><Link to="/enrollment" aria-label="Enrolment Corner" className="up-sidebar-logo" onClick={() => closeNavigation(false)}><UsersPortalBrand branding={providerBranding} drawerOpen={open} /></Link><UsersPortalSidebarBrand /></>}
+          {adminChrome && <button type="button" className="up-sidebar-toggle" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} aria-controls="enrolment-navigation" title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSidebarCollapsed(value => !value)}>{sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <><PanelLeftClose size={18} aria-hidden="true" /><span>Collapse</span></>}</button>}
           <div className={adminChrome ? `${styles.drawerHeader} up-drawer-header` : `${styles.drawerHeader} ${brandedLearner ? learnerStyles.portalDrawerHeader : ''}`}>
             <span className="font-heading text-lg font-semibold text-primary-700">Enrolment Corner</span>
             <button type="button" ref={drawerCloseRef} className={styles.drawerCloseButton} aria-label="Close navigation" onClick={() => closeNavigation()}><X size={20} aria-hidden="true" /></button>
@@ -192,15 +194,15 @@ export function WorkspaceShell({ children, pageTitle, pageSubtitle, headerExtras
               <li key={to}>
                 <NavLink
                   to={to}
-                  aria-label={brandedLearner ? label : undefined}
-                  title={brandedLearner ? label : undefined}
+                  aria-label={brandedLearner || adminChrome ? label : undefined}
+                  title={brandedLearner || adminChrome ? label : undefined}
                   end={brandedLearner
                     ? to === '/learner/onboarding' && pathname.startsWith('/learner/onboarding/reviews')
                     : to !== '/users/organisations'}
                   onClick={() => closeNavigation(false)}
                   className={({ isActive }) => brandedLearner ? `${learnerStyles.navItem} ${isActive ? learnerStyles.navItemActive : ''}` : `flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-primary-100 font-semibold text-primary-800' : 'hover:bg-background-200'}`}
                 >
-                  {adminChrome && <UsersPortalNavIcon path={to} />}{brandedLearner && <LearnerNavIcon path={to} />}<span className={brandedLearner ? learnerStyles.navLabel : undefined}>{label}</span>
+                  {adminChrome && <UsersPortalNavIcon path={to} />}{brandedLearner && <LearnerNavIcon path={to} />}<span className={brandedLearner ? learnerStyles.navLabel : adminChrome ? 'up-nav-label' : undefined}>{label}</span>
                   {auth.account?.role === 'learner' && to === '/learner/compliance-documents' && <span className={brandedLearner ? learnerStyles.navBadge : undefined}><PendingSignatureBadge count={signatures.data.count} label="documents requiring your signature" /></span>}
                 </NavLink>
               </li>

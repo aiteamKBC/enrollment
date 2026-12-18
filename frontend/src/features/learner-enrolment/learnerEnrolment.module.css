@@ -88,14 +88,16 @@
 .progressHeading > p { color: #32164e; font-size: 11px; }
 .timeline { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 9px 24px !important; }
 .timeline::before { content: ''; position: absolute; pointer-events: none; width: 2px; top: 30px; bottom: 50px; left: 37px; background: linear-gradient(#a33bed, #d7b6f2); }
-.timelineItem { min-height: 48px; gap: 11px !important; padding: 7px 12px !important; border-radius: 15px !important; }
+.timelineItem { display: grid !important; grid-template-columns: 33px minmax(0, 1fr) 25px; align-items: center; min-height: 48px; gap: 8px !important; padding: 7px 12px !important; border-radius: 15px !important; }
 .timelineItem[aria-selected='true'] { background: linear-gradient(100deg, #f1d9ff, #f5e6ff) !important; color: #30094f; }
 .timelineItem > span:first-child { height: 28px; width: 3px; background: #9b16ed; }
 .timelineIcon { position: relative; z-index: 1; display: flex; width: 33px; height: 33px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 50%; color: #5d08aa; background: #faf3ff; box-shadow: 0 2px 7px #7334a71f; }
 .timelineItem[aria-disabled='true'] .timelineIcon { color: #58367d; background: #f1e7fa; }
-.timelineLabel { display: block; white-space: normal !important; text-overflow: clip !important; font-size: 11.5px !important; font-weight: 750 !important; line-height: 1.25; overflow: visible !important; }
+.timelineText { grid-column: 2; min-width: 0; }
+.timelineLabel { white-space: normal !important; text-overflow: clip !important; font-size: 11.5px !important; font-weight: 750 !important; line-height: 1.25; overflow: visible !important; }
 .timelineStatus { color: #291044 !important; font-size: 10px !important; line-height: 1.4; }
 .timelineDone { display: inline-flex; width: 25px; height: 25px; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; color: #164e44; background: linear-gradient(140deg, #e9fff8, #a8ecd7); }
+.timelineItem > .timelineDone { grid-column: 3; }
 .wizardCard { container: enrolment-wizard / inline-size; border-color: #ead8ff !important; border-radius: 23px !important; background: linear-gradient(125deg, #fff 50%, #fcf7ff) !important; box-shadow: 0 5px 17px #6e22ad1a !important; }
 .stepHeader { min-height: 70px; border-color: #eee1fb !important; padding: 13px 28px !important; background: linear-gradient(100deg, #fff8, #f7edff66); }
 .stepHeader p:first-child { color: #7800d5; font-size: 11px; font-weight: 800; letter-spacing: -.2px; }
@@ -139,11 +141,12 @@
 .compactStepToggle:hover { background: #f1e1ff; }
 .compactStepList { display: grid; gap: 3px; max-height: min(55dvh, 480px); overflow-y: auto; overscroll-behavior: contain; margin: 5px 0 10px; padding: 5px; border: 1px solid #ead8ff; border-radius: 13px; background: #fcf8ff; }
 .compactStepList[hidden] { display: none !important; }
-.compactStepItem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 8px; border-radius: 10px; text-align: left; color: #392250; }
+.compactStepItem { display: grid; grid-template-columns: 33px minmax(0, 1fr) 25px; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 8px; border-radius: 10px; text-align: left; color: #392250; }
 .compactStepItem:hover { background: #f1e1ff; }
 .compactStepItemActive { background: #f0d9ff; color: #30094f; }
 .compactStepItem[aria-disabled='true'] { color: #806e91; }
-.compactStepText { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.compactStepText { grid-column: 2; display: grid; min-width: 0; gap: 1px; }
+.compactStepItem > .timelineDone { grid-column: 3; }
 .compactStepText strong { font-size: 12px; line-height: 1.25; }
 .compactStepText small { font-size: 10px; line-height: 1.25; }
 .compactProgressText { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; color: #32164e; font-size: 11px; }

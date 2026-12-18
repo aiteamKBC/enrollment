@@ -213,7 +213,8 @@ export default function YourModules() {
       Could not refresh module information. The last loaded view is shown for reference; changes are unavailable until Retry succeeds. {retryButton}
     </div>}
     {!verified && !loadError && <p role="status" className="mt-3 text-sm text-foreground-600">Checking current module information…</p>}
-    {(submitted || data.trainingPlanStatus) && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">{data.trainingPlanStatus === 'approved' ? 'Training Plan Approved' : 'Training Plan Under Review'}</h3><p>{data.trainingPlanStatus === 'approved' ? 'Your approved assignments are available in your Learner Profile Modules tab.' : 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'}</p>{submitted && <p className="mt-2 text-sm">Submitted proposal · Read-only historical snapshot</p>}</div>}
+    {(submitted || data.trainingPlanStatus) && <div role="status" className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4"><h3 className="font-semibold text-purple-950">{data.trainingPlanStatus === 'approved' ? 'Training Plan Approved' : 'Training Plan Under Review'}</h3><p>{data.trainingPlanStatus === 'approved' ? 'Your approved deliveries and scheduled teaching sessions are shown below.' : 'Your modules will be assigned once your assessor has reviewed and approved your training plan.'}</p>{submitted && data.trainingPlanStatus !== 'approved' && <p className="mt-2 text-sm">Submitted proposal · Read-only historical snapshot</p>}</div>}
+    {data.trainingPlanStatus !== 'approved' && <>
     <p className="mt-3 text-sm font-medium">{data.programmeName} · Cohort: {data.homeCohort?.name}</p>
     {!submitted && reviewCurrent && (
       <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4" role="status">
@@ -271,6 +272,7 @@ export default function YourModules() {
         } : undefined} />
       {missingSelection && <FieldError id="module-selection-error" message="Choose and save one delivery for each remaining module." />}
       </div>
+    </>}
     </>}
     <PersonalLearningCalendar kind={isCommercial ? 'commercial' : 'apprenticeship'} learnerId={userId}
       refreshKey={JSON.stringify(proposal)} paused={Boolean(pendingSave || savingSelection || selectionSaveError)} readOnly={readOnly || !verified} staff={staff} />

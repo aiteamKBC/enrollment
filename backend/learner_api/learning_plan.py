@@ -1350,7 +1350,7 @@ def module_learners(request, module_id):
 
 
 # ---------------------------------------------------------------------------
-# Onboarding completion -> Delivery
+# Onboarding review completion -> re-evaluate post-enrolment progression
 # ---------------------------------------------------------------------------
 # The three onboarding reviews are the gate into delivery. Once every one of them
 # is signed by each party it needs, the learner has nothing left to complete, so
@@ -1362,13 +1362,17 @@ ONBOARDING_REVIEW_TYPES = ("eligibility-review", "workspace", "training-plan", "
 # drag the learner backwards into Delivery.
 # A Fresh learner has not been released to onboarding. Old review records must
 # not let a read or late signature bypass invitation acceptance or staff release.
-PRE_DELIVERY_STATUSES = {"Onboarding", "Ready to enrol"}
-
-
 def _fully_signed(review):
     """Whether every party this review needs has signed it."""
     from .review_form import employer_signature_required
+    from enrolment_api.document_templates.registry import REVIEW_KEYS
+    from enrolment_api.document_templates.revisions import current_signoff
 
+    current = current_signoff(REVIEW_KEYS[review.review_type], review)
+    # A sign-again revision has its own signing source. Its signatures need not
+    # appear on the original review row, which remains the active root.
+    if current is not None:
+        return bool(current.get('fullySigned'))
     if not review.form_completed:
         return False
     if not _s(review.learner_signature) or not _s(review.admin_signature):
@@ -1379,7 +1383,7 @@ def _fully_signed(review):
 
 
 def onboarding_complete(learner_kind, learner_id):
-    """True when all three onboarding reviews are signed off by every party."""
+    """True when all four onboarding reviews are signed off by every party."""
     from .models import EnrolmentReview
 
     reviews = EnrolmentReview.objects.filter(
@@ -1395,7 +1399,7 @@ def onboarding_complete(learner_kind, learner_id):
 
 
 def promote_learner_if_ready(learner_kind, learner_id):
-    """Move one learner to Delivery if their onboarding reviews are all signed.
+    """Re-evaluate the learner after onboarding review completion.
 
     The signature endpoint calls promote_to_delivery_if_ready() the moment the
     last signature lands, which covers the normal path. This is the safety net
@@ -1409,25 +1413,18 @@ def promote_learner_if_ready(learner_kind, learner_id):
         # Commercial learners deliberately have no onboarding-review gate.
         if _s(learner_kind).casefold() == "commercial":
             return None
-        if not onboarding_complete(learner_kind, learner_id):
-            return None
-
         learner = EnrolmentUser.all_learners.filter(pk=learner_id).first()
         if learner is None:
             return None
-        if _s(learner.programme_status) not in PRE_DELIVERY_STATUSES:
-            return None
-
-        learner.programme_status = DELIVERY_PROGRAMME_STATUS
-        learner.save(update_fields=["programme_status"])
-        return DELIVERY_PROGRAMME_STATUS
+        from .learner_progression import advance_learner
+        return advance_learner(learner)
     except DatabaseError:
         logger.exception("promote_learner_if_ready: failed for %s/%s", learner_kind, learner_id)
         return None
 
 
 def promote_to_delivery_if_ready(review):
-    """Move a learner to Delivery once their onboarding reviews are all signed.
+    """Re-evaluate Delivery after a required review signature lands.
 
     Called after a signature is saved. Only ever moves a learner *forward* out of
     the pre-delivery statuses — a learner already Active, Completed or Withdrawn
@@ -1442,18 +1439,11 @@ def promote_to_delivery_if_ready(review):
             return None
         if _s(review.review_type) not in ONBOARDING_REVIEW_TYPES:
             return None
-        if not onboarding_complete(review.learner_kind, review.learner_id):
-            return None
-
         learner = EnrolmentUser.all_learners.filter(pk=review.learner_id).first()
         if learner is None:
             return None
-        if _s(learner.programme_status) not in PRE_DELIVERY_STATUSES:
-            return None
-
-        learner.programme_status = DELIVERY_PROGRAMME_STATUS
-        learner.save(update_fields=["programme_status"])
-        return DELIVERY_PROGRAMME_STATUS
+        from .learner_progression import advance_learner
+        return advance_learner(learner)
     except DatabaseError:
         logger.exception("promote_to_delivery_if_ready: failed for review %s", review.pk)
         return None

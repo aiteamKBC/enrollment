@@ -1,5 +1,5 @@
 """Resolve independent case owner and skills coach assignments."""
-from .constants import ACCESS_COACH, ACCESS_SUPER_ADMIN, ACCESS_TUTOR
+from .constants import ACCESS_SUPER_ADMIN
 from .models import StaffUser
 
 
@@ -65,18 +65,20 @@ def source_coach(source):
 
 
 def resolve_coach_assignment(name, email, source=None):
-    """Return a canonical skills coach contact backed by Coach or Tutor access.
+    """Return a canonical skills coach contact backed by explicit Coach access.
 
-    The selected staff account must already hold one of those grants
-    as primary or additional access, and name/email must
+    The selected staff account must hold Coach access as primary or additional
+    access, and name/email must
     identify the same unique account.  Blank values explicitly clear the
     assignment.
     """
-    from login.identity import accesses_for_staff
     from .mappers import ValidationError
 
     clean_name = _text(name)
     clean_email = _text(email)
+    if (source is not None and clean_name == _text(getattr(source, 'coach_name', ''))
+            and clean_email == _text(getattr(source, 'coach_email', ''))):
+        return {"coach_name": clean_name, "coach_email": clean_email}
     if not clean_name and not clean_email:
         return {"coach_name": "", "coach_email": ""}
 
@@ -85,12 +87,14 @@ def resolve_coach_assignment(name, email, source=None):
         queryset = queryset.filter(email__iexact=clean_email)
     if clean_name:
         queryset = queryset.filter(username__iexact=clean_name)
-    staff = list(queryset.only("username", "email", "access", "access_extra")[:2])
+    staff = list(queryset.only("uuid", "username", "email", "status", "access", "access_extra")[:2])
     if len(staff) != 1:
         raise ValidationError("Choose one valid staff account for the skills coach.")
     account = staff[0]
-    if not accesses_for_staff(account).intersection({ACCESS_COACH, ACCESS_TUTOR}):
-        raise ValidationError("The selected skills coach must have Coach or Tutor access.")
+    from .skills_coach_eligibility import issue as coach_issue
+    problem = coach_issue(account)
+    if problem:
+        raise ValidationError(f"The selected skills coach is unavailable: {problem}.")
     resolved_name = _text(account.username)
     resolved_email = _text(account.email)
     if not resolved_name or not resolved_email:

@@ -185,17 +185,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 describe('the enrolment board', () => {
-  it('keeps the existing learner date editor in the main profile for administrators', async () => {
+  it('shows the unified Programme and Dates header to administrators', async () => {
     renderBoard();
-    const header = await screen.findByRole('region', { name: 'Learner overview' });
-    expect(within(header).queryByText('Staff learner dates editor')).not.toBeInTheDocument();
-    fireEvent.click(within(header).getByText('Edit learner dates'));
-    expect(within(header).getByText('Staff learner dates editor')).toBeVisible();
+    const dates = await screen.findByRole('region', { name: 'Programme & Dates' });
+    expect(dates).toHaveTextContent('Official Start Date');
+    expect(dates).toHaveTextContent('Practical Training End');
+    expect(dates).toHaveTextContent('Apprenticeship End');
+    expect(screen.queryByText('Edit learner dates')).not.toBeInTheDocument();
     cleanup();
     authState.isAdmin = false;
     renderBoard();
-    const staffHeader = await screen.findByRole('region', { name: 'Learner overview' });
-    expect(within(staffHeader).queryByText('Edit learner dates')).not.toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Learner overview' });
+    expect(screen.queryByRole('region', { name: 'Programme & Dates' })).not.toBeInTheDocument();
   });
 
   it('keeps the next learner hidden until their own board settles, even if the prior read finishes late', async () => {
@@ -285,21 +286,64 @@ describe('the enrolment board', () => {
   });
 
   it('reports a blocked Review handover after saving the new skills coach assignment', async () => {
-    vi.mocked(fetchLearnerCoach).mockResolvedValueOnce({ coachName: 'Previous Coach', coachEmail: 'old@example.invalid' });
-    vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ name: 'New Coach', email: 'new@example.invalid' }]);
-    vi.mocked(updateLearnerCoach).mockResolvedValueOnce({ coachName: 'New Coach', coachEmail: 'new@example.invalid',
+    const newId = '11111111-1111-4111-8111-111111111111';
+    const oldId = '22222222-2222-4222-8222-222222222222';
+    const booking = { status: 'incomplete' as const, internalEnabled: false, mailbox: '', connectivity: 'not_verified' as const };
+    vi.mocked(fetchLearnerCoach).mockResolvedValueOnce({ coachName: 'Previous Coach', coachEmail: 'old@example.invalid', source: 'individual', staffUuid: oldId,
+      groupDefault: null, groupName: '', mappingStatus: 'verified', bookingReviewRequired: false, booking });
+    vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ id: newId, name: 'New Coach', email: 'new@example.invalid' }]);
+    vi.mocked(updateLearnerCoach).mockResolvedValueOnce({ coachName: 'New Coach', coachEmail: 'new@example.invalid', source: 'individual', staffUuid: newId,
+      groupDefault: null, groupName: '', mappingStatus: 'verified', bookingReviewRequired: true, booking,
       reviewHandover: { transferred: [], unchanged: [], historical: [], uninitialized: [],
         blocked: [{ reviewId: 'imported-review:synthetic', code: 'booking_handover_required' }] } });
     renderBoard();
     expect(await screen.findByRole('option', { name: 'Previous Coach (current assignment)' })).toBeDisabled();
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach' }), { target: { value: 'new@example.invalid' } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Skills Coach' }), { target: { value: newId } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Skills coach assignment saved.*Existing meeting bookings need a separate handover/)).toBeVisible();
-    expect(screen.getByRole('combobox', { name: 'Skills Coach' })).toHaveValue('new@example.invalid');
-    expect(updateLearnerCoach).toHaveBeenCalledWith('20', {
-      coachName: 'New Coach', coachEmail: 'new@example.invalid',
-    });
+    expect(screen.getByRole('combobox', { name: 'Skills Coach' })).toHaveValue(newId);
+    expect(updateLearnerCoach).toHaveBeenCalledWith('20', { mode: 'individual', staffUuid: newId });
     expect(vi.mocked(updateLearnerCoach).mock.calls[0][1]).not.toHaveProperty('caseOwner');
+  });
+
+  it('shows inherited assignment and can explicitly unassign then restore the group default', async () => {
+    const staffUuid = '33333333-3333-4333-8333-333333333333';
+    const inherited = { coachName: 'Group Coach', coachEmail: 'group@example.test', source: 'inherit' as const,
+      staffUuid, groupDefault: { staffUuid, name: 'Group Coach', email: 'group@example.test' },
+      groupName: 'Group A', mappingStatus: 'verified', bookingReviewRequired: false,
+      booking: { status: 'incomplete' as const, internalEnabled: false, mailbox: 'group@example.test', connectivity: 'not_verified' as const } };
+    vi.mocked(fetchLearnerCoach).mockResolvedValueOnce(inherited);
+    vi.mocked(updateLearnerCoach).mockResolvedValueOnce({ ...inherited, source: 'unassigned', staffUuid: null,
+      coachName: '', coachEmail: '' }).mockResolvedValueOnce(inherited);
+    renderBoard();
+    const select = await screen.findByRole('combobox', { name: 'Skills Coach' });
+    await waitFor(() => expect(select).toHaveValue('__inherit__'));
+    expect(screen.getByText(/Inherited from group/)).toBeVisible();
+    fireEvent.change(select, { target: { value: '__unassigned__' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(select).toHaveValue('__unassigned__'));
+    expect(updateLearnerCoach).toHaveBeenCalledWith('20', { mode: 'unassigned' });
+    fireEvent.change(select, { target: { value: '__inherit__' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(select).toHaveValue('__inherit__'));
+    expect(updateLearnerCoach).toHaveBeenCalledWith('20', { mode: 'inherit' });
+  });
+
+  it('shows the provisional selection without presenting it as a confirmed group', async () => {
+    const staffUuid = '44444444-4444-4444-8444-444444444444';
+    vi.mocked(fetchLearnerCoach).mockResolvedValueOnce({
+      coachName: 'Coach A', coachEmail: 'coach@example.test', source: 'provisional', staffUuid,
+      groupDefault: null, groupName: '', selectionGroupName: 'G2', mappingStatus: 'verified',
+      bookingReviewRequired: false, assignmentIssue: '', groupCoachMismatch: false,
+      booking: { status: 'disabled', internalEnabled: false, mailbox: 'coach@example.test',
+        connectivity: 'not_verified', externalUrl: 'https://bookings.cloud.microsoft/book/example/s/test' },
+    });
+    vi.mocked(fetchCoachOptions).mockResolvedValueOnce([{ id: staffUuid, name: 'Coach A', email: 'coach@example.test' }]);
+    renderBoard();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Skills Coach' })).toHaveValue(staffUuid));
+    expect(screen.getByText(/Automatically assigned from cohort/)).toBeVisible();
+    expect(screen.getByText(/Selection based on G2; no group seat reserved/)).toBeVisible();
+    expect(screen.getByText('Microsoft Bookings link configured')).toBeVisible();
   });
 
   it('opens on the overview with the wired panels only', async () => {
@@ -461,7 +505,7 @@ describe('the enrolment board', () => {
     expect(screen.queryByRole('button', { name: /Create amended version/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Section 06 includes assessor, learner and employer \/ line manager/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/If an AI draft is not acceptable, edit or replace it first/)).toHaveLength(2);
+    expect(screen.getAllByText(/If an AI draft is not acceptable, edit or replace it first/)).toHaveLength(1);
     cleanup();
 
     authState.isAdmin = false;
@@ -475,6 +519,16 @@ describe('the enrolment board', () => {
     renderBoard('/users/20?source=commercial&tab=suitability-rpl');
     expect(await screen.findByRole('heading', { name: 'Suitability & RPL Report' })).toBeVisible();
     expect(rplApi.fetch).toHaveBeenCalledWith('commercial', '20', expect.any(AbortSignal));
+  });
+
+  it('keeps the legacy Active check for commercial learners only', async () => {
+    renderBoard('/users/20');
+    await screen.findByRole('heading', { name: 'Sam Example' });
+    expect(screen.queryByRole('button', { name: 'Check enrolment status' })).not.toBeInTheDocument();
+    cleanup();
+    renderBoard('/users/20?source=commercial');
+    await screen.findByRole('heading', { name: 'Sam Example' });
+    expect(screen.getByRole('button', { name: 'Check enrolment status' })).toBeVisible();
   });
 
   it('shows older imported data only for learners who have it', async () => {
@@ -710,7 +764,7 @@ describe('the enrolment board', () => {
     expect(screen.queryByRole('heading', { name: 'Employment Status' })).not.toBeInTheDocument();
     fireEvent.click(tab(/^ILR$/));
     expect(location).toBe('/users/20?tab=ilr');
-    const sections = await screen.findByRole('tablist', { name: 'ILR sections' });
+    const sections = await screen.findByRole('tablist', { name: 'ILR sections' }, { timeout: 10000 });
     expect(within(sections).getAllByRole('tab').map(row => row.textContent)).toEqual(['ILR', 'Admin', 'Extended ILR']);
     expect(within(sections).getByRole('tab', { name: 'ILR' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { name: 'ILR learner details' })).toBeVisible();

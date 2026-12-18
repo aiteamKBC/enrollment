@@ -56,7 +56,9 @@ class OfficialPlanReaderTests(TestCase):
         return learner_documents.snapshot_data(self.source, template['content'], template)
 
     def finalise_home_reduction(self):
-        delivery = CatalogDelivery.objects.get(module=self.home, group_id=self.case.profile.group_id)
+        # Final placement now follows approval, so the profile has no group
+        # when this decision is prepared. Select the verified home offering.
+        delivery = CatalogDelivery.objects.get(module=self.home, group=self.case.groups[0])
         self.case.finalise([self.case.reduction()],
             [{'moduleId': str(self.home.pk), 'deliveryId': str(delivery.pk)}], confirm=True)
 
@@ -139,7 +141,7 @@ class OfficialPlanReaderTests(TestCase):
             activities.require_ready(captured['activitiesOverview'])
         draft = SimpleNamespace(state='draft', issue=SimpleNamespace(
             document_key='training-plan', learner_id=self.source.pk), data={})
-        with self.assertRaisesRegex(TemplateError, 'finalised and applied'):
+        with self.assertRaisesRegex(TemplateError, 'Approve a suitable Suitability and RPL decision'):
             revisions.finalize(draft, 'fixture admin')
         self.source.refresh_from_db()
         self.assertIsNone(stored_training_plan(self.source))
