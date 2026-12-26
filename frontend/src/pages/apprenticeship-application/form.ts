@@ -48,7 +48,6 @@ export interface Section {
 }
 
 export interface FormPage {
-  eyebrow: string;
   title: string;
   intro: string;
 }
@@ -89,7 +88,6 @@ export function formPage(layout: EligibilityLayout): FormPage {
     .replace(/\s{2,}/g, ' ')
     .trim();
   return {
-    eyebrow: textFor(layout.texts, 'page.eyebrow'),
     title: textFor(layout.texts, 'page.title'),
     intro,
   };

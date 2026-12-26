@@ -29,9 +29,8 @@
 .brandBar img { width: 150px; height: 68px; }
 .hero { gap: 24px; padding: 28px 32px; }
 .heroCopy { min-width: 0; }
-.heroCopy > p:first-child { margin-bottom: 8px; }
 .hero h1 { font-size: clamp(1.625rem, 3vw, 2.125rem); }
-.hero .heroCopy > h1 + p { max-width: 520px; margin: 10px 0 0; line-height: 1.6; }
+.hero .heroCopy > h1 + p { max-width: 520px; margin: 10px 0 0; color: #e2c8ff; line-height: 1.6; }
 .heroIcon { flex-basis: 82px; height: 82px; border-radius: 20px; }
 .heroIcon svg { width: 48px; height: 48px; }
 
