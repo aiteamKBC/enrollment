@@ -245,7 +245,6 @@ const slot = (key: string, item: string, label: string, kind: TextSlot['kind'], 
 
 /** The heading at the top of the form page. */
 export const PAGE_TEXT_SLOTS: TextSlot[] = [
-  slot('page.eyebrow', 'page', 'Small heading', 'line', 'APPRENTICESHIP FUNDING ELIGIBILITY'),
   slot('page.title', 'page', 'Page title', 'line', 'Eligibility Form'),
   slot('page.intro', 'page', 'Introduction', 'paragraph', 'Assess learner eligibility against the England apprenticeship funding rules.'),
 ];

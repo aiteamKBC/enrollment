@@ -35,6 +35,7 @@ import {
   type AnswerValue,
   type Answers,
   type Errors,
+  type FormPage,
   type Question,
 } from './form';
 import { BUILTIN_ITEMS, isBuiltinQuestion } from './layout/registry';
@@ -519,7 +520,7 @@ export default function ApprenticeshipApplicationPage() {
 }
 
 /** The public-page frame: logo bar, the purple banner (once the form's wording is known) and footer. */
-function Frame({ hero, children }: { hero?: { eyebrow: string; title: string; intro: string }; children: ReactNode }) {
+function Frame({ hero, children }: { hero?: FormPage; children: ReactNode }) {
   return (
     <main className={`${frame.page} ${styles.page}`}>
       <div className={`${frame.container} ${styles.container}`}>
@@ -529,7 +530,6 @@ function Frame({ hero, children }: { hero?: { eyebrow: string; title: string; in
         {hero && (
           <header className={`${frame.hero} ${styles.hero}`}>
             <div className={`${frame.heroCopy} ${styles.heroCopy}`}>
-              <p className={frame.eyebrow}>{hero.eyebrow}</p>
               <h1>{hero.title}</h1>
               <p>{hero.intro}</p>
             </div>
