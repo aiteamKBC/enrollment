@@ -69,7 +69,7 @@ function employerToRow(e: EmployerRow): DirectoryRow {
 
 const EMPTY_FILTER: UsersFilter = {
   userName: '', groups: [], email: '', statuses: [], type: 'all', programme: '', cohort: '',
-  programmeStatus: '', niNumber: '', caseOwner: 'any', attendanceMode: '', page: 1, pageSize: PAGE_SIZE,
+  programmeStatus: '', caseOwner: 'any', attendanceMode: '', page: 1, pageSize: PAGE_SIZE,
 };
 const DIRECTORY_QUERY_DEFAULTS = {
   search: '', summary: 'all', page: 1, name: '', email: '', groups: '', statuses: '',
@@ -203,7 +203,7 @@ function MultiSelect({ label, placeholder, options, selected, onChange, disabled
   );
 }
 
-function TextFilter({ field, label, value, onChange, placeholder }: { field: 'name' | 'email' | 'ni-number'; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+function TextFilter({ field, label, value, onChange, placeholder }: { field: 'name' | 'email'; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   const id = useId();
   return (
     <div data-user-filter={field}>
@@ -944,6 +944,9 @@ export function UsersDirectoryContent() {
             <SelectFilter label="Case owner" value={draft.caseOwner ?? 'any'} onChange={(v) => set({ caseOwner: v })} options={[{ value: 'any', label: 'Any' }, ...caseOwnerOptions.map((c) => ({ value: c, label: c }))]} />
             {/* Programme -> cohort -> group, same gate as the Cohort filter: a
                 group only means something inside a programme. */}
+            <MultiSelect label={LEARNER_STATUS_LABELS.subscription} placeholder="Select subscription statuses" options={STATUS_OPTIONS} selected={draft.statuses ?? []} onChange={(v) => set({ statuses: v })} />
+            <SelectFilter label="Type" value={draft.type ?? 'all'} onChange={(v) => set({ type: v as UsersFilter['type'] })} options={[{ value: 'all', label: '--All--' }, ...typeOptions.map((t) => ({ value: t, label: t }))]} />
+            <SelectFilter label="Programme" value={draft.programme ?? ''} onChange={(v) => set({ programme: v })} options={[{ value: '', label: '--All--' }, ...programmeOptions.map((p) => ({ value: p, label: p }))]} />
             <MultiSelect
               label="Group"
               placeholder={
@@ -958,9 +961,6 @@ export function UsersDirectoryContent() {
               onChange={(v) => set({ groups: v })}
               disabled={!draft.programme}
             />
-            <MultiSelect label={LEARNER_STATUS_LABELS.subscription} placeholder="Select subscription statuses" options={STATUS_OPTIONS} selected={draft.statuses ?? []} onChange={(v) => set({ statuses: v })} />
-            <SelectFilter label="Type" value={draft.type ?? 'all'} onChange={(v) => set({ type: v as UsersFilter['type'] })} options={[{ value: 'all', label: '--All--' }, ...typeOptions.map((t) => ({ value: t, label: t }))]} />
-            <SelectFilter label="Programme" value={draft.programme ?? ''} onChange={(v) => set({ programme: v })} options={[{ value: '', label: '--All--' }, ...programmeOptions.map((p) => ({ value: p, label: p }))]} />
             {/* Single-select on purpose: the group lookup takes one programme and
                 one cohort, so this is what narrows the Group list below. */}
             <SelectFilter
@@ -973,7 +973,6 @@ export function UsersDirectoryContent() {
                 : [{ value: '', label: 'Select a programme first' }]}
             />
             <SelectFilter label={LEARNER_STATUS_LABELS.programme} value={draft.programmeStatus ?? ''} onChange={(v) => set({ programmeStatus: v })} options={[{ value: '', label: '--All--' }, ...PROGRAMME_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))]} />
-            <TextFilter field="ni-number" label="NI number" value={draft.niNumber ?? ''} onChange={(v) => set({ niNumber: v })} />
             <SelectFilter label="Attendance mode" value={draft.attendanceMode ?? ''} onChange={(v) => set({ attendanceMode: v as UsersFilter['attendanceMode'] })} options={[{ value: '', label: '--All--' }, { value: 'live', label: 'Live Sessions' }, { value: 'lazy', label: 'Recorded' }]} />
           </div>
           <div className="mt-5 flex items-center justify-end gap-4 lg:col-span-4">
