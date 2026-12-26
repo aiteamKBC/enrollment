@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { shouldRedirectLearnerWizardStep } from './navigation';
 
-it('keeps the optional Inclusion route reachable after submission even if earlier requirements change', () => {
-  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 9, reachable: 3, stepSlug: 'inclusion', submitted: true })).toBe(false);
-  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 9, reachable: 3, stepSlug: 'inclusion', submitted: false })).toBe(true);
-  expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 10, reachable: 3, stepSlug: 'policies', submitted: true })).toBe(true);
-});
+it.each(['inclusion', 'policies', 'your-modules', 'initial-assessments', 'next-steps'])(
+  'keeps the submitted %s step reachable even if earlier requirements change', stepSlug => {
+    expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 10, reachable: 3, stepSlug, submitted: true })).toBe(false);
+    expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 10, reachable: 3, stepSlug, submitted: false })).toBe(true);
+  },
+);
 
 it('keeps the final booking step reachable after authoritative submission', () => {
   expect(shouldRedirectLearnerWizardStep({ ready: true, currentIndex: 14, reachable: 8,

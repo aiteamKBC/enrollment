@@ -46,6 +46,30 @@ it('sends Onboarding apprentices to the wizard without a Welcome API gate', asyn
   expect(await screen.findByRole('heading', { name: 'Wizard entry' })).toBeInTheDocument();
   expect(state.welcome).not.toHaveBeenCalled(); expect(state.session).not.toHaveBeenCalled();
 });
+it('keeps a submitted Ready to enrol apprentice in the original onboarding route even when first-session access is open', async () => {
+  state.board.mockResolvedValue({ programme: { status: 'Ready to enrol', onboardingStatus: 'Submitted' } });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Wizard entry' })).toBeInTheDocument();
+  expect(state.session).not.toHaveBeenCalled();
+});
+it('keeps a Delivery apprentice in onboarding while first-session booking is outstanding', async () => {
+  state.board.mockResolvedValue({ programme: { status: 'Delivery', onboardingStatus: 'Submitted' } });
+  state.session.mockResolvedValue({ access: 'book' });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Wizard entry' })).toBeInTheDocument();
+});
+it('preserves LMS entry for a Delivery apprentice whose first-session access is open', async () => {
+  state.board.mockResolvedValue({ programme: { status: 'Delivery', onboardingStatus: 'Submitted' } });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Learning' })).toBeInTheDocument();
+});
+it('allows a submitted Ready to enrol apprentice to open a saved step URL directly', async () => {
+  state.board.mockResolvedValue({ programme: { status: 'Ready to enrol', onboardingStatus: 'Submitted' } });
+  render(<MemoryRouter initialEntries={['/learner/onboarding/your-modules']}><Routes>
+    <Route path="/learner/onboarding/:step" element={<LearnerOnboardingGate><h1>Wizard entry</h1></LearnerOnboardingGate>} />
+  </Routes></MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Wizard entry' })).toBeInTheDocument();
+});
 it('blocks a direct wizard URL while the apprentice is Fresh', async () => {
   render(<MemoryRouter initialEntries={['/learner/onboarding']}><Routes>
     <Route path="/learner/onboarding" element={<LearnerOnboardingGate><h1>Wizard entry</h1></LearnerOnboardingGate>} />

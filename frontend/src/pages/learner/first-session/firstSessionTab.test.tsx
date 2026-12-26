@@ -36,6 +36,19 @@ describe('the sidebar tab', () => {
     expect(tab(navItemsForStatus('Delivery', [], 'apprenticeship', false, false, true, false))?.locked).toBeUndefined();
     expect(tab(navItemsForStatus('Delivery', [], 'commercial'))).toBeUndefined();
   });
+
+  it.each(['Ready to enrol', 'Delivery'])('keeps the original enrolment destinations visible for %s', status => {
+    const fullNav = [
+      { id: 'learner-home', label: 'Home', icon: 'ri-home-line', href: '/workspace/learner' },
+      { id: 'learner-overview', label: 'Dashboard', icon: 'ri-dashboard-line', href: '/workspace/learner/dashboard' },
+      { id: 'learner-compliance-documents', label: 'Compliance documents', icon: 'ri-shield-check-line', href: '/learner/compliance-documents' },
+    ];
+    const items = navItemsForStatus(status, fullNav, 'apprenticeship', false, false, true);
+    expect(items.map(item => item.href)).toEqual([
+      '/learner/onboarding', '/learner/onboarding/reviews',
+      '/learner/compliance-documents', FIRST_SESSION_ROUTE,
+    ]);
+  });
 });
 
 describe('the page', () => {

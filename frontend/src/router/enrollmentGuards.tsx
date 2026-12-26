@@ -76,7 +76,13 @@ export function LearnerStart() {
         const board = await fetchEnrolmentBoard(id);
         const status = (board.programme.status || '').toLowerCase();
         if (status === 'fresh user') return board.programme.onboardingAuthorized ? '/learner/onboarding' : '/learner/pending';
-        if (status === 'onboarding') return '/learner/onboarding';
+        // Ready to enrol still has document and review work. A first-session
+        // date alone must not send this learner into the LMS.
+        if (status === 'onboarding' || status === 'ready to enrol') return '/learner/onboarding';
+        if (status === 'delivery') {
+          const session = await fetchLearnerFirstSession(kind, id);
+          return session.access === 'open' ? '/lms' : '/learner/onboarding';
+        }
       }
       const session = await fetchLearnerFirstSession(kind, id);
       if (session.access === 'open') return '/lms';

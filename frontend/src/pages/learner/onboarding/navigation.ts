@@ -13,6 +13,8 @@ export function shouldRedirectLearnerWizardStep({
   stepSlug?: string;
   submitted?: boolean;
 }): boolean {
-  if (submitted && (stepSlug === 'inclusion' || stepSlug === 'next-steps')) return false;
+  // Once the enrolment has been handed in, every published step remains part
+  // of the learner's record. Fresh prerequisite checks must not hide it.
+  if (submitted) return false;
   return ready && currentIndex > reachable && !canPreviewIlrStep(stepSlug);
 }

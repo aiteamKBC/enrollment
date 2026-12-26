@@ -64,19 +64,6 @@ export const FRESH_NAV_IDS = ['learner-home', 'learner-overview'];
  *  promote_to_delivery_if_ready. */
 export const DELIVERY_STATUS = 'Delivery';
 
-/**
- * A learner at Delivery has finished enrolment but isn't being taught yet: no
- * training plan is running, so no evidence, attendance or progress exists to
- * show. They keep their overview, their submitted enrolment, and the compliance
- * paperwork — the Apprenticeship Agreement is waiting for their signature.
- */
-export const DELIVERY_NAV_IDS = [
-  'learner-home',
-  'learner-overview',
-  'learner-onboarding',
-  'learner-compliance-documents',
-];
-
 /** Where a Delivery apprentice books their first learning session. */
 export const FIRST_SESSION_ROUTE = '/learner/first-session';
 
@@ -152,24 +139,24 @@ export const READY_TO_ENROL_STATUS = 'Ready to enrol';
  * Student Home is the entry to a running programme — continue learning,
  * monthly submissions, coaching bookings — so before the programme starts it
  * only offers doors to pages that have nothing behind them. Each enrolment
- * stage has one page that does: the wizard while Onboarding, the overview (with
- * its waiting notice and compliance documents) otherwise. Statuses after the
- * start (Active, On break, Completed, Withdrawn…) keep Student Home, as does an
+ * stage has one page that does: the waiting overview for Fresh learners and
+ * the original onboarding interface through Ready to enrol. Delivery resolves
+ * booking or learning access from the first-session gate.
+ * Statuses after the start (Active, On break, Completed, Withdrawn…) keep Student Home, as does an
  * unknown status, for the same lock-out reason as isFreshStatus.
  */
 export function apprenticeHomeRedirect(programmeStatus?: string | null): string | null {
-  if (isOnboardingStatus(programmeStatus)) return ONBOARDING_ROUTE;
   const status = (programmeStatus || '').trim().toLowerCase();
-  if (isFreshStatus(programmeStatus) || isDeliveryStatus(programmeStatus) || status === READY_TO_ENROL_STATUS.toLowerCase()) {
-    return FRESH_ROUTE;
-  }
+  if (isFreshStatus(programmeStatus)) return FRESH_ROUTE;
+  if (isOnboardingStatus(programmeStatus) || status === READY_TO_ENROL_STATUS.toLowerCase()) return ONBOARDING_ROUTE;
+  if (isDeliveryStatus(programmeStatus)) return FRESH_ROUTE;
   return null;
 }
 
 /**
  * The sidebar for a learner at the given programme status.
  *
- * Onboarding and Delivery are both pre-teaching states where most of the
+ * Onboarding, Ready to enrol and Delivery are pre-teaching states where most of the
  * workspace would render as empty shells, so each gets a reduced menu. Every
  * other status gets the full nav unchanged.
  */
@@ -185,6 +172,7 @@ export function navItemsForStatus(
   _firstSessionUnlocked = true,
 ): SidebarNavItem[] {
   const commercial = learnerKind?.toLowerCase() === 'commercial';
+  const status = (programmeStatus || '').trim().toLowerCase();
   const availableNav = navItemsForLearnerKind(fullNav, learnerKind);
   // Filtered from the real nav, not re-declared, so labels/icons/hrefs stay in
   // one place and cannot drift.
@@ -194,15 +182,18 @@ export function navItemsForStatus(
       .filter((item): item is SidebarNavItem => Boolean(item));
 
   if (isFreshStatus(programmeStatus)) return pick(FRESH_NAV_IDS);
-  if (isOnboardingStatus(programmeStatus)) return commercial ? pick(FRESH_NAV_IDS) : [
+  if (isOnboardingStatus(programmeStatus) || status === READY_TO_ENROL_STATUS.toLowerCase()) return commercial ? pick(FRESH_NAV_IDS) : [
     ...onboardingNavItems(enrolmentSubmitted),
-    ...(enrolmentSubmitted ? [firstSessionNavItem(true)] : []),
+    ...(enrolmentSubmitted ? [...pick(['learner-compliance-documents']), firstSessionNavItem(true)] : []),
   ];
   if (isDeliveryStatus(programmeStatus)) {
     if (commercial && readyForLearning) return availableNav;
-    const ids = commercial ? FRESH_NAV_IDS : DELIVERY_NAV_IDS;
-    const items = pick(hasPreviousLearning ? [...ids, 'learner-my-learning'] : ids);
-    return commercial ? items : [...items, firstSessionNavItem(true)];
+    if (commercial) return pick(FRESH_NAV_IDS);
+    return [
+      ...onboardingNavItems(enrolmentSubmitted),
+      ...pick(hasPreviousLearning ? ['learner-compliance-documents', 'learner-my-learning'] : ['learner-compliance-documents']),
+      firstSessionNavItem(true),
+    ];
   }
   return availableNav;
 }

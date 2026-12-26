@@ -153,6 +153,35 @@ it('lets an already submitted learner open booking despite a stale module select
   expect(screen.queryByText(/Return to Programme Suitability/)).not.toBeInTheDocument();
 });
 
+it('keeps every submitted step navigable without rewriting the submitted wizard', () => {
+  const layout = defaultLayout();
+  layout.steps = ['introduction', 'programme-suitability', 'your-modules', 'next-steps'].map(slug => ({
+    ...layout.steps.find(step => step.slug === slug)!, hidden: false, items: [],
+  }));
+  layout.programmeSuitability = { ...layout.programmeSuitability, enabled: true };
+  state.wizard = { ...state.wizard, layout, steps: visibleSteps(layout),
+    draft: { ...state.wizard.draft, programmeSuitability: { required: true, status: 'PENDING' },
+      programmeModulesCompletion: { required: true, complete: false } } };
+  const navigate = vi.fn();
+  const finish = vi.fn();
+  const { rerender } = render(<WizardShell currentIndex={0} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={finish} />);
+  for (const name of ['Welcome', 'Programme Suitability & Modules', 'Your Modules', 'What Happens Now?']) {
+    expect(screen.getByRole('tab', { name })).not.toHaveAttribute('aria-disabled');
+  }
+  fireEvent.click(screen.getByRole('tab', { name: 'Your Modules' }));
+  expect(navigate).toHaveBeenCalledWith(2);
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+  expect(finish).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Submit & Book First Learning Session' })).not.toBeInTheDocument();
+  rerender(<WizardShell currentIndex={2} mode="learner" enrolmentSubmitted
+    onNavigateStep={navigate} onFinish={finish} />);
+  expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(navigate).toHaveBeenCalledWith(3);
+  expect(state.wizard.saveIlr).not.toHaveBeenCalled();
+});
+
 it('waits for a pending Skills Radar save before a submitted learner returns to booking', async () => {
   let complete!: () => void;
   state.flushRadar = vi.fn(() => new Promise<void>(resolve => { complete = resolve; }));

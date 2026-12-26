@@ -222,8 +222,7 @@ export function WizardShell({
     nextBodyKey, modulesPrefetchDependency, isCommercial, userId]);
   /** First step before `target` that cannot yet be passed. */
   const blockingStep = (target: number) => stepPassable.slice(0, target).findIndex((c) => !c);
-  const locked = (i: number) => gated && i > currentIndex && blockingStep(i) !== -1
-    && !(enrolmentSubmitted && steps[i]?.slug === 'next-steps')
+  const locked = (i: number) => gated && !enrolmentSubmitted && i > currentIndex && blockingStep(i) !== -1
     && !(previewIlr && canPreviewIlrStep(steps[i]?.slug));
 
   // Count Next Steps once its saved review marker and earlier requirements are
@@ -349,9 +348,11 @@ export function WizardShell({
   }, []);
   const navigateTo = useCallback(async (target: number, viaNext = false) => {
     if (target < 0 || target >= steps.length || radarNavigation.current || navigatingSignature.current) return;
-    // A submitted learner can revisit booking even if a later catalogue refresh
-    // makes a historical module proposal appear incomplete. No draft write is needed.
-    if (mode === 'learner' && enrolmentSubmitted && steps[target]?.slug === 'next-steps') {
+    // A submitted learner can revisit every published step even if a later
+    // catalogue refresh changes today's prerequisites. Step-specific actions
+    // keep their own save and approval rules; viewing another step must not
+    // rewrite the submitted wizard snapshot.
+    if (mode === 'learner' && enrolmentSubmitted) {
       if (target !== currentIndex && waitForRadar({ from: steps[currentIndex].slug, to: steps[target].slug, viaNext })) return;
       onNavigateStep(target);
       return;
@@ -497,7 +498,7 @@ export function WizardShell({
   );
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === steps.length - 1;
-  const moduleNextDisabled = mode === 'learner' && currentStep?.slug === 'your-modules' &&
+  const moduleNextDisabled = mode === 'learner' && !enrolmentSubmitted && currentStep?.slug === 'your-modules' &&
     draft.yourModulesSelectionRequired && draft.yourModulesProposal?.complete !== true;
 
   // How far through the form the learner is. Counted from finished steps rather

@@ -57,22 +57,19 @@ def wizard_bootstrap(request, kind, learner_id):
         return _error("Learner not found.", 404)
 
     try:
-        # GET on enrolment_user_detail is not a pure read: it re-checks whether a
-        # learner whose reviews are all signed belongs in Delivery, and advances
-        # their stage. Callers replacing that request with this one must still
-        # get the healing, or a learner promoted by nothing else would stall.
-        from learner_api.learning_plan import PRE_DELIVERY_STATUSES, promote_learner_if_ready
-
         account = getattr(request, 'login_account', None)
         own_learner = (getattr(account, 'role', None) == 'learner'
                        and str(getattr(account, 'subject_id', '')) == str(learner.pk))
         wizard_only = own_learner and request.GET.get('view') == 'wizard'
 
-        learner_type = str(getattr(learner, "learner_type", "") or "").strip() or "apprenticeship"
-        check_promotion = not wizard_only or str(learner.programme_status or '').strip() in PRE_DELIVERY_STATUSES
-        if check_promotion and promote_learner_if_ready(learner_type, learner.pk):
-            learner.refresh_from_db()
-        advance_learner(learner)
+        # Recheck pre-delivery status like the detail GET. The old wrapper
+        # imported a removed status constant, making every bootstrap fail.
+        # A submitted learner may advance to Delivery here; later-stage wizard
+        # reads need no extra progression query.
+        if not wizard_only or str(learner.programme_status or '').strip().casefold() in {
+            'onboarding', 'ready to enrol',
+        }:
+            advance_learner(learner)
 
         ilr_args = {}
         if wizard_only:

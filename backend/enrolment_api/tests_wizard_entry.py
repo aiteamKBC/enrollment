@@ -75,12 +75,12 @@ class EntryTests(SimpleTestCase):
         request.login_account = SimpleNamespace(role=role, subject_id=41)
         with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
              patch.object(bootstrap.EnrolmentUser.all_learners, 'filter') as query, \
-             patch('learner_api.learning_plan.promote_learner_if_ready', return_value=False), \
-             patch.object(bootstrap, 'advance_learner'), \
+             patch.object(bootstrap, 'advance_learner') as advance, \
              patch.object(bootstrap, 'to_board', return_value=board), \
              patch.object(bootstrap, 'read_extended_ilr', return_value={'draft': saved or {}}):
             query.return_value.first.return_value = learner
             response = bootstrap.wizard_bootstrap(request, kind=kind, learner_id=41)
+            self.advance = advance
         self.assertEqual(response.status_code, 200, response.content)
         return learner, json.loads(response.content)
 
@@ -99,6 +99,12 @@ class EntryTests(SimpleTestCase):
             learner.save.assert_not_called()
             self.assertFalse(data['board']['contact']['titleRequired'])
             self.assertEqual(data['ilr']['draft'], saved)
+
+    def test_submitted_ready_to_enrol_opens_the_existing_wizard(self):
+        learner, data = self.open(status='Ready to enrol', onboarding='Submitted')
+        learner.save.assert_not_called()
+        self.advance.assert_called_once_with(learner)
+        self.assertFalse(data['board']['contact']['titleRequired'])
 
     def test_commercial_and_later_stage_status_are_not_changed(self):
         for kind, status in (('commercial', 'Fresh user'), ('commercial', 'Onboarding'), ('apprenticeship', 'Active')):
@@ -119,7 +125,6 @@ class EntryTests(SimpleTestCase):
         with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
              patch.object(bootstrap.EnrolmentUser.all_learners, 'filter') as query, \
              patch.object(bootstrap.ExtendedIlr.objects, 'filter') as records, \
-             patch('learner_api.learning_plan.promote_learner_if_ready') as promote, \
              patch.object(bootstrap, 'advance_learner') as advance, \
              patch.object(bootstrap, 'to_board', return_value={'contact': {}, 'programme': {'name': ''}}) as board, \
              patch.object(bootstrap, 'read_extended_ilr', return_value={'draft': {}}) as ilr_read:
@@ -131,5 +136,4 @@ class EntryTests(SimpleTestCase):
         records.assert_called_once_with(learner_id=41)
         board.assert_called_once_with(learner, wizard_only=True, wizard_ilr=legacy)
         self.assertIs(ilr_read.call_args.kwargs['ilr_row'], saved)
-        promote.assert_not_called()
-        advance.assert_called_once_with(learner)
+        advance.assert_not_called()
