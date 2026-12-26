@@ -8,6 +8,10 @@ a client bypasses the UI.
 # Retained for legacy document data without a saved Learning Provider.
 MAIN_PROVIDER = "Kent Business College"
 
+# Display labels only. API field names and values keep their existing meanings.
+SUBSCRIPTION_STATUS_LABEL = "Subscription status"
+PROGRAMME_STATUS_LABEL = "Status"
+
 STATUS_CHOICES = [
     "FullUser",
     "Invited",

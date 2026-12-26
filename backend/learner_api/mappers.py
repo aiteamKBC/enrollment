@@ -22,6 +22,8 @@ from .constants import (
     ACCESS_CHOICES,
     ACCESS_SUPER_ADMIN,
     STATUS_CHOICES,
+    SUBSCRIPTION_STATUS_LABEL,
+    PROGRAMME_STATUS_LABEL,
     TYPE_CHOICES,
     PROGRAMME_STATUS_CHOICES,
     DEFAULT_PROGRAMME_STATUS,
@@ -813,6 +815,9 @@ class ValidationError(Exception):
     """Raised with a user-facing message when a payload fails validation."""
 
 
+STATUS_FIELD_LABELS = {"status": SUBSCRIPTION_STATUS_LABEL, "programmeStatus": PROGRAMME_STATUS_LABEL}
+
+
 def validate_choices(payload):
     checks = (
         ("status", STATUS_CHOICES),
@@ -824,7 +829,8 @@ def validate_choices(payload):
     for key, allowed in checks:
         val = payload.get(key)
         if val not in (None, "") and val not in allowed:
-            raise ValidationError(f"Invalid {key}: {val!r}. Allowed: {', '.join(allowed)}")
+            label = STATUS_FIELD_LABELS.get(key, key)
+            raise ValidationError(f"Invalid {label}: {val!r}. Allowed: {', '.join(allowed)}")
 
 
 def _id_field(payload, key, attr):
@@ -1094,7 +1100,8 @@ def write_staff_fields(payload, *, require_create=False):
     for key, allowed in (("status", STATUS_CHOICES), ("type", TYPE_CHOICES), ("position", POSITION_CHOICES)):
         val = payload.get(key)
         if val not in (None, "") and val not in allowed:
-            raise ValidationError(f"Invalid {key}: {val!r}. Allowed: {', '.join(allowed)}")
+            label = STATUS_FIELD_LABELS.get(key, key)
+            raise ValidationError(f"Invalid {label}: {val!r}. Allowed: {', '.join(allowed)}")
     # Access is matched case-insensitively — it is a slug, not a label, and the
     # column's CHECK constraint compares lowercased too.
     access = payload.get("access")

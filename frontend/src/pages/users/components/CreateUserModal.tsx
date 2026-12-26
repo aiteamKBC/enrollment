@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
@@ -160,7 +161,7 @@ const SECTIONS: SectionDef[] = [
       },
       {
         name: 'status',
-        label: 'Subscription status',
+        label: LEARNER_STATUS_LABELS.subscription,
         type: 'select',
         phase: 'edit',
         options: opts(STATUS_OPTIONS),
@@ -168,7 +169,7 @@ const SECTIONS: SectionDef[] = [
       },
       {
         name: 'programmeStatus',
-        label: 'Programme status',
+        label: LEARNER_STATUS_LABELS.programme,
         type: 'select',
         phase: 'edit',
         options: opts(PROGRAMME_STATUS_OPTIONS),

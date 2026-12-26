@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth.helpers';
@@ -481,7 +482,7 @@ export default function ProgrammeCatalogPage({ preview = false }: { preview?: bo
               <ListSearch label="Search programmes" query={query} onSearch={setQuery} />
               {!emptyCatalogue && <AddButton label="Add programme" onClick={() => editRecord({ resource: 'programme' })} disabled={!catalogueReady} />}
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Programme status">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={LEARNER_STATUS_LABELS.programme}>
               {statusFilters.map(status => <button key={status} type="button" aria-pressed={statusFilter === status}
                 className={`min-h-10 rounded-lg border px-3 text-sm font-medium capitalize ${focus} ${statusFilter === status
                   ? 'border-primary-200 bg-primary-50 text-primary-800' : 'border-transparent text-foreground-700 hover:bg-background-100'}`}

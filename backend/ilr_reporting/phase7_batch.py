@@ -13,7 +13,7 @@ from django.db.models import Count, OuterRef, Subquery
 from django.utils import timezone
 
 from learner_api.aptem_status import with_aptem_status
-from learner_api.constants import DEFAULT_PROGRAMME_STATUS
+from learner_api.constants import DEFAULT_PROGRAMME_STATUS, PROGRAMME_STATUS_LABEL
 from learner_api.models import EnrolmentUser
 from programme_suitability.learner_ilr_models import IlrLearnerEpisode, IlrLearningDelivery
 from programme_suitability.models import Assessment
@@ -396,13 +396,13 @@ def _check_filters(filters, period):
     if period not in {f'R{i:02d}' for i in range(1, 15)}:
         fail('period', 'Choose a valid return period', 400)
     if not isinstance(filters, dict) or set(filters) != {'programmes', 'programme_statuses', 'readiness'}:
-        fail('filters', 'Provide the programme, programme status and readiness filters', 400)
+        fail('filters', f'Provide the Programme, {PROGRAMME_STATUS_LABEL} and Reporting Readiness filters.', 400)
     if filters['readiness'] not in ('all', 'ready', 'not_ready'):
         fail('filters', 'Choose a valid reporting readiness', 400)
     for key in ('programmes', 'programme_statuses'):
         values = filters[key]
         if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
-            fail('filters', 'Choose valid programmes and programme statuses', 400)
+            fail('filters', f'Choose valid programmes and values for {PROGRAMME_STATUS_LABEL}.', 400)
 
 
 def _matches_placement(row, filters):

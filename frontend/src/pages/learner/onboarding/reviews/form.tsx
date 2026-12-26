@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { reviewReturnPath } from './navigation';
@@ -554,7 +555,7 @@ export default function ReviewFormPage() {
                   <InfoRow label="Programme Name:" value={info?.programmeName ?? ''} />
                   <InfoRow label="Programme Start Date:" value={info?.programmeStartDate ?? ''} />
                   <InfoRow label="Planned End Date:" value={info?.plannedEndDate ?? ''} />
-                  <InfoRow label="Programme Status:" value={info?.programmeStatus ?? ''} />
+                  <InfoRow label={LEARNER_STATUS_LABELS.programme + ':'} value={info?.programmeStatus ?? ''} />
                   <InfoRow label="Employer:" value={info?.employer ?? ''} />
                   <InfoRow label="Manager:" value={info?.manager ?? ''} />
                   <InfoRow label="Mentor:" value={info?.mentor ?? ''} />
@@ -818,11 +819,11 @@ export default function ReviewFormPage() {
 
             {/* 7. Programme Status */}
             {has('programmeStatus') && (
-            <Panel title="Programme Status Selector" complete={!!status?.programmeStatus}
+            <Panel title={LEARNER_STATUS_LABELS.programme} complete={!!status?.programmeStatus}
               onSave={() => save('programmeStatus')} saving={savingSection === 'programmeStatus'} dirty={!!dirty.programmeStatus}>
               <label className="block max-w-md">
-                <span className="text-[12px] text-foreground-700 block mb-1.5">Programme Status</span>
-                <select value={answers.programmeStatus?.status ?? info?.programmeStatus ?? ''}
+                <span className="text-[12px] text-foreground-700 block mb-1.5">{LEARNER_STATUS_LABELS.programme}</span>
+                <select aria-label={LEARNER_STATUS_LABELS.programme} value={answers.programmeStatus?.status ?? info?.programmeStatus ?? ''}
                   onChange={(e) => setSection('programmeStatus', { status: e.target.value })}
                   className={inputClass}>
                   {data.programmeStatusOptions.map((o) => <option key={o} value={o}>{o}</option>)}

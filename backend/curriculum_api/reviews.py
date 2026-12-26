@@ -49,6 +49,8 @@ from django.db import connection, transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from learner_api.constants import PROGRAMME_STATUS_LABEL
+
 from . import review_types
 from . import schema_gate
 from . import views as curriculum_views
@@ -544,7 +546,7 @@ def validate_statuses(payload, errors):
         if text not in cleaned:
             cleaned.append(text)
     if invalid:
-        errors['applicableStatuses'] = f'Unknown programme status: {", ".join(invalid)}.'
+        errors['applicableStatuses'] = f'{PROGRAMME_STATUS_LABEL} contains unknown values: {", ".join(invalid)}.'
     return cleaned
 
 

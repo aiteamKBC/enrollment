@@ -7,11 +7,20 @@ from django.test import RequestFactory, SimpleTestCase
 
 from . import views
 from .directory import directory_count_key, learner_directory_filtered, learner_directory_queryset, read_directory_count, sign_directory_count
-from .mappers import EDIT_DETAIL_FIELDS
+from .mappers import EDIT_DETAIL_FIELDS, ValidationError, validate_choices, write_staff_fields
 from .models import EnrolmentUser
 
 
 class DirectoryPagingTests(SimpleTestCase):
+    def test_status_validation_uses_distinct_display_labels_for_existing_api_fields(self):
+        validate_choices({'status': 'FullUser', 'programmeStatus': 'Active'})
+        with self.assertRaisesRegex(ValidationError, 'Invalid Subscription status:'):
+            validate_choices({'status': 'Active'})
+        with self.assertRaisesRegex(ValidationError, 'Invalid Status:'):
+            validate_choices({'programmeStatus': 'FullUser'})
+        with self.assertRaisesRegex(ValidationError, 'Invalid Subscription status:'):
+            write_staff_fields({'status': 'Active'})
+
     def test_directory_without_actions_skips_plan_and_account_queries(self):
         request = RequestFactory().get('/learner_api/enrolment-users/', {
             'limit': '8', 'includeActionMetadata': 'false', 'includeMetadata': 'false',

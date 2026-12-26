@@ -59,7 +59,7 @@ export function UsersPortalNavIcon({ path }: { path: string }) {
 }
 
 export function UsersPortalSidebarBrand() {
-  return <div className="up-sidebar-brand"><strong>Enrolment Corner</strong><small>Enrolment Operations</small><span className="up-sidebar-brand-accent" aria-hidden="true" /></div>;
+  return <div className="up-sidebar-brand"><strong>Enrolment Operations</strong><span className="up-sidebar-brand-accent" aria-hidden="true" /></div>;
 }
 
 export function UsersPortalArtwork({ drawerOpen = false }: { drawerOpen?: boolean }) {
