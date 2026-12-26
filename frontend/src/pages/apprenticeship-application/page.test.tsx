@@ -1222,6 +1222,21 @@ function publishedLayout(): EligibilityLayout {
   return layout;
 }
 
+it('shows custom question instructions and links them to the answer controls', async () => {
+  const layout = publishedLayout();
+  const guidance = 'Select a preferred format.\nChoose the option that suits you best.';
+  const dateGuidance = 'Enter the date you expect to start.';
+  layout.sections[0].items.push(
+    { key: 'cf_format', builtin: false, hidden: false, label: 'Preferred format', type: 'dropdown', options: ['Online', 'In person'], helpText: guidance },
+    { key: 'cf_start_date', builtin: false, hidden: false, label: 'Preferred start date', type: 'date', helpText: dateGuidance },
+  );
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 3 });
+  await open();
+
+  expect(screen.getByRole('combobox', { name: /Preferred format/ })).toHaveAccessibleDescription(guidance);
+  expect(screen.getByRole('combobox', { name: 'Preferred start date' })).toHaveAccessibleDescription(dateGuidance);
+});
+
 it('shows edited Yes and No labels but submits a boolean answer', async () => {
   const layout = publishedLayout();
   const question = layout.sections[0].items.find(item => item.key === 'cf_line_manager')!;
