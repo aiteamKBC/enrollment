@@ -928,7 +928,6 @@ export function UsersDirectoryContent() {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><UsersPortalFilterIcon /></span>
               <div>
                 <h2 id="users-filter-heading" className="text-[14px] font-semibold text-foreground-900">Filter users</h2>
-                <p className="mt-0.5 text-[11px] text-foreground-400">Use filters to refine the user list.</p>
               </div>
             </div>
             <button type="button" className="hidden items-center gap-1.5 rounded-lg border border-foreground-100 px-3 py-2 text-[12px] font-medium text-foreground-600 transition hover:border-primary-200 hover:text-primary-700 sm:inline-flex"><AppIcon className="ri-star-line" />Save view</button>
