@@ -782,7 +782,7 @@ it('filters the unified catalogue and presents delivery counts returned by the A
   expect(screen.getByRole('heading', { level: 1, name: 'Programme Structure' })).toBeVisible();
   expect(screen.getByText('4 scheduled modules')).toBeVisible();
   expect(row(archived.name)).toBeVisible();
-  const filters = within(screen.getByRole('group', { name: 'Programme status' }));
+  const filters = within(screen.getByRole('group', { name: 'Status' }));
   await user.click(filters.getByRole('button', { name: /^active$/i }));
   expect(row(active.name)).toBeVisible();
   expect(row(draft.name)).not.toBeInTheDocument();

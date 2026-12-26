@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useAdminDocumentPreview } from '@/features/compliance-documents/useAdminDocumentPreview';
 import { contractUiEnabled } from '@/features/contracts/featureFlags';
 import { LmsAssignedModules } from '@/features/programme-suitability/modules/LmsAssignedModules';
@@ -489,12 +490,12 @@ function HeroProgrammeStatus({ learnerId, initial }: { learnerId: string; initia
 
   return (
     <div className="flex flex-col items-start gap-1.5">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">Programme status</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground-400">{LEARNER_STATUS_LABELS.programme}</span>
       <div className="flex items-center gap-2">
         <select
           value={val}
           onChange={(e) => setVal(e.target.value)}
-          aria-label="Programme status"
+          aria-label={LEARNER_STATUS_LABELS.programme}
           className="px-3 py-2 text-[13px] font-medium bg-background-50 border border-foreground-200 rounded-lg text-foreground-800 outline-none cursor-pointer hover:border-primary-400 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-smooth max-w-[200px] [&>option]:text-foreground-900 [&>option]:bg-background-50"
         >
           <option value="">— Set status —</option>

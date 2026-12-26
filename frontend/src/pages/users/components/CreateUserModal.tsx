@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from "@/hooks/useToast.helpers";
 import { DatePickerField } from '@/components/feature/DatePickerField';
@@ -29,6 +30,9 @@ import { formatError } from "../wizard/steps/fields.helpers";
 import { inputClass, btnPrimary, btnSecondary } from './ui';
 import { CreateOrganisationModal } from './CreateOrganisationModal';
 import styles from './CreateUserModal.module.css';
+
+const deliverySelectClass = `${inputClass} ${styles.deliverySelect}`;
+const deliveryActionClass = 'inline-flex min-h-6 items-center text-[12px] font-medium text-primary-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-400 disabled:opacity-50';
 
 // ============================================================================
 // Create *and edit* a learner — the Aptem-shaped form opened from the Users list.
@@ -157,7 +161,7 @@ const SECTIONS: SectionDef[] = [
       },
       {
         name: 'status',
-        label: 'Subscription status',
+        label: LEARNER_STATUS_LABELS.subscription,
         type: 'select',
         phase: 'edit',
         options: opts(STATUS_OPTIONS),
@@ -165,7 +169,7 @@ const SECTIONS: SectionDef[] = [
       },
       {
         name: 'programmeStatus',
-        label: 'Programme status',
+        label: LEARNER_STATUS_LABELS.programme,
         type: 'select',
         phase: 'edit',
         options: opts(PROGRAMME_STATUS_OPTIONS),
@@ -773,9 +777,9 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 searchable
                 searchPlaceholder="Search organisations"
                 emptyMessage="No organisations match your search"
-                triggerClassName={styles.organisationPicker}
+                triggerClassName={deliverySelectClass}
               />
-              <button type="button" className="text-sm text-primary-700" disabled={savingContact}
+              <button type="button" className={deliveryActionClass} disabled={savingContact}
                 onClick={() => setCreatingOrganisation(true)}>
                 Create organisation
               </button>
@@ -808,7 +812,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                   searchable
                   searchPlaceholder="Search learning providers"
                   emptyMessage={providerLoading ? 'Loading providers…' : 'No eligible providers match your search'}
-                  triggerClassName={styles.organisationPicker}
+                  triggerClassName={deliverySelectClass}
                 />
                 {savedProviderError && <p role="alert" className="text-xs text-red-700">Could not load the assigned provider name. The assignment will be preserved.</p>}
                 {providerError && <p role="alert" className="text-xs text-red-700">{providerError}</p>}
@@ -841,7 +845,7 @@ export function CreateUserModal({ onClose, onCreated, editing, onSaved }: {
                 ))}
               </select>
               {organisationId && newContact?.field !== field.name && (
-                <button type="button" className="text-sm text-primary-700"
+                <button type="button" className={deliveryActionClass}
                   disabled={savingContact || contactsLoading}
                   onClick={() => { setContactError(null); setNewContact({ field: field.name, name: '', email: '', phone: '' }); }}>
                   Add {field.name === 'lineManagerContactId' ? 'line manager' : 'representative'}

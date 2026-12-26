@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useState } from 'react';
 import { DatePickerField } from '@/components/feature/DatePickerField';
 import { useToast } from "@/hooks/useToast.helpers";
@@ -213,7 +214,7 @@ export function EditStaffModal({
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-foreground-600">Account status</h3>
           </header>
           <div className="grid grid-cols-1 sm:grid-cols-[minmax(160px,240px)_1fr] gap-1 sm:gap-4 px-4 py-2.5 items-start">
-            <label htmlFor="es-status" className="text-[12px] font-medium text-foreground-600 sm:py-2">Subscription status</label>
+            <label htmlFor="es-status" className="text-[12px] font-medium text-foreground-600 sm:py-2">{LEARNER_STATUS_LABELS.subscription}</label>
             <div className="min-w-0">
               <select id="es-status" value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} cursor-pointer`}>
                 {STATUS_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}

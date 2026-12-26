@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 // ============================================================================
 // Enrolment review — printable document export
 //
@@ -35,7 +36,7 @@ const SECTION_TITLES: Record<ReviewSection, string> = {
   extendedIlr: 'Extended ILR',
   functionalSkills: 'Functional Skills',
   fsJobRoleDiscussion: 'Functional Skills & Job Role Discussion: Learner & Employer',
-  programmeStatus: 'Programme Status',
+  programmeStatus: LEARNER_STATUS_LABELS.programme,
   priorLearning: 'Prior Learning',
   rplExperience: 'Recognition of Prior Learning and Experience',
   plr: 'Personal Learner Record (PLR)',
@@ -89,7 +90,7 @@ export function buildRows(data: ReviewFormResponse, questionLabels: Record<strin
   rows.push({ kind: 'text', label: 'Programme Name', value: info.programmeName });
   rows.push({ kind: 'text', label: 'Programme Start Date', value: info.programmeStartDate });
   rows.push({ kind: 'text', label: 'Planned End Date', value: info.plannedEndDate });
-  rows.push({ kind: 'text', label: 'Programme Status', value: info.programmeStatus });
+  rows.push({ kind: 'text', label: LEARNER_STATUS_LABELS.programme, value: info.programmeStatus });
   rows.push({ kind: 'text', label: 'Employer', value: info.employer });
   rows.push({ kind: 'text', label: 'Manager', value: info.manager });
   rows.push({ kind: 'text', label: 'Mentor', value: info.mentor });
