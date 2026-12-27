@@ -144,7 +144,6 @@ export interface UsersFilter {
    */
   cohort?: string;
   programmeStatus?: string;
-  niNumber?: string;
   caseOwner?: string | 'any';
   /** '' is unset. Learners only: staff and employers have no attendance mode. */
   attendanceMode?: '' | 'live' | 'lazy';

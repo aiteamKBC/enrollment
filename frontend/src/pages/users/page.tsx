@@ -1,6 +1,7 @@
 import { isLearnerRow, uniqueDirectoryRows, type DirectoryRow } from './page.helpers';
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { WorkspaceMetricContent } from '@/components/ui/WorkspaceMetricContent';
-import { lazy, Suspense, useId, useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useMemo, useRef, useState, useEffect, useLayoutEffect, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { UsersRouteFrame } from '@/router/UsersRouteFrame';
@@ -68,7 +69,7 @@ function employerToRow(e: EmployerRow): DirectoryRow {
 
 const EMPTY_FILTER: UsersFilter = {
   userName: '', groups: [], email: '', statuses: [], type: 'all', programme: '', cohort: '',
-  programmeStatus: '', niNumber: '', caseOwner: 'any', attendanceMode: '', page: 1, pageSize: PAGE_SIZE,
+  programmeStatus: '', caseOwner: 'any', attendanceMode: '', page: 1, pageSize: PAGE_SIZE,
 };
 const DIRECTORY_QUERY_DEFAULTS = {
   search: '', summary: 'all', page: 1, name: '', email: '', groups: '', statuses: '',
@@ -85,49 +86,127 @@ function initials(name: string) {
 }
 
 function MultiSelect({ label, placeholder, options, selected, onChange, disabled = false }: { label: string; placeholder: string; options: string[]; selected: string[]; onChange: (next: string[]) => void; disabled?: boolean }) {
+  const id = useId();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<CSSProperties>({});
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const expanded = open && !disabled;
+
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const reposition = () => {
+      const bounds = trigger.current?.getBoundingClientRect();
+      if (!bounds) return;
+      if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) {
+        setOpen(false);
+        return;
+      }
+      const margin = 8;
+      const gap = 2;
+      const preferredHeight = Math.min(panel.current?.scrollHeight ?? 224, 224);
+      const below = Math.max(0, window.innerHeight - bounds.bottom - gap - margin);
+      const above = Math.max(0, bounds.top - gap - margin);
+      const openAbove = below < preferredHeight && above > below;
+      setPosition({
+        left: bounds.left,
+        width: bounds.width,
+        maxHeight: Math.min(preferredHeight + 2, openAbove ? above : below),
+        ...(openAbove ? { bottom: window.innerHeight - bounds.top + gap } : { top: bounds.bottom + gap }),
+      });
+    };
+    reposition();
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [expanded, options.length]);
+
   useEffect(() => {
-    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
-  // A filter that becomes disabled while its list is open would otherwise leave
-  // the panel hanging over the card with nothing behind it.
+    if (!expanded) return;
+    const dismissOutside = (event: Event) => {
+      if (!(event.target instanceof Node)) return;
+      if (!trigger.current?.contains(event.target) && !panel.current?.contains(event.target)) setOpen(false);
+    };
+    panel.current?.querySelector('input')?.focus({ preventScroll: true });
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
+    };
+  }, [expanded]);
+
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
-  const toggle = (opt: string) => onChange(selected.includes(opt) ? selected.filter((s) => s !== opt) : [...selected, opt]);
+  const toggle = (opt: string) => onChange(selected.includes(opt) ? selected.filter(value => value !== opt) : [...selected, opt]);
+
   return (
-    <div>
-      <label className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
-      <div className="relative" ref={ref}>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setOpen((o) => !o)}
-          className={`${inputClass} text-left flex items-center justify-between ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+    <div onKeyDown={event => {
+      if (event.key === 'Escape' && expanded) {
+        event.preventDefault();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+      if (event.key === 'Tab' && panel.current?.contains(event.target as Node)) {
+        const choices = panel.current.querySelectorAll('input');
+        const edge = event.shiftKey ? choices[0] : choices[choices.length - 1];
+        if (event.target === edge) {
+          // Move back into the form's tab order when leaving the portal.
+          if (event.shiftKey) event.preventDefault();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }
+    }}>
+      <label id={`${id}-label`} htmlFor={id} className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
+      <button
+        type="button"
+        id={id}
+        ref={trigger}
+        aria-expanded={expanded}
+        aria-controls={expanded ? `${id}-options` : undefined}
+        disabled={disabled}
+        onClick={() => setOpen(value => !value)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' && !expanded) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className={`${inputClass} up-filter-multiselect text-left ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+      >
+        <span className="min-w-0 flex-1 truncate">{selected.length ? selected.join(', ') : placeholder}</span>
+        <AppIcon className="ri-arrow-down-s-line shrink-0" aria-hidden="true" />
+      </button>
+      {expanded && createPortal(
+        <div
+          id={`${id}-options`}
+          ref={panel}
+          role="group"
+          aria-labelledby={`${id}-label`}
+          style={position}
+          className="up-filter-options fixed z-[10050] overflow-y-auto rounded-md border border-foreground-200 bg-background-50 shadow-lg"
         >
-          <span className={selected.length ? 'text-foreground-900 truncate' : 'text-foreground-300'}>{selected.length ? selected.join(', ') : placeholder}</span>
-          <AppIcon className="ri-arrow-down-s-line text-foreground-400 shrink-0" />
-        </button>
-        {open && !disabled && (
-          <div className="absolute z-20 mt-1 w-full bg-background-50 border border-foreground-200 rounded-lg shadow-lg max-h-56 overflow-y-auto py-1">
-            {options.length === 0 && <p className="px-3 py-1.5 text-[12px] text-foreground-300">No options</p>}
-            {options.map((opt) => (
-              <label key={opt} className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-foreground-700 hover:bg-background-100 cursor-pointer">
-                <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)} className="accent-primary-500" />{opt}
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
+          {options.length === 0 && <p className="px-3 py-1.5 text-foreground-500">No options</p>}
+          {options.map(option => (
+            <label key={option} className="flex min-h-6 cursor-pointer items-center gap-2 px-3 py-1 text-foreground-700 hover:bg-background-100 focus-within:bg-background-100">
+              <input type="checkbox" checked={selected.includes(option)} onChange={() => toggle(option)} className="accent-primary-500" />
+              {option}
+            </label>
+          ))}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
 
-function TextFilter({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+function TextFilter({ field, label, value, onChange, placeholder }: { field: 'name' | 'email'; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   const id = useId();
   return (
-    <div>
+    <div data-user-filter={field}>
       <label htmlFor={id} className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
       <input id={id} className={inputClass} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
@@ -135,49 +214,62 @@ function TextFilter({ label, value, onChange, placeholder }: { label: string; va
 }
 
 function SelectFilter({ label, value, options, onChange, disabled = false }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; disabled?: boolean }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
-      <select className={`${inputClass} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
+      <label htmlFor={id} className="block text-[12px] font-semibold text-foreground-800 mb-1">{label}</label>
+      <select id={id} className={`${inputClass} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </div>
   );
 }
 
-function UserMetricCard({ icon, label, value, detail, onClick, active = false, loading = false }: { icon: string; label: string; value: ReactNode; detail: ReactNode; onClick?: () => void; active?: boolean; loading?: boolean }) {
+function UserMetricCard({ icon, label, value, detail, aside, onClick, active = false, loading = false }: { icon: string; label: string; value: ReactNode; detail: ReactNode; aside?: ReactNode; onClick?: () => void; active?: boolean; loading?: boolean }) {
   const surface = `card-premium flex min-h-[88px] items-center gap-3 rounded-xl border border-foreground-200/60 bg-background-50 px-3.5 py-3 text-left transition ${active ? 'ring-2 ring-primary-300' : 'hover:bg-primary-100/60'} ${onClick ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400' : ''}`;
-  const content = <WorkspaceMetricContent label={label} value={value} note={detail} icon={icon} />;
+  const content = (
+    <>
+      <WorkspaceMetricContent label={label} value={value} note={detail} icon={icon} />
+      {aside}
+    </>
+  );
 
   return onClick ? <button type="button" onClick={onClick} aria-pressed={active} aria-busy={loading} className={surface}>{content}</button> : <div aria-busy={loading} className={surface}>{content}</div>;
 }
 
-function ActiveProgrammeCard({ active, total, loading, totalPending, skeletonVisible, onClick, selected = false }: { active: number | null; total: number | null; loading: boolean; totalPending: boolean; skeletonVisible: boolean; onClick?: () => void; selected?: boolean }) {
-  const percentage = active === null || total === null ? null : total > 0 ? Math.round((active / total) * 100) : 0;
-
-  const content = (
-    <>
-      <span className="up-active-icon" aria-hidden="true"><AppIcon name="ri-bar-chart-line" /></span>
-      <div className="min-w-0">
-        <p className="text-[13px] font-semibold text-foreground-800">Active on programme</p>
-        <p className="mt-3 min-h-7 text-[28px] font-semibold leading-none tracking-tight text-foreground-950">{loading ? skeletonVisible ? <SkeletonBlock className="h-7 w-12" /> : null : active ?? '—'}</p>
-        <p className="mt-1 min-h-4 text-[12px] text-foreground-500">{loading ? skeletonVisible ? <SkeletonBlock className="h-3 w-24" /> : null : percentage === null ? totalPending ? 'Calculating share…' : 'Share unavailable' : `${percentage}% of learners`}</p>
-      </div>
-      <div className="flex shrink-0 items-center">
+function ActiveProgrammeCard({ active, learners, loading, skeletonVisible, onClick, selected }: {
+  active: number | null;
+  learners: number | null;
+  loading: boolean;
+  skeletonVisible: boolean;
+  onClick: () => void;
+  selected: boolean;
+}) {
+  const percentage = active === null || learners === null ? null : learners > 0 ? Math.round((active / learners) * 100) : 0;
+  const pendingValue = skeletonVisible ? <SkeletonBlock className="h-6 w-12" /> : <span className="inline-block h-6 w-12" />;
+  const pendingNote = skeletonVisible ? <SkeletonBlock className="h-3 w-24" /> : <span className="inline-block h-3 w-24" />;
+  return (
+    <UserMetricCard
+      label="Active on programme"
+      icon="ri-bar-chart-line"
+      value={loading ? pendingValue : active ?? '—'}
+      detail={loading ? pendingNote : percentage === null ? 'Share unavailable' : `${percentage}% of learners`}
+      loading={loading}
+      active={selected}
+      onClick={onClick}
+      aside={
         <div
-          className="flex h-16 w-16 items-center justify-center rounded-full"
+          aria-hidden="true"
+          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full"
           style={{ background: `conic-gradient(#35b98a ${percentage ?? 0}%, var(--enrolment-ring-track, #ebeaf1) 0)` }}
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[16px] font-semibold text-foreground-700">
-            {loading || totalPending ? skeletonVisible ? <SkeletonBlock className="h-4 w-8" /> : null : percentage === null ? '—' : `${percentage}%`}
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[16px] font-semibold text-foreground-700">
+            {loading ? skeletonVisible && <SkeletonBlock className="h-4 w-8" /> : percentage === null ? '—' : `${percentage}%`}
           </div>
         </div>
-      </div>
-    </>
+      }
+    />
   );
-
-  const surface = `flex min-h-[112px] items-center justify-between gap-3 rounded-xl border border-primary-200/40 bg-primary-50/60 p-4 text-left transition ${selected ? 'ring-2 ring-primary-300' : 'hover:bg-primary-100/60'} ${onClick ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400' : ''}`;
-  return onClick ? <button type="button" onClick={onClick} aria-pressed={selected} className={surface}>{content}</button> : <div className={surface}>{content}</div>;
 }
 
 export function UsersDirectoryContent() {
@@ -826,7 +918,7 @@ export function UsersDirectoryContent() {
         <div aria-label="User totals" className="up-metrics grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <UserMetricCard icon="ri-group-line" label="Total users" loading={totalPending} value={totalPending ? metricPlaceholder : knownTotal ?? '—'} detail={totalPending ? notePlaceholder : error ? 'Could not load totals' : knownTotal === null ? 'Staff and employer totals unavailable' : supportState === 'unavailable' ? 'Last known total · update failed' : totalRefreshing ? 'Updating staff and employer totals' : 'Across all roles'} active={summaryFilter === 'all'} onClick={() => selectSummary('all')} />
           <UserMetricCard icon="ri-graduation-cap-line" label="Learners" loading={metricPending} value={metricPending ? metricPlaceholder : metricsReady ? learners : '—'} detail={metricPending ? notePlaceholder : error ? 'Could not load learners' : knownTotal === null ? supportState === 'pending' ? 'Calculating share…' : 'Share unavailable' : `${knownTotal ? Math.round((learners / knownTotal) * 100) : 0}% of total${supportState === 'unavailable' ? ' · last known' : ''}`} active={summaryFilter === 'learners'} onClick={() => selectSummary('learners')} />
-          <ActiveProgrammeCard active={metricsReady ? active : null} total={knownTotal} loading={metricPending} totalPending={totalPending} skeletonVisible={skeletonVisible} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
+          <ActiveProgrammeCard active={metricsReady ? active : null} learners={metricsReady ? learners : null} loading={metricPending} skeletonVisible={skeletonVisible} selected={summaryFilter === 'active'} onClick={() => selectSummary('active')} />
         </div>
 
         {/* Filter card */}
@@ -836,7 +928,6 @@ export function UsersDirectoryContent() {
               <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary-100 bg-primary-50 text-primary-600"><UsersPortalFilterIcon /></span>
               <div>
                 <h2 id="users-filter-heading" className="text-[14px] font-semibold text-foreground-900">Filter users</h2>
-                <p className="mt-0.5 text-[11px] text-foreground-400">Use filters to refine the user list.</p>
               </div>
             </div>
             <button type="button" className="hidden items-center gap-1.5 rounded-lg border border-foreground-100 px-3 py-2 text-[12px] font-medium text-foreground-600 transition hover:border-primary-200 hover:text-primary-700 sm:inline-flex"><AppIcon className="ri-star-line" />Save view</button>
@@ -846,9 +937,14 @@ export function UsersDirectoryContent() {
             applyFilters();
           }}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <TextFilter label="Name" placeholder="Search by name..." value={draft.userName ?? ''} onChange={(v) => set({ userName: v })} />
+            {/* Users filter order follows these controls, on desktop and mobile. */}
+            <TextFilter field="name" label="Name" placeholder="Search by name..." value={draft.userName ?? ''} onChange={(v) => set({ userName: v })} />
+            <TextFilter field="email" label="Email" placeholder="Enter email" value={draft.email ?? ''} onChange={(v) => set({ email: v })} />
+            <SelectFilter label="Type" value={draft.type ?? 'all'} onChange={(v) => set({ type: v as UsersFilter['type'] })} options={[{ value: 'all', label: '--All--' }, ...typeOptions.map((t) => ({ value: t, label: t }))]} />
+            <SelectFilter label={LEARNER_STATUS_LABELS.programme} value={draft.programmeStatus ?? ''} onChange={(v) => set({ programmeStatus: v })} options={[{ value: '', label: '--All--' }, ...PROGRAMME_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))]} />
             {/* Programme -> cohort -> group, same gate as the Cohort filter: a
                 group only means something inside a programme. */}
+            <SelectFilter label="Programme" value={draft.programme ?? ''} onChange={(v) => set({ programme: v })} options={[{ value: '', label: '--All--' }, ...programmeOptions.map((p) => ({ value: p, label: p }))]} />
             <MultiSelect
               label="Group"
               placeholder={
@@ -863,10 +959,6 @@ export function UsersDirectoryContent() {
               onChange={(v) => set({ groups: v })}
               disabled={!draft.programme}
             />
-            <TextFilter label="Email" placeholder="Enter email" value={draft.email ?? ''} onChange={(v) => set({ email: v })} />
-            <MultiSelect label="Status" placeholder="Select statuses" options={STATUS_OPTIONS} selected={draft.statuses ?? []} onChange={(v) => set({ statuses: v })} />
-            <SelectFilter label="Type" value={draft.type ?? 'all'} onChange={(v) => set({ type: v as UsersFilter['type'] })} options={[{ value: 'all', label: '--All--' }, ...typeOptions.map((t) => ({ value: t, label: t }))]} />
-            <SelectFilter label="Programme" value={draft.programme ?? ''} onChange={(v) => set({ programme: v })} options={[{ value: '', label: '--All--' }, ...programmeOptions.map((p) => ({ value: p, label: p }))]} />
             {/* Single-select on purpose: the group lookup takes one programme and
                 one cohort, so this is what narrows the Group list below. */}
             <SelectFilter
@@ -878,10 +970,9 @@ export function UsersDirectoryContent() {
                 ? [{ value: '', label: '--All--' }, ...cohortOptions.map((c) => ({ value: c, label: c }))]
                 : [{ value: '', label: 'Select a programme first' }]}
             />
-            <SelectFilter label="Programme status" value={draft.programmeStatus ?? ''} onChange={(v) => set({ programmeStatus: v })} options={[{ value: '', label: '--All--' }, ...PROGRAMME_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))]} />
-            <TextFilter label="NI number" value={draft.niNumber ?? ''} onChange={(v) => set({ niNumber: v })} />
-            <SelectFilter label="Case owner" value={draft.caseOwner ?? 'any'} onChange={(v) => set({ caseOwner: v })} options={[{ value: 'any', label: 'Any' }, ...caseOwnerOptions.map((c) => ({ value: c, label: c }))]} />
             <SelectFilter label="Attendance mode" value={draft.attendanceMode ?? ''} onChange={(v) => set({ attendanceMode: v as UsersFilter['attendanceMode'] })} options={[{ value: '', label: '--All--' }, { value: 'live', label: 'Live Sessions' }, { value: 'lazy', label: 'Recorded' }]} />
+            <MultiSelect label={LEARNER_STATUS_LABELS.subscription} placeholder="Select subscription statuses" options={STATUS_OPTIONS} selected={draft.statuses ?? []} onChange={(v) => set({ statuses: v })} />
+            <SelectFilter label="Case owner" value={draft.caseOwner ?? 'any'} onChange={(v) => set({ caseOwner: v })} options={[{ value: 'any', label: 'Any' }, ...caseOwnerOptions.map((c) => ({ value: c, label: c }))]} />
           </div>
           <div className="mt-5 flex items-center justify-end gap-4 lg:col-span-4">
             <button type="button" className="text-[12px] font-medium text-foreground-600 transition hover:text-primary-700" onClick={reset}>Clear all</button>
@@ -950,7 +1041,7 @@ export function UsersDirectoryContent() {
               </colgroup>
               <thead>
                 <tr className="border-b border-foreground-200/70 bg-background-100/50">
-                  {['User', 'Type', 'Email', 'Programme', 'Cohort', 'Group', 'Subscription status', 'Programme status', 'Actions'].map((h) => (
+                  {['User', 'Type', 'Email', 'Programme', 'Cohort', 'Group', LEARNER_STATUS_LABELS.subscription, LEARNER_STATUS_LABELS.programme, 'Actions'].map((h) => (
                     <th key={h} className="text-left py-3 px-3 text-[11px] font-semibold text-foreground-500 uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>

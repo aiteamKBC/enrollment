@@ -165,6 +165,19 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('only offers the title and introduction when editing the form heading', async () => {
+    const layout = defaultLayout();
+    layout.texts = { 'page.eyebrow': 'Previous small heading', 'page.intro': 'A custom introduction' };
+    fetchEligibilityLayout.mockResolvedValue({ layout, version: 2 });
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: /Form heading/ }));
+
+    const editor = within(screen.getByRole('region', { name: 'Form heading' }));
+    expect(editor.getByRole('textbox', { name: 'Page title' })).toHaveValue('Eligibility Form');
+    expect(editor.getByRole('textbox', { name: 'Introduction' })).toHaveValue('A custom introduction');
+    expect(editor.getAllByRole('textbox')).toHaveLength(2);
+  });
+
   it('lets an admin attach an employment answer rule to a description and publish it', async () => {
     const layout = defaultLayout();
     layout.sections.find(section => section.slug === 'employment')!.items.push({

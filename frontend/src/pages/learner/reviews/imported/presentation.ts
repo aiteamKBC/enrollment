@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import type { ImportedReviewField, ImportedReviewSection } from '@/api/reviewHistory';
 import type { ReviewFieldDefinition, ReviewSectionDefinition } from '@/api/reviewInstances';
 
@@ -8,7 +9,7 @@ export const record = (value: unknown): Record<string, unknown> | null =>
 const labels: Record<string, string> = {
   programmestartdate: 'Programme Start Date', programmeplannedenddate: 'Programme Planned End Date',
   learningplannedenddate: 'Learning Planned End Date', apprenticeshipenddate: 'Apprenticeship End Date',
-  programmestatus: 'Programme Status', plannedstartdatetime: 'Planned Start Date and Time',
+  programmestatus: LEARNER_STATUS_LABELS.programme, plannedstartdatetime: 'Planned Start Date and Time',
   plannedenddatetime: 'Planned End Date and Time', currentraglevel: 'Current RAG Level',
 };
 

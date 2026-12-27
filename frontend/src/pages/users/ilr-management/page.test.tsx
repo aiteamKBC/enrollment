@@ -131,7 +131,7 @@ it('does not present prior filtered results while a new status filter loads', as
   expect(managementReads).toBe(2);
 });
 
-it('sends Programme Status and Reporting Status as independent ledger filters', async () => {
+it('sends Status and Reporting status as independent ledger filters', async () => {
   const urls: string[] = [];
   vi.mocked(readLearnerJson).mockImplementation(async url => {
     urls.push(url);
@@ -139,7 +139,7 @@ it('sends Programme Status and Reporting Status as independent ledger filters', 
   });
   renderPage();
   await screen.findAllByText('Synthetic One');
-  fireEvent.change(screen.getByLabelText('Programme Status'), { target: { value: 'Active' } });
+  fireEvent.change(screen.getByLabelText('Status', { exact: true }), { target: { value: 'Active' } });
   fireEvent.change(screen.getByLabelText('Reporting status'), { target: { value: 'qa_verified' } });
   fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
   await waitFor(() => expect(urls).toHaveLength(2));

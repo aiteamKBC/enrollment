@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -468,4 +468,28 @@ it('keeps a confirmed edited learner visible during unfiltered revalidation', as
     facets: { programmes: [], caseOwners: [], types: ['User'], cohorts: [], groups: [] },
   });
   expect(await screen.findByText('Renamed learner')).toBeInTheDocument();
+});
+it('puts Name, Email and Case owner first and applies the two status filters independently', async () => {
+  render(<MemoryRouter><UsersListPage /></MemoryRouter>);
+  await screen.findByText('Live learner');
+  const form = screen.getByRole('form', { name: 'Filter users' });
+  const filter = within(form);
+  const labels = Array.from(form.querySelectorAll('label')).slice(0, 3).map(label => label.textContent);
+  expect(labels).toEqual(['Name', 'Email', 'Case owner']);
+  const subscription = filter.getByLabelText('Subscription status');
+  vi.spyOn(subscription, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 100, 160, 30));
+  fireEvent.keyDown(subscription, { key: 'ArrowDown' });
+  const options = screen.getByRole('group', { name: 'Subscription status' });
+  expect(options.parentElement).toBe(document.body);
+  fireEvent.click(within(options).getByRole('checkbox', { name: 'FullUser' }));
+  fireEvent.click(within(options).getByRole('checkbox', { name: 'Invited' }));
+  fireEvent.keyDown(within(options).getByRole('checkbox', { name: 'Invited' }), { key: 'Escape' });
+  expect(subscription).toHaveFocus();
+  expect(options).not.toBeInTheDocument();
+  fireEvent.change(filter.getByLabelText('Status', { exact: true }), { target: { value: 'Active' } });
+  fireEvent.click(filter.getByRole('button', { name: 'Apply filters' }));
+  await waitFor(() => expect(fetchEnrolmentUsersPage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ statuses: ['FullUser', 'Invited'], programmeStatus: 'Active' }),
+    expect.any(AbortSignal),
+  ));
 });

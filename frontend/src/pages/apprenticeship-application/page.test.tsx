@@ -1213,6 +1213,7 @@ function publishedLayout(): EligibilityLayout {
   personal.items.find(item => item.key === 'programme')!.options = ['Data Analyst Level 4'];
   layout.texts = {
     'firstName.label': 'Given name',
+    'page.eyebrow': 'Previous small heading',
     'page.title': 'Apply for an apprenticeship',
     'page.intro': 'Assess learner eligibility against the England apprenticeship funding rules. All fields marked with * are required.',
   };
@@ -1238,6 +1239,8 @@ it('asks the questions of the published form', async () => {
   await open();
 
   expect(screen.getByRole('heading', { name: 'Apply for an apprenticeship' })).toBeInTheDocument();
+  expect(screen.getByText('Assess learner eligibility against the England apprenticeship funding rules.')).toBeInTheDocument();
+  expect(screen.queryByText('Previous small heading')).not.toBeInTheDocument();
   expect(screen.queryByText('All fields marked with * are required.')).not.toBeInTheDocument();
   expect(screen.getByText('Section 1 of 3')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'About you' })).toBeInTheDocument();

@@ -29,8 +29,7 @@
   box-shadow: 3px 0 10px #4f24560a;
 }
 .up-sidebar-brand { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; flex-shrink: 0; gap: 6px; min-height: 104px; padding: 18px 12px; color: #fff; }
-.up-sidebar-brand strong { font-size: 16px; font-weight: 700; line-height: 22px; white-space: nowrap; }
-.up-sidebar-brand small { color: #e9cd8a; font-size: 9px; font-weight: 600; line-height: 13px; letter-spacing: .13em; text-transform: uppercase; }
+.up-sidebar-brand strong { color: #e9cd8a; font-size: 16px; font-weight: 700; line-height: 22px; }
 .up-sidebar-brand-accent { width: 28px; height: 2px; margin-top: 6px; background: #e4bd5f; }
 .up-navigation > ul { position: relative; z-index: 1; display: grid; gap: 3px; width: 100%; flex-shrink: 0; }
 .enrolment-admin-shell .up-navigation > ul > li { margin: 0 !important; }
@@ -107,7 +106,6 @@
   .enrolment-admin-shell .up-navigation > ul a { font-size: 0.75rem; }
   .up-profile-copy > small { font-size: 0.625rem; }
   .up-sidebar-brand strong { font-size: 1rem; line-height: 1.4; }
-  .up-sidebar-brand small { font-size: 0.5625rem; line-height: 1.4; }
   .enrolment-admin-shell .up-navigation > ul a { min-height: 2.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {

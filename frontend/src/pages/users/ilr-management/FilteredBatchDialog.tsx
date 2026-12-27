@@ -1,3 +1,4 @@
+import { LEARNER_STATUS_LABELS } from '@/lib/learnerStatusLabels';
 import { useEffect, useRef, useState } from 'react';
 import { ReportingReadiness } from '@/features/learner-ilr/ReportingReadiness';
 import { btnPrimary, btnSecondary } from '../components/ui';
@@ -100,7 +101,7 @@ export function FilteredBatchDialog({ year, initialPeriod, options, post, onClos
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Choices label="Programme" all="All programmes" options={options.programmes} selected={programmes} onChange={setProgrammes} searchable />
-          <Choices label="Programme Status" all="All statuses" options={options.programme_statuses} selected={statuses} onChange={setStatuses} />
+          <Choices label={LEARNER_STATUS_LABELS.programme} all="All statuses" options={options.programme_statuses} selected={statuses} onChange={setStatuses} />
         </div>
       </fieldset> : <div className="min-h-0 space-y-3 overflow-y-auto p-5" key={page}>
         <p className="font-medium">{year.replace('-', '/')} · {period} · {programmes.join(', ') || 'All programmes'} · {statuses.join(', ') || 'All statuses'} · {readiness === 'all' ? 'All readiness levels' : readiness === 'ready' ? 'Ready' : 'Not ready'}</p>
