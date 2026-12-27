@@ -15,6 +15,7 @@ from django.test import RequestFactory, SimpleTestCase
 from django.urls import resolve
 
 from enrolment_api import wizard_layout as wl
+from enrolment_api import wizard_prefill
 
 
 class FakeCursor:
@@ -55,6 +56,65 @@ def cv_step(layout):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_eligibility_prefill_validates_answer_types_and_dropdown_values(self):
+        application_layout = {"sections": [{"items": [
+            custom("Binary source", "yesno", key="cf_binary", column="custom_binary",
+                   optionLabels={"Yes": "Yes, I have done this", "No": "No, I have never done this"}),
+            custom("Choice source", "dropdown", key="cf_choice", column="custom_choice", options=["A", "B"]),
+        ]}]}
+        with patch.object(wizard_prefill.eligibility_layout, "read_current", return_value=(1, application_layout)):
+            for source, target_type, options, valid in (
+                ("cf_binary", "yesno", [], True),
+                ("cf_binary", "radio", ["No", "Yes"], True),
+                ("cf_binary", "single_line", [], False),
+                ("cf_choice", "dropdown", ["A"], False),
+                ("cf_choice", "dropdown", ["B", "A", "C"], True),
+                ("dateOfBirth", "date", [], True),
+                ("dateOfBirth", "number", [], False),
+            ):
+                with self.subTest(source=source, target_type=target_type, options=options):
+                    target = custom("Target", target_type, prefillFromEligibility=source, options=options)
+                    layout, _ = wl.normalize_layout({"steps": [step("cv-job", [target])]}, None)
+                    self.assertEqual(cv_step(layout)["items"][0]["prefillFromEligibility"], source)
+                    if valid:
+                        wizard_prefill.validate_mappings(FakeCursor(), layout, "apprenticeship")
+                    else:
+                        with self.assertRaisesMessage(wl.LayoutError, "Choose a compatible"):
+                            wizard_prefill.validate_mappings(FakeCursor(), layout, "apprenticeship")
+
+    def test_eligibility_prefill_reads_historical_boolean_and_preserves_existing_answers(self):
+        application = {"layout_version": 3, "custom_binary": False}
+        historical = {"sections": [{"items": [
+            custom("Eligibility question", "yesno", key="cf_binary", column="custom_binary",
+                   optionLabels={"Yes": "Yes, this is true", "No": "No, this is false"}),
+        ]}]}
+        link = {"prefillFromEligibility": "cf_binary"}
+        def builtin(key):
+            return {"key": key, "builtin": True, **link}
+
+        layout, _ = wl.normalize_layout({"steps": [
+            step("ilr", [builtin("xilr.contactPost"), builtin("xilr.contactPhone")]),
+            step("ilr-details", [builtin("ild.disability")]),
+            step("cv-job", [custom("New answer", "yesno", **link), custom("Existing", "yesno", **link)]),
+        ]}, None)
+        payload = {
+            "draft": {"custom": {"cf_existing": "Yes"}},
+            "answers": {"contact": {"byPhone": True}},
+            "meta": {"ilrFieldPolicy": {"fields": {"ilrDetails.longTermDisability": {"readOnly": True}}}},
+        }
+        cursor = FakeCursor()
+        with patch.object(wizard_prefill, "effective_layout", return_value=(7, layout)), \
+             patch.object(wizard_prefill, "verified_application", return_value=application), \
+             patch.object(wizard_prefill.eligibility_layout, "read_published_version",
+                          return_value={"layout": historical}) as read_source:
+            result = wizard_prefill.wizard_defaults(cursor, 8, payload)
+        self.assertEqual(result, {"custom": {"cf_new_answer": "No"}, "ilr": {"contact": {"byPost": False}}})
+        read_source.assert_called_once_with(cursor, 3)
+        with patch.object(wl, "connections", FakeConnections(cursor)):
+            wl.project_custom_fields("apprenticeship", 8, {"custom": result["custom"]}, layout=layout)
+        self.assertIn('"Custom_new_answer"', cursor.executed[-1][0])
+        self.assertEqual(cursor.executed[-1][1], ["apprenticeship", 8, "No"])
+
     def test_projected_layout_keeps_assignment_precedence_and_uses_bound_json_keys(self):
         keys = ('steps', 'yourModulesCatalogue', 'contractRollout')
         for assignment, expected in [((9, 8, 7), 9), ((None, 8, 7), 8), ((None, None, 7), 7)]:
@@ -217,7 +277,7 @@ class NormalizeLayoutTests(SimpleTestCase):
 
     def test_unknown_type_is_refused(self):
         with self.assertRaisesMessage(wl.LayoutError, "needs a type"):
-            wl.normalize_layout({"steps": [step("cv-job", [custom("Thing", "date")])]}, None)
+            wl.normalize_layout({"steps": [step("cv-job", [custom("Thing", "unknown")])]}, None)
 
     def test_condition_on_a_custom_dropdown_must_use_its_options(self):
         trigger = custom("Shift", "dropdown", key="cf_shift", options=["Day", "Night"])

@@ -69,7 +69,7 @@ MAX_DESCRIPTION_LENGTH = 20_000
 
 CONTENT_FIELD_TYPES = {"heading", "description", "divider"}
 CHOICE_FIELD_TYPES = {"radio", "checkbox"}
-FIELD_TYPES = {"text", "single_line", "multi_line", "number", "upload", "dropdown", *CONTENT_FIELD_TYPES, *CHOICE_FIELD_TYPES}
+FIELD_TYPES = {"text", "single_line", "multi_line", "number", "date", "yesno", "upload", "dropdown", *CONTENT_FIELD_TYPES, *CHOICE_FIELD_TYPES}
 
 #: SQL type of each custom field's column.
 COLUMN_TYPES = {
@@ -80,6 +80,8 @@ COLUMN_TYPES = {
     "radio": "text",
     "checkbox": "jsonb",
     "number": "numeric",
+    "date": "date",
+    "yesno": "text",
     "upload": "jsonb",
 }
 
@@ -448,6 +450,11 @@ def normalize_layout(raw, previous):
                     renamed[raw_item["key"]] = key
             if key in seen_keys:
                 raise LayoutError(f"An item appears twice in the wizard ({key}).")
+            prefill = raw_item.get("prefillFromEligibility")
+            if prefill is not None:
+                if not isinstance(prefill, str) or not BUILTIN_KEY_RE.fullmatch(prefill):
+                    raise LayoutError("Choose a valid Eligibility Form question.")
+                item["prefillFromEligibility"] = prefill
             seen_keys.add(key)
             items.append(item)
 
@@ -792,6 +799,18 @@ def wizard_layout(request, kind=None, learner_id=None):
 
 
 @enrolment_login_required
+def wizard_prefill_catalogue(request):
+    if request.method != "GET":
+        return _error("Method not allowed.", 405)
+    from .wizard_prefill import catalogue
+    try:
+        with connections[CONN].cursor() as cursor:
+            return JsonResponse(catalogue(cursor))
+    except DatabaseError:
+        return _error("Could not load the Eligibility Form questions.", 503)
+
+
+@enrolment_login_required
 @csrf_exempt
 def publish_wizard_layout(request):
     """Publish a new layout. Staff with enrolment access only (see auth.py)."""
@@ -868,6 +887,8 @@ def publish_wizard_layout(request):
                     if parent[7] not in (None, kind):
                         return _error("The parent version belongs to another learner type.", 400)
                 layout, plan = normalize_layout(body.get("layout"), parent[1] if parent else None)
+                from .wizard_prefill import validate_mappings
+                validate_mappings(cursor, layout, kind)
                 if kind == 'apprenticeship' and scope == 'default' and layout.get('contractRollout'):
                     if not any(step['slug'] == 'contract-of-services' and not step['hidden']
                                for step in layout['steps']):
@@ -1130,6 +1151,14 @@ def _column_value(item, value):
         return number if number.is_finite() else None
     if not isinstance(value, str):
         return None
+    if field_type == "date":
+        from datetime import date
+        try:
+            return date.fromisoformat(value) if len(value) == 10 else None
+        except ValueError:
+            return None
+    if field_type == "yesno":
+        return value if value in {"Yes", "No"} else None
     limit = MAX_SINGLE_LINE_ANSWER if field_type == "single_line" else MAX_MULTILINE_ANSWER
     text = value.strip()[:limit]
     if not text:

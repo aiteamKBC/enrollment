@@ -12,6 +12,20 @@ import { prefetchAssessmentSecurity } from '@/features/programme-suitability/api
 
 const BASE = '/enrolment_api/wizard-layout';
 
+export interface EligibilityPrefillType {
+  type: 'text' | 'number' | 'date' | 'yesno' | 'dropdown';
+  options?: string[] | null;
+}
+
+export interface EligibilityPrefillCatalogue {
+  sources: Array<EligibilityPrefillType & { key: string; label?: string | null }>;
+  targets: Record<string, EligibilityPrefillType>;
+}
+
+export function fetchEligibilityPrefillCatalogue(): Promise<EligibilityPrefillCatalogue> {
+  return send(`${BASE}/eligibility-prefill/`, { signal: AbortSignal.timeout(20_000) });
+}
+
 async function send<T>(url: string, init?: Parameters<typeof fetch>[1]): Promise<T> {
   let res: Response;
   try {
