@@ -18,6 +18,7 @@ interface DatePickerFieldProps {
   /** Use an existing visible label outside this component. */
   hideLabel?: boolean;
   inputId?: string;
+  describedBy?: string;
   className?: string;
   autoComplete?: string;
 }
@@ -46,6 +47,7 @@ export function DatePickerField({
   warning,
   hideLabel = false,
   inputId,
+  describedBy,
   className = '',
   autoComplete = 'off',
 }: DatePickerFieldProps) {
@@ -511,6 +513,7 @@ export function DatePickerField({
   ) : null;
 
   const shownError = typedError || error;
+  const descriptionIds = [describedBy, shownError ? `${resolvedId}-error` : undefined].filter(Boolean).join(' ') || undefined;
 
   return (
     <div className={`block ${className}`}>
@@ -528,7 +531,7 @@ export function DatePickerField({
           autoComplete={autoComplete}
           required={required}
           aria-invalid={Boolean(shownError) || undefined}
-          aria-describedby={shownError ? `${resolvedId}-error` : undefined}
+          aria-describedby={descriptionIds}
           role="combobox"
           aria-haspopup="dialog"
           aria-expanded={open}

@@ -531,6 +531,11 @@ describe('builder page', () => {
     await user.click(screen.getByRole('button', { name: /Add question/ }));
     const editor = screen.getByRole('group', { name: 'New question' });
     await user.type(within(editor).getByRole('textbox', { name: 'Question' }), 'Which visa do you hold?');
+    const helpText = 'Enter the visa name.\nUse the wording on your visa.';
+    const help = within(editor).getByRole('textbox', { name: 'Help text (optional)' });
+    expect(help).toHaveAccessibleDescription('Applicants see these instructions below the question.');
+    fireEvent.change(help, { target: { value: helpText } });
+    expect(help).toHaveValue(helpText);
     await user.click(within(editor).getByRole('checkbox', { name: /Mandatory/ }));
     await user.click(within(editor).getByRole('checkbox', { name: /Only ask this question/ }));
     await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
@@ -547,6 +552,7 @@ describe('builder page', () => {
     const added = sectionItems(publishedLayout(), 'residency').at(-1)!;
     expect(added).toMatchObject({
       builtin: false, label: 'Which visa do you hold?', type: 'text', required: true,
+      helpText,
       condition: { mode: 'all', rules: [{ field: 'residencyStatus', operator: 'is', value: 'Other' }] },
     });
   });
