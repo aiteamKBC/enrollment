@@ -99,7 +99,6 @@ import SignReviewModal from '@/pages/learner/onboarding/reviews/SignReviewModal'
 import { REVIEW_QUESTION_LABELS } from '@/pages/learner/onboarding/reviews/questions';
 import { enrolmentReviewPath } from '@/pages/learner/onboarding/reviews/navigation';
 import type { LearnerKind } from '@/api/extendedIlr';
-import { SkillsRadarScreeningSummary } from './SkillsRadarScreeningSummary';
 import { LearnerAllocationControls } from './programme-structure/AllocationControls';
 import { fetchSuitabilityRplIssuedDocuments, type SuitabilityRplIssuedDocument } from '@/api/suitabilityRplReport';
 import type { EnrolmentBoard } from './types';
@@ -434,6 +433,7 @@ function EmploymentDetailsCard({ details }: { details: EnrolmentBoard['employmen
             <Facts items={[
               { label: 'Organisation', value: value(organisation?.name), wide: true },
               { label: 'Address', value: value(organisation?.address), wide: true },
+              { label: 'Postcode', value: value(organisation?.postcode), wide: true },
               { label: 'Employer representative', value: value(representative?.name), wide: true },
               { label: 'Employer email', value: representative?.email
                 ? <a href={`mailto:${representative.email}`} className="text-primary-600 hover:underline">{representative.email}</a>
@@ -1717,7 +1717,7 @@ function BoardView({
     // The compliance paperwork, reviews and uploads are apprenticeship-only.
     ...(isCommercial ? [] : [{ id: 'documents' as const, label: 'Documents', icon: FolderOpen }]),
     ...(isAdmin ? [{ id: 'first-session' as const, label: 'First Learning Session', icon: CalendarDays }] : []),
-    { id: 'skills', label: 'Skills & progress', icon: Target, count: board.competencies.length },
+    ...(!isAdmin ? [{ id: 'skills' as const, label: 'Skills & progress', icon: Target, count: board.competencies.length }] : []),
     { id: 'activity', label: 'Activity', icon: History, count: board.activities.length },
   ];
   const requested = search.get('tab');
@@ -1824,7 +1824,7 @@ function BoardView({
   const hasProgress = board.competencies.length > 0 || board.tracker.length > 0 || board.aims.length > 0
     || board.subProgrammes.length > 0 || board.managedJobs.length > 0 || hasFunctionalSkills || board.milestones.length > 0;
 
-  const overviewCards = (programmeDates: ReactNode = null) => (
+  const overviewCards = (programmeDates: ReactNode = null) => (<>
     <div className="ep-overview-columns">
       <div className="ep-overview-column">
       <Card
@@ -1854,7 +1854,7 @@ function BoardView({
       <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
       </div>
 
-      <div className="ep-overview-column ep-overview-column--programme">
+      <div className="ep-overview-column">
       <Card
         title="Programme"
         icon={GraduationCap}
@@ -1877,15 +1877,15 @@ function BoardView({
           programmeName={board.programme.name} cohortName={board.programme.cohort} onChanged={onReload} />}
         {programmeDates}
       </Card>
-      <div className="ep-overview-support">
-        <EmploymentDetailsCard details={board.employmentDetails} />
-        {isAdmin && <Card title="Functional Skills" icon={Calculator}>
-          <FunctionalSkillsSummary kind={kind} learnerId={userId} />
-        </Card>}
-      </div>
       </div>
     </div>
-  );
+    <div className="ep-overview-support">
+      <EmploymentDetailsCard details={board.employmentDetails} />
+      {isAdmin && <Card title="Functional Skills" icon={Calculator}>
+        <FunctionalSkillsSummary kind={kind} learnerId={userId} />
+      </Card>}
+    </div>
+  </>);
 
   return (
     <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Enrolment Details" pageSubtitle={board.user.name} userName="Enrolment Officer" userRole="Enrolment Officer">
@@ -1968,8 +1968,6 @@ function BoardView({
             </Suspense>
           </>}
 
-          {tab === 'overview' && <SkillsRadarScreeningSummary kind={kind} learnerId={userId} canReview={isAdmin} />}
-
           {isAdmin && !isCommercial && (
             <div hidden={tab !== 'overview'} className="ep-overview-primary">
               <Suspense fallback={<RowsSkeleton rows={2} avatar={false} />}>
@@ -1988,18 +1986,20 @@ function BoardView({
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>
+                  <div className="ep-contacts-table">
                   <Table headers={['Name', 'Type', 'Phone', 'Email', 'Role', 'Notes']}>
                     {contactRows.map((c) => (
                       <tr key={c.id} className="border-b border-foreground-100 last:border-0">
-                        <td className={cell}>{c.name}</td>
-                        <td className={cell}>{c.type}</td>
-                        <td className={cell}>{c.phone || '—'}</td>
-                        <td className={cell}>{c.email ? <a href={`mailto:${c.email}`} className="text-primary-600 hover:underline">{c.email}</a> : '—'}</td>
-                        <td className={cell}>{c.role || '—'}</td>
-                        <td className={cell}>{c.notes || '—'}</td>
+                        <td className={cell} data-label="Name">{c.name}</td>
+                        <td className={cell} data-label="Type">{c.type}</td>
+                        <td className={cell} data-label="Phone">{c.phone || '—'}</td>
+                        <td className={cell} data-label="Email">{c.email ? <a href={`mailto:${c.email}`} className="text-primary-600 hover:underline">{c.email}</a> : '—'}</td>
+                        <td className={cell} data-label="Role">{c.role || '—'}</td>
+                        <td className={cell} data-label="Notes">{c.notes || '—'}</td>
                       </tr>
                     ))}
                   </Table>
+                  </div>
                   {contactPages > 1 && <div className="mt-2 border-t border-foreground-100"><Pagination page={contactPage} totalPages={contactPages} onChange={setContactPage} /></div>}
                 </Card>
               )}

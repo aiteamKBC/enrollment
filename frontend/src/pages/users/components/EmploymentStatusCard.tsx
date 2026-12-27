@@ -51,7 +51,9 @@ export function EmploymentStatusCard({ kind, learnerId }: { kind: LearnerKind; l
       setError(cause instanceof Error ? cause.message : 'Could not save employment status.');
     } finally { setSaving(false); }
   };
-  const initialNeedsReview = records.length === 1 && records[0].pendingReview;
+  const initialNeedsDate = records.length === 1 && records[0].source === 'onboarding'
+    && !records[0].dateStatusApplies;
+  const editInitial = () => { setError(''); setEditing({ previousDate: '', record: { ...records[0] } }); };
   const paid = editing?.record.employmentStatus === 'In paid employment';
   const unemployed = editing?.record.employmentStatus?.startsWith('Not in paid employment');
   const known = paid || unemployed;
@@ -69,18 +71,18 @@ export function EmploymentStatusCard({ kind, learnerId }: { kind: LearnerKind; l
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="text-sm text-foreground-900">{record.statusCode ? `${record.statusCode} - ` : ''}{record.employmentStatus}</strong>
                 {record.current && <span className="rounded-full border border-primary-100 bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">Current</span>}
-                {record.pendingReview && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">{record.dateStatusApplies ? 'Needs review' : 'Needs date'}</span>}
+                {record.pendingReview && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">Needs date</span>}
               </div>
               <div className="mt-1 text-xs text-foreground-500">{displayDate(record.dateStatusApplies)}</div>
             </div>
             <button type="button" aria-label={`Edit employment status ${record.dateStatusApplies || 'from onboarding'}`}
               className="rounded-lg p-2 text-primary-700 hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
-              onClick={() => { setError(''); setEditing({ previousDate: record.pendingReview ? '' : record.dateStatusApplies, record: { ...record } }); }}><Pencil size={16} aria-hidden="true" /></button>
+              onClick={() => { setError(''); setEditing({ previousDate: record.source === 'onboarding' ? '' : record.dateStatusApplies, record: { ...record } }); }}><Pencil size={16} aria-hidden="true" /></button>
           </div>)}
         </div>}
-      <button type="button" disabled={initialNeedsReview} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-50"
+      <button type="button" disabled={initialNeedsDate} className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-50"
         onClick={() => { setError(''); setEditing({ record: {} }); }}><Plus size={16} aria-hidden="true" /> Add employment status</button>
-      {initialNeedsReview && <p className="mt-1 text-xs text-foreground-500">Review and save the initial onboarding status before adding another record.</p>}
+      {initialNeedsDate && <p className="mt-1 text-xs text-foreground-600">The onboarding answer has no evidenced effective date. <button type="button" className="font-semibold text-primary-700 underline" onClick={editInitial}>Edit initial status</button> to set its date before adding a later record.</p>}
       {editing && <form onSubmit={save} className="mt-4 rounded-xl border border-primary-100 bg-primary-50/30 p-4">
         <h3 className="mb-4 text-sm font-semibold text-foreground-900">{editing.previousDate === undefined ? 'Add employment status' : 'Edit employment status'}</h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -97,7 +99,8 @@ export function EmploymentStatusCard({ kind, learnerId }: { kind: LearnerKind; l
           <label><span className={labelClass}>Length of unemployment *</span><select required className={inputClass} value={editing.record.lengthOfUnemployment || ''} onChange={(e) => change('lengthOfUnemployment', e.target.value)}><option value="">Select...</option>{LENGTH_OF_UNEMPLOYMENT_OPTIONS.map((option) => <option key={option.code} value={option.label}>{option.label}</option>)}</select></label></>}
           {known && <label><span className={labelClass}>State benefits *</span><select required className={inputClass} value={editing.record.stateBenefits || ''} onChange={(e) => change('stateBenefits', e.target.value)}><option value="">Select...</option>{STATE_BENEFIT_OPTIONS.map((option) => <option key={option.label} value={option.label}>{option.label}</option>)}</select></label>}
           {known && editing.record.stateBenefits && editing.record.stateBenefits !== 'None' && <label><span className={labelClass}>Benefit claim basis *</span><select required className={inputClass} value={editing.record.benefitClaimBasis || ''} onChange={(e) => change('benefitClaimBasis', e.target.value)}><option value="">Select...</option><option value="In my own right">In my own right</option><option value="As part a joint claim">As part a joint claim</option></select></label>}
-          {paid && <label><span className={labelClass}>Agreement identifier</span><input className={inputClass} maxLength={7} value={editing.record.agreementIdentifier || ''} onChange={(e) => change('agreementIdentifier', e.target.value)} /></label>}
+          {paid && <label><span className={labelClass}>Agreement identifier (optional for draft)</span><input className={inputClass} maxLength={7} value={editing.record.agreementIdentifier || ''} onChange={(e) => change('agreementIdentifier', e.target.value)} />
+            <span className="mt-1 block text-xs text-foreground-600">Enter the employer Agreement ID when the apprenticeship contract requires it. Reporting Readiness will flag a missing ID before export.</span></label>}
         </div>
         <div className="mt-4 flex gap-2"><button type="submit" disabled={saving} className="rounded-lg bg-primary-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving...' : 'Save status'}</button>
           <button type="button" className="rounded-lg border border-foreground-200 px-4 py-2 text-sm text-foreground-700" onClick={() => { setEditing(null); setError(''); }}>Cancel</button></div>

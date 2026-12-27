@@ -22,6 +22,7 @@
 .checkboxRow span { display:grid; gap:7px; }
 .checkboxRow small { font-size:13px; font-weight:400; }
 .inclusionGroup { display:grid; gap:12px; }
+.currentYear { margin:0; font-size:13px; color:#41344f; }
 .exclusionControl { display:grid; grid-template-columns:minmax(0,1fr) 160px; align-items:start; gap:16px; }
 .sectionBody .yearLabel { min-width:0; }
 .inclusionChoices { display:grid; gap:6px; margin:0; padding:0; border:0; }

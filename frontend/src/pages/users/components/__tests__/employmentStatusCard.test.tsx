@@ -20,7 +20,9 @@ it('shows the onboarding status once and dates it through Edit before Add is ava
   render(<EmploymentStatusCard kind="apprenticeship" learnerId="17" />);
   expect(await screen.findByText('10 - In paid employment')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add employment status' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit initial status' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Edit employment status from onboarding' }));
+  expect(screen.getByRole('textbox', { name: /Agreement identifier/ })).not.toBeRequired();
   const date = screen.getByRole('combobox', { name: 'Date Status Applies' });
   fireEvent.change(date, { target: { value: '01/09/2026' } });
   fireEvent.blur(date);
@@ -29,6 +31,16 @@ it('shows the onboarding status once and dates it through Edit before Add is ava
     expect.objectContaining({ dateStatusApplies: '2026-09-01', employmentStartDate: '2026-08-01' }), ''));
   expect(await screen.findByText('01/09/2026')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add employment status' })).toBeEnabled();
+});
+
+it('allows a later record when the onboarding status already has a dated source', async () => {
+  mocks.fetch.mockResolvedValue({ records: [{ employmentStatus: 'In paid employment', statusCode: '10',
+    dateStatusApplies: '2026-09-01', source: 'onboarding', pendingReview: false, current: true }], canEdit: true });
+  render(<EmploymentStatusCard kind="apprenticeship" learnerId="17" />);
+  expect(await screen.findByText('01/09/2026')).toBeInTheDocument();
+  expect(screen.queryByText('Needs review')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add employment status' }));
+  expect(screen.getByRole('heading', { name: 'Add employment status' })).toBeInTheDocument();
 });
 
 it('keeps previous dated records visible when Add is opened', async () => {

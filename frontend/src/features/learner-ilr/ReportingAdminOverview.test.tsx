@@ -64,18 +64,40 @@ describe('reporting Admin overview', () => {
     expect(onEdit).toHaveBeenCalledWith('learner');
   });
 
+  it('omits the instructional reconciliation banner while retaining editable ILR facts', () => {
+    render(<ReportingAdminOverview profile={profile} preview={{ warnings: ['Synthetic source warning'] } as LearnerAdminPreview}
+      ukprn={25246753} batchPreview={batchPreview} identityEvidenceCount={0}
+      onViewEvidence={vi.fn()} onEdit={vi.fn()} />);
+    expect(screen.queryByRole('region', { name: 'Programme and ILR reconciliation' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Synthetic source warning')).not.toBeInTheDocument();
+    expect(screen.getByText('Schema Year')).toBeInTheDocument();
+  });
+
+  it('shows saved Admin corrections from the open draft when reopened', () => {
+    const corrected = structuredClone(profile) as ReportingProfile;
+    const draft = structuredClone(corrected.effective_snapshot) as Record<string, unknown>;
+    ((draft.episodes as { aims: Record<string, unknown>[] }[])[0].aims[0]).delivery_postcode = 'SW1A 2AA';
+    corrected.open_draft = { id: 'draft', revision: 2, reason: 'Synthetic Admin correction',
+      snapshot: draft, before_snapshot: corrected.effective_snapshot! };
+    render(<ReportingAdminOverview profile={corrected} ukprn={25246753} batchPreview={batchPreview}
+      identityEvidenceCount={0} onViewEvidence={vi.fn()} onEdit={vi.fn()} />);
+    expect(screen.getByText('SW1A 2AA')).toBeInTheDocument();
+    expect(screen.queryByText('SW1A 1AA')).not.toBeInTheDocument();
+  });
+
   it('renders actual sealed values and routes record actions to editing without restart or transfer buttons', () => {
     const onEdit = vi.fn();
     render(<ReportingAdminOverview profile={profile} ukprn={25246753} batchPreview={batchPreview} identityEvidenceCount={0}
       onViewEvidence={vi.fn()} onEdit={onEdit} />);
     const identity = within(screen.getByRole('heading', { name: 'Learner reporting identity' }).closest('section') as HTMLElement);
-    expect(identity.getAllByRole('term')).toHaveLength(6);
+    expect(identity.getAllByRole('term')).toHaveLength(7);
     expect(identity.getByText('Qualification delivery location postcode')).toBeInTheDocument();
     expect(identity.getByText('SW1A 1AA')).toBeInTheDocument();
     expect(identity.getByText('Force Include in Batch')).toBeInTheDocument();
     expect(identity.getByText('Exclude from Batch')).toBeInTheDocument();
     expect(identity.queryByText('Cohort reference')).not.toBeInTheDocument();
-    expect(identity.queryByText('Collection year')).not.toBeInTheDocument();
+    expect(identity.getByText('Schema Year')).toBeInTheDocument();
+    expect(identity.getByText('2026–27')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Learner funding and monitoring' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Funding & monitoring' })).toBeInTheDocument();
     expect(screen.getByText('KBC7M4X9Q2RD')).toBeInTheDocument();

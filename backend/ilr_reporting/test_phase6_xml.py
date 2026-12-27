@@ -20,6 +20,12 @@ class Phase6XmlTests(SimpleTestCase):
         return serialize_individual(value, ukprn=12345678,
             prepared_at=datetime(2026, 12, 12, 12, 30, tzinfo=timezone.utc))
 
+    def test_supplied_agreement_identifier_retains_its_official_xml_mapping(self):
+        data, _ = self.serialize(self.fixture())
+        root = etree.fromstring(data)
+        self.assertEqual(root.xpath('//i:LearnerEmploymentStatus/i:AgreemId/text()',
+                                    namespaces={'i': 'ILR/2026-27'}), ['SYN123'])
+
     def test_official_xsd_accepts_ordered_one_learner_multiple_aims(self):
         value = self.fixture()
         second = copy.deepcopy(value['episodes'][0])
@@ -72,6 +78,9 @@ class Phase6XmlTests(SimpleTestCase):
                          ['1 Synthetic Street'])
         self.assertEqual(root.xpath('//i:LearningDelivery/i:EPAOrgID/text()', namespaces=ns),
                          ['EPA0001'])
+        self.assertEqual(root.xpath('//i:LearningDelivery/i:DelLocPostCode/text()', namespaces=ns),
+                         ['SW1A 1AA', 'SW1A 1AA'])
+        self.assertEqual(root.xpath('//i:LearnerEmploymentStatus/i:AgreemId/text()', namespaces=ns), [])
 
     def test_xsd_rejects_invalid_value(self):
         value = self.fixture()

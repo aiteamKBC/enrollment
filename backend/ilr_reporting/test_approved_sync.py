@@ -14,7 +14,7 @@ from programme_suitability.learner_ilr_models import (
     IlrLearningDelivery,
 )
 
-from .approved_sync import (_amount, _approved_dates, _approved_sources, _collection_year, _sync_act,
+from .approved_sync import (_amount, _approved_dates, _approved_sources, _collection_year, _delivery_location, _sync_act,
                             _sync_aim, _sync_children, sync_approved_draft)
 from .learner_repository import reporting_episodes
 from .phase6_xml import serialize_individual
@@ -65,6 +65,46 @@ class ApprovedSyncTests(SimpleTestCase):
                 self.assertEqual(_sync_aim(aim, self.sources, 'admin'), [])
                 self.assertEqual(aim.planned_end_date, date(2028, 3, 1))
                 self.assertIsNone(getattr(aim, 'original_start_date', None))
+
+    @patch('ilr_reporting.approved_sync.Organisation')
+    @patch('ilr_reporting.approved_sync.verified_application')
+    def test_delivery_default_prefers_verified_workplace_and_avoids_remote_inference(self, application, organisations):
+        learner = SimpleNamespace(pk=42, organisation_id=7)
+        application.return_value = {'id': 12, 'workplace_arrangement': 'different',
+            'main_workplace_postcode': 'me141xq', 'employer_postcode': 'SA1 1AD'}
+        self.assertEqual(_delivery_location(learner), {'postcode': 'ME14 1XQ',
+            'source': 'verified_workplace', 'reference_id': '12'})
+        organisations.objects.filter.assert_not_called()
+        application.return_value = {**application.return_value, 'workplace_arrangement': 'same',
+                                    'main_workplace_postcode': '', 'employer_postcode': 'SA1 1AD'}
+        self.assertEqual(_delivery_location(learner)['postcode'], 'SA1 1AD')
+        application.return_value = {**application.return_value, 'workplace_arrangement': 'different',
+                                    'main_workplace_postcode': ''}
+        self.assertIsNone(_delivery_location(learner))
+        application.return_value = {**application.return_value,
+            'workplace_arrangement': 'remote_hybrid_multiple'}
+        self.assertIsNone(_delivery_location(learner))
+        organisations.objects.filter.assert_not_called()
+        application.return_value = None
+        organisations.objects.filter.return_value.first.return_value = SimpleNamespace(pk=7, post_code='ct11aa')
+        self.assertEqual(_delivery_location(learner), {'postcode': 'CT1 1AA',
+            'source': 'employer_organisation', 'reference_id': '7'})
+
+    def test_both_draft_aims_receive_workplace_postcode_without_overwriting_manual_values(self):
+        sources = {**self.sources, 'delivery_location': {'postcode': 'ME14 1XQ',
+            'source': 'verified_workplace', 'reference_id': '12'}}
+        for role in ('1', '3'):
+            with self.subTest(role=role):
+                aim = self.aim(role)
+                aim.delivery_postcode = ''
+                self.assertIn('delivery_postcode', _sync_aim(aim, sources, 'admin'))
+                self.assertEqual(aim.delivery_postcode, 'ME14 1XQ')
+                self.assertEqual(aim.field_provenance['delivery_postcode']['source'], 'verified_workplace')
+                self.assertNotIn('delivery_postcode', _sync_aim(aim, sources, 'admin'))
+                aim.delivery_postcode = 'SW1A 2AA'
+                aim.field_provenance['delivery_postcode'] = {'source': 'staff_correction'}
+                self.assertNotIn('delivery_postcode', _sync_aim(aim, sources, 'admin'))
+                self.assertEqual(aim.delivery_postcode, 'SW1A 2AA')
 
     def test_new_approved_date_replaces_only_a_previous_approved_projection(self):
         aim = self.aim()
@@ -192,18 +232,20 @@ class ApprovedSyncPersistenceTests(TestCase):
         parent = IlrLearningDelivery.objects.create(
             episode=episode, learner_id=999999, aim_seq_number=1, aim_type='1',
             learn_aim_ref='ZPROG001', funding_model='36', programme_type='25',
-            standard_code='348', delivery_postcode='SW1A 1AA', completion_status='1',
+            standard_code='348', delivery_postcode='', completion_status='1',
             created_by='fixture', updated_by='fixture')
         component = IlrLearningDelivery.objects.create(
             episode=episode, learner_id=999999, parent_aim=parent, aim_seq_number=2,
             aim_type='3', learn_aim_ref='Z0002077', funding_model='36',
-            programme_type='25', standard_code='348', delivery_postcode='SW1A 1AA',
+            programme_type='25', standard_code='348', delivery_postcode='',
             completion_status='1', created_by='fixture', updated_by='fixture')
         for aim in (parent, component):
             IlrAimFam.objects.create(aim=aim, fam_type='SOF', fam_code='105', source='programme_default')
         report = SimpleNamespace(pk=8, revision=13, report_version=1)
         sources = {'report': report, 'programme_id': str(programme.pk),
                    'start': date(2026, 12, 30), 'end': date(2028, 2, 13),
+                   'delivery_location': {'postcode': 'ME14 1XQ', 'source': 'verified_workplace',
+                                         'reference_id': '12'},
                    'hours': {'1': 401, '4': 132},
                    'financial': {'TNP1': 5719, 'TNP2': 1350, 'RIP1': 1931}}
         snapshot = {'programme_aim': {'fam_defaults': [{'type': 'ACT', 'code': '1'}]}}
@@ -221,6 +263,7 @@ class ApprovedSyncPersistenceTests(TestCase):
                 self.assertEqual((aim.start_date, aim.planned_end_date),
                                  (date(2026, 12, 30), date(2028, 2, 13)))
                 self.assertEqual(aim.standard_code, '348')
+                self.assertEqual(aim.delivery_postcode, 'ME14 1XQ')
             self.assertEqual(parent.assessment_organisation, 'EPA0240')
             self.assertEqual(list(IlrAimFam.objects.filter(aim=parent, fam_type='ACT')
                                   .values_list('fam_code', 'date_from')), [('1', date(2026, 12, 30))])
@@ -241,12 +284,16 @@ class ApprovedSyncPersistenceTests(TestCase):
                              ['2026-12-30', '2026-12-30'])
             self.assertEqual(xml.xpath('//i:LearningDelivery/i:LearnPlanEndDate/text()', namespaces=ns),
                              ['2028-02-13', '2028-02-13'])
+            self.assertEqual(xml.xpath('//i:LearningDelivery/i:DelLocPostCode/text()', namespaces=ns),
+                             ['ME14 1XQ', 'ME14 1XQ'])
             self.assertEqual(xml.xpath('//i:HRSRecord/i:HRSAmount/text()', namespaces=ns), ['401', '132'])
             self.assertEqual(xml.xpath('//i:AppFinRecord/i:AFinAmount/text()', namespaces=ns),
                              ['1931', '5719', '1350'])
             parent.planned_end_date = date(2028, 3, 1)
             parent.field_provenance['planned_end_date'] = {'source': 'staff_correction'}
-            parent.save(update_fields=('planned_end_date', 'field_provenance'))
+            parent.delivery_postcode = 'SW1A 2AA'
+            parent.field_provenance['delivery_postcode'] = {'source': 'staff_correction'}
+            parent.save(update_fields=('planned_end_date', 'delivery_postcode', 'field_provenance'))
             hours = IlrAimHoursRecord.objects.get(aim=parent, hours_code='1')
             hours.amount, hours.source = 402, 'staff_correction'
             hours.save(update_fields=('amount', 'source'))
@@ -258,4 +305,6 @@ class ApprovedSyncPersistenceTests(TestCase):
             hours.refresh_from_db()
             self.assertEqual(parent.planned_end_date, date(2028, 3, 1))
             self.assertEqual(component.planned_end_date, date(2028, 4, 1))
+            self.assertEqual(parent.delivery_postcode, 'SW1A 2AA')
+            self.assertEqual(component.delivery_postcode, 'ME14 1XQ')
             self.assertEqual(hours.amount, 402)

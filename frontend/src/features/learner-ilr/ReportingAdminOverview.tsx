@@ -226,10 +226,6 @@ export function ReportingAdminOverview({ profile, preview, baseEpisodes = [], uk
   const allOpen = aims.length > 0 && aims.every(({ aim }) => opened.includes(aim.logical_aim_id));
   const isOpen = (aim: Aim) => opened.includes(aim.logical_aim_id) || (opened.length === 0 && aim.aim_type === '1');
   return <div className={styles.overview}>
-    {!!preview?.warnings?.length && <section className="rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm text-violet-950" aria-label="Programme and ILR reconciliation">
-      <h3 className="font-semibold">Programme and ILR reconciliation</h3>
-      <ul className="mt-2 list-disc space-y-1 pl-5">{preview.warnings.map(item => <li key={item}>{item}</li>)}</ul>
-    </section>}
     <section className={styles.identity}><div className={styles.sectionHeading}><div><h3>Learner reporting identity</h3>
       <p>Core ILR identifiers and provider references for this learner.</p></div>
       <button type="button" className={styles.smallAction} onClick={() => onEdit('learner')}>Edit</button></div>
@@ -237,7 +233,8 @@ export function ReportingAdminOverview({ profile, preview, baseEpisodes = [], uk
         {fact('Permanent learner reference number', profile?.reference || preview?.identity.reference)}
         {fact('ULN', learner.uln || preview?.learner_fields.uln)}
         {fact('Provider UKPRN', profile?.provider_ukprn ?? preview?.reporting?.ukprn ?? ukprn)}
-        {fact('Force Include in Batch', batchPreview?.learner_intent === 'force' ? preview?.collection_year || profile?.collection_year : null)}
+        {fact('Schema Year', (profile?.collection_year || preview?.collection_year)?.replace('-', '–'))}
+        {fact('Force Include in Batch', batchPreview?.learner_intent === 'force' ? (batchPreview.force_collection_year || profile?.collection_year || preview?.collection_year)?.replace('-', '–') : null)}
         {fact('Exclude from Batch', batchPreview?.learner_intent === 'exclude' ? 'Yes' : batchPreview ? 'No' : null)}</dl>
       <div className={styles.verification}><h3><ShieldCheck size={18} aria-hidden /> ID verification</h3>
         <p>Verification status: <strong>{verification ? verification.verified ? 'Verified' : 'Not verified' : 'Not recorded'}</strong></p>

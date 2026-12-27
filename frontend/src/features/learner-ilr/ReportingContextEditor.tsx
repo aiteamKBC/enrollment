@@ -45,8 +45,8 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState(target === 'review' ? profile?.open_draft?.reason || '' : '');
-  const [routineRecordReview, setRoutineRecordReview] = useState(target === 'review'
-    && Boolean(profile?.open_draft?.reason?.startsWith(routineReasonPrefix)));
+  const routineRecordReview = target === 'review'
+    && Boolean(profile?.open_draft?.reason?.startsWith(routineReasonPrefix));
   const [contextualEvidence, setContextualEvidence] = useState('');
   const [stage, setStage] = useState<'edit' | 'review'>(target === 'review' ? 'review' : 'edit');
   const [pending, setPending] = useState<Pending | null>(() => target === 'review' && profile?.open_draft
@@ -96,7 +96,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function stageChange(change: CorrectionChange, changeReason: string, routine = false) {
+  async function stageChange(change: CorrectionChange, changeReason: string) {
     if (!changeReason.trim()) throw new Error('Record a reason and supporting evidence.');
     setBusy(true); setError('');
     try {
@@ -119,19 +119,8 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
       if (!profile) return;
       const draft = profile.open_draft || await openReportingCorrection(learnerId, year, profile, changeReason);
       const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
-      const revision = draft.revision;
-      const before = (profile?.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot || {}) as Row;
-      const saved = await saveReportingCorrection(learnerId, year, draftId, revision, change, changeReason);
-      setPending({ id: draftId, revision: saved.revision, snapshot: saved.snapshot as Row, before });
-      setReason(changeReason);
-      setRoutineRecordReview(routine && !profile?.open_draft);
-      setRecordChoice(null);
-      setConfirmed(false);
-      setStage('review');
-      await onReload();
-      const compared = await fetchReportingSources(learnerId, year, draftId);
-      setPreview(compared);
-      setDecisions(Object.fromEntries(compared.proposals.map(item => [item.field, 'keep_correction'])));
+      await saveReportingCorrection(learnerId, year, draftId, draft.revision, change, changeReason);
+      await onReload(); onClose();
     } catch (value) {
       await onReload();
       const message = value instanceof Error ? value.message : 'Correction could not be saved.';
@@ -155,7 +144,6 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
       const draftId = 'draft_id' in draft ? draft.draft_id : draft.id;
       let revision = draft.revision;
       let currentSnapshot = draft.snapshot as Row;
-      const before = (profile?.open_draft?.before_snapshot || profile.effective_snapshot || currentSnapshot) as Row;
       let destinationId = selectedId;
       if (newEpisode) {
         const created = await saveReportingCorrection(learnerId, year, draftId, revision, {
@@ -196,12 +184,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
           revision = linked.revision; currentSnapshot = linked.snapshot as Row;
         }
       }
-      setPending({ id: draftId, revision, snapshot: currentSnapshot, before });
-      setReason(changeReason); setStage('review');
-      await onReload();
-      const compared = await fetchReportingSources(learnerId, year, draftId);
-      setPreview(compared);
-      setDecisions(Object.fromEntries(compared.proposals.map(item => [item.field, 'keep_correction'])));
+      await onReload(); onClose();
     } catch (value) {
       await onReload();
       setError(value instanceof Error ? value.message : 'Aim could not be added.');
@@ -313,8 +296,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
         text(values.type))} ${text(values.type)}${text(values.code) ? ` ${text(values.code)}` : ''}` : editReason;
       await stageChange({ kind: activeRecord.aimId ? 'child_upsert' : 'learner_upsert',
         episode_id: activeRecord.episodeId, aim_id: activeRecord.aimId,
-        record_id: activeRecord.row ? text(activeRecord.row.id) : null, field: activeRecord.group, value: values }, changeReason,
-        routine && !editReason.trim());
+        record_id: activeRecord.row ? text(activeRecord.row.id) : null, field: activeRecord.group, value: values }, changeReason);
     }} />;
 
   if (activeRecord?.remove) return <Dialog title="Remove reporting record" onClose={onClose}>
@@ -322,12 +304,12 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
       episode_id: activeRecord.episodeId, aim_id: activeRecord.aimId, record_id: text(activeRecord.row?.id),
       field: activeRecord.group, value: null }, reason).catch(() => {}); }} className="space-y-4">
       <h3 className="font-heading text-[17px] font-semibold">Remove {recordDialogTitle(activeRecord.group, text(activeRecord.row?.type))}</h3>
-      <p className="text-[12px]">{entry ? 'Remove this ILR record?' : 'This creates a reviewed correction. Sealed historical records remain immutable.'}</p>
+        <p className="text-[12px]">{entry ? 'Remove this ILR record?' : 'This saves a draft correction. Sealed historical records remain immutable.'}</p>
       <label className={label}>Reason and supporting evidence<textarea required className={`${input} mt-1`} rows={2}
         value={reason} onChange={event => setReason(event.target.value)} /></label>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" className={btnSecondary} onClick={onClose}>Cancel</button>
-        <button className={btnPrimary} disabled={busy || !reason.trim()}>{entry ? 'Remove' : 'Continue to review'}</button></div>
+        <button className={btnPrimary} disabled={busy || !reason.trim()}>{entry ? 'Remove' : 'Save correction'}</button></div>
     </form>
   </Dialog>;
 
@@ -349,7 +331,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
           value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="text-[12px] text-red-700">{error}</p>}
         <div className="flex justify-end gap-2"><button type="button" className={btnSecondary} onClick={onClose}>Cancel</button>
-          <button className={btnPrimary} disabled={busy || !reason.trim() || reported || dependents.length > 0 || linked}>{entry ? 'Remove' : 'Continue to review'}</button></div>
+        <button className={btnPrimary} disabled={busy || !reason.trim() || reported || dependents.length > 0 || linked}>{entry ? 'Remove' : 'Save correction'}</button></div>
       </form>
     </Dialog>;
   }
@@ -381,6 +363,19 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
         return;
       }
       if (entry) {
+        if (changes.inclusionChanged) {
+          if (newPostcode || newUln || changes.verificationChanged) {
+            setError('Save the batch decision separately so each change has a clear audit record.');
+            return;
+          }
+          setBusy(true); setError('');
+          try {
+            if (changes.batchDecision) await saveReportingBatchDecision(learnerId, changes.batchYear, changes.batchDecision, changes.reason);
+            await onReload(); onClose();
+          } catch (e) { setError(e instanceof Error ? e.message : 'Could not save batch inclusion.'); }
+          finally { setBusy(false); }
+          return;
+        }
         setBusy(true); setError('');
         try {
           await saveAdminIdentity(learnerId, entry, { reason: changes.reason,
@@ -410,7 +405,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
           return;
         }
         if (changes.batchDecision) {
-          await saveReportingBatchDecision(learnerId, year, changes.batchDecision, changes.reason);
+          await saveReportingBatchDecision(learnerId, changes.batchYear, changes.batchDecision, changes.reason);
         }
         if (newUln) {
           await saveReportingUlnSource(learnerId, text(learner.uln), changes.uln);
@@ -430,6 +425,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
             revision = saved.revision;
             savedSnapshot = saved.snapshot as Row;
           }
+          if (!newUln) { await onReload(); onClose(); return; }
           setPending({ id: draftId, revision, snapshot: savedSnapshot,
             before: (profile?.open_draft?.before_snapshot || profile.effective_snapshot || draft.snapshot) as Row });
           setReason(changes.reason); setStage('review');
@@ -448,6 +444,7 @@ export function ReportingContextEditor({ target, profile, entry, adminPreview, l
       } finally { setBusy(false); }
     }
     return <ReportingIdentityDialog learnerId={learnerId} year={year} entryUlnPermission={entry ? Boolean(adminPreview?.can_edit_uln) : undefined}
+      batchAvailable={Boolean(profile || entry)}
       reference={profile?.reference || adminPreview?.identity.reference || ''}
       ukprn={profile?.provider_ukprn ?? adminPreview?.reporting?.ukprn ?? null} postcode={postcode} uln={text(learner.uln)}
       verification={profile?.identity_verification || adminPreview?.identity_verification || { verified: false, verification_date: null, details: '' }}

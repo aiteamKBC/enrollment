@@ -65,8 +65,6 @@ def validate_staff_record(details, learner):
         agreement = _s(getattr(organisation, "apprenticeship_agreement_id", ""))
     if agreement and not AGREEMENT_RE.fullmatch(agreement):
         raise ValueError("Agreement Identifier must be 1-7 alphanumeric characters.")
-    if paid and not agreement:
-        raise ValueError("Agreement Identifier is required for an employed apprenticeship status.")
 
     employer_identifier = _s(getattr(organisation, "edrs_ern_number", ""))
     # Snapshot the organisation's stored identifier, including the creation
@@ -142,15 +140,28 @@ def apply_effective(details, history, on_date=None):
     }
 
 
+def onboarding_record(onboarding, initial_date):
+    """Project a dated learner answer without writing a staff history record."""
+    if not onboarding or _s(onboarding.get("employmentStatus")) not in STATUS_CODES:
+        return None
+    try:
+        if date.fromisoformat(initial_date).isoformat() != initial_date:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return {**{key: onboarding.get(key) for key in SNAPSHOT_KEYS if key in onboarding},
+            "dateStatusApplies": initial_date, "source": "onboarding"}
+
+
 def display_records(history, onboarding=None, on_date=None, initial_date=""):
-    """Dated snapshots plus a single undated onboarding answer awaiting staff dating."""
+    """Dated snapshots plus one onboarding answer when no staff history exists."""
     records = [dict(item) for item in (history or []) if isinstance(item, dict)]
     records.sort(key=lambda item: _s(item.get("dateStatusApplies")), reverse=True)
     if not records and onboarding and _s(onboarding.get("employmentStatus")):
-        records.append({key: onboarding.get(key) for key in SNAPSHOT_KEYS if key in onboarding})
-        records[0]["dateStatusApplies"] = initial_date
-        records[0]["source"] = "onboarding"
-        records[0]["pendingReview"] = True
+        records.append(onboarding_record(onboarding, initial_date) or {
+            **{key: onboarding.get(key) for key in SNAPSHOT_KEYS if key in onboarding},
+            "dateStatusApplies": "", "source": "onboarding"})
+        records[0]["pendingReview"] = not bool(records[0]["dateStatusApplies"])
     current = effective_record(records, on_date)
     for record in records:
         record["statusCode"] = STATUS_CODES.get(_s(record.get("employmentStatus")), "")

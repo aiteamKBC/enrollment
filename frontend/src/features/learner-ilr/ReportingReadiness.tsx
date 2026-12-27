@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { readLearnerJson } from '@/api/learnerRead';
 import { btnSecondary } from '@/pages/users/components/ui';
 
-type Issue = { section: string; field: string; reason: string; status: string };
+type Issue = { section: string; field: string; reason: string; status: string; action?: 'employment_status' };
 type Details = { ready: boolean; issues: Issue[] };
 const groups = ['Learner reporting identity', 'Learning aims', 'Financial records', 'Hours records',
   'Funding and monitoring', 'Reporting and validation checks'];
@@ -54,6 +54,8 @@ function ReadinessDialog({ learnerId, year, onClose }: { learnerId: string | num
                   <strong className="break-words font-semibold">{item.field}</strong>
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">{item.status}</span>
                 </div><p className="mt-1 break-words text-foreground-700">{item.reason}</p>
+                {item.action === 'employment_status' && <a href={`/users/${encodeURIComponent(learnerId)}?tab=ilr`}
+                  className="mt-1 inline-block font-semibold text-primary-700 underline">Edit employment status</a>}
               </li>)}</ul>
             </section>;
           })}

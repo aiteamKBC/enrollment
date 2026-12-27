@@ -84,3 +84,56 @@ class EmploymentStatusEndpointTests(SimpleTestCase):
         self.assertEqual(duplicate.status_code, 400)
         self.assertEqual(len(row.wizard_draft["ilrEmploymentStatusHistory"]), 1)
         row.save.assert_called_once()
+
+    @patch.dict(os.environ, {"ENROLMENT_API_REQUIRE_AUTH": "0"})
+    @patch("enrolment_api.employment_status_records.transaction.atomic", return_value=nullcontext())
+    @patch("enrolment_api.employment_status_history.organisation_for")
+    @patch("enrolment_api.employment_status_records.read_ilr_details")
+    @patch("enrolment_api.employment_status_records.ExtendedIlr")
+    @patch("enrolment_api.employment_status_records.KINDS")
+    def test_later_status_materialises_dated_onboarding_once_without_agreement(
+            self, kinds, extended, details, organisation_for, _atomic):
+        kinds.get.return_value = self.model
+        details.return_value = {"employmentStatus": "In paid employment",
+            "employmentStartDate": "2026-01-01", "jobTitle": "Coordinator",
+            "selfEmployed": False, "fullTimeEducation": False,
+            "workingHoursPerWeek": "37.5", "stateBenefits": "None"}
+        organisation_for.return_value = SimpleNamespace(
+            pk=7, edrs_ern_number="123456789", apprenticeship_agreement_id="")
+        row = SimpleNamespace(wizard_draft={
+            "ilrEmploymentStartFirstSavedAt": "2026-09-01T12:00:00+00:00"}, save=MagicMock())
+        extended.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        later = {"employmentStatus": "Not known / not provided", "dateStatusApplies": "2026-10-01"}
+        response = self.call("post", {"record": later})
+        self.assertEqual(response.status_code, 200, response.content)
+        history = row.wizard_draft["ilrEmploymentStatusHistory"]
+        self.assertEqual([item["dateStatusApplies"] for item in history], ["2026-09-01", "2026-10-01"])
+        self.assertEqual(history[0]["agreementIdentifier"], "")
+        self.assertEqual(history[0]["source"], "onboarding")
+        duplicate = self.call("post", {"record": later})
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(len(row.wizard_draft["ilrEmploymentStatusHistory"]), 2)
+        row.save.assert_called_once()
+
+    @patch.dict(os.environ, {"ENROLMENT_API_REQUIRE_AUTH": "0"})
+    @patch("enrolment_api.employment_status_records.transaction.atomic", return_value=nullcontext())
+    @patch("enrolment_api.employment_status_history.organisation_for")
+    @patch("enrolment_api.employment_status_records.read_ilr_details", return_value={})
+    @patch("enrolment_api.employment_status_records.ExtendedIlr")
+    @patch("enrolment_api.employment_status_records.KINDS")
+    def test_provided_agreement_id_survives_draft_save(self, kinds, extended, _details,
+                                                       organisation_for, _atomic):
+        kinds.get.return_value = self.model
+        organisation_for.return_value = SimpleNamespace(
+            pk=7, edrs_ern_number="123456789", apprenticeship_agreement_id="")
+        row = SimpleNamespace(wizard_draft={}, save=MagicMock())
+        extended.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        record = {"employmentStatus": "In paid employment", "dateStatusApplies": "2026-09-01",
+                  "employmentStartDate": "2026-01-01", "jobTitle": "Coordinator",
+                  "selfEmployed": False, "fullTimeEducation": False,
+                  "workingHoursPerWeek": "37.5", "stateBenefits": "None",
+                  "agreementIdentifier": "ABC123"}
+        response = self.call("post", {"record": record})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(row.wizard_draft["ilrEmploymentStatusHistory"][0]["agreementIdentifier"], "ABC123")
+        self.assertEqual(json.loads(response.content)["records"][0]["agreementIdentifier"], "ABC123")

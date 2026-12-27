@@ -15,7 +15,9 @@ from pathlib import Path
 from django.db import connections, models, transaction
 from django.utils import timezone
 
-from enrolment_api.employment_status_history import HISTORY_KEY, ilr_records
+from enrolment_api.employment_status_history import HISTORY_KEY, ilr_records, onboarding_record
+from enrolment_api.ilr_effective_dates import EMPLOYMENT_FIRST_SAVED_KEY, employment_first_saved_date
+from enrolment_api.wizard_steps import ilr_details_draft
 from enrolment_api.models import ExtendedIlr, WizardIlrLearnerDetails, WizardPersonalDetails, WizardPlr
 from learner_api.models import ApprenticeshipAgreement, EnrolmentUser, IlrDocument, TrainingPlanDocument
 from programme_suitability.learner_ilr_models import (
@@ -448,7 +450,14 @@ def _learner_reporting_fields(learner_id, learner_row, *, prepared=None):
                 .filter(learner_id=learner_id, learner_kind='apprenticeship').first())
     plr = prepared['plr'] if prepared is not None else (WizardPlr.objects.using('default').filter(learner_id=learner_id,
             learner_kind='apprenticeship').first() if _table_exists(WizardPlr) else None)
-    history = (extended.wizard_draft or {}).get(HISTORY_KEY, []) if extended else []
+    stored_history = (extended.wizard_draft or {}).get(HISTORY_KEY, []) if extended else []
+    history = stored_history
+    initial = None
+    if not stored_history and details and extended:
+        initial = onboarding_record(ilr_details_draft(details), employment_first_saved_date(
+            (extended.wizard_draft or {}).get(EMPLOYMENT_FIRST_SAVED_KEY)))
+        if initial:
+            history = [initial]
     programme_start = prepared['programme_start'] if prepared is not None else (IlrLearningDelivery.objects.filter(learner_id=learner_id, aim_type='1')
                        .order_by('start_date').values_list('start_date', flat=True).first())
     employment = ilr_records(history, programme_start=programme_start)
@@ -489,9 +498,12 @@ def _learner_reporting_fields(learner_id, learner_row, *, prepared=None):
                              'first_name': personal.first_name, 'last_name': personal.last_name,
                              'date_of_birth': personal_dob} if personal else None,
         'wizard_details': {'id': details.pk, 'highest_qualification': prior.get('highest_qualification'),
-                           'health_condition_codes': details.health_condition_codes} if details else None,
+                           'health_condition_codes': details.health_condition_codes,
+                           'employment_answer': initial} if details else None,
         'extended_ilr': {'id': extended.pk, 'updated_at': extended.updated_at.isoformat(),
-                         'employment_history': history} if extended else None,
+                         'employment_history': stored_history,
+                         'employment_first_saved_at': (extended.wizard_draft or {}).get(
+                             EMPLOYMENT_FIRST_SAVED_KEY)} if extended else None,
     }
     manifest = {'wizard_details': _digest(source['wizard_details']),
                 'personal_details': _source_hash(source['personal_details']),
@@ -1157,6 +1169,8 @@ def seal_correction(draft_id, *, expected_revision, expected_candidate, reviewed
 def decide_batch(profile_id, *, episode_id=None, aim_id=None, decision, reason,
                  request_key, actor):
     _aliases()
+    scope = IlrLearnerReportingProfile.objects.only('learner_id', 'provider_id').get(pk=profile_id)
+    _lock(scope.learner_id, scope.provider_id)
     profile = IlrLearnerReportingProfile.objects.select_for_update().get(pk=profile_id)
     request_hash = _request_hash('batch_decision', str(profile_id), {
         'episode': str(episode_id), 'aim': str(aim_id), 'decision': decision, 'reason': reason})
@@ -1184,29 +1198,56 @@ def batch_preview(profile_id):
     """Apply intent precedence, keeping official obligation review separate."""
     profile = _profile(profile_id)
     latest = IlrReportingRevision.objects.filter(profile=profile).order_by('-number').first()
-    if latest is None:
-        fail('candidate_missing', 'Seal a whole-learner candidate before previewing batch intent')
     decisions = list(IlrBatchDecision.objects.filter(profile=profile).order_by('recorded_at', 'id'))
+    learner_decision = global_batch_decision(profile.learner_id) or _latest_learner_decision(decisions)
+    if latest is None:
+        return {'candidate_id': None, 'candidate_sha256': None, 'items': [],
+                'blocked': profile.history_state == 'reconciliation_pending',
+                'collection_year': profile.collection_year,
+                'learner_intent': _learner_batch_intent(learner_decision),
+                'force_collection_year': (learner_decision.collection_year
+                                          if learner_decision and learner_decision.decision == 'force' else None),
+                'official_obligations_verified': False}
     snapshot = json.loads(latest.canonical_snapshot)
     aim_ids = [uuid.UUID(aim['logical_aim_id']) for episode in snapshot['episodes'] for aim in episode['aims']]
     aims = {aim.id: aim for aim in IlrLogicalAim.objects.filter(pk__in=aim_ids).select_related('base_aim')}
-    return _batch_preview_from_rows(profile, latest, decisions, aims, snapshot=snapshot)
+    return _batch_preview_from_rows(profile, latest, decisions, aims,
+                                    snapshot=snapshot, global_decision=learner_decision)
 
 
-def _batch_preview_from_rows(profile, latest, decisions, aims, *, snapshot=None):
+def global_batch_decision(learner_id):
+    """The most recent learner-wide preference applies across collection years."""
+    return IlrBatchDecision.objects.filter(profile__learner_id=learner_id,
+        episode__isnull=True, aim__isnull=True).order_by('-recorded_at', '-id').first()
+
+
+def _latest_learner_decision(decisions):
+    return next((row for row in reversed(decisions)
+                 if row.episode_id is None and row.aim_id is None), None)
+
+
+def _learner_batch_intent(decision):
+    return 'default' if decision is None or decision.decision == 'include' else decision.decision
+
+
+def _batch_preview_from_rows(profile, latest, decisions, aims, *, snapshot=None, global_decision=None):
     """The same intent resolution for one profile, using already loaded rows."""
     snapshot = snapshot if snapshot is not None else json.loads(latest.canonical_snapshot)
     by_scope = {}
     for row in decisions:
         by_scope[(row.episode_id, row.aim_id)] = row
-    learner_decision = by_scope.get((None, None))
+    learner_decision = global_decision or by_scope.get((None, None))
+    effective_learner = learner_decision if learner_decision and (
+        learner_decision.decision == 'exclude' or
+        learner_decision.decision == 'force' and learner_decision.collection_year == profile.collection_year) else None
     items = []
     for episode in snapshot['episodes']:
         episode_id = uuid.UUID(episode['episode_id'])
         for aim in episode['aims']:
             aim_id = uuid.UUID(aim['logical_aim_id'])
-            chosen = (by_scope.get((episode_id, aim_id)) or
-                      by_scope.get((episode_id, None)) or learner_decision)
+            chosen = (learner_decision if learner_decision and learner_decision.decision == 'exclude' else
+                      by_scope.get((episode_id, aim_id)) or
+                      by_scope.get((episode_id, None)) or effective_learner)
             registry = aims.get(aim_id)
             if registry is None:
                 raise IlrLogicalAim.DoesNotExist(f'IlrLogicalAim matching query does not exist: {aim_id}')
@@ -1226,6 +1267,7 @@ def _batch_preview_from_rows(profile, latest, decisions, aims, *, snapshot=None)
             'items': items, 'blocked': profile.history_state == 'reconciliation_pending'
             or any(row['blocked'] for row in items),
             'collection_year': profile.collection_year,
-            'learner_intent': ('default' if learner_decision.decision == 'include'
-                               else learner_decision.decision) if learner_decision else 'default',
+            'learner_intent': _learner_batch_intent(learner_decision),
+            'force_collection_year': (learner_decision.collection_year
+                                      if learner_decision and learner_decision.decision == 'force' else None),
             'official_obligations_verified': False}

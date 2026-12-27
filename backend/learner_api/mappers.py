@@ -333,6 +333,11 @@ def _employment_details(u):
     """
     from .models import Organisation
     from .organisation_contacts import assigned_contact
+    from enrolment_api.postcode_lookup import formatted, is_valid
+
+    def display_postcode(raw):
+        code = _s(raw)
+        return formatted(code) if code and is_valid(code) else code.upper()
 
     organisation_id = getattr(u, "organisation_id", None)
     organisation = Organisation.objects.filter(pk=organisation_id).first() if organisation_id else None
@@ -346,18 +351,20 @@ def _employment_details(u):
         address = ", ".join(part for part in (
             _s(organisation.address_1), _s(organisation.address_2),
             _s(organisation.city_town), _s(organisation.county),
-            _s(organisation.post_code), _s(organisation.country),
+            _s(organisation.country),
         ) if part)
-        organisation_details = {"name": _s(organisation.name), "address": address}
+        organisation_details = {"name": _s(organisation.name), "address": address,
+                                "postcode": display_postcode(organisation.post_code)}
     elif any(_s(extended.get(key)) for key in ("organisationName", "address", "city", "postcode")):
         address = ", ".join(part for part in (
-            _s(extended.get("address")), _s(extended.get("city")), _s(extended.get("postcode")),
+            _s(extended.get("address")), _s(extended.get("city")),
         ) if part)
-        organisation_details = {"name": _s(extended.get("organisationName")), "address": address}
+        organisation_details = {"name": _s(extended.get("organisationName")), "address": address,
+                                "postcode": display_postcode(extended.get("postcode"))}
     else:
         legacy_name = _s(getattr(u, "organization", "")) or _s(getattr(u, "employer", ""))
         legacy_address = _s(getattr(u, "employer_address", ""))
-        organisation_details = ({"name": legacy_name, "address": legacy_address}
+        organisation_details = ({"name": legacy_name, "address": legacy_address, "postcode": ""}
                                 if legacy_name or legacy_address else None)
 
     if employer is not None:

@@ -3,13 +3,16 @@ import json
 import uuid
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, transaction
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from enrolment_api.auth import enrolment_login_required
+from learner_api.models import EnrolmentUser
+from programme_suitability.learner_ilr_models import IlrLearnerEpisode
+from .approved_sync import _approved_sources, _collection_year
 from .provider_access import is_bootstrap_admin, ilr_administrator_required
 from programme_suitability.phase4b_models import (
     IlrBatchDecision, IlrCorrectionDraft, IlrLearnerFam,
@@ -23,7 +26,7 @@ from .identity_verification import current_identity_verification, save_identity_
 from .phase4b_service import (
     Phase4bError, _source_projection, approve_provider_config,
     approve_provider_identity, create_profile, create_provider_config,
-    create_provider_identity, decide_batch, batch_preview,
+    create_provider_identity, decide_batch, batch_preview, global_batch_decision,
     open_correction, patch_correction_change, reconcile_correction_sources,
     save_admin_record, seal_correction, source_reconciliation_preview,
 )
@@ -403,17 +406,42 @@ def learner_batch_decision(request, learner_id, year):
                     user.has_perm('programme_suitability.manage_ilr_exclusion'))):
             return JsonResponse({'error': 'Batch exclusion permission required'}, status=403)
     try:
-        profile = IlrLearnerReportingProfile.objects.get(learner_id=learner_id, collection_year=year)
+        if not EnrolmentUser.all_learners.using('default').filter(pk=learner_id).exists():
+            raise Phase4bError('learner_not_found', 'Learner was not found', 404)
+        profile = IlrLearnerReportingProfile.objects.filter(learner_id=learner_id, collection_year=year).first()
         if request.method == 'GET':
-            return JsonResponse(batch_preview(profile.id))
+            global_decision = global_batch_decision(learner_id) if profile is None else None
+            return JsonResponse(batch_preview(profile.id) if profile else {
+                'candidate_id': None, 'candidate_sha256': None, 'items': [], 'blocked': False,
+                'collection_year': year,
+                'learner_intent': ('default' if global_decision is None or global_decision.decision == 'include'
+                                   else global_decision.decision),
+                'force_collection_year': (global_decision.collection_year if global_decision
+                                          and global_decision.decision == 'force' else None),
+                'official_obligations_verified': False,
+            })
         body = _body(request)
         if set(body) != {'request_key', 'episode_id', 'aim_id', 'decision', 'reason'}:
             raise Phase4bError('fields', 'Provide batch scope, decision and reason', 400)
-        row = decide_batch(profile.id,
-            episode_id=_uuid(body['episode_id'], 'episode_id') if body['episode_id'] else None,
-            aim_id=_uuid(body['aim_id'], 'aim_id') if body['aim_id'] else None,
-            decision=str(body['decision']), reason=str(body['reason']),
-            request_key=_uuid(body['request_key'], 'request_key'), actor=_actor(request))
+        request_key = _uuid(body['request_key'], 'request_key')
+        episode_id = _uuid(body['episode_id'], 'episode_id') if body['episode_id'] else None
+        aim_id = _uuid(body['aim_id'], 'aim_id') if body['aim_id'] else None
+        with transaction.atomic(using='default'):
+            if profile is None:
+                sources = _approved_sources(learner_id)
+                if sources is None or _collection_year(sources['start']) != year:
+                    raise Phase4bError('approved_sources', 'Finalised RPL and approved programme dates are required for this collection year', 409)
+                if not IlrLearnerEpisode.objects.filter(learner_id=learner_id, collection_year=year, status='draft').exists():
+                    raise Phase4bError('episode_missing', 'Open the editable ILR draft before setting batch inclusion', 409)
+                provider_id = IlrProviderIdentity.objects.filter(status='approved').values_list('id', flat=True).first()
+                if provider_id is None:
+                    raise Phase4bError('provider_unavailable', 'An approved reporting identity is required', 409)
+                profile = create_profile(learner_id, provider_id=provider_id, year=year,
+                    reporting_date=sources['start'].isoformat(), actor=_actor(request),
+                    reason=str(body['reason']), request_key=request_key)
+            row = decide_batch(profile.id, episode_id=episode_id, aim_id=aim_id,
+                decision=str(body['decision']), reason=str(body['reason']),
+                request_key=request_key, actor=_actor(request))
         return JsonResponse({'id': str(row.id), 'decision': row.decision}, status=201)
     except (Phase4bError, ValueError, ObjectDoesNotExist, IntegrityError, DatabaseError) as exc:
         return _error(exc)

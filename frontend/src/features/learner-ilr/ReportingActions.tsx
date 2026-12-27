@@ -60,15 +60,15 @@ export function ReportingActions({ profile, state, diagnostic, busy, learnerId, 
   return <><section className="rounded-2xl border border-foreground-200/70 bg-background-50 px-4 py-3 shadow-sm sm:px-5" aria-labelledby="reporting-actions-title">
     <div className="flex flex-wrap items-center justify-between gap-3"><div>
       <h3 id="reporting-actions-title" className="font-heading text-[15px] font-semibold">Reporting actions</h3>
-      <p className="mt-0.5 text-[12px] text-foreground-600">{status} · {state?.candidate ? `Revision ${state.candidate.number}` : 'No sealed revision'}
+      <p className="mt-0.5 text-[12px] text-foreground-600">{status} · {state?.candidate ? `Revision ${state.candidate.number}` : 'No export snapshot'}
         {counts && ` · ${counts.error || 0} errors · ${counts.warning || 0} warnings · ${counts.review_required || 0} require review`}</p>
       {issues.length > 0 && <button type="button" className="mt-1 text-[12px] font-semibold text-primary-700 underline" onClick={() => setPanel('issues')}>View validation findings</button>}
     </div><div className="flex flex-wrap items-center gap-2">
-      {!profile?.candidate && onPrepare && <button type="button" className={btnSecondary} disabled={busy || !canPrepare} onClick={onPrepare}>
-        {profile?.open_draft ? 'Continue revision' : 'Prepare reporting revision'}</button>}
+      {!profile?.candidate && !profile?.open_draft && onPrepare && <button type="button" className={btnSecondary} disabled={busy || !canPrepare} onClick={onPrepare}>
+        Prepare export snapshot</button>}
       <button type="button" className={btnSecondary} disabled={busy || (!state?.candidate && !canValidateEntry)} onClick={() => void onRun()}>Run Validation</button>
       <button type="button" className={btnSecondary} onClick={() => setPanel('history')}>Show History</button>
-      {state && <button type="button" className={btnSecondary} onClick={() => setPanel('qa')}>Human QA</button>}
+      {state?.human_qa_required && <button type="button" className={btnSecondary} onClick={() => setPanel('qa')}>Human QA</button>}
       <button type="button" className={btnPrimary} disabled={!diagnostic?.diagnostic_export_eligible} onClick={() => setPanel('xml')}>Export to XML</button>
     </div></div>
     {!diagnostic?.diagnostic_export_eligible && diagnostic?.diagnostic_export_blockers?.map(message =>
@@ -80,8 +80,8 @@ export function ReportingActions({ profile, state, diagnostic, busy, learnerId, 
         <p className="mt-1 text-[12px] text-foreground-600">Sealed revisions, audit events and frozen base episode records are read only.</p></div>
         <button type="button" className={btnSecondary} onClick={close}>Close</button></div>
       {profile?.open_draft && <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-[12px]">
-        <strong>Correction draft revision {profile.open_draft.revision}</strong> awaits source review and sealing.
-        <button type="button" className="ml-2 font-semibold text-primary-700 underline" onClick={() => { close(); onContinueDraft(); }}>Continue and save revision</button></div>}
+        <strong>Saved ILR draft revision {profile.open_draft.revision}</strong>. Run Validation to prepare an immutable export snapshot.
+        <button type="button" className="ml-2 font-semibold text-primary-700 underline" onClick={() => { close(); onContinueDraft(); }}>Review export source changes</button></div>}
       <div className="mt-4 space-y-2">{profile?.revisions?.length ? profile.revisions.map(item =>
         <div key={item.id} className="rounded-lg border border-foreground-100 p-3 text-[12px]"><strong>Revision {item.number}</strong>
           <span className="ml-2 text-foreground-600">{new Date(item.created_at).toLocaleString('en-GB')} · {item.origin}</span>

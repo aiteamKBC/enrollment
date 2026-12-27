@@ -29,10 +29,6 @@ vi.mock('../components/FirstSessionReschedule', () => ({
     return <div>First-session booking content</div>;
   },
 }));
-vi.mock('../SkillsRadarScreeningSummary', () => ({
-  SkillsRadarScreeningSummary: () => <section aria-label="Potential Prior Learning">Screening summary</section>,
-}));
-
 const api = vi.hoisted(() => ({
   fetchEnrolmentBoard: vi.fn(),
   fetchCommercialBoard: vi.fn(),
@@ -93,7 +89,7 @@ function makeBoard(overrides: Partial<EnrolmentBoard> = {}): EnrolmentBoard {
       skillsCoach: { name: 'Skills Coach', email: 'coach@example.test' },
     },
     employmentDetails: {
-      organisation: { name: 'Example Ltd', address: '1 Business Street, London, SW1A 1AA' },
+      organisation: { name: 'Example Ltd', address: '1 Business Street, London', postcode: 'SW1A 1AA' },
       employerRepresentative: { name: 'Robin Representative', email: 'robin@example.test' },
       lineManager: { name: 'Pat Manager', email: 'pat@example.test', phone: '020 7000 0000' },
     },
@@ -200,10 +196,10 @@ describe('the enrolment board', () => {
     const status = within(summary).getByRole('group', { name: 'Programme Status' });
     const programme = await screen.findByRole('region', { name: 'Programme' });
     expect(summary.children).toHaveLength(5);
-    expect(status).toContainElement(screen.getByRole('combobox', { name: 'Programme status' }));
+    expect(status).toContainElement(screen.getByRole('combobox', { name: 'Status' }));
     expect(screen.queryByRole('region', { name: 'First Learning Session' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Programme Status' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Skills & progress/ })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Skills & progress/ })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'First Learning Session' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'First Learning Session' })).not.toBeInTheDocument();
     expect(programme).toHaveTextContent('Official Start Date');
@@ -211,9 +207,20 @@ describe('the enrolment board', () => {
     expect(programme).toHaveTextContent('Apprenticeship End');
     const team = screen.getByRole('region', { name: 'Learner Team' });
     const employer = screen.getByRole('region', { name: 'Employer & Manager' });
+    const organisation = within(employer).getByRole('region', { name: 'Organisation' });
+    expect(organisation).toHaveTextContent('Address');
+    expect(organisation).toHaveTextContent('1 Business Street, London');
+    expect(organisation).toHaveTextContent('Postcode');
+    expect(organisation).toHaveTextContent('SW1A 1AA');
     expect(screen.getByRole('region', { name: 'Contact details' }).parentElement).toContainElement(team);
-    expect(programme.parentElement).toContainElement(employer);
-    expect(screen.getByRole('region', { name: 'Contacts' })).toBeInTheDocument();
+    const support = programme.parentElement?.parentElement?.nextElementSibling;
+    expect(support).toContainElement(employer);
+    expect(support).toContainElement(screen.getByRole('region', { name: 'Functional Skills' }));
+    const contacts = screen.getByRole('region', { name: 'Contacts' });
+    expect(contacts).toBeInTheDocument();
+    expect(Array.from(contacts.querySelectorAll('tbody td'), item => item.getAttribute('data-label'))).toEqual([
+      'Name', 'Type', 'Phone', 'Email', 'Role', 'Notes',
+    ]);
     expect(screen.queryByRole('region', { name: 'Programme & Dates' })).not.toBeInTheDocument();
     expect(screen.queryByText('Edit learner dates')).not.toBeInTheDocument();
     cleanup();
@@ -228,7 +235,7 @@ describe('the enrolment board', () => {
     renderBoard();
     const summary = await screen.findByRole('group', { name: 'Learner summary' });
     const status = within(summary).getByRole('group', { name: 'Programme Status' });
-    const selector = within(status).getByRole('combobox', { name: 'Programme status' });
+    const selector = within(status).getByRole('combobox', { name: 'Status' });
     fireEvent.change(selector, { target: { value: 'Ready to enrol' } });
     fireEvent.click(within(status).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateEnrolmentUser).toHaveBeenCalledWith('20', { programmeStatus: 'Ready to enrol' }));
@@ -390,7 +397,10 @@ describe('the enrolment board', () => {
     for (const name of ['Contact details', 'Programme', 'Learner Team', 'Employer & Manager', 'Contacts', 'Functional Skills']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole('region', { name: 'Potential Prior Learning' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Potential Prior Learning' })).not.toBeInTheDocument();
+    expect(tab(/Suitability & RPL Report/)).toBeInTheDocument();
+    const columns = document.querySelector('.ep-overview-columns');
+    expect(columns?.nextElementSibling).toHaveClass('ep-overview-support');
     const header = screen.getByRole('region', { name: 'Learner overview' });
     expect(within(header).getAllByText('Case Owner')).toHaveLength(2);
     expect(within(header).getAllByText('Skills Coach')).toHaveLength(2);
@@ -399,7 +409,8 @@ describe('the enrolment board', () => {
     expect(within(screen.getByRole('region', { name: 'Learner Team' })).getAllByText('Skills Coach').length).toBeGreaterThan(0);
     const employment = screen.getByRole('region', { name: 'Employer & Manager' });
     expect(within(employment).getByText('Example Ltd')).toBeInTheDocument();
-    expect(within(employment).getByText('1 Business Street, London, SW1A 1AA')).toBeInTheDocument();
+    expect(within(employment).getByText('1 Business Street, London')).toBeInTheDocument();
+    expect(within(employment).getByText('SW1A 1AA')).toBeInTheDocument();
     expect(within(employment).getByText('Robin Representative')).toBeInTheDocument();
     expect(within(employment).getByText('Pat Manager')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Contact details' })).queryByText('Employer')).not.toBeInTheDocument();
@@ -440,7 +451,7 @@ describe('the enrolment board', () => {
     }));
     renderBoard();
     const employment = await screen.findByRole('region', { name: 'Employer & Manager' });
-    expect(within(employment).getAllByText('Not recorded')).toHaveLength(7);
+    expect(within(employment).getAllByText('Not recorded')).toHaveLength(8);
     expect(screen.queryByText('Legacy Header Employer')).not.toBeInTheDocument();
   });
 
@@ -515,20 +526,21 @@ describe('the enrolment board', () => {
     expect(screen.getByRole('region', { name: 'Activity timeline' })).toBeVisible();
   });
 
-  it('keeps an Admin Skills & progress direct link working', async () => {
+  it('does not reopen the Skills & progress tab from an Admin direct link', async () => {
     renderBoard('/users/20?tab=skills');
-    expect(await screen.findByRole('region', { name: 'Competencies' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Learner overview' })).toBeInTheDocument();
     expect(location).toBe('/users/20?tab=skills');
-    expect(tab(/Skills & progress/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: /Skills & progress/ })).not.toBeInTheDocument();
+    expect(tab(/^Overview$/)).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('lazy-loads the First Learning Session tab while retaining Skills & progress', async () => {
+  it('lazy-loads the First Learning Session tab with the approved Admin tabs', async () => {
     renderBoard();
     await screen.findByRole('region', { name: 'Learner overview' });
     expect(firstSessionMount).not.toHaveBeenCalled();
     const tabs = within(screen.getByRole('tablist', { name: 'Learner sections' })).getAllByRole('tab');
     expect(tabs.map(item => item.textContent?.trim())).toEqual([
-      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'First Learning Session', 'Skills & progress1', 'Activity2',
+      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'First Learning Session', 'Activity2',
     ]);
     fireEvent.click(tab(/^First Learning Session$/));
     expect(location).toBe('/users/20?tab=first-session');
@@ -811,7 +823,7 @@ describe('the enrolment board', () => {
     renderBoard('/users/20');
     await screen.findByRole('heading', { name: 'Sam Example' });
     expect(screen.getAllByRole('tab').map(t => t.textContent?.replace(/\d+$/, '').trim())).toEqual([
-      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'First Learning Session', 'Skills & progress', 'Activity',
+      'Overview', 'Modules', 'Suitability & RPL Report', 'ILR', 'Documents', 'First Learning Session', 'Activity',
     ]);
     expect(screen.queryByRole('region', { name: 'Assigned LMS modules' })).not.toBeInTheDocument();
     fireEvent.click(tab(/^Modules$/));
