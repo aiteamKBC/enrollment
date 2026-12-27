@@ -43,6 +43,8 @@ export interface WizardContextValue {
   applyLearnerRecord?: (record: import('@/api/ilrLearnerRecord').IlrLearnerRecord) => void;
   identityReadOnly?: boolean;
   ilrFieldPolicy?: import('@/api/ilrLearnerRecord').IlrFieldPolicy;
+  /** Submitted Eligibility answers before current ILR edits; used for field ownership. */
+  eligibilityAnswers?: Partial<import('../types').IlrForm>;
   importPlrPdf?: (file: File, enteredUln: string, signal: AbortSignal) => Promise<import('@/api/plrPdfPreview').PlrPdfImportResult>;
   canEditUln?: boolean;
   plrCheck?: { checking: boolean; refresh: () => void };

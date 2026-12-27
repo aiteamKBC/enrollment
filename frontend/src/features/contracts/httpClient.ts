@@ -89,6 +89,10 @@ export async function contractTemplatePdfPreview(content: Record<string, unknown
 }
 
 export class HttpContractApi implements ContractApi {
+  async openLink(invitationId: string, linkToken: string): Promise<void> {
+    await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/access/`,
+      { method: 'POST', body: json({ token: linkToken }) });
+  }
   private legal?: ContractDraft['legal'];
   private remember(draft: ContractDraft & { legalBinding?: string }): ContractDraft {
     if (!draft.legal) {

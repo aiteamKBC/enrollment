@@ -118,7 +118,7 @@ BUILTIN_SECTIONS = {
     "residency": (
         "Residency",
         ("countryOfResidence", "nationality", "residencyStatus", "residentPrev3Years", "yearsInUk",
-         "residenceNotForEducation", *form.ADDRESS_INPUT_GROUPS["fullAddress"], "postcode", "fullTimeEducationPrior", "expectedLeavingDate",
+         "residenceForFullTimeEducation", *form.ADDRESS_INPUT_GROUPS["fullAddress"], "postcode", "fullTimeEducationPrior", "expectedLeavingDate",
          "attendedFundedTraining", "fundedTrainingCompletedOn", "livesInUk"),
     ),
 }
@@ -297,11 +297,47 @@ def structured_address_layout(layout):
     return result
 
 
+DETAILED_EDUCATION_KEY = "cf_over_the_last_three_years_have_you_lived"
+
+
+def detailed_education_question(layout):
+    """Find the published detailed Yes/No question by stored key, then wording.
+
+    Historical publications may have assigned another custom key. Question
+    numbers are display-only and never identify an answer source.
+    """
+    for section in (layout or {}).get("sections") or []:
+        for item in section.get("items") or []:
+            if not isinstance(item, dict) or item.get("builtin") or item.get("type") != "yesno":
+                continue
+            label = str(item.get("label") or "").lower()
+            if item.get("key") == DETAILED_EDUCATION_KEY or (
+                "last three years" in label and "full-time education" in label
+            ):
+                return item
+    return None
+
+
 def public_layout(layout, *, include_screening_rules=False):
     """Return a canonical copy; only server-side screening receives pass criteria."""
     if not isinstance(layout, dict):
         return layout
     result = structured_address_layout(layout)
+    detailed = detailed_education_question(result)
+    for section in result.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        section["items"] = [item for item in section.get("items") or []
+                            if not (isinstance(item, dict) and item.get("builtin") and detailed
+                                    and item.get("key") == "residenceForFullTimeEducation")]
+        for item in section["items"]:
+            if not isinstance(item, dict):
+                continue
+            if item.get("builtin") and item.get("key") == "residenceNotForEducation":
+                item["hidden"] = True
+            if detailed and item.get("key") == detailed.get("key"):
+                item.update(hidden=False, required=True)
+                item.pop("condition", None)
     result.pop("activationEmailHtml", None)
     if not include_screening_rules:
         for section in result.get("sections") or []:
@@ -313,6 +349,14 @@ def public_layout(layout, *, include_screening_rules=False):
     by_slug = {section.get("slug"): section for section in sections if isinstance(section, dict)}
     seen = {item.get("key") for section in sections for item in section.get("items") or [] if isinstance(item, dict)}
     residency = by_slug.get("residency")
+    if residency:
+        residency["hidden"] = False
+        if not detailed:
+            q5 = next((item for item in residency.get("items") or [] if item.get("key") == "residenceForFullTimeEducation"), None)
+            if q5 is None:
+                residency.setdefault("items", []).append({"key": "residenceForFullTimeEducation", "builtin": True, "hidden": False, "required": True})
+            else:
+                q5.update(hidden=False, required=True)
     employment = by_slug.get("employment")
     for section in sections:
         section["items"] = [item for item in section.get("items") or []

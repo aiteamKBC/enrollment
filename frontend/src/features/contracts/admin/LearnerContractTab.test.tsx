@@ -6,7 +6,6 @@ import { LearnerContractTab } from './LearnerContractTab';
 const mocks = vi.hoisted(() => ({ pdf: vi.fn(), request: vi.fn() }));
 vi.mock('../httpClient', () => ({ contractPdf: mocks.pdf, contractRequest: mocks.request, uploadExternalContract: vi.fn() }));
 vi.mock('@/api/contractOnboarding', () => ({ fetchContractOnboarding: async () => ({ state: 'awaiting_provider_signature', required: false }) }));
-vi.mock('./AssessmentOverrideControl', () => ({ AssessmentOverrideControl: () => null }));
 vi.mock('./ContractPdfCanvasPreview', () => ({ ContractPdfCanvasPreview: ({ url }: { url: string }) => <p>{url}</p> }));
 
 beforeEach(() => {

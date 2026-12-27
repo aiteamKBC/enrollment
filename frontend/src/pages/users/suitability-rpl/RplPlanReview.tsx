@@ -156,7 +156,7 @@ export function RplPlanReview({ kind, learnerId, evidence, report, form, onChang
     </section>
     <section className={box} aria-label="Programme cost adjustment">
       <h3 className="font-heading text-lg font-semibold">Programme cost adjustment</h3>
-      <p className="mt-1 text-xs text-foreground-500">Confirm the financial reduction here, then save and review the report before finalising. The final learner-specific price and programme dates are approved together by Finalise Report.</p>
+      <p className="mt-1 text-xs text-foreground-500">Confirm the financial reduction here and review the report before finalising. Finalise Report saves the current decisions and approves the learner-specific price and programme dates together.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">{[['Original programme cost', evidence.trainingPlan.pricing?.originalPrice], ['EPA cost (unchanged)', evidence.trainingPlan.pricing?.epaCost], ['Training cost excluding EPA', calculation?.trainingCost]].map(([title, value]) => <div key={title}><p className="text-xs text-foreground-500">{title}</p><strong>{money(value)}</strong></div>)}</div>
       {!reducing ? <p className="mt-4 text-sm">No RPL financial reduction is proposed. Finalising retains the original Programme Structure price for this learner.</p> : <>
         {hasOverrides && <p className="mt-3 text-sm text-amber-900">Financial confirmation is disabled while temporary hours are active. Correct the authoritative curriculum and refresh the frozen report evidence before confirming an amount.</p>}

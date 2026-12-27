@@ -681,12 +681,19 @@ export async function fetchLearnerFirstSession(
 }
 
 export async function updateExternalFirstSession(kind: LearnerKind, id: string, action: 'begin' | 'verify'): Promise<{
-  status: string; startsAt?: string | null; endsAt?: string | null; displayStatus?: string;
+  status: string; startsAt?: string | null; endsAt?: string | null; meetingLink?: string; displayStatus?: string;
 }> {
-  const result = await request<{ status: string; startsAt?: string | null; endsAt?: string | null; displayStatus?: string }>(`${BASE}/${kind}/${id}/external-first-session/`, {
-    method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    body: JSON.stringify({ action }),
-  });
+  const signal = action === 'verify' ? AbortSignal.timeout(30_000) : undefined;
+  let result;
+  try {
+    result = await request<{ status: string; startsAt?: string | null; endsAt?: string | null; displayStatus?: string }>(`${BASE}/${kind}/${id}/external-first-session/`, {
+      method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ action }), signal,
+    });
+  } catch (reason) {
+    if (signal?.aborted) throw new Error('Booking verification timed out. We will check again automatically.');
+    throw reason;
+  }
   invalidateLearnerCalendarCache(kind, id);
   return result;
 }

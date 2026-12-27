@@ -25,6 +25,7 @@ class LearnerInvitationActionTests(SimpleTestCase):
                     'duration_months': 22, 'total_cost': '9000', 'schedule': {'modules': [{'id': 'fictional'}]}}}
 
     def setUp(self):
+        self.enterContext(patch.dict('os.environ', {'CONTRACT_FRONTEND_URL': 'https://localhost:3001'}))
         self.enterContext(patch('socket.socket.connect', side_effect=AssertionError('Offline contract test')))
         self.enterContext(patch.object(api.base, 'runtime_database', return_value=True))
         self.enterContext(patch.object(api.prerequisite, 'enabled', return_value=True))

@@ -1128,15 +1128,7 @@ def initial_assessments(request, kind, learner_id):
     missing = _learner_error(kind, learner_id)
     if missing:
         return missing
-    from .contracts.prerequisite import bksb_denial
-    if denial := bksb_denial(kind, learner_id, operation='status'):
-        return denial
-    from .contracts.prerequisite import active_attempt, check as contract_check
-    contract_launch_allowed = kind != 'apprenticeship' or contract_check(learner_id)[0]
-    launch_allowed = {
-        subject: contract_launch_allowed or active_attempt(learner_id, subject)
-        for subject in SUBJECTS
-    }
+    launch_allowed = {subject: True for subject in SUBJECTS}
     client = BksbClient()
     if not client.enabled:
         return _saved_assessment_response(kind, learner_id, launch_allowed, sync_error="BKSB is unavailable.")
@@ -1179,9 +1171,6 @@ def launch_initial_assessment(request, kind, learner_id, subject):
     missing = _learner_error(kind, learner_id)
     if missing:
         return missing
-    from .contracts.prerequisite import bksb_denial
-    if denial := bksb_denial(kind, learner_id, operation='launch', subject=subject):
-        return denial
     client = BksbClient()
     try:
         courses = client.licensed_courses()
@@ -1315,9 +1304,6 @@ def auto_login_account(request, kind, learner_id):
         requested_subject = str(request.GET.get("subject") or "english").strip().casefold()
         if requested_subject not in SUBJECTS:
             return _no_store(JsonResponse({"error": "Unknown assessment subject."}, status=400))
-        from .contracts.prerequisite import bksb_denial
-        if denial := bksb_denial(kind, learner_id, operation='account', subject=requested_subject):
-            return _no_store(denial)
         learner = _learner(kind, learner_id)
         if learner is None:
             return _no_store(JsonResponse({"error": "Learner not found."}, status=404))

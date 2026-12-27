@@ -6,7 +6,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
-vi.mock('@/hooks/useAuth.helpers', () => ({ useAuth: () => ({ auth: { account: { role: 'admin' } }, isAdmin: true }) }));
+vi.mock('@/hooks/useAuth.helpers', async original => ({
+  ...(await original<typeof import('@/hooks/useAuth.helpers')>()),
+  useAuth: () => ({ auth: { account: { role: 'admin' } }, isAdmin: true }),
+}));
 
 const fetchWizardLayout = vi.fn();
 vi.mock('@/api/extendedIlr', () => ({

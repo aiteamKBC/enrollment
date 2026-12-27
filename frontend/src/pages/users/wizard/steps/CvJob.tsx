@@ -106,12 +106,12 @@ function useCvDocuments(kind: LearnerKind, learnerId: string) {
 
 type CvDocs = ReturnType<typeof useCvDocuments>;
 
-function DocumentField({ label, docKind, store }: { label: string; docKind: CvDocKind; store: CvDocs }) {
+function DocumentField({ label, docKind, store, required = false }: { label: string; docKind: CvDocKind; store: CvDocs; required?: boolean }) {
   const files = store.docs.filter((d) => d.docKind === docKind);
   const uploading = store.uploading === docKind;
   const disabled = store.loading || store.uploading !== null;
   return (
-    <FieldRow label={label}>
+    <FieldRow label={label} required={required}>
       <div className="space-y-2">
         {store.loading ? (
           <RowsSkeleton rows={2} avatar={false} />
@@ -164,12 +164,19 @@ function DocumentField({ label, docKind, store }: { label: string; docKind: CvDo
 }
 
 export default function CvJob() {
-  const { draft, setSection, board, userId, isCommercial, layout, suitability } = useWizard();
+  const { draft, setSection, board, userId, isCommercial, layout, suitability, readOnly, registerStepLeaveGuard } = useWizard();
   const cv = draft.cvJob;
   const set = (patch: Partial<typeof cv>) => setSection('cvJob', { ...cv, ...patch });
   const kind: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
   const store = useCvDocuments(kind, userId);
-  const has = (docKind: CvDocKind) => store.docs.some((d) => d.docKind === docKind);
+  const has = (docKind: CvDocKind) => store.docs.some((d) => d.docKind === docKind && d.approved !== false);
+  const englishEvidenceMissing = cv.gcseEnglish === true && !has('gcse-english');
+  const mathsEvidenceMissing = cv.gcseMaths === true && !has('gcse-maths');
+  useEffect(() => {
+    if (readOnly || store.loading || typeof registerStepLeaveGuard !== 'function' || !englishEvidenceMissing && !mathsEvidenceMissing) return;
+    const subjects = [englishEvidenceMissing && 'English', mathsEvidenceMissing && 'Maths'].filter(Boolean).join(' and ');
+    return registerStepLeaveGuard(`Upload and save your ${subjects} GCSE evidence before continuing.`, false);
+  }, [readOnly, store.loading, englishEvidenceMissing, mathsEvidenceMissing, registerStepLeaveGuard]);
   const t = useText();
   // The field questions name the learner's programme field. Edited wording
   // marks the spot with {field}; the standard wording keeps its own phrasing,
@@ -245,7 +252,10 @@ export default function CvJob() {
 
     'cv.h.gcse': ({ children }) => (
       <Section title={t('cv.h.gcse.title')}>
-        <p className="text-[12px] text-foreground-500 mb-3 leading-relaxed">{t('cv.h.gcse.note')}</p>
+        <p className="text-[12px] text-foreground-500 mb-3 leading-relaxed">{
+          t('cv.h.gcse.note').includes('ensure the qualification is recorded within your PLR')
+            ? CvJobText.gcseNote : t('cv.h.gcse.note')
+        }</p>
         {children}
       </Section>
     ),
@@ -253,16 +263,18 @@ export default function CvJob() {
       <>
         <YesNoRadio legend={t('cv.gcseEnglish.label')} name="cv-gcse-english" error={yn('GCSE in English')} value={cv.gcseEnglish ?? null} onChange={(v) => set({ gcseEnglish: v })} />
         {(cv.gcseEnglish === true || has('gcse-english')) && (
-          <DocumentField label={t('cv.gcseEnglish.upload')} docKind="gcse-english" store={store} />
+          <DocumentField label={t('cv.gcseEnglish.upload')} docKind="gcse-english" store={store} required={cv.gcseEnglish === true} />
         )}
+        {!store.loading && englishEvidenceMissing && <FieldError message="Upload and save your English GCSE evidence before continuing." />}
       </>
     ),
     'cv.gcseMaths': () => (
       <>
         <YesNoRadio legend={t('cv.gcseMaths.label')} name="cv-gcse-maths" error={yn('GCSE in Maths')} value={cv.gcseMaths ?? null} onChange={(v) => set({ gcseMaths: v })} />
         {(cv.gcseMaths === true || has('gcse-maths')) && (
-          <DocumentField label={t('cv.gcseMaths.upload')} docKind="gcse-maths" store={store} />
+          <DocumentField label={t('cv.gcseMaths.upload')} docKind="gcse-maths" store={store} required={cv.gcseMaths === true} />
         )}
+        {!store.loading && mathsEvidenceMissing && <FieldError message="Upload and save your Maths GCSE evidence before continuing." />}
       </>
     ),
 

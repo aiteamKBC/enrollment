@@ -1,4 +1,4 @@
-import { Building2, Check, Copy, FilePenLine, FileText, Info, LoaderCircle, LockKeyhole, Mail, RefreshCw, Send } from 'lucide-react';
+import { Building2, Check, Copy, FilePenLine, FileText, Info, LoaderCircle, Mail, RefreshCw, Send } from 'lucide-react';
 import { completedContractUrl, type ContractOnboardingStatus } from '@/api/contractOnboarding';
 import { btnPrimary, btnSecondary } from '../../components/ui';
 import { StepHeading } from './fields';
@@ -23,7 +23,6 @@ export function LearnerContractOfServices({ userId, status, loading, busy, sendi
   const invitation = status?.invitationDelivery;
   const employerSigned = status?.signatureProgress?.employer === 'signed';
   const completed = lifecycle === 'fully_signed';
-  const assessmentAvailable = status?.assessmentLaunchAllowed === true || status?.assessmentStatus === 'completed';
   const notRequired = status?.required === false;
   const preparing = !status || ['setup_incomplete', 'awaiting_legal_approval', 'correction_requested', 'cancelled'].includes(lifecycle ?? '') || !status.contractId && !notRequired;
   const sent = invitation?.delivery === 'sent';
@@ -37,7 +36,6 @@ export function LearnerContractOfServices({ userId, status, loading, busy, sendi
     { label: 'Agreement prepared', done: prepared },
     { label: opened && !sent ? 'Invitation opened by employer' : 'Invitation sent to employer', done: sent || opened },
     { label: 'Employer signature completed', done: employerSigned },
-    { label: 'Initial Assessments available', done: assessmentAvailable },
   ];
   const heading = !status ? loading ? 'Loading your agreement' : 'Your agreement is currently unavailable'
     : notRequired ? 'No employer agreement required' : preparing ? 'Your agreement is being prepared'
@@ -61,9 +59,8 @@ export function LearnerContractOfServices({ userId, status, loading, busy, sendi
       <p className={styles.description}>{!status ? loading ? 'Loading your agreement…' : 'Please refresh status or contact your enrolment team.' : notRequired
         ? 'You can continue with your enrolment.' : preparing
         ? 'Our enrolment team is preparing your employer agreement. You will be able to send it once it is ready.'
-        : employerSigned ? assessmentAvailable ? 'Your employer has signed the agreement. You can continue to your Initial Assessments.'
-          : 'Your employer has signed the agreement. Our enrolment team is completing the remaining enrolment checks.'
-        : 'Your Employer Representative needs to review and sign the Contract of Services before you can proceed to your Initial Assessments.'}</p>
+        : employerSigned ? 'Your employer has signed the agreement. Our enrolment team is completing the remaining enrolment checks.'
+        : 'Your Employer Representative needs to review and sign the Contract of Services. You can continue to Initial Assessments while this is in progress.'}</p>
       {!notRequired && <>
         {!preparing && (status?.representativeName || status?.organisationName || status?.representativeEmail) && <div className={styles.recipient}>
           <p className={styles.label}>Employer Representative</p>
@@ -94,11 +91,10 @@ export function LearnerContractOfServices({ userId, status, loading, busy, sendi
         <button type="button" className={styles.refresh} onClick={onRefresh} disabled={loading || busy}><RefreshCw size={14} aria-hidden="true" />{loading ? 'Refreshing…' : 'Refresh status'}</button>
       </div>
       <ol>{progress.map((item, index) => <li key={index} data-complete={item.done ? 'true' : undefined}>
-        <span className={styles.marker} aria-hidden="true">{item.done ? <Check size={13} /> : index === 3 ? <LockKeyhole size={13} /> : null}</span>
+        <span className={styles.marker} aria-hidden="true">{item.done ? <Check size={13} /> : null}</span>
         <span>{item.label}<span className="sr-only"> — {item.done ? 'Complete' : 'Pending'}</span></span>
       </li>)}</ol>
       {employerSigned && status.signatureProgress?.kbc && <p className={styles.countersignature}>KBC countersignature: {status.signatureProgress.kbc === 'signed' ? 'Completed' : status.signatureProgress.kbc === 'not_required' ? 'Not required' : 'Pending'}. No action is needed from you.</p>}
-      {status.assessmentAccess && !assessmentAvailable && <p className={styles.countersignature}>You can review existing assessment work. New assessments will be available once the remaining enrolment checks are complete.</p>}
     </section>}
   </div>;
 }

@@ -113,12 +113,12 @@ const COMPLETE_EXTENDED_ILR: IlrForm = {
   otherTraining: { attended12m: false, completedWhen: '' },
   circumstances: { caringResponsibilities: 'None', other: 'None', careLeaver: false },
   understanding: { programmeUnderstanding: 'Marketing', careerProgression: 'Manager' },
-  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', ehcp: 'No', otherNames: '' },
+  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', residenceForFullTimeEducation: false, ehcp: 'No', otherNames: '' },
   additional: { aged16to18: false, aged19to24: false },
   media: { consent: true },
   declarations: {
     plrShared: true, dfeContact: true, epaoDetails: true, kbcHoldsCerts: true, infoAccurate: true,
-    over50PercentEngland: true, wageRateBand: 'Band 1', knownByOtherName: false, plrAccessAware: true,
+    over50PercentEngland: true, atLeast50PercentEngland: true, wageRateBand: 'Band 1', knownByOtherName: false, plrAccessAware: true,
   },
   learnerSignature: { firstNames: 'Test', surname: 'Learner', date: '2026-09-27', signatureUrl: 'data:image/png;base64,AAAA' },
   providerSignature: { printName: '', date: '' },
@@ -694,14 +694,14 @@ describe('learner step gating', () => {
     expect(progress.queryByText(/^\d+%$/)).not.toBeInTheDocument();
     const provisional = (await progress.findByText(/^\d+ of \d+ required steps confirmed$/)).textContent!;
     const [, confirmed, total] = provisional.match(/^(\d+) of (\d+)/)!;
-    expect(within(progress.getByRole('tab', { name: 'Initial Assessments' })).getByText('Verifying')).toBeInTheDocument();
+    expect(within(progress.getByRole('tab', { name: 'Initial Assessments' })).getByText('Complete')).toBeInTheDocument();
 
     await act(async () => fail(new Error('Contract status check timed out.')));
     expect(await progress.findByText('Contract status unavailable.')).toBeInTheDocument();
     expect(progress.queryByText(/^\d+%$/)).not.toBeInTheDocument();
     await userEvent.click(progress.getByRole('button', { name: 'Retry' }));
 
-    expect(await progress.findByText(`${Number(confirmed) + 2} of ${total} required steps complete`)).toBeInTheDocument();
+    expect(await progress.findByText(`${confirmed} of ${total} required steps complete`)).toBeInTheDocument();
     expect(fetchContractStatus).toHaveBeenCalledTimes(2);
     expect(saveExtendedIlr).not.toHaveBeenCalled();
   });

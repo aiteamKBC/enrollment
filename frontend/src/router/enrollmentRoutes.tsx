@@ -34,6 +34,7 @@ const Introduction = lazy(() => import('@/pages/lms-introduction/page'));
 const Welcome = lazy(() => import('@/pages/learner/welcome/page'));
 const loadOnboarding = () => import('@/pages/learner/onboarding/page');
 const Onboarding = lazy(loadOnboarding);
+const StandalonePolicyPdf = lazy(() => import('@/pages/learner/policy-documents/StandalonePolicyPdfPage'));
 const PendingOnboarding = lazy(() => import('@/pages/learner/pending/page'));
 const Reviews = lazy(() => import('@/pages/learner/onboarding/reviews/page'));
 const ReviewForm = lazy(() => import('@/pages/learner/onboarding/reviews/form'));
@@ -102,6 +103,7 @@ export const enrollmentRoutes: RouteObject[] = [
     { path: '/users/:userId/wizard/:stepSlug', element: <LearnerOnboardingGate><Wizard /></LearnerOnboardingGate> },
     { path: '/learner/welcome', element: <WelcomeEntry><Welcome /></WelcomeEntry> },
     { path: '/learner/pending', element: <PendingOnboarding /> },
+    { path: '/learner/policy-documents/:policyId/view', element: <StandalonePolicyPdf /> },
     { path: '/learner/onboarding', element: <LearnerOnboardingGate preload={loadOnboarding}><Onboarding /></LearnerOnboardingGate> },
     { path: '/learner/onboarding/reviews', element: <LearnerOnboardingGate><Reviews /></LearnerOnboardingGate> },
     { path: '/learner/onboarding/reviews/:eventKey', element: <LearnerOnboardingGate><ReviewForm /></LearnerOnboardingGate> },

@@ -63,7 +63,7 @@ export interface BuiltinSection {
 }
 
 /** Historical answer keys retained in the API and database, never restored by layouts. */
-export const RETIRED_PUBLIC_FIELDS = new Set(['notPreviouslyCompletedProgramme', 'employerAddress', 'fullAddress', 'employerAddressLine3', 'residentialAddressLine3', 'title']);
+export const RETIRED_PUBLIC_FIELDS = new Set(['notPreviouslyCompletedProgramme', 'employerAddress', 'fullAddress', 'employerAddressLine3', 'residentialAddressLine3', 'title', 'residenceNotForEducation']);
 export const WORKPLACE_FIELDS = new Set(['workplaceArrangement', 'mainWorkplacePostcode']);
 /** Built-in inputs used for automatic screening or postcode checks. Optional
  * answers remain optional; this only prevents removing the questions. */
@@ -93,7 +93,7 @@ export const ALWAYS_VISIBLE_PUBLIC_FIELDS = new Set(['livesInUk', 'nationality',
  * in their canonical section; an admin can hide them explicitly afterwards. */
 export const NEW_PUBLIC_FIELDS = new Set([
   'startDateWithEmployer', 'jobTitle', 'countryOfResidence', 'nationality',
-  'residentPrev3Years', 'yearsInUk', 'fullTimeEducationPrior',
+  'residentPrev3Years', 'yearsInUk', 'residenceForFullTimeEducation', 'fullTimeEducationPrior',
 ]);
 
 export const ADDRESS_GROUPS: Readonly<Record<string, readonly ApplicationField[]>> = {
@@ -197,10 +197,13 @@ export const BUILTIN_SECTIONS: BuiltinSection[] = [
       { kind: 'select', key: 'yearsInUk', label: 'How many full years have you lived in the UK?', required: true, options: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10 or more'], shownWhen: { key: 'residentPrev3Years', value: 'No' } },
       {
         kind: 'yesno',
-        key: 'residenceNotForEducation',
-        label: 'Please confirm that your ordinary residence in the UK for the last 3 years has not been mainly or wholly for the purpose of full-time education.',
+        key: 'residenceForFullTimeEducation',
+        label: 'Over the last three years, have you lived in the UK mainly or entirely for full-time education?',
+        optionLabels: {
+          Yes: 'Yes — I have lived in the UK mainly or solely for full-time education',
+          No: 'No — I have not lived in the UK mainly or solely for full-time education',
+        },
         required: true,
-        shownWhen: { key: 'residentPrev3Years', value: 'Yes' },
       },
       ...addressQuestions('residential'),
       { kind: 'text', key: 'postcode', label: 'Residential Postcode / Postal Code', placeholder: 'Enter postcode', required: false, maxLength: 12, autoComplete: 'postal-code', postcode: true },

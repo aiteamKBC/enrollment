@@ -73,6 +73,20 @@ def _safe_list(value):
     return value if isinstance(value, list) else []
 
 
+def _programme_date_rows(report, programme):
+    # The snapshot predates finalisation. Use the approval copied onto this
+    # report, never mutable learner or assessment records, for approved dates.
+    versions = _safe_dict(getattr(report, 'source_versions', {}))
+    approved = _safe_dict(versions.get('programmeDates'))
+    if getattr(report, 'status', '') == 'finalised' and approved.get('status') == 'approved':
+        return [
+            ('Official programme start date', _date(approved.get('startDate'))),
+            ('Practical training end date', _date(approved.get('practicalTrainingEndDate') or approved.get('endDate'))),
+            ('Apprenticeship end date', _date(approved.get('apprenticeshipEndDate'))),
+        ]
+    return [('Practical start date', _date(programme.get('startDate') or getattr(report, 'practical_start_date', '')))]
+
+
 def _radar_score(value, maximum):
     if isinstance(value, bool):
         return None
@@ -335,7 +349,7 @@ def render_report(report) -> bytes:
         ('Learner name', learner.get('name')), ('Learner reference', learner.get('reference') or learner.get('id')),
         ('Employer / organisation', learner.get('employer')), ('Job title', learner.get('jobTitle')),
         ('Programme', programme.get('name') or programme.get('id')), ('Programme level', programme.get('level')),
-        ('Practical start date', _date(programme.get('startDate') or getattr(report, 'practical_start_date', ''))),
+        *_programme_date_rows(report, programme),
         ('Assessment captured', _date(snapshot.get('capturedAt'))),
     ], [53 * mm, 121 * mm], first_column_bold=True)]
 

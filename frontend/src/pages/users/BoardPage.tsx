@@ -22,7 +22,6 @@ import { SignaturePad } from './wizard/steps/SignaturePad';
 import { LearnerDatesEditor, LearnerHeaderDates } from './components/LearnerHeaderDates';
 import { ContactFactIcon, EnrolmentProfileArtwork } from './components/EnrolmentProfileArtwork';
 import './enrolmentProfile.css';
-import { FirstSessionReschedule } from './components/FirstSessionReschedule';
 import type { DateDraft } from './components/ProgrammeDatesPanel';
 import type { ProgrammeDateDecision } from '@/api/programmeDates';
 import { useAuth } from "@/hooks/useAuth.helpers";
@@ -118,8 +117,10 @@ const PersonalLearningCalendar = lazy(() => import('@/features/personal-calendar
 const SuitabilityRplReportTab = lazy(() => import('./suitability-rpl/SuitabilityRplReportTab').then(module => ({ default: module.SuitabilityRplReportTab })));
 const LearnerIlrProfile = lazy(() => import('@/features/learner-ilr/EditIlr').then(module => ({ default: module.LearnerIlrProfile })));
 const ProgrammeDatesPanel = lazy(() => import('./components/ProgrammeDatesPanel').then(module => ({ default: module.ProgrammeDatesPanel })));
+const FirstSessionReschedule = lazy(() => import('./components/FirstSessionReschedule').then(module => ({ default: module.FirstSessionReschedule })));
 const ComplianceIssueAll = lazy(() => import('./components/ComplianceIssueAll').then(module => ({ default: module.ComplianceIssueAll })));
 const ReviewIssueAll = lazy(() => import('./components/ReviewIssueAll').then(module => ({ default: module.ReviewIssueAll })));
+const SigningInvitations = lazy(() => import('./components/SigningInvitations').then(module => ({ default: module.SigningInvitations })));
 
 /**
  * Compliance document types, mirroring DOC_TYPES in
@@ -187,6 +188,7 @@ function LearnerHeader({
   enrolledAt,
   dates,
   status,
+  summaryStatus,
   actions,
 }: {
   name: string;
@@ -203,6 +205,7 @@ function LearnerHeader({
   enrolledAt: string;
   dates: ReactNode;
   status: ReactNode;
+  summaryStatus: ReactNode;
   actions: ReactNode;
 }) {
   return (
@@ -220,17 +223,20 @@ function LearnerHeader({
           <div><CalendarDays aria-hidden="true" /><div><span>Enrolment</span><strong>{enrolledAt || '\u2014'}</strong></div></div>
         </div>
       </div>
-      <div className="ep-summary-strip">
+      <div className={`ep-summary-strip${summaryStatus ? ' ep-summary-strip-five' : ''}`} role="group" aria-label="Learner summary">
         <MetaItem icon="ri-briefcase-4-line" label="Case Owner" value={caseOwner || 'Not assigned'} />
         <MetaItem icon="ri-graduation-cap-line" label="Skills Coach" value={skillsCoach || 'Not assigned'} />
         <MetaItem icon="ri-book-open-line" label="Programme" value={programme || '\u2014'} />
         <MetaItem icon="ri-team-line" label="Cohort" value={cohort || '\u2014'} />
+        {summaryStatus && <div className="ep-summary-status" role="group" aria-label="Programme Status">
+          <p>Programme Status</p>{summaryStatus}
+        </div>}
       </div>
-      <div className="ep-status-strip">
+      {(status || dates || (showOnboardingStatus && onboardingStatus)) && <div className="ep-status-strip">
         <div className="ep-programme-control">{status}</div>
         {dates && <div className="ep-dates-session">{dates}</div>}
         {showOnboardingStatus && onboardingStatus && <span className="ep-onboarding"><i className="ri-road-map-line" aria-hidden="true" />Onboarding: {onboardingStatus}</span>}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -463,7 +469,7 @@ function EmploymentDetailsCard({ details }: { details: EnrolmentBoard['employmen
  * same learners this page already covers. The pick is held locally
  * until Save, so a mis-click never writes to the learner's record.
  */
-function HeroProgrammeStatus({ learnerId, initial }: { learnerId: string; initial: string }) {
+function HeroProgrammeStatus({ learnerId, initial, compact = false }: { learnerId: string; initial: string; compact?: boolean }) {
   const [val, setVal] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -1546,7 +1552,7 @@ export default function BoardPage() {
 // writes any more appear only for learners who have some.                     //
 // --------------------------------------------------------------------------- //
 
-type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'ilr' | 'documents' | 'skills' | 'activity';
+type TabId = 'overview' | 'modules' | 'suitability-rpl' | 'ilr' | 'documents' | 'first-session' | 'skills' | 'activity';
 
 /** A titled card, with an optional count and actions. */
 function Card({
@@ -1622,14 +1628,24 @@ const cell = 'py-2 px-3 text-foreground-700';
 
 /** The board's tabs, as an ARIA tab list: arrow keys move between them. */
 function BoardTabs({ tabs, active, onChange }: { tabs: { id: TabId; label: string; icon: LucideIcon; count?: number }[]; active: TabId; onChange: (id: TabId) => void }) {
+  const listRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    const list = listRef.current;
+    const selected = refs.current.find(button => button?.id === `board-tab-${active}`);
+    if (!list || !selected) return;
+    const listBounds = list.getBoundingClientRect();
+    const selectedBounds = selected.getBoundingClientRect();
+    if (selectedBounds.left < listBounds.left) list.scrollLeft -= listBounds.left - selectedBounds.left + 12;
+    else if (selectedBounds.right > listBounds.right) list.scrollLeft += selectedBounds.right - listBounds.right + 12;
+  }, [active]);
   const move = (from: number, step: number) => {
     const next = (from + step + tabs.length) % tabs.length;
     onChange(tabs[next].id);
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Learner sections" className="ep-tabs flex gap-1 overflow-x-auto rounded-2xl border border-foreground-200/60 bg-background-100 p-1.5">
+    <div ref={listRef} role="tablist" aria-label="Learner sections" className="ep-tabs flex gap-1 overflow-x-auto rounded-2xl border border-foreground-200/60 bg-background-100 p-1.5">
       {tabs.map((t, i) => {
         const selected = t.id === active;
         return (
@@ -1700,6 +1716,7 @@ function BoardView({
     ...(isCommercial ? [] : [{ id: 'ilr' as const, label: 'ILR', icon: ClipboardList }]),
     // The compliance paperwork, reviews and uploads are apprenticeship-only.
     ...(isCommercial ? [] : [{ id: 'documents' as const, label: 'Documents', icon: FolderOpen }]),
+    ...(isAdmin ? [{ id: 'first-session' as const, label: 'First Learning Session', icon: CalendarDays }] : []),
     { id: 'skills', label: 'Skills & progress', icon: Target, count: board.competencies.length },
     { id: 'activity', label: 'Activity', icon: History, count: board.activities.length },
   ];
@@ -1807,6 +1824,69 @@ function BoardView({
   const hasProgress = board.competencies.length > 0 || board.tracker.length > 0 || board.aims.length > 0
     || board.subProgrammes.length > 0 || board.managedJobs.length > 0 || hasFunctionalSkills || board.milestones.length > 0;
 
+  const overviewCards = (programmeDates: ReactNode = null) => (
+    <div className="ep-overview-columns">
+      <div className="ep-overview-column">
+      <Card
+        title="Contact details"
+        icon={Contact}
+        actions={
+          <>
+            <CardButton icon={PenLine} label="Edit in wizard" onClick={showWizard} />
+            <CardButton icon={ExternalLink} label="Learner workspace" onClick={() => navigate(`/workspace/learner/${kind}/${userId}`)} />
+          </>
+        }
+      >
+        <Facts variant="contact" items={[
+          { label: 'Email', value: board.contact.email ? <a href={`mailto:${board.contact.email}`} className="text-primary-600 hover:underline">{board.contact.email}</a> : '' },
+          { label: 'Phone', value: board.contact.phone ? <a href={`tel:${board.contact.phone}`} className="text-primary-600 hover:underline">{board.contact.phone}</a> : '' },
+          { label: 'Date of birth', value: board.contact.dob },
+          { label: 'Group', value: board.contact.groupMembership },
+          { label: 'Home address', value: board.contact.address, wide: true },
+          {
+            label: 'Signature',
+            value: signature
+              ? <img src={signature} alt={`${board.user.name}'s signature`} className="h-12 rounded border border-foreground-100 bg-white" />
+              : <span className="text-foreground-400">Not captured yet</span>,
+          },
+        ]} />
+      </Card>
+      <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
+      </div>
+
+      <div className="ep-overview-column ep-overview-column--programme">
+      <Card
+        title="Programme"
+        icon={GraduationCap}
+        actions={
+          <>
+            <CardButton icon={Wrench} label="Build training plan" onClick={() => navigate(`/training-plan/${kind}/${userId}`)} />
+            <CardButton icon={ListChecks} label="Learner's plan" onClick={() => navigate(`/learner/training-plan/${kind}/${userId}`)} />
+          </>
+        }
+      >
+        <Facts variant="programme" items={[
+          { label: 'Programme', value: board.programme.name, wide: true },
+          { label: 'Cohort', value: board.programme.cohort },
+          { label: 'Group', value: board.contact.groupMembership },
+          { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' '), wide: true },
+          { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
+          { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
+        ]} />
+        {isAdmin && <LearnerAllocationControls learnerId={userId}
+          programmeName={board.programme.name} cohortName={board.programme.cohort} onChanged={onReload} />}
+        {programmeDates}
+      </Card>
+      <div className="ep-overview-support">
+        <EmploymentDetailsCard details={board.employmentDetails} />
+        {isAdmin && <Card title="Functional Skills" icon={Calculator}>
+          <FunctionalSkillsSummary kind={kind} learnerId={userId} />
+        </Card>}
+      </div>
+      </div>
+    </div>
+  );
+
   return (
     <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Enrolment Details" pageSubtitle={board.user.name} userName="Enrolment Officer" userRole="Enrolment Officer">
       <div className="enrolment-details-page mx-auto min-w-0 space-y-4">
@@ -1835,11 +1915,12 @@ function BoardView({
                 </div>}
                 {/* The appointment is provisional for apprentices. The programme
                     dates remain separately recorded and are shown above. */}
-                <FirstSessionReschedule kind={kind} learnerId={userId}
-                  confirmedStartDate={board.programme.learnerStartDate} onMoved={onReload} />
+                <Suspense fallback={null}><FirstSessionReschedule kind={kind} learnerId={userId}
+                  confirmedStartDate={board.programme.learnerStartDate} onMoved={onReload} /></Suspense>
               </div>
               : null}
-            status={<HeroProgrammeStatus learnerId={userId} initial={board.programme.status || ''} />}
+            status={isAdmin ? null : <HeroProgrammeStatus learnerId={userId} initial={board.programme.status || ''} />}
+            summaryStatus={isAdmin ? <HeroProgrammeStatus learnerId={userId} initial={board.programme.status || ''} compact /> : null}
             actions={
               <>
                 <button type="button" onClick={showWizard} className={btnSecondary}>
@@ -1850,13 +1931,6 @@ function BoardView({
             }
           />
         </div>
-
-        {isAdmin && !isCommercial && <Suspense fallback={<RowsSkeleton rows={2} avatar={false} />}><ProgrammeDatesPanel learnerId={userId}
-          onboardingStatus={board.programme.onboardingStatus}
-          confirmedStartDate={board.programme.learnerStartDate}
-          decision={dateDecision} onDecision={updateDateDecision}
-          draft={dateDraft} refreshKey={datesRefreshKey}
-          onMoved={() => { setDatesRefreshKey(value => value + 1); onReload(); }} /></Suspense>}
 
         {(refreshing || refreshError) && (
           <p role="status" className={`text-[12px] ${refreshError ? 'text-red-700' : 'text-foreground-400'}`}>
@@ -1894,62 +1968,23 @@ function BoardView({
             </Suspense>
           </>}
 
+          {tab === 'overview' && <SkillsRadarScreeningSummary kind={kind} learnerId={userId} canReview={isAdmin} />}
+
+          {isAdmin && !isCommercial && (
+            <div hidden={tab !== 'overview'} className="ep-overview-primary">
+              <Suspense fallback={<RowsSkeleton rows={2} avatar={false} />}>
+                <ProgrammeDatesPanel learnerId={userId}
+                  decision={dateDecision} onDecision={updateDateDecision}
+                  draft={dateDraft} refreshKey={datesRefreshKey}>
+                  {overviewCards}
+                </ProgrammeDatesPanel>
+              </Suspense>
+            </div>
+          )}
+
           {tab === 'overview' && (
             <>
-              <SkillsRadarScreeningSummary kind={kind} learnerId={userId} canReview={isAdmin} />
-              <div className="ep-overview-row grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Card
-                  title="Contact details"
-                  icon={Contact}
-                  actions={
-                    <>
-                      <CardButton icon={PenLine} label="Edit in wizard" onClick={showWizard} />
-                      <CardButton icon={ExternalLink} label="Learner workspace" onClick={() => navigate(`/workspace/learner/${kind}/${userId}`)} />
-                    </>
-                  }
-                >
-                  <Facts variant="contact" items={[
-                    { label: 'Email', value: board.contact.email ? <a href={`mailto:${board.contact.email}`} className="text-primary-600 hover:underline">{board.contact.email}</a> : '' },
-                    { label: 'Phone', value: board.contact.phone ? <a href={`tel:${board.contact.phone}`} className="text-primary-600 hover:underline">{board.contact.phone}</a> : '' },
-                    { label: 'Date of birth', value: board.contact.dob },
-                    { label: 'Group', value: board.contact.groupMembership },
-                    { label: 'Home address', value: board.contact.address, wide: true },
-                    {
-                      label: 'Signature',
-                      value: signature
-                        ? <img src={signature} alt={`${board.user.name}'s signature`} className="h-12 rounded border border-foreground-100 bg-white" />
-                        : <span className="text-foreground-400">Not captured yet</span>,
-                    },
-                  ]} />
-                </Card>
-
-                <Card
-                  title="Programme"
-                  icon={GraduationCap}
-                  actions={
-                    <>
-                      <CardButton icon={Wrench} label="Build training plan" onClick={() => navigate(`/training-plan/${kind}/${userId}`)} />
-                      <CardButton icon={ListChecks} label="Learner's plan" onClick={() => navigate(`/learner/training-plan/${kind}/${userId}`)} />
-                    </>
-                  }
-                >
-                  <Facts variant="programme" items={[
-                    { label: 'Programme', value: board.programme.name, wide: true },
-                    { label: 'Cohort', value: board.programme.cohort },
-                    { label: 'Group', value: board.contact.groupMembership },
-                    { label: 'Enrolled', value: [board.programme.enrolledAt, board.programme.enrolledBy && `by ${board.programme.enrolledBy}`].filter(Boolean).join(' '), wide: true },
-                    { label: 'Onboarding', value: board.programme.onboardingStatus ? <StatusBadge status={board.programme.onboardingStatus} /> : '' },
-                    { label: 'Onboarding completed', value: board.programme.onboardingCompletedAt },
-                  ]} />
-                  {isAdmin && <LearnerAllocationControls learnerId={userId}
-                    programmeName={board.programme.name} cohortName={board.programme.cohort} onChanged={onReload} />}
-                </Card>
-              </div>
-
-              <div className="ep-overview-row grid grid-cols-1 gap-4 xl:grid-cols-2">
-                <LearnerTeamCard learnerId={userId} team={board.learnerTeam} />
-                <EmploymentDetailsCard details={board.employmentDetails} />
-              </div>
+              {!(isAdmin && !isCommercial) && overviewCards()}
 
               {visibleContacts.length > 0 && (
                 <Card title="Contacts" icon={Users} count={visibleContacts.length}>
@@ -1973,11 +2008,11 @@ function BoardView({
           )}
 
           {/* Keep the snapshot for this profile visit when switching tabs. */}
-          <div hidden={tab !== 'overview'}>
+          {!isAdmin && <div hidden={tab !== 'overview'}>
             <Card title="Functional Skills" icon={Calculator}>
               <FunctionalSkillsSummary kind={kind} learnerId={userId} />
             </Card>
-          </div>
+          </div>}
 
           {tab === 'overview' && hasSubscription && (
             <Card title="Subscription" icon={CreditCard}>
@@ -1997,6 +2032,7 @@ function BoardView({
               <Card title="Review documents" icon={ClipboardList}>
                 <ReviewDocuments key={userId} kind="apprenticeship" learnerId={userId} programme={board.programme.name} />
               </Card>
+              {isAdmin && <Suspense fallback={null}><SigningInvitations learnerId={userId} /></Suspense>}
               <Card title="Uploaded documents" icon={FolderOpen} count={board.documents.length}>
                 {/* The store is keyed to a doc-type registry, so the type is
                     chosen before picking the file rather than guessed from its name. */}
@@ -2045,6 +2081,15 @@ function BoardView({
                 )}
               </Card>
             </>
+          )}
+
+          {tab === 'first-session' && isAdmin && (
+            <Card title="First Learning Session" icon={CalendarDays}>
+              <Suspense fallback={<RowsSkeleton rows={3} avatar={false} />}>
+                <FirstSessionReschedule kind={kind} learnerId={userId}
+                  confirmedStartDate={board.programme.learnerStartDate} onMoved={onReload} display="tab" />
+              </Suspense>
+            </Card>
           )}
 
           {tab === 'skills' && (

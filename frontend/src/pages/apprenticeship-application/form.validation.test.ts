@@ -59,6 +59,36 @@ it('checks impossible residency duration without equating nationality, country o
   expect(validate('residency', { residentPrev3Years: false, yearsInUk: '10 or more', nationality: 'France', countryOfResidence: 'United Kingdom', livesInUk: true, residencyStatus: 'UK Citizen' })).not.toHaveProperty('yearsInUk');
 });
 
+it('shares the wizard telephone rule and keeps Q4 and positive Q5 independent', () => {
+  expect(validate('personal-details', { phoneNumber: '07123 456789' })).not.toHaveProperty('phoneNumber');
+  expect(validate('personal-details', { phoneNumber: '+44 (0) 1234 567890' })).not.toHaveProperty('phoneNumber');
+  expect(validate('personal-details', { phoneNumber: '123456789' })).toHaveProperty('phoneNumber');
+  expect(validate('personal-details', { phoneNumber: 'abc1234567890' })).toHaveProperty('phoneNumber');
+  const residency = sections.find(section => section.slug === 'residency')!;
+  const q5 = residency.items.find(item => item.key === 'residenceForFullTimeEducation');
+  expect(q5).toMatchObject({ label: 'Over the last three years, have you lived in the UK mainly or entirely for full-time education?' });
+  expect(validate('residency', { residentPrev3Years: false, yearsInUk: '2', residenceForFullTimeEducation: true }))
+    .not.toHaveProperty('residenceForFullTimeEducation');
+});
+
+it('shows the retained detailed custom answer once, without the duplicate built-in or Q4 condition', () => {
+  const layout = defaultLayout(true);
+  const residency = layout.sections.find(section => section.slug === 'residency')!;
+  residency.items.push({ key: 'cf_over_the_last_three_years_have_you_lived', builtin: false,
+    hidden: false, required: true, type: 'yesno', column: 'custom_over_the_last_three_years_have_you_lived',
+    label: 'Over the last three years, have you lived in the UK mainly or entirely for full-time education?',
+    optionLabels: { Yes: 'Yes — I have lived in the UK mainly or solely for full-time education.',
+      No: 'No — I have not lived in the UK mainly or solely for full-time education.' },
+    condition: { field: 'residentPrev3Years', values: ['Yes'] } });
+  const resolved = resolveLayout(layout, true);
+  const questions = formSections(resolved).find(section => section.slug === 'residency')!.items;
+  expect(questions.filter(item => item.key === 'residenceForFullTimeEducation')).toHaveLength(0);
+  const detailed = questions.find(item => item.key === 'cf_over_the_last_three_years_have_you_lived');
+  expect(detailed).toMatchObject({ kind: 'yesno', required: true,
+    optionLabels: { No: 'No — I have not lived in the UK mainly or solely for full-time education.' } });
+  expect(detailed && 'shown' in detailed ? detailed.shown : undefined).toBeUndefined();
+});
+
 it('restores required DOB from a hidden or optional published field without rewriting the layout', () => {
   const layout = defaultLayout(true);
   layout.sections[0].items.find(item => item.key === 'dateOfBirth')!.hidden = true;

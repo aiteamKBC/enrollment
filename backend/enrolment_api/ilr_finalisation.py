@@ -32,6 +32,35 @@ def signed_snapshot(learner_id, *, row=_UNREAD):
     return row.ilr_signed_snapshot
 
 
+def identity_conflict(learner, *, snapshot=_UNREAD, require_complete=True):
+    """Describe a material mismatch without changing the signed ILR snapshot.
+
+    A saved signature is evidence only for the identity captured at signing.
+    Missing snapshot identity is also unsafe for automatic reuse.
+    """
+    if snapshot is _UNREAD:
+        snapshot = signed_snapshot(learner.pk)
+    if snapshot is None:
+        return ''
+    personal = snapshot.get('personalDetails') or {}
+    if not isinstance(personal, dict):
+        return 'The finalised ILR has no verifiable signer identity.'
+    current_name = ' '.join(str(getattr(learner, 'username', '') or '').split()).casefold()
+    signed_name = ' '.join(str(personal.get('firstName') or personal.get('givenNames') or '').split() +
+                           str(personal.get('lastName') or personal.get('familyName') or '').split()).casefold()
+    current_dob = str(getattr(learner, 'date_of_birth', '') or '')[:10]
+    signed_dob = str(personal.get('dob') or personal.get('dateOfBirth') or '')[:10]
+    if require_complete and (not current_name or not signed_name or not current_dob or not signed_dob):
+        return 'The finalised ILR signer name or date of birth cannot be verified against the current learner record.'
+    differences = []
+    if current_name and signed_name and current_name != signed_name:
+        differences.append('name')
+    if current_dob and signed_dob and current_dob != signed_dob:
+        differences.append('date of birth')
+    return ('The finalised ILR signer ' + ' and '.join(differences) +
+            ' differs from the current learner record. Verify identity and use the controlled ILR correction and fresh-signature process.') if differences else ''
+
+
 def legacy_review_required(learner, learner_id, *, draft=_UNREAD):
     """Quarantine ambiguous *submitted wizard* signatures, not reusable samples.
 
@@ -146,6 +175,9 @@ def validate_finalisation(draft, learner):
         missing.append('Benefit claim basis')
     if missing:
         raise ValueError('Complete these ILR fields before signing: ' + ', '.join(missing) + '.')
+    conflict = identity_conflict(learner, snapshot={'personalDetails': personal}, require_complete=False)
+    if conflict:
+        raise ValueError(conflict)
 
     # Reusable signature samples and legacy signature dates are not evidence of
     # assent. The declaration is tied to the wording shown at signing.

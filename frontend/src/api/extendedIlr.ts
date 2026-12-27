@@ -31,6 +31,12 @@ export async function confirmWizardStep(kind: LearnerKind, id: string, step: str
 
 /** Every wizard step except the ILR, which travels in `answers`. */
 export type WizardDraftRest = Omit<WizardDraft, 'ilr'>;
+/** Merge saves may contain individual answers within these sections. */
+export type WizardDraftPatch = Omit<Partial<WizardDraftRest>, 'personalDetails' | 'ilrDetails' | 'custom'> & {
+  personalDetails?: Partial<WizardDraftRest['personalDetails']>;
+  ilrDetails?: Partial<WizardDraftRest['ilrDetails']>;
+  custom?: Partial<WizardDraftRest['custom']>;
+};
 export type PlrRecordChange = { action: 'edit' | 'delete'; id: string; expected: PlrRecord; record?: PlrRecord };
 
 export interface ExtendedIlrMeta {
@@ -189,7 +195,7 @@ export async function saveExtendedIlr(
   kind: LearnerKind,
   learnerId: string,
   answers: IlrForm | undefined,
-  draft?: Partial<WizardDraftRest>,
+  draft?: WizardDraftPatch,
   versioning: { mergeDraft?: boolean; validateExtendedIlr?: boolean; layoutVersion?: number | null; layoutToken?: string | null; skillsRadarCheckpoint?: boolean; submitted?: boolean; finalizeIlr?: boolean; ilrCorrectionToken?: string; ulnUpdate?: { value: string; expected: string }; plrRecordChange?: PlrRecordChange } = {},
 ): Promise<ExtendedIlrResponse> {
   return writeExtendedIlr(kind, learnerId, { answers, draft, ...versioning });

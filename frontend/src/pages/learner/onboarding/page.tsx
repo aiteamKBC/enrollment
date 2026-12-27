@@ -188,7 +188,7 @@ function LearnerWizard({ stepSlug, onDone }: { stepSlug: string | undefined; onD
       enrolmentSubmitted={submitted}
       firstSessionBookable={Boolean(firstSession?.canBook && !firstSession.booked)}
       firstSessionBooked={Boolean(firstSession?.booked)}
-      firstSessionExternalUrl={firstSession?.externalBookingUrl}
+      firstSessionBookingStatus={firstSession?.bookingStatus}
       header={<EnrolmentHero />}
     />
     </FirstSessionStepContext.Provider>

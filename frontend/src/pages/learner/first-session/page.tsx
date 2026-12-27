@@ -41,7 +41,7 @@ export default function LearnerFirstSessionPage() {
       navItems={learnerNav.items}
       workspaceLabel={learnerNav.workspaceLabel}
       pageTitle="First Learning Session"
-      pageSubtitle="Book the session that starts your programme"
+      pageSubtitle={state?.bookingStatus === 'confirmed' ? 'Your confirmed session details' : 'Book the session that starts your programme'}
     >
       <main className={styles.page}>
         <div className={state && !canBook && !error ? undefined : `${styles.workflow} ${error || !state ? styles.feedback : ''}`}>

@@ -18,7 +18,6 @@ function answerPath(key: string): string | undefined {
     'ild.title': 'personalDetails.title',
     'ild.telephone': 'personalDetails.phone',
     'ild.email': 'personalDetails.email',
-    'ild.postcodePrior': 'ilrDetails.postcodePriorToEnrolment',
     'ild.ni': 'ilrDetails.niNumber',
     'ild.disability': 'ilrDetails.longTermDisability',
     'ild.healthConditions': 'ilrDetails.healthConditionCodes',

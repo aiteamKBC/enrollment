@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useWizard } from "../WizardContext.helpers";
 import { POLICY_DOCS_KBC } from '@/mocks/enrolment-console';
 import { StepHeading } from './fields';
@@ -7,6 +8,7 @@ import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolme
 import styles from './policies.module.css';
 import { FieldError } from '../stepErrors';
 import { btnPrimary } from '../../components/ui';
+import { PolicyPdfPreview } from './PolicyPdfPreview';
 
 export default function Policies() {
   const { draft, setSection } = useWizard();
@@ -15,6 +17,7 @@ export default function Policies() {
   const acknowledged = draft.policies.acknowledged;
   // After a refused Next, every document still to acknowledge is marked.
   const showErrors = useShowStepErrors();
+  const [preview, setPreview] = useState<(typeof POLICY_DOCS_KBC)[number] | null>(null);
 
   const toggle = (id: string) =>
     setSection('policies', { acknowledged: { ...acknowledged, [id]: !acknowledged[id] } });
@@ -41,10 +44,10 @@ export default function Policies() {
             const outstanding = showErrors && !acknowledged[doc.id];
             return (
             <div key={doc.id} data-outstanding={learner && outstanding ? 'true' : undefined} className={learner ? styles.row : `flex items-start justify-between gap-3 px-3 py-2.5${outstanding ? ' bg-red-50 ring-1 ring-inset ring-red-500' : ''}`}>
-              <a href={doc.url} target="_blank" rel="noopener noreferrer" className={learner ? styles.documentLink : 'text-[12px] text-primary-600 hover:underline inline-flex items-center gap-1.5 min-w-0'}>
+              <button type="button" onClick={() => setPreview(doc)} className={learner ? styles.documentLink : 'text-[12px] text-primary-600 hover:underline inline-flex items-center gap-1.5 min-w-0'}>
                 {learner ? <span className={styles.pdfIcon} aria-hidden="true"><AppIcon className="ri-file-pdf-2-line" /></span> : <AppIcon className="ri-file-pdf-2-line text-red-500 shrink-0" />}
                 <span className={learner ? styles.filename : 'break-all'}>{doc.label}</span>
-              </a>
+              </button>
               <label className={learner ? styles.acknowledgement : 'flex items-center gap-1.5 text-[11px] text-foreground-600 cursor-pointer shrink-0'}>
                 <input type="checkbox" checked={!!acknowledged[doc.id]} onChange={() => toggle(doc.id)} aria-invalid={outstanding || undefined} aria-describedby={outstanding ? `policy-${doc.id}-error` : undefined} className={learner ? styles.checkbox : 'accent-primary-500'} />
                 <span className={outstanding ? 'text-red-600' : undefined}>{t('block.policies.acknowledge')}</span>
@@ -60,6 +63,7 @@ export default function Policies() {
           </button>
         </div>
       </div>
+      {preview && <PolicyPdfPreview policy={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }

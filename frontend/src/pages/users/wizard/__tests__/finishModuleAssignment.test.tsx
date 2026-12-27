@@ -15,10 +15,8 @@ vi.mock('@/api/extendedIlr', () => ({ fetchWizardBootstrap: async () => ({ board
 vi.mock('@/api/learnerCalendar', () => ({ fetchLearnerFirstSession: mock.firstSession, invalidateLearnerCalendarCache: vi.fn() }));
 vi.mock('../WizardContext', () => ({ WizardProvider: ({ children }: any) => <>{children}</> }));
 vi.mock('../WizardContext.helpers', () => ({ useWizard: () => mock.wizard }));
-vi.mock('../WizardShell', () => ({ WizardShell: ({ onFinish, enrolmentSubmitted, finishLabel, mode, firstSessionBookable, firstSessionExternalUrl }: any) => enrolmentSubmitted
-  ? firstSessionBookable && firstSessionExternalUrl
-    ? <a href={firstSessionExternalUrl}>Book First Learning Session</a>
-    : <button>Book First Learning Session</button>
+vi.mock('../WizardShell', () => ({ WizardShell: ({ onFinish, enrolmentSubmitted, finishLabel, mode }: any) => enrolmentSubmitted
+  ? <button>Book First Learning Session</button>
   : <button onClick={onFinish}>{mode === 'learner' ? finishLabel : 'Finish test wizard'}</button> }));
 vi.mock('../validation', async importOriginal => {
   const actual = await importOriginal<typeof import('../validation')>();
@@ -106,15 +104,16 @@ it('submits once on a double click and reveals booking only after Submitted is c
   expect(mock.update).toHaveBeenCalledTimes(1);
 });
 
-it('uses the assigned coach link only after authoritative submission', async () => {
+it('reveals the in-page booking action only after authoritative submission', async () => {
   mock.firstSession.mockResolvedValueOnce({ skillsCoach: { name: 'Coach' }, canBook: false, booked: false, access: 'enrolling' })
     .mockResolvedValueOnce({ skillsCoach: { name: 'Coach' }, canBook: true, booked: false, access: 'book',
       externalBookingUrl: 'https://outlook.office.com/book/assigned-coach' });
   open('learner');
   await waitFor(() => expect(mock.firstSession).toHaveBeenCalledTimes(1));
-  expect(screen.queryByRole('link', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Submit & Book First Learning Session' }));
-  expect(await screen.findByRole('link', { name: 'Book First Learning Session' })).toHaveAttribute('href', 'https://outlook.office.com/book/assigned-coach');
+  expect(await screen.findByRole('button', { name: 'Book First Learning Session' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
   expect(mock.update).toHaveBeenCalledTimes(1);
 });
 

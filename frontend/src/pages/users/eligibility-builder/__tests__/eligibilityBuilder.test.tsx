@@ -86,9 +86,9 @@ describe('layout edits', () => {
     let layout = removeItem(added.layout, added.key);
     expect(sectionItems(layout, 'residency').some((i) => i.key === added.key)).toBe(false);
 
-    layout = removeItem(layout, 'residenceNotForEducation');
-    expect(item(layout, 'residenceNotForEducation').hidden).toBe(true);
-    expect(item(resolveLayout(layout), 'residenceNotForEducation').hidden).toBe(true);
+    layout = removeItem(layout, 'yearsInUk');
+    expect(item(layout, 'yearsInUk').hidden).toBe(true);
+    expect(item(resolveLayout(layout), 'yearsInUk').hidden).toBe(true);
     const published = { ...defaultLayout() };
     published.sections[2].items.push({ key: 'cf_x', builtin: false, hidden: false, label: 'X', type: 'text', column: 'custom_x' });
     expect(item(removeItem(published, 'cf_x'), 'cf_x').hidden).toBe(true);
@@ -561,11 +561,11 @@ describe('builder page', () => {
     renderBuilder();
     await screen.findByRole('textbox', { name: 'Section name' });
     fireEvent.click(screen.getByRole('button', { name: 'Residency' }));
-    fireEvent.click(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ }));
-    expect(screen.queryByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Remove How many full years have you lived in the UK/ }));
+    expect(screen.queryByRole('button', { name: /Remove How many full years have you lived in the UK/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Removed from this section \(1\)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
-    expect(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove How many full years have you lived in the UK/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Publish layout/ })).toBeDisabled();
   });
 
@@ -622,15 +622,15 @@ describe('builder page', () => {
     const layout = defaultLayout();
     layout.sections.find(section => section.slug === 'residency')!.items.push({
       key: 'new_followup', builtin: false, hidden: false, label: 'What course are you taking?',
-      type: 'text', condition: { field: 'residenceNotForEducation', values: ['Yes'] },
+      type: 'text', condition: { field: 'yearsInUk', values: ['3'] },
     });
     fetchEligibilityLayout.mockResolvedValue({ layout, version: 9 });
     renderBuilder();
     await screen.findByRole('textbox', { name: 'Section name' });
     fireEvent.click(screen.getByRole('button', { name: 'Residency' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK for the last 3 years/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Remove How many full years have you lived in the UK/ }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 question only asked for an answer to this question will stop being asked'));
-    expect(screen.getByRole('button', { name: /Remove Please confirm that your ordinary residence in the UK for the last 3 years/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove How many full years have you lived in the UK/ })).toBeInTheDocument();
   });
 
   it('will not publish a form with a problem', async () => {

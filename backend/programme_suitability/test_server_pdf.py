@@ -21,6 +21,39 @@ class ServerSuitabilityPdfTests(SimpleTestCase):
             self.assertEqual(render_finalised_report(report), b'%PDF-canonical')
         renderer.assert_called_once_with(report)
 
+    def test_finalised_pdf_uses_dates_approved_on_the_report(self):
+        report = SimpleNamespace(
+            status='finalised', practical_start_date='',
+            source_snapshot={'programme': {'startDate': ''}},
+            source_versions={'programmeDates': {
+                'status': 'approved', 'startDate': '2026-12-30',
+                'endDate': '2028-03-29', 'practicalTrainingEndDate': '2028-03-29',
+                'apprenticeshipEndDate': '2028-06-29',
+            }},
+        )
+        text = self.pdf_text(report)
+        self.assertIn('Official programme start date 30 December 2026', text)
+        self.assertIn('Practical training end date 29 March 2028', text)
+        self.assertIn('Apprenticeship end date 29 June 2028', text)
+        self.assertNotIn('Practical start date', text)
+
+        # A stale snapshot must not replace the approved date.
+        report.source_snapshot['programme']['startDate'] = '2026-12-01'
+        self.assertIn('Official programme start date 30 December 2026', self.pdf_text(report))
+
+    def test_unapproved_and_historical_dates_keep_the_frozen_snapshot(self):
+        report = SimpleNamespace(
+            status='draft', practical_start_date='',
+            source_snapshot={'programme': {'startDate': '2026-12-01'}},
+            source_versions={'programmeDates': {'status': 'approved', 'startDate': '2026-12-30'}},
+        )
+        self.assertIn('Practical start date 01 December 2026', self.pdf_text(report))
+        report.status = 'finalised'
+        report.source_versions = {'programmeDates': {'status': 'pending', 'startDate': '2026-12-30'}}
+        self.assertIn('Practical start date 01 December 2026', self.pdf_text(report))
+        report.source_versions = {}
+        self.assertIn('Practical start date 01 December 2026', self.pdf_text(report))
+
     def test_render_uses_finalised_snapshot_and_excludes_private_metadata(self):
         report = SimpleNamespace(
             status='finalised', report_version=2, revision=3, finalised_at='2026-01-01',

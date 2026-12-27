@@ -20,6 +20,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         with patch.object(phase9_api.prerequisite, 'requirement_for', return_value=SimpleNamespace(required=True)), \
              patch.object(phase9_api.prerequisite, 'check', return_value=(False, 'contract_incomplete', None)), \
              patch.object(phase9_api.prerequisite, 'assessment_started', return_value=False), \
+             patch.object(phase9_api.prerequisite, 'assessment_completed', return_value=False), \
              patch.object(phase9_api.EnrolmentUser, 'all_learners') as learners, \
              patch.object(phase9_api.ContractScope, 'objects') as scopes, \
              patch.object(phase9_api, 'prepare_prefill', return_value=prepared), \
@@ -44,6 +45,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         with patch.object(phase9_api.prerequisite, 'requirement_for', return_value=SimpleNamespace(required=True)), \
              patch.object(phase9_api.prerequisite, 'check', return_value=(False, 'organisation_missing', None)), \
              patch.object(phase9_api.prerequisite, 'assessment_started', return_value=False), \
+             patch.object(phase9_api.prerequisite, 'assessment_completed', return_value=False), \
              patch.object(phase9_api.EnrolmentUser, 'all_learners') as learners:
             learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=None)
             status = phase9_api._status(41)
@@ -57,6 +59,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         with patch.object(phase9_api.prerequisite, 'requirement_for', return_value=SimpleNamespace(required=True)), \
              patch.object(phase9_api.prerequisite, 'check', return_value=(False, 'contract_incomplete', None)), \
              patch.object(phase9_api.prerequisite, 'assessment_started', return_value=False), \
+             patch.object(phase9_api.prerequisite, 'assessment_completed', return_value=False), \
              patch.object(phase9_api.EnrolmentUser, 'all_learners') as learners, \
              patch.object(phase9_api.ContractScope, 'objects') as scopes, \
              patch.object(phase9_api, 'prepare_prefill', return_value=prepared), \
@@ -81,6 +84,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         with patch.object(phase9_api.prerequisite, 'requirement_for', return_value=SimpleNamespace(required=True)), \
              patch.object(phase9_api.prerequisite, 'check', return_value=(False, 'contract_incomplete', None)), \
              patch.object(phase9_api.prerequisite, 'assessment_started', return_value=False), \
+             patch.object(phase9_api.prerequisite, 'assessment_completed', return_value=False), \
              patch.object(phase9_api.EnrolmentUser, 'all_learners') as learners, \
              patch.object(phase9_api.ContractScope, 'objects') as scopes, \
              patch.object(phase9_api.Organisation, 'objects') as organisations, \
@@ -110,16 +114,6 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         self.assertIn('programme_missing', phase9_api._missing_information(base))
         base['programme'] = {'programme_ref': 'PCP_L6'}
         self.assertIn('cohort_incomplete', phase9_api._missing_information(base))
-
-    def test_active_rollout_fails_closed_when_schema_is_unavailable(self):
-        with patch.object(prerequisite, 'enabled', return_value=False), patch.dict(
-                prerequisite.os.environ, {
-                    'CONTRACT_STANDARD_RUNTIME_ENABLED': '1',
-                    'CONTRACT_STANDARD_SCHEMA_APPROVED': '1',
-                    'CONTRACT_STANDARD_ONBOARDING_ENABLED': '1',
-                    'CONTRACT_STANDARD_SIGNING_ENABLED': '1'}):
-            response = prerequisite.bksb_denial('apprenticeship', 41, operation='launch')
-        self.assertEqual(response.status_code, 503)
 
     def test_unissued_draft_reloads_master_data_and_revokes_old_invitation(self):
         contract = SimpleNamespace(pk='fictional', status='invited', current_issue_id=None,

@@ -163,6 +163,8 @@ export function YesNoRadio({
   name,
   error,
   required = false,
+  readOnly = false,
+  optionLabels,
 }: {
   legend: string;
   value: boolean | null;
@@ -171,18 +173,20 @@ export function YesNoRadio({
   /** Shown under the row, with the choices outlined in red, when the question still needs an answer. */
   error?: string;
   required?: boolean;
+  readOnly?: boolean;
+  optionLabels?: { Yes: string; No: string };
 }) {
   const errorId = useId();
   return (
-    <fieldset data-enrolment-yesno="" className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0 sm:items-center">
+    <fieldset disabled={readOnly} data-enrolment-yesno="" className={`grid grid-cols-1 gap-2 sm:gap-4 py-2.5 border-b border-foreground-100 last:border-0 ${optionLabels ? '' : 'sm:grid-cols-[1fr_auto] sm:items-center'}`}>
       <legend className="sr-only">{legend}</legend>
       <span className="text-[12px] text-foreground-700">{legend}{required && <span aria-hidden="true" className="text-red-500 ml-0.5">*</span>}</span>
-      <div className={`flex items-center gap-5 shrink-0${error ? ' rounded-lg border border-red-500 px-2.5 py-1' : ''}`}>
+      <div className={`flex gap-3 min-w-0 ${optionLabels ? 'flex-col items-start' : 'items-center shrink-0'}${error ? ' rounded-lg border border-red-500 px-2.5 py-1' : ''}`}>
         {[
           { v: true, l: 'Yes' },
           { v: false, l: 'No' },
         ].map((o) => (
-          <label key={o.l} className="flex items-center gap-1.5 text-[12px] text-foreground-700 cursor-pointer">
+          <label key={o.l} className="flex items-start gap-1.5 min-w-0 text-[12px] text-foreground-700 cursor-pointer">
             <input
               type="radio"
               name={name}
@@ -192,7 +196,7 @@ export function YesNoRadio({
               aria-describedby={error ? errorId : undefined}
               className="accent-primary-500"
             />
-            {o.l}
+            {optionLabels?.[o.l as 'Yes' | 'No'] ?? o.l}
           </label>
         ))}
       </div>

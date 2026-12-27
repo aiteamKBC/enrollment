@@ -1,8 +1,8 @@
 """Server-owned ILR provenance in the existing Extended_ILR draft JSON.
 
-GETs never create provenance. Verified application links and explicit writes
-establish ownership; a populated legacy record without that evidence is marked
-unverified, rather than attributed to an administrator or learner by guesswork.
+Verified Eligibility values and recorded administrative corrections remain
+authoritative. Empty answers without Eligibility evidence belong to the learner
+until signing; unknown populated master-record values remain unverified.
 """
 from copy import deepcopy
 from datetime import date
@@ -159,17 +159,21 @@ def resolve(learner, saved, prefill=None, details=None, custom_keys=()):
                 and not (path in master and previous.get('source') in {'administrator', 'staff'})):
             value = get(document, path)
         source = previous.get('source')
-        if source in {'learner', 'eligibility', 'administrator', 'staff', 'unverified'}:
+        supplied = get(application, path)
+        eligibility_value = bool(source_id and present(supplied))
+        if not present(value) and not eligibility_value:
+            # A blank field cannot remain locked by stale provenance. The
+            # signed snapshot is checked separately when accepting a write.
+            source = 'learner'
+        elif source in {'administrator', 'staff'}:
+            pass  # explicit correction evidence outranks the old application
+        elif eligibility_value:
+            source = 'eligibility'
+            value = supplied
+            previous = {'sourceId': str(source_id)}
+        elif source in {'learner', 'eligibility', 'unverified'}:
             if path.startswith('personalDetails.') and previous.get('valueHash') != fingerprint(value):
                 source = 'unverified'  # an untracked external write is never granted learner ownership
-        elif source_id and present(get(application, path)):
-            supplied = get(application, path)
-            source = 'eligibility'
-            if present(value) and fingerprint(value) != fingerprint(supplied):
-                source = 'unverified'
-            else:
-                value = supplied
-            previous = {'sourceId': str(source_id)}
         elif present(value):
             source = 'unverified'
         else:

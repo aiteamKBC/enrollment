@@ -24,6 +24,7 @@ export interface LearnerAim {
   fam_records: AimChildRecord[]; financial_records: AimChildRecord[];
   hours_records: AimChildRecord[]; provider_monitoring_records: AimChildRecord[];
   previously_reported: boolean; reported_at: string | null; revision: number;
+  field_provenance?: Record<string, { source?: string; [key: string]: unknown } | string[] | unknown>;
 }
 
 export interface LearnerEpisode {

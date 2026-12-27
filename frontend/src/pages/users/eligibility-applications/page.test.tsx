@@ -25,6 +25,7 @@ const application: ApplicationDetail = {
   ...row, majority_hours_in_england: false, postcode: 'CF10 1EP', postcode_country: 'Wales',
   employer_postcode_country: 'Scotland', main_workplace_country: null,
   residency_status: 'Pre-settled Status', eligible: null, invitation_outcome: 'pendingAssessment',
+  resident_prev_3_years: true, full_time_education_residence: false,
 };
 beforeAll(() => { vi.stubGlobal('AppIcon', () => null); });
 beforeEach(() => {
@@ -146,6 +147,10 @@ it('separates declarations, recorded geography, assessment reasons and outcomes 
   expect(screen.getByText('Stored screening result').parentElement).toHaveTextContent('Not determined');
   expect(screen.getByText('Pending assessment — no invitation')).toBeInTheDocument();
   expect(screen.getByText('Pre-settled Status')).toBeInTheDocument();
+  const residency = screen.getByRole('heading', { name: 'Residency — declared' }).closest('section')!;
+  expect(within(residency).getByText('Resident in the UK for the previous three years').parentElement).toHaveTextContent('Yes');
+  expect(within(residency).getByText('Lived in the UK mainly or solely for full-time education').parentElement).toHaveTextContent('No');
+  expect(within(residency).queryByText('Residence not mainly for full-time education')).not.toBeInTheDocument();
   expect(list).not.toHaveBeenCalled();
 });
 

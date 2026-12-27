@@ -16,6 +16,7 @@ caller that only has ILR data cannot silently wipe the other steps.
 """
 import json
 from copy import deepcopy
+from .eligibility_answer_policy import HISTORY_KEY as ANSWER_HISTORY_KEY, ORIGINAL_KEY as ANSWER_ORIGINAL_KEY
 from uuid import uuid4
 
 from django.core import signing
@@ -271,6 +272,11 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
         payload['draft'] = {key: value for key, value in payload['draft'].items() if key not in SERVER_DATE_KEYS}
     from .eligibility_prefill import add_defaults
     add_defaults(payload, kind, int(learner_id), include_source=True)
+    if kind == 'apprenticeship' and payload.get('prefill'):
+        from .eligibility_answer_policy import display
+        payload['answers'] = display(
+            payload.get('answers'), payload['prefill'], stored_draft.get(ANSWER_HISTORY_KEY),
+            signed=bool(ilr_row and (ilr_row.learner_signed or ilr_row.provider_signed or ilr_row.completed)))
     if learner is not None:
         payload['draft'] = {**(payload.get('draft') or {}), 'personalDetails': current_personal(
             learner, (payload.get('draft') or {}).get('personalDetails'))}
@@ -280,9 +286,10 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
         payload['draft'].update(displayed)
     if payload.get('prefill'):
         payload['prefill'].pop('_sourceDraft', None)
+        payload['prefill'].pop('_sourceAnswers', None)
     if payload.get('draft'):
         payload['draft'] = {key: value for key, value in payload['draft'].items()
-                            if key not in (ARCHIVE_KEY, UPLOADS_KEY, *ilr_field_policy.SERVER_KEYS)}
+                            if key not in (ARCHIVE_KEY, UPLOADS_KEY, ANSWER_HISTORY_KEY, ANSWER_ORIGINAL_KEY, *ilr_field_policy.SERVER_KEYS)}
     return payload
 
 
@@ -435,7 +442,7 @@ def extended_ilr(request, kind, learner_id):
         if draft is not None and not isinstance(draft, dict):
             return _error("'draft' must be a JSON object.", 400)
         if draft is not None:
-            draft = {key: value for key, value in draft.items() if key not in ilr_field_policy.SERVER_KEYS}
+            draft = {key: value for key, value in draft.items() if key not in (*ilr_field_policy.SERVER_KEYS, ANSWER_HISTORY_KEY, ANSWER_ORIGINAL_KEY)}
         if validate_extended and draft is None:
             return _error('Provide the wizard draft when continuing from Extended ILR.', 400)
         merge_draft = body.get('mergeDraft', False)
@@ -469,15 +476,20 @@ def extended_ilr(request, kind, learner_id):
         if answers is None and draft is None and not (checkpoint or submitted or revise):
             return _error("Provide 'answers' and/or 'draft' to save.", 400)
 
-        if draft is not None and ILR_DETAILS_KEY in draft:
-            try:
-                validate_ilr_additions(draft[ILR_DETAILS_KEY])
-            except ValueError as exc:
-                return _error(str(exc), 400)
-
         account = getattr(request, 'login_account', None)
         learner_owner_write = bool(account and account.role == 'learner')
-        learner_write = bool(account and account.role == 'learner' and kind == 'apprenticeship')
+        learner_write = bool(learner_owner_write and kind == 'apprenticeship')
+        admin_correction = kind == 'apprenticeship' and ilr_field_policy.admin_actor(request)
+        if draft is not None and ILR_DETAILS_KEY in draft:
+            if kind == 'apprenticeship':
+                if not isinstance(draft[ILR_DETAILS_KEY], dict):
+                    return _error('ILR details must be an object.', 400)
+            else:
+                try:
+                    validate_ilr_additions(draft[ILR_DETAILS_KEY])
+                except ValueError as exc:
+                    return _error(str(exc), 400)
+
         radar_autosave = body.get('skillsRadarAutosave', False)
         include_impact = body.get('includeRadarImpact', False)
         if type(radar_autosave) is not bool or type(include_impact) is not bool or (include_impact and not radar_autosave):
@@ -570,9 +582,20 @@ def extended_ilr(request, kind, learner_id):
                 policy_prefill = None
                 policy_signed = None
                 if kind == 'apprenticeship' and draft is not None:
+                    # Older wizard tabs can still submit this retired answer.
+                    # Keep its stored value, but never treat it as a new edit.
+                    if isinstance(draft.get(ILR_DETAILS_KEY), dict):
+                        draft = {**draft, ILR_DETAILS_KEY: {
+                            key: value for key, value in draft[ILR_DETAILS_KEY].items()
+                            if key != 'postcodePriorToEnrolment'}}
                     policy_saved_row = ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
                     policy_saved = dict(policy_saved_row.wizard_draft or {}) if policy_saved_row else {}
                     policy_details = read_ilr_details(kind, int(learner_id))
+                    from .ilr_health import HISTORICAL_PRIOR_ATTAINMENT
+                    selected_level = (draft.get(ILR_DETAILS_KEY) or {}).get('highestQualification')
+                    if (selected_level in HISTORICAL_PRIOR_ATTAINMENT
+                            and selected_level != (policy_details or {}).get('highestQualification')):
+                        return _error('Choose a current Education Level option.', 400)
                     from .eligibility_prefill import defaults as eligibility_defaults
                     policy_prefill = eligibility_defaults(int(learner_id), include_source=True)
                     policy_signed = signed_snapshot(int(learner_id))
@@ -595,12 +618,21 @@ def extended_ilr(request, kind, learner_id):
                     for section in ('personalDetails', ILR_DETAILS_KEY):
                         if isinstance(draft.get(section), dict):
                             draft = {**draft, section: {**policy_canonical[section], **draft[section]}}
+                    if isinstance(draft.get('custom'), dict):
+                        draft = {**draft, 'custom': {**policy_canonical['custom'], **draft['custom']}}
                     if isinstance(draft.get('personalDetails'), dict):
                         draft['personalDetails'] = ilr_field_policy.personal_aliases(
                             draft['personalDetails'], draft.get(ILR_DETAILS_KEY) or policy_canonical[ILR_DETAILS_KEY])
                 elif learner_owner_write and isinstance((draft or {}).get('personalDetails'), dict):
                     # Neither an old tab nor a forged draft owns current identity.
                     draft = {**draft, 'personalDetails': current_personal(learner, draft['personalDetails'])}
+                if kind == 'apprenticeship' and isinstance((draft or {}).get(ILR_DETAILS_KEY), dict):
+                    # Validate the effective answers after protected eligibility
+                    # values are restored. Working hours depend on employment status.
+                    try:
+                        validate_ilr_additions(draft[ILR_DETAILS_KEY])
+                    except ValueError as exc:
+                        return _error(str(exc), 400)
                 plr_state = read_plr(kind, int(learner_id)) if (
                     not merge_draft or 'plr' in (draft or {})) else {}
                 if plr_state.get('loadError'):
@@ -632,7 +664,7 @@ def extended_ilr(request, kind, learner_id):
                     stale = stale_draft_message(kind, int(learner_id), draft)
                     if stale:
                         return _error(stale, 409)
-                signed = (policy_signed if policy_state is not None else signed_snapshot(int(learner_id))) if learner_write else None
+                signed = (policy_signed if policy_state is not None else signed_snapshot(int(learner_id))) if kind == 'apprenticeship' else None
                 legacy = bool(learner_write and not signed and legacy_review_required(learner, int(learner_id)))
                 pending = (signed or {}).get('correctionPending') or {}
                 previous_signed = signed if pending else None
@@ -663,7 +695,9 @@ def extended_ilr(request, kind, learner_id):
                         return _error('Only an authorised administrator can correct a completed ILR.', 403)
                 elif body.get('ilrCorrectionToken'):
                     return _error('This ILR correction has already finished. Reload before saving.', 409)
-                if signed:
+                if signed and admin_correction and finalise:
+                    return _error('An administrator cannot replace the learner\'s signed ILR.', 409)
+                if signed and not admin_correction:
                     for key in ('personalDetails', ILR_DETAILS_KEY):
                         expected = (policy_canonical[key] if policy_state is not None else
                                     current_personal(learner, signed[key]) if key == 'personalDetails' else signed[key])
@@ -710,7 +744,7 @@ def extended_ilr(request, kind, learner_id):
                         return _error(str(exc), 400)
 
                 profile = {}
-                if isinstance((draft or {}).get('personalDetails'), dict) and not signed and not legacy and (not learner_owner_write or kind == 'apprenticeship'):
+                if isinstance((draft or {}).get('personalDetails'), dict) and (not signed or admin_correction) and not legacy and (not learner_owner_write or kind == 'apprenticeship'):
                     personal = draft['personalDetails']
                     try:
                         profile = clean_profile(personal if kind == 'apprenticeship' else {
@@ -737,12 +771,39 @@ def extended_ilr(request, kind, learner_id):
                                     entry['valueHash'] = ilr_field_policy.fingerprint(value)
                 defaults = {"learner_name": learner_name}
                 stored_row = None
+                answer_saved_row = (policy_saved_row if policy_saved_row is not None else
+                                    ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first())
+                answer_history = None
+                answer_original = None
                 if answers is not None:
+                    from .extended_ilr_validation import validate_next_of_kin_email
+                    try:
+                        validate_next_of_kin_email(answers, ((draft or {}).get('personalDetails') or {}).get('email') or getattr(learner, 'email', ''))
+                    except ValueError as exc:
+                        return _error(str(exc), 400)
+                    if kind == 'apprenticeship':
+                        from .eligibility_answer_policy import accept
+                        source = policy_prefill
+                        if source is None:
+                            from .eligibility_prefill import defaults as eligibility_defaults
+                            source = eligibility_defaults(int(learner_id), include_source=True)
+                        old_draft = (answer_saved_row.wizard_draft or {}) if answer_saved_row else {}
+                        old_answers = (getattr(answer_saved_row, 'answers', None) or {}) if answer_saved_row else {}
+                        signed_answers = bool(answer_saved_row and (getattr(answer_saved_row, 'learner_signed', False)
+                            or getattr(answer_saved_row, 'provider_signed', False) or getattr(answer_saved_row, 'completed', False)))
+                        try:
+                            answers, answer_history, corrected = accept(
+                                answers, old_answers, source, old_draft.get(ANSWER_HISTORY_KEY),
+                                admin=admin_correction, actor=ilr_field_policy.actor_id(request), signed=signed_answers)
+                        except ValueError as exc:
+                            return _error(str(exc), 403)
+                        if corrected and signed_answers and ANSWER_ORIGINAL_KEY not in old_draft:
+                            answer_original = deepcopy(old_answers)
                     defaults["answers"] = answers
                     defaults.update(_signature_state(answers))
                     defaults.update(_next_of_kin_state(answers))
                 if draft is not None:
-                    stored_row = policy_saved_row if kind == 'apprenticeship' else ExtendedIlr.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+                    stored_row = answer_saved_row
                     previous = (stored_row.wizard_draft or {}) if stored_row else {}
                     if validate_extended or (submitted and kind == 'apprenticeship'):
                         from .extended_ilr_validation import validate_extended_ilr
@@ -876,11 +937,22 @@ def extended_ilr(request, kind, learner_id):
                     defaults['wizard_draft'] = preserve_progress(defaults['wizard_draft'], previous)
                     if kind == 'apprenticeship' and 'personalDetails' not in defaults['wizard_draft'] and 'personalDetails' in previous:
                         defaults['wizard_draft']['personalDetails'] = previous['personalDetails']
-                    for reserved in ilr_field_policy.SERVER_KEYS:
-                        if policy_state is not None:
+                    for reserved in (*ilr_field_policy.SERVER_KEYS, ANSWER_HISTORY_KEY, ANSWER_ORIGINAL_KEY):
+                        if policy_state is not None and reserved in policy_state:
                             defaults['wizard_draft'][reserved] = policy_state[reserved]
                         elif reserved in previous:
                             defaults['wizard_draft'][reserved] = previous[reserved]
+                if answer_history is not None:
+                    previous_document = (answer_saved_row.wizard_draft or {}) if answer_saved_row else {}
+                    document = dict(defaults.get('wizard_draft', previous_document))
+                    document[ANSWER_HISTORY_KEY] = answer_history
+                    if answer_original is not None:
+                        document[ANSWER_ORIGINAL_KEY] = answer_original
+                    elif ANSWER_ORIGINAL_KEY in previous_document:
+                        document[ANSWER_ORIGINAL_KEY] = previous_document[ANSWER_ORIGINAL_KEY]
+                    defaults['wizard_draft'] = document
+                    if stored_row is None:
+                        stored_row = answer_saved_row
                 if stored_row is not None:
                     # Already read under the learner lock above. A second
                     # update_or_create adds a redundant SELECT and savepoints.
@@ -902,7 +974,12 @@ def extended_ilr(request, kind, learner_id):
                 # Same transaction as the document, so the queryable per-step
                 # tables can never disagree with the draft they came from.
                 if draft is not None:
-                    project_draft(kind, int(learner_id), {key: value for key, value in draft.items() if key != 'plr'},
+                    projected_draft = {key: value for key, value in draft.items() if key != 'plr'}
+                    if isinstance(projected_draft.get(ILR_DETAILS_KEY), dict):
+                        projected_draft[ILR_DETAILS_KEY] = {
+                            key: value for key, value in projected_draft[ILR_DETAILS_KEY].items()
+                            if key != 'postcodePriorToEnrolment'}
+                    project_draft(kind, int(learner_id), projected_draft,
                                   personal_stored=True)
                     # The wizard builder's custom fields, into their own columns.
                     # Conditions on Extended ILR questions read the stored answers.
@@ -1025,7 +1102,7 @@ def extended_ilr(request, kind, learner_id):
             response['meta']['ilrFieldPolicy'] = policy
             response['draft'].update(displayed)
         response['draft'] = {key: value for key, value in response['draft'].items()
-                             if key not in (ARCHIVE_KEY, UPLOADS_KEY, *ilr_field_policy.SERVER_KEYS)}
+                             if key not in (ARCHIVE_KEY, UPLOADS_KEY, ANSWER_HISTORY_KEY, ANSWER_ORIGINAL_KEY, *ilr_field_policy.SERVER_KEYS)}
         return JsonResponse(response)
 
     return _error("Method not allowed.", 405)

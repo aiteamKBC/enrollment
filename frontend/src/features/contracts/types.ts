@@ -82,6 +82,7 @@ export class ContractAccessError extends Error {
 }
 
 export interface ContractApi {
+  openLink?(invitationId: string, linkToken: string): Promise<void>;
   prepareForSigning?(expectedRevision:number): Promise<ContractDraft>;
   endSession?(): Promise<void>;
   expireSession?(): void;

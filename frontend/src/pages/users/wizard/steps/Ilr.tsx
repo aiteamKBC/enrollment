@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { useWizard } from "../WizardContext.helpers";
 import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from '@/lib/countries';
 import { RESIDENCY_STATUSES } from '@/api/apprenticeshipApplication';
@@ -15,6 +15,7 @@ import { useLayout, useStepTitle } from '../layout/useLayout';
 import { useText } from '../layout/textsContext';
 import { RichText } from '../layout/RichText';
 import { useLearnerStepPresentation } from '@/features/learner-enrolment/stepPresentation';
+import { AuthContext } from '@/hooks/useAuth.helpers';
 import styles from './extendedIlrLayout.module.css';
 
 function Fieldset({ legend, intro, children }: { legend: string; intro?: string; children: ReactNode }) {
@@ -39,7 +40,14 @@ const RESIDENCY_EVIDENCE: Record<(typeof RESIDENCY_STATUSES)[number], string> = 
 };
 
 export default function Ilr() {
-  const { board, draft, setSection, isCommercial } = useWizard();
+  const { board, draft, setSection, isCommercial, readOnly, eligibilityAnswers } = useWizard();
+  const auth = useContext(AuthContext);
+  const isAdmin = auth ? auth.isAdmin : Boolean(readOnly);
+  const imported = eligibilityAnswers;
+  const sourceAt = (path: string): unknown => path.split('.').reduce<unknown>((value, part) =>
+    value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined, imported);
+  const locked = (path: string, mandatory = false) => !isCommercial && !isAdmin &&
+    (mandatory || sourceAt(path) !== undefined && sourceAt(path) !== null && sourceAt(path) !== '');
   const layout = useLayout();
   const ilr = draft.ilr;
   const set = (patch: Partial<typeof ilr>) => setSection('ilr', { ...ilr, ...patch });
@@ -76,7 +84,12 @@ export default function Ilr() {
     'xilr.h.nextOfKin': ({ children }) => <Fieldset legend={t('xilr.h.nextOfKin.title')}>{children}</Fieldset>,
     'xilr.nokName': ({ required }) => <LabeledInput required={required} label={t('xilr.nokName.label')} missingKey="Next of kin — full name" value={ilr.nextOfKin.fullName} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, fullName: v } })} />,
     'xilr.nokRelationship': ({ required }) => <LabeledInput required={required} label={t('xilr.nokRelationship.label')} missingKey="Next of kin — relationship" value={ilr.nextOfKin.relationship} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, relationship: v } })} />,
-    'xilr.nokEmail': ({ required }) => <LabeledInput required={required} layout="wide" label={t('xilr.nokEmail.label')} type="email" missingKey="Next of kin — email" value={ilr.nextOfKin.email} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, email: v } })} />,
+    'xilr.nokEmail': ({ required }) => <>
+      <LabeledInput required={required} layout="wide" label={t('xilr.nokEmail.label')} type="email" missingKey="Next of kin — email" value={ilr.nextOfKin.email} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, email: v } })} />
+      {ilr.nextOfKin.email?.trim() && draft.personalDetails?.email?.trim()
+        && ilr.nextOfKin.email.trim().toLowerCase() === draft.personalDetails.email.trim().toLowerCase()
+        && <FieldError message="Emergency contact email must differ from your email address." />}
+    </>,
     'xilr.nokPhone': ({ required }) => <LabeledInput required={required} label={t('xilr.nokPhone.label')} type="tel" missingKey="Next of kin — phone" value={ilr.nextOfKin.phone} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, phone: v } })} />,
     'xilr.nokSameAddress': ({ required }) => (
       <>
@@ -93,13 +106,13 @@ export default function Ilr() {
 
     'xilr.h.eligibility': ({ children }) => <Fieldset legend={t('xilr.h.eligibility.title')}>{children}</Fieldset>,
     'xilr.employedInEngland': ({ required }) => <YesNoRadio required={required} legend={t('xilr.employedInEngland.label')} name="e-eng" error={yn('Employed in England')} value={ilr.eligibility.employedInEngland} onChange={(v) => set({ eligibility: { ...ilr.eligibility, employedInEngland: v } })} />,
-    'xilr.countryOfResidence': ({ required }) => <LabeledSelect required={required} label={t('xilr.countryOfResidence.label')} missingKey="Country of residence" value={ilr.eligibility.countryOfResidence} options={COUNTRY_OPTIONS} onChange={(v) => set({ eligibility: { ...ilr.eligibility, countryOfResidence: v } })} />,
-    'xilr.ukEeaNational': ({ required }) => <YesNoRadio required={required} legend={t('xilr.ukEeaNational.label')} name="e-ukeea" error={yn('UK / EEA national')} value={ilr.eligibility.ukEeaNational} onChange={(v) => set({ eligibility: { ...ilr.eligibility, ukEeaNational: v } })} />,
-    'xilr.nationality': ({ required }) => <LabeledSelect required={required} label={t('xilr.nationality.label')} missingKey="Nationality" value={ilr.eligibility.nationality} options={NATIONALITY_OPTIONS} onChange={(v) => set({ eligibility: { ...ilr.eligibility, nationality: v } })} />,
-    'xilr.resident3Years': ({ required }) => <YesNoRadio required={required} legend={t('xilr.resident3Years.label')} name="e-res3" error={yn('Resident for the previous 3 years')} value={ilr.eligibility.residentPrev3Years} onChange={(v) => set({ eligibility: { ...ilr.eligibility, residentPrev3Years: v } })} />,
-    'xilr.yearsInUk': ({ required }) => ilr.eligibility.residentPrev3Years === false && <LabeledInput required={required} layout="short" label={t('xilr.yearsInUk.label')} type="number" missingKey="Years in the UK" value={ilr.eligibility.yearsInUk != null ? String(ilr.eligibility.yearsInUk) : ''} onChange={(v) => set({ eligibility: { ...ilr.eligibility, yearsInUk: v ? Number(v) : undefined } })} />,
+    'xilr.countryOfResidence': ({ required }) => <LabeledSelect required={required} readOnly={locked('eligibility.countryOfResidence')} label={t('xilr.countryOfResidence.label')} missingKey="Country of residence" value={ilr.eligibility.countryOfResidence} options={COUNTRY_OPTIONS} onChange={(v) => set({ eligibility: { ...ilr.eligibility, countryOfResidence: v } })} />,
+    'xilr.ukEeaNational': ({ required }) => <YesNoRadio required={required} readOnly={locked('eligibility.ukEeaNational')} legend={t('xilr.ukEeaNational.label')} name="e-ukeea" error={yn('UK / EEA national')} value={ilr.eligibility.ukEeaNational} onChange={(v) => set({ eligibility: { ...ilr.eligibility, ukEeaNational: v } })} />,
+    'xilr.nationality': ({ required }) => <LabeledSelect required={required} readOnly={locked('eligibility.nationality')} label={t('xilr.nationality.label')} missingKey="Nationality" value={ilr.eligibility.nationality} options={NATIONALITY_OPTIONS} onChange={(v) => set({ eligibility: { ...ilr.eligibility, nationality: v } })} />,
+    'xilr.resident3Years': ({ required }) => <YesNoRadio required={required} readOnly={locked('eligibility.residentPrev3Years', true)} legend={IlrText.residentPrev3Years} name="e-res3" error={yn('Ordinary residence in the UK and Islands for 3 years')} value={ilr.eligibility.residentPrev3Years} onChange={(v) => set({ eligibility: { ...ilr.eligibility, residentPrev3Years: v } })} />,
+    'xilr.yearsInUk': ({ required }) => ilr.eligibility.residentPrev3Years === false && <LabeledInput required={required} readOnly={locked('eligibility.yearsInUk')} layout="short" label={t('xilr.yearsInUk.label')} type="number" missingKey="Years in the UK" value={ilr.eligibility.yearsInUk != null ? String(ilr.eligibility.yearsInUk) : ''} onChange={(v) => set({ eligibility: { ...ilr.eligibility, yearsInUk: v ? Number(v) : undefined } })} />,
     'xilr.workPermit': ({ required }) => ilr.eligibility.ukEeaNational === false && <YesNoRadio required={required} legend={t('xilr.workPermit.label')} name="e-wp" error={yn('Requires a work permit')} value={ilr.eligibility.requiresWorkPermit} onChange={(v) => set({ eligibility: { ...ilr.eligibility, requiresWorkPermit: v } })} />,
-    'xilr.residencyStatus': ({ required }) => <LabeledSelect required={required} label={t('xilr.residencyStatus.label')} missingKey="Residency status" value={ilr.eligibility.residencyStatus ?? ''} options={[...RESIDENCY_STATUSES]} placeholder="Please select" onChange={(v) => set({ eligibility: { ...ilr.eligibility, residencyStatus: v } })} />,
+    'xilr.residencyStatus': ({ required }) => <LabeledSelect required={required} readOnly={locked('eligibility.residencyStatus')} label={t('xilr.residencyStatus.label')} missingKey="Residency status" value={ilr.eligibility.residencyStatus ?? ''} options={[...RESIDENCY_STATUSES]} placeholder="Please select" onChange={(v) => set({ eligibility: { ...ilr.eligibility, residencyStatus: v } })} />,
     'xilr.evidence': ({ required }) => (
       <div className="pt-3">
         <RichText
@@ -134,10 +147,10 @@ export default function Ilr() {
         Employer representative recorded in your Eligibility Application: {board.contact.eligibilityRepresentative.name} {board.contact.eligibilityRepresentative.email}.
         Please enter your line manager separately below.
       </p>}{children}</Fieldset>,
-    'xilr.employerName': ({ required }) => <LabeledInput required={required} layout="wide" label={t('xilr.employerName.label')} missingKey="Employer — organisation name" value={ilr.employer.organisationName} onChange={(v) => set({ employer: { ...ilr.employer, organisationName: v } })} />,
-    'xilr.employerPostcode': ({ required }) => <LabeledInput required={required} layout="short" label={t('xilr.employerPostcode.label')} missingKey="Employer — postcode" value={ilr.employer.postcode} onChange={(v) => set({ employer: { ...ilr.employer, postcode: v } })} />,
-    'xilr.employerAddress': ({ required }) => <LabeledInput required={required} layout="wide" label={t('xilr.employerAddress.label')} missingKey="Employer — address" value={ilr.employer.address} onChange={(v) => set({ employer: { ...ilr.employer, address: v } })} />,
-    'xilr.employerCity': ({ required }) => <LabeledInput required={required} label={t('xilr.employerCity.label')} missingKey="Employer — city" value={ilr.employer.city} onChange={(v) => set({ employer: { ...ilr.employer, city: v } })} />,
+    'xilr.employerName': ({ required }) => <LabeledInput required={required} readOnly={locked('employer.organisationName')} layout="wide" label={t('xilr.employerName.label')} missingKey="Employer — organisation name" value={ilr.employer.organisationName} onChange={(v) => set({ employer: { ...ilr.employer, organisationName: v } })} />,
+    'xilr.employerPostcode': ({ required }) => <LabeledInput required={required} readOnly={locked('employer.postcode')} layout="short" label={t('xilr.employerPostcode.label')} missingKey="Employer — postcode" value={ilr.employer.postcode} onChange={(v) => set({ employer: { ...ilr.employer, postcode: v } })} />,
+    'xilr.employerAddress': ({ required }) => <LabeledInput required={required} readOnly={locked('employer.address')} layout="wide" label={t('xilr.employerAddress.label')} missingKey="Employer — address" value={ilr.employer.address} onChange={(v) => set({ employer: { ...ilr.employer, address: v } })} />,
+    'xilr.employerCity': ({ required }) => <LabeledInput required={required} readOnly={locked('employer.city')} label={t('xilr.employerCity.label')} missingKey="Employer — city" value={ilr.employer.city} onChange={(v) => set({ employer: { ...ilr.employer, city: v } })} />,
     'xilr.lineManagerName': ({ required }) => <LabeledInput required={required} label={t('xilr.lineManagerName.label')} missingKey="Line manager — name" value={ilr.employer.lineManagerName} onChange={(v) => set({ employer: { ...ilr.employer, lineManagerName: v } })} />,
     'xilr.lineManagerEmail': ({ required }) => <LabeledInput required={required} layout="wide" label={t('xilr.lineManagerEmail.label')} type="email" missingKey="Line manager — email" value={ilr.employer.lineManagerEmail} onChange={(v) => set({ employer: { ...ilr.employer, lineManagerEmail: v } })} />,
     'xilr.lineManagerPhone': ({ required }) => <LabeledInput required={required} label={t('xilr.lineManagerPhone.label')} type="tel" missingKey="Line manager — phone" value={ilr.employer.lineManagerPhone} onChange={(v) => set({ employer: { ...ilr.employer, lineManagerPhone: v } })} />,
@@ -145,9 +158,9 @@ export default function Ilr() {
     'xilr.h.otherTraining': ({ children }) => <Fieldset legend={t('xilr.h.otherTraining.title')}>{children}</Fieldset>,
     'xilr.otherTraining': ({ required }) => (
       <>
-        <YesNoRadio required={required} legend={t('xilr.otherTraining.label')} name="ot-gov" error={yn('Other training in the last 12 months')} value={ilr.otherTraining.attended12m} onChange={(v) => set({ otherTraining: { ...ilr.otherTraining, attended12m: v } })} />
+        <YesNoRadio required={required} readOnly={locked('otherTraining.attended12m')} legend={t('xilr.otherTraining.label')} name="ot-gov" error={yn('Other training in the last 12 months')} value={ilr.otherTraining.attended12m} onChange={(v) => set({ otherTraining: { ...ilr.otherTraining, attended12m: v } })} />
         {ilr.otherTraining.attended12m && (
-          <LabeledInput required={required} label={t('xilr.otherTraining.when')} type="date" missingKey="Other training — when completed" value={ilr.otherTraining.completedWhen} onChange={(v) => set({ otherTraining: { ...ilr.otherTraining, completedWhen: v } })} />
+          <LabeledInput required={required} readOnly={locked('otherTraining.completedWhen')} label={t('xilr.otherTraining.when')} type="date" missingKey="Other training — when completed" value={ilr.otherTraining.completedWhen} onChange={(v) => set({ otherTraining: { ...ilr.otherTraining, completedWhen: v } })} />
         )}
       </>
     ),
@@ -161,7 +174,10 @@ export default function Ilr() {
     // Replaced the age questions, media consent, the learning declaration and
     // the provider declaration. Wording shared with the PDF (ilrAdditionalText).
     'xilr.h.additional': ({ children }) => <Fieldset legend={t('xilr.h.additional.title')}>{children}</Fieldset>,
-    'xilr.residenceNotFte': ({ required }) => <LabeledSelect required={required} label={t('xilr.residenceNotFte.label')} missingKey="Residence not for full-time education" value={ai.residenceNotForFullTimeEducation} options={YES_NO_SELECT} onChange={(v) => setAi({ residenceNotForFullTimeEducation: v })} />,
+    'xilr.residenceForEducation': ({ required }) => <>
+      <YesNoRadio required={required} readOnly={locked('additionalInformation.residenceForFullTimeEducation', true)} optionLabels={{ Yes: 'Yes — I have lived in the UK mainly or solely for full-time education', No: 'No — I have not lived in the UK mainly or solely for full-time education' }} legend={IlrText.residenceForFullTimeEducation} name="e-education-residence" error={yn('Residence for full-time education')} value={ai.residenceForFullTimeEducation ?? null} onChange={(v) => setAi({ residenceForFullTimeEducation: v })} />
+      {ai.residenceForFullTimeEducation == null && !isCommercial && <p className="text-[12px] text-amber-700">Eligibility answer missing. Ask an authorised administrator to confirm it.</p>}
+    </>,
     'xilr.ehcp': ({ required }) => (
       <>
         <h4 className="text-[13px] font-heading font-semibold text-foreground-800 pt-4 pb-1">{t('xilr.ehcp.heading')}</h4>
@@ -170,7 +186,7 @@ export default function Ilr() {
         <p className="text-[12px] text-foreground-500 py-2 leading-relaxed">{t('xilr.ehcp.use')}</p>
       </>
     ),
-    'xilr.over50Percent': ({ required }) => <YesNoRadio required={required} legend={t('xilr.over50Percent.label')} name="d-50pc" error={yn('Declaration — over 50% in England')} value={ilr.declarations.over50PercentEngland} onChange={(v) => set({ declarations: { ...ilr.declarations, over50PercentEngland: v } })} />,
+    'xilr.atLeast50Percent': ({ required }) => <YesNoRadio required={required} readOnly={locked('declarations.atLeast50PercentEngland', true)} legend={IlrText.atLeast50PercentEngland} name="d-50pc" error={yn('At least 50% of working hours in England')} value={ilr.declarations.atLeast50PercentEngland ?? null} onChange={(v) => set({ declarations: { ...ilr.declarations, atLeast50PercentEngland: v } })} />,
     'xilr.wageRate': ({ required }) => (
       <>
         <LabeledSelect required={required} label={t('xilr.wageRate.label')} missingKey="Wage rate band" value={ilr.declarations.wageRateBand} options={[...IlrText.wageRateOptions]} onChange={(v) => set({ declarations: { ...ilr.declarations, wageRateBand: v } })} />

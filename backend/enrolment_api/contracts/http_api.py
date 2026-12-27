@@ -10,6 +10,7 @@ import os
 from functools import wraps
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import DatabaseError, connections, transaction
 from django.db.models import Case, CharField, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
@@ -255,6 +256,10 @@ def _draft(contract, *, admin=False, known_template_hash=None):
     verified = ContractInvitation.objects.using(DB).filter(contract=contract,
         email_verified_at__isnull=False, revoked_at__isnull=True, used_at__isnull=True,
         expires_at__gt=timezone.now()).exists()
+    if not verified:
+        verified = any(invitations.has_direct_link_access(invitation) for invitation in
+            ContractInvitation.objects.using(DB).filter(contract=contract,
+                revoked_at__isnull=True, used_at__isnull=True, expires_at__gt=timezone.now()))
     legal = _legal(contract)
     outstanding = issuance_missing(contract.draft_answers, False, verified_email=verified,
                                    form_layout=legal.get('formLayout'))
@@ -780,8 +785,31 @@ def _external_token(request):
 def _session_response(payload, token):
     result = response(payload)
     result.set_cookie(COOKIE, token, max_age=SESSION_SECONDS,
-        secure=not settings.DEBUG, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
+        secure=True, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
     return result
+
+
+@guarded()
+def external_link_access(request, invitation_id):
+    if problem := method(request, 'POST'):
+        return problem
+    key = 'contract-link-attempt:' + hashlib.sha256(
+        f'{invitation_id}:{request.META.get("REMOTE_ADDR", "")}'.encode()).hexdigest()
+    if cache.add(key, 1, timeout=60):
+        attempts = 1
+    else:
+        try:
+            attempts = cache.incr(key)
+        except ValueError:
+            cache.set(key, 1, timeout=60)
+            attempts = 1
+    if attempts > 30:
+        return error('Too many invitation attempts. Please wait and retry.', 429)
+    data = body(request)
+    if set(data) != {'token'}:
+        raise ValueError('Provide the invitation token.')
+    token = invitations.open_direct_link(invitation_id, token=data['token'])
+    return _session_response({'opened': True}, token)
 
 
 @guarded()
@@ -836,10 +864,17 @@ def external_session(request):
         return problem
     with transaction.atomic(using=DB):
         contract, invitation = invitations._verified_context(_external_token(request), lock=True)
-        # Rotate the generation to invalidate every copy of the signed cookie.
-        invitation.token_hash = invitations._token_hash(invitations.secrets.token_urlsafe(32))
-        invitation.email_verified_at = None
-        invitation.save(using=DB, update_fields=['token_hash', 'email_verified_at'])
+        payload = invitations.signing.loads(_external_token(request), salt=invitations.SESSION_SALT,
+            max_age=invitations.SESSION_SECONDS)
+        if payload.get('access') == 'link':
+            ContractEvent.objects.using(DB).create(contract=contract, event_type='direct_link_session_ended',
+                actor_email=invitation.recipient_email,
+                details={'invitation_id': str(invitation.pk), 'session_id': payload['session_id']})
+        else:
+            # Preserve the legacy OTP session's original single-use logout rule.
+            invitation.token_hash = invitations._token_hash(invitations.secrets.token_urlsafe(32))
+            invitation.email_verified_at = None
+            invitation.save(using=DB, update_fields=['token_hash', 'email_verified_at'])
         ContractEvent.objects.using(DB).create(contract=contract, event_type='verified_session_ended',
             actor_email=invitation.recipient_email, details={'invitation_id': str(invitation.pk)})
     result = response({'ended': True})

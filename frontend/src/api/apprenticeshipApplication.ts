@@ -75,7 +75,9 @@ export interface ApprenticeshipApplication {
   nationality: string;
   residentPrev3Years: boolean | null;
   yearsInUk: string;
-  residenceNotForEducation: boolean | null;
+  /** Historical negative-polarity answer, never sent by the current form. */
+  residenceNotForEducation?: boolean | null;
+  residenceForFullTimeEducation: boolean | null;
   fullTimeEducationPrior: boolean | null;
   /** YYYY-MM-DD; relevant only when fullTimeEducationPrior is Yes. */
   expectedLeavingDate?: string | null;

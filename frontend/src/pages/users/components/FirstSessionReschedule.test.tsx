@@ -71,6 +71,60 @@ describe('FirstSessionReschedule', () => {
     expect(screen.queryByRole('button', { name: 'Reschedule' })).not.toBeInTheDocument();
   });
 
+  it('shows verified booking details and a Teams link in the Admin tab', async () => {
+    mocks.fetchEvents.mockResolvedValue({ events: [] });
+    mocks.fetchFirst.mockResolvedValue({ externalBookingUrl: 'https://bookings.cloud.microsoft/book/example/s/one',
+      bookingStatus: 'confirmed', skillsCoach: { name: 'Coach Example' },
+      provisionalStartDate: '2027-02-10', adminStartDateApproval: 'pending',
+      externalAppointment: { appointmentId: 'appointment-7', displayStatus: 'Booking confirmed',
+        startsAt: '2027-02-10T10:00:00Z', endsAt: '2027-02-10T11:00:00Z',
+        durationMinutes: 60, meetingLink: 'https://teams.microsoft.com/example' } });
+    render(<FirstSessionReschedule kind="apprenticeship" learnerId="7" display="tab" />);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Verified'));
+    expect(screen.getByText('Wednesday, 10 February 2027')).toBeInTheDocument();
+    expect(screen.getByText('10:00–11:00 UK')).toBeInTheDocument();
+    expect(screen.getByText('Coach Example')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Verified Teams meeting' })).toHaveAttribute('href', 'https://teams.microsoft.com/example');
+    fireEvent.click(screen.getByText('Booking details and rescheduling'));
+    expect(screen.getByText(/appointment-7/)).toBeInTheDocument();
+    expect(screen.getByText(/Manage changes in Microsoft Bookings/)).toBeInTheDocument();
+    expect(screen.getByText(/MCM and Progress Review reservations are separate/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).not.toBeInTheDocument();
+  });
+
+  it('keeps pending booking details unverified and hides its meeting link', async () => {
+    mocks.fetchEvents.mockResolvedValue({ events: [] });
+    mocks.fetchFirst.mockResolvedValue({ externalBookingUrl: 'https://bookings.cloud.microsoft/book/example/s/one',
+      bookingStatus: 'pending', skillsCoach: { name: 'Coach Example' },
+      externalAppointment: { displayStatus: 'Needs verification', meetingLink: 'https://teams.microsoft.com/unverified' } });
+    render(<FirstSessionReschedule kind="apprenticeship" learnerId="7" display="tab" />);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Pending'));
+    expect(screen.getAllByText('Awaiting verification')).toHaveLength(2);
+    expect(screen.queryByRole('link', { name: 'Verified Teams meeting' })).not.toBeInTheDocument();
+  });
+
+  it('shows unavailable booking guidance and ignores MCM and Progress Review events', async () => {
+    mocks.fetchEvents.mockResolvedValue({ events: [event({ source: 'mcr' }), event({ source: 'progress-review' })] });
+    mocks.fetchFirst.mockResolvedValue({ bookingStatus: 'not-booked', bookingIssue: 'Assign an eligible Skills Coach.',
+      externalBookingUrl: '', skillsCoach: null });
+    render(<FirstSessionReschedule kind="apprenticeship" learnerId="7" display="tab" />);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Unavailable'));
+    expect(screen.getByText('Assign an eligible Skills Coach.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reschedule' })).not.toBeInTheDocument();
+  });
+
+  it('reports an authoritative booking read error and offers a read-only retry', async () => {
+    mocks.fetchEvents.mockResolvedValue({ events: [] });
+    mocks.fetchFirst.mockRejectedValueOnce(new Error('Booking service unavailable.'));
+    mocks.fetchFirst.mockResolvedValueOnce({ bookingStatus: 'not-booked', bookingIssue: 'Coach link is pending.', externalBookingUrl: '' });
+    render(<FirstSessionReschedule kind="apprenticeship" learnerId="7" display="tab" />);
+    expect(await screen.findByText('Booking service unavailable.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry booking details' }));
+    expect(await screen.findByText('Coach link is pending.')).toBeInTheDocument();
+    expect(mocks.fetchFirst).toHaveBeenCalledTimes(2);
+    expect(mocks.reschedule).not.toHaveBeenCalled();
+  });
+
   it('ignores a cancelled session, which is not one to move', async () => {
     mocks.fetchEvents.mockResolvedValue({ events: [event({ status: 'cancelled' })] });
     const { container } = view();
