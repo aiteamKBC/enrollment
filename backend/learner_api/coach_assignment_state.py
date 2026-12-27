@@ -288,8 +288,10 @@ def assign_provisional_after_submission(source, cohort, row, *, actor, using='de
             ExternalFirstSessionBooking.objects.using(using).filter(learner_id=source.pk).exists()):
         return None
     ids = [group.pk for group in _groups(cohort, using=using)]
+    # PostgreSQL cannot lock the nullable coach side of select_related's outer
+    # join. Lock the groups only; coach records are read separately below.
     groups = list(CatalogGroup.objects.using(using).select_for_update().filter(
-        pk__in=ids).select_related('local_skills_coach').order_by('pk'))
+        pk__in=ids).order_by('pk'))
     eligible = [(group, group.local_skills_coach) for group in groups
                 if not group.archived_at
                 and str(group.source_status or '').casefold() not in {'cancelled', 'deleted', 'archived', 'inactive'}

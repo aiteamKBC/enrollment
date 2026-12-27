@@ -10,7 +10,7 @@ export const CvJobText = {
   highestQualificationField: 'In which field have you achieved this highest-level qualification?',
   transcript: 'Please upload the transcript of this degree (To consider any prior learning)',
   gcseNote:
-    'Please note regarding your GCSE qualifications: If you selected "Yes" to confirm that you have the certificates, you must either upload a clear copy of the certificates or ensure the qualification is recorded within your PLR (Personal Learning Record) so that it is formally documented. If this evidence is not available in your PLR and you are unable to provide a copy of the certificate, we will update your selection to "No" to ensure the information remains accurate and to avoid delays in processing.',
+    'If you answer Yes for GCSE English or Maths, upload and save evidence for that subject before continuing. A PLR qualification alone does not replace the required upload. If you do not have a certificate, contact the enrolment team; your answer will not be changed automatically.',
   gcseEnglish: 'Do you have GCSE in English',
   gcseEnglishUpload: 'Please upload your English GCSE evidence:',
   gcseMaths: 'Do you have GCSE in Maths',

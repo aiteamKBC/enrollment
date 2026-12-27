@@ -1,5 +1,6 @@
 import { createLogger, defineConfig, loadEnv } from "vite";
 import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { redactLocalLogTokens } from './src/lib/localLogRedaction';
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
@@ -15,6 +16,16 @@ export default defineConfig(({ mode, command }) => {
   // prefixes belong to the same Django application and must follow this target.
   const env = loadEnv(mode, __dirname, "VITE_API_");
   const apiTarget = process.env.VITE_API_TARGET || env.VITE_API_TARGET || env.VITE_API_PROXY || "http://127.0.0.1:8000";
+  // Microsoft Bookings needs an HTTPS ancestor. Use the local certificate on
+  // the normal dev port when available; each developer supplies their own
+  // ignored .cert files. An explicit opt-in fails clearly if they are absent.
+  const certPath = resolve(__dirname, '.cert/localhost.pem');
+  const keyPath = resolve(__dirname, '.cert/localhost.key');
+  const hasLocalCert = existsSync(certPath) && existsSync(keyPath);
+  if (command === 'serve' && process.env.VITE_DEV_HTTPS === '1' && !hasLocalCert) {
+    throw new Error('Local HTTPS certificate missing. Create frontend/.cert/localhost.pem and localhost.key (for example with mkcert).');
+  }
+  const secureDev = command === 'serve' && process.env.VITE_DEV_HTTPS !== '0' && hasLocalCert;
   const localLogger = command === 'serve' && mode === 'eligibility-local' ? createLogger() : undefined;
   if (localLogger) {
     for (const method of ['info', 'warn', 'warnOnce', 'error'] as const) {
@@ -144,6 +155,10 @@ export default defineConfig(({ mode, command }) => {
     port: 3001,
     strictPort: true,
     host: "0.0.0.0",
+    ...(secureDev ? { https: {
+      cert: readFileSync(certPath),
+      key: readFileSync(keyPath),
+    } } : {}),
     // Forward API calls to the Django backend so the browser sees them as
     // same-origin (no CORS). Override :8000 with VITE_API_TARGET when another
     // checkout already uses it, for example in .env.development.local.

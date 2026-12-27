@@ -47,9 +47,13 @@ class SuitabilityRunner(DiscoverRunner):
             for model in (EnrolmentUser, LearnerProfile, StaffUser, BksbInitialAssessment, ExtendedIlr, WizardSkillsRadar, WizardKsbAssessment, WizardPersonalDetails, WizardIlrLearnerDetails, WizardPlr, WizardPlrRecord, WizardCvJob, WizardPolicyAck):
                 schema_editor.create_model(model)
             from .ilr_template_models import IlrProgrammeTemplateDraft, IlrProgrammeTemplateVersion, IlrTemplateAim
-            from .learner_ilr_models import IlrLearnerEpisode, IlrLearningDelivery, IlrAimFinancialRecord, IlrLearnerEvent
+            from .learner_ilr_models import (IlrLearnerEpisode, IlrLearningDelivery,
+                IlrAimFam, IlrAimFinancialRecord, IlrAimHoursRecord,
+                IlrAimProviderMonitoring, IlrLearnerEvent)
             for model in (IlrProgrammeTemplateDraft, IlrProgrammeTemplateVersion, IlrTemplateAim,
-                          IlrLearnerEpisode, IlrLearningDelivery, IlrAimFinancialRecord, IlrLearnerEvent):
+                          IlrLearnerEpisode, IlrLearningDelivery, IlrAimFam,
+                          IlrAimFinancialRecord, IlrAimHoursRecord,
+                          IlrAimProviderMonitoring, IlrLearnerEvent):
                 schema_editor.create_model(model)
         # The Phase 1 records live beside managed catalogue rows. SQLite cannot
         # create their cross-schema staff FKs, so this isolated runner supplies

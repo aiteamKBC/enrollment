@@ -1,5 +1,11 @@
 # Contract of Services in the standard Enrolment application
 
+> Historical rollout runbook. New employer invitations now use an HTTPS
+> possession link and do not require an OTP. Initial Assessments no longer
+> depend on Contract completion or an Admin override. The local HTTP commands
+> below describe the original rollout and must not be used to test new direct
+> invitation links. See [direct-link access](DIRECT_LINK_ACCESS.md).
+
 ## Development database and rollout
 
 The normal Django application uses the existing `backend/.env` connection to the Enrolment Corner Neon project (`frosty-hall-78301843`), branch `br-wild-rain-aqcd99bk`, database `neondb`. The Neon branch is named `production`, but it is the team's current development database. Do not change the connection string or rerun the contract schema installation for this rollout.
@@ -35,11 +41,11 @@ npm --prefix frontend run dev -- --host localhost --port 3000 --strictPort
 
 Open `http://localhost:3000/login` and sign in using an existing authorised development account. If those ports are occupied, select free ports and keep `FRONTEND_URL`, `VITE_API_TARGET`, the Django port and the Vite port consistent. The verified local run uses frontend `http://localhost:3002` and backend `http://127.0.0.1:8002`.
 
-The normal Admin Portal provides **Contracts** at `/users/contracts` and **Enrolment Form Builder** at `/users/wizard-builder`. An authorised admin can open a new apprenticeship learner's wizard at `/users/<learner-id>/wizard/contract-of-services`. Learners see the same step in their normal onboarding sequence once preceding required steps are complete. The individual **Allow early Initial Assessment** override remains off by default and requires authorised admin action with a reason.
+The normal Admin Portal provides **Contracts** at `/users/contracts` and **Enrolment Form Builder** at `/users/wizard-builder`. An authorised admin can open a new apprenticeship learner's wizard at `/users/<learner-id>/wizard/contract-of-services`. Learners see the same step in their normal onboarding sequence once preceding required steps are complete. They review this step before Initial Assessments; outstanding Contract signing remains visible and does not count as a completed contract.
 
-## Current completion blockers
+## Completion blockers recorded at the original rollout
 
-Publishing the wizard does **not** approve or publish the contract legal template. The original terms still lack the remainder of clause 17 and clauses 18–20. There is no approved complete contract template in this development database. The step therefore reports **Contract temporarily unavailable**, does not offer an invitation, and cannot create or sign a new contract. BKSB remains locked for a required learner unless the existing authorised per-learner assessment exception is granted. The exception never marks the contract complete.
+Publishing the wizard does **not** approve or publish the contract legal template. At the original rollout, the terms lacked the remainder of clause 17 and clauses 18–20, so the step could not offer an invitation. Check the current approved template before live issue. BKSB access is now independent of Contract signing; the historical per-learner assessment exception has no active write route and never marks a contract complete.
 
 Complete Programme Catalogue and cohort data are also needed before a real contract can be generated for each supported programme. Programme name, cost, duration and planned dates must resolve from the applicable Programme Structure and cohort; missing values must be reviewed by staff rather than invented. The prior verification found matching local Catalogue configuration for `ME_L4` only; `PCP_L6`, `MM_L6` and `APM_L4` still need appropriate programme and cohort configuration. Verify the current Catalogue before each full journey.
 

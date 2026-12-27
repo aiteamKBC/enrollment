@@ -71,9 +71,9 @@ class ContractPresentationTests(SimpleTestCase):
             employer_signed=True)
         self.assertEqual(shown['signatureProgress'], {'employer': 'signed', 'kbc': 'awaiting'})
         self.assertEqual(shown['assessmentStatus'], 'available_employer_requirements')
-        exception = self.display(assessment_allowed=True, assessment_reason='admin_assessment_exception')
-        self.assertEqual(exception['assessmentStatus'], 'available_admin_exception')
-        self.assertEqual(exception['lifecycleStatus'], 'ready_to_send')
+        independent = self.display(assessment_allowed=True, assessment_reason='contract_incomplete')
+        self.assertEqual(independent['assessmentStatus'], 'available_independent_of_contract')
+        self.assertEqual(independent['lifecycleStatus'], 'ready_to_send')
         self.assertEqual(self.display(assessment_completed=True)['assessmentStatus'], 'completed')
         self.assertEqual(self.display()['assessmentStatus'], 'locked_contract_outstanding')
         optional = presentation.dimensions(required=True, missing=[],
@@ -94,18 +94,7 @@ class ContractPresentationTests(SimpleTestCase):
         self.assertFalse(items[-1]['complete'])
         self.assertFalse(items[4]['complete'])
 
-    def test_all_three_bksb_operations_use_the_same_backend_gate(self):
-        with patch.object(prerequisite, 'enabled', return_value=True), \
-             patch.object(prerequisite, 'check', return_value=(False, 'contract_incomplete', None)), \
-             patch.object(prerequisite, 'assessment_started', return_value=False), \
-             patch.object(prerequisite, 'active_attempt', return_value=False):
-            for operation in ('status', 'launch', 'account'):
-                with self.subTest(operation=operation):
-                    denial = prerequisite.bksb_denial('apprenticeship', 41,
-                                                       operation=operation, subject='english')
-                    self.assertEqual(denial.status_code, 409)
-        with patch.object(prerequisite, 'enabled', return_value=True), \
-             patch.object(prerequisite, 'check', return_value=(True, 'admin_assessment_exception', None)):
-            for operation in ('status', 'launch', 'account'):
-                self.assertIsNone(prerequisite.bksb_denial('apprenticeship', 41,
-                                                           operation=operation, subject='english'))
+    def test_unsigned_contract_does_not_change_assessment_availability(self):
+        shown = self.display(assessment_allowed=True, assessment_reason='contract_incomplete')
+        self.assertEqual(shown['assessmentStatus'], 'available_independent_of_contract')
+        self.assertNotEqual(shown['lifecycleStatus'], 'fully_signed')

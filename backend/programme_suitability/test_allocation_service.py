@@ -1116,7 +1116,7 @@ class CatalogueAllocationTests(TestCase):
         group, mode = resolve_curriculum_group(self.cohort, self.source.pk)
         self.assertEqual((group.pk, mode), (self.groups[0].pk, 'common'))
 
-    def test_concurrent_final_seat_submissions_do_not_overbook(self):
+    def test_concurrent_final_seat_approvals_do_not_overbook(self):
         script = Path(__file__).with_name('allocation_concurrency_fixture.py')
         result = subprocess.run(
             [sys.executable, str(script)], cwd=script.parents[1],

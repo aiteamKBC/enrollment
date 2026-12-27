@@ -37,13 +37,22 @@ class ApprovedPlanTests(TestCase):
         signer = patch('learner_api.learner_progression.delivery_signatures_complete', return_value=False)
         signer.start()
         self.addCleanup(signer.stop)
+        # These approval fixtures assume an independently confirmed meeting
+        # schedule; schedule expiry is covered by document readiness tests.
+        schedule = patch('personal_calendar.reservations.document_schedule',
+                         return_value={'monthlyCoachingMeetings': [], 'progressReviews': []})
+        schedule.start()
+        self.addCleanup(schedule.stop)
         fixtures.CatalogueAllocationTests.setUp(self)
         self.cohort.training_duration_months = 12
         self.cohort.epa_period = 5
         self.cohort.epa_unit = 'months'
         self.cohort.save(update_fields=['training_duration_months', 'epa_period', 'epa_unit', 'updated_at'])
         self.programme.funding_band_maximum = Decimal('8000.00')
-        self.programme.save(update_fields=['funding_band_maximum', 'updated_at'])
+        self.programme.epao = 'Fictional Assessment Organisation'
+        self.programme.epao_registration_number = 'EPA0000'
+        self.programme.save(update_fields=['funding_band_maximum', 'epao',
+                                           'epao_registration_number', 'updated_at'])
         self.profile = LearnerProfile.objects.create(enrolment_id=self.source.pk,
             programme=self.programme.name, programme_id=str(self.programme.pk),
             cohort=self.cohort.name, cohort_id=str(self.cohort.pk), lifecycle_status='onboarding')
@@ -156,6 +165,32 @@ class ApprovedPlanTests(TestCase):
         self.assertFalse(CohortGroupAllocation.objects.filter(learner_id=self.source.pk,
             status='assigned').exists())
         self.assertNotIn('programmeDatesApproval', self.row.review)
+
+    def test_finalise_saves_current_unsaved_review_and_approves_plan_atomically(self):
+        from .models import CohortGroupAllocation
+
+        draft = self.save(base_payload())
+        changed = base_payload(
+            revision=draft.revision, finalise=True, confirmReviewedPlan=True,
+            suitabilityJustification='The assessor reviewed updated role evidence and confirms this programme is suitable.',
+            rplJustification='The assessor reviewed updated prior learning evidence and retains the complete training plan.',
+            finalSummary='Final assessor decision after reviewing the latest text.',
+            programmeDates={'source': 'admin_selected', 'startDate': '2027-02-01'},
+        )
+        response = self._http_finalise(changed)
+        self.assertEqual(response.status_code, 200, response.content)
+        final = SuitabilityRplReport.objects.get(pk=draft.pk)
+        self.source.refresh_from_db(); self.row.refresh_from_db()
+        self.assertEqual(final.status, 'finalised')
+        self.assertEqual(final.suitability_justification, changed['suitabilityJustification'])
+        self.assertEqual(final.rpl_justification, changed['rplJustification'])
+        self.assertIsNotNone(final.suitability_reviewed_at)
+        self.assertIsNotNone(final.rpl_reviewed_at)
+        self.assertEqual(self.row.review['trainingPlanApproval']['reportId'], final.pk)
+        self.assertEqual(self.row.review['learnerPriceApproval']['reportId'], final.pk)
+        self.assertEqual(self.row.review['programmeDatesApproval']['startDate'], '2027-02-01')
+        self.assertEqual(self.source.programme_status, 'Ready to enrol')
+        self.assertEqual(CohortGroupAllocation.objects.filter(learner_id=self.source.pk, status='assigned').count(), 1)
 
     def test_http_unified_finalisation_accepts_verified_booking_without_changing_it(self):
         from learner_api.models import StaffUser

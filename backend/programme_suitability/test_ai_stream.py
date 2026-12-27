@@ -28,6 +28,15 @@ class FakeStream:
 
 
 class StreamParsingTests(SimpleTestCase):
+    def test_rpl_stream_accepts_authoritatively_mapped_code(self):
+        report = SimpleNamespace(relevant_prior_learning=False, reduction_justified=False)
+        payload = {'cvEvidence': {'preliminary': False}, 'trainingPlan': {'modules': [
+            {'title': 'Planning', 'authoritativeKsbMappings': [{'code': 'K1'}]},
+        ]}}
+        content = json.dumps({'justification': 'The available evidence does not establish K1 for the planning module. The full plan remains appropriate.'})
+        result = rpl_report._stream_result(report, 'rpl', payload, 'synthetic-model', content, 'stop', None)
+        self.assertIn('K1', result['justification'])
+
     @override_settings(SUITABILITY_RPL_AI_ENABLED=True, SUITABILITY_RPL_AI_API_KEY='synthetic-test-key',
                        OPENAI_MODEL='gpt-6.2-sol')
     def test_all_three_operations_request_provider_streaming(self):
@@ -96,14 +105,38 @@ class StreamEndpointTests(TestCase):
         self.request = RequestFactory().post('/ai/stream/suitability/', data='{}', content_type='application/json')
         self.request.login_account = SimpleNamespace(id=9, display_name='Synthetic Assessor')
 
-    def response(self, provider):
+    def response(self, provider, draft_type='suitability', payload=None):
         with patch.object(rpl_report, '_learner', return_value=SimpleNamespace(pk=7701)), \
              patch.object(rpl_report, '_programme_assessment', return_value=None), \
              patch.object(rpl_report, '_context', return_value={'key': 'x' * 64}), \
              patch.object(rpl_report, '_reports_for_context', return_value=SuitabilityRplReport.objects.filter(pk=self.report.pk)), \
-             patch.object(rpl_report, 'generate_ai_justification', return_value=(provider, {}, 'synthetic-model')):
+             patch.object(rpl_report, 'generate_ai_justification', return_value=(provider, payload or {}, 'synthetic-model')):
             return inspect.unwrap(rpl_report.suitability_rpl_ai_stream)(
-                self.request, 'commercial', 7701, 'suitability')
+                self.request, 'commercial', 7701, draft_type)
+
+    def test_rpl_stream_accepts_occupational_terms_but_rejects_internal_commentary(self):
+        self.report.relevant_prior_learning = False
+        self.report.reduction_justified = False
+        self.report.save(update_fields=['relevant_prior_learning', 'reduction_justified'])
+        payload = {'cvEvidence': {'preliminary': False}, 'trainingPlan': {'modules': []}}
+
+        rejected = FakeStream(['{"justification":"The reductions array confirms the decision."}'])
+        rejected_events = b''.join(self.response(rejected, 'rpl', payload).streaming_content).decode()
+        self.assertIn('event: error', rejected_events)
+        self.assertNotIn('event: complete', rejected_events)
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.revision, 2)
+        self.assertFalse(self.report.rpl_justification)
+
+        narrative = ('The learner used AI to improve the marketing workflow. '
+                     'The available evidence does not substantiate a module-specific training reduction.')
+        accepted = FakeStream([json.dumps({'justification': narrative})])
+        accepted_events = b''.join(self.response(accepted, 'rpl', payload).streaming_content).decode()
+        self.assertIn('event: complete', accepted_events)
+        self.assertNotIn('event: error', accepted_events)
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.rpl_justification, narrative)
+        self.assertEqual(self.report.revision, 3)
 
     def test_http_stream_commits_only_after_complete_validated_provider_response(self):
         provider = FakeStream(['{"justification":"The learner has relevant ',

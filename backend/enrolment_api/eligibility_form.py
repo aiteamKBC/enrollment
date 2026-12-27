@@ -93,12 +93,12 @@ MAX_BODY_BYTES = 64 * 1024
 # Built-in answer identifiers are stable.  In particular, livesInUk is retained
 # as the storage key for the public UK/EEA-national question so existing rows
 # and published layouts remain readable.
-RETIRED_PUBLIC_FIELDS = frozenset({"notPreviouslyCompletedProgramme", "employerAddress", "fullAddress", "title"})
+RETIRED_PUBLIC_FIELDS = frozenset({"notPreviouslyCompletedProgramme", "employerAddress", "fullAddress", "title", "residenceNotForEducation"})
 RETIRED_PUBLIC_ITEMS = frozenset({"note.representative"})
 ALWAYS_VISIBLE_PUBLIC_FIELDS = frozenset({"livesInUk", "nationality", "dateOfBirth"})
 NEW_PUBLIC_FIELDS = frozenset({
     "startDateWithEmployer", "jobTitle", "countryOfResidence", "nationality",
-    "residentPrev3Years", "yearsInUk", "fullTimeEducationPrior",
+    "residentPrev3Years", "yearsInUk", "residenceForFullTimeEducation", "fullTimeEducationPrior",
 })
 
 # Keep the server-side choice validation in step with the public dropdowns.
@@ -493,7 +493,7 @@ FIELDS = (
     ("firstName", "first_name", "text", True, 100),
     ("surname", "surname", "text", True, 100),
     ("workEmail", "work_email", "email", True, 254),
-    ("phoneNumber", "phone_number", "text", False, 40),
+    ("phoneNumber", "phone_number", "tel", False, 40),
     ("fullAddress", "full_address", "text", False, 500),
     ("postcode", "postcode", "text", False, 12),
     ("dateOfBirth", "date_of_birth", "date", True, None),
@@ -514,7 +514,8 @@ FIELDS = (
     ("nationality", "nationality", "choice", True, NATIONALITY_OPTIONS),
     ("residentPrev3Years", "resident_prev_3_years", "bool", True, None),
     ("yearsInUk", "years_in_uk", "choice", True, ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10 or more")),
-    ("residenceNotForEducation", "residence_not_for_education", "bool", True, None),
+    ("residenceNotForEducation", "residence_not_for_education", "bool", True, None),  # historical negative wording
+    ("residenceForFullTimeEducation", "residence_for_full_time_education", "bool", True, None),
     ("fullTimeEducationPrior", "full_time_education_prior", "bool", True, None),
     ("expectedLeavingDate", "expected_leaving_date", "date", False, None),
     # Moved from Programme Suitability; the key and conditional completion date are preserved.
@@ -559,7 +560,6 @@ FOLLOW_UPS = {"fundedTrainingCompletedOn": ("attendedFundedTraining", True)}
 # is relevant. Hidden answers are cleared instead of being treated as current.
 RESIDENCY_CONDITIONAL_FIELDS = {
     "yearsInUk": ("residentPrev3Years", False),
-    "residenceNotForEducation": ("residentPrev3Years", True),
     "expectedLeavingDate": ("fullTimeEducationPrior", True),
 }
 
@@ -718,6 +718,10 @@ def _clean_field(kind, value, limit, today):
             raise ValueError("Choose one of the listed options.")
         return value
     cleaned = _clean_text(value, limit)
+    if kind == "tel" and cleaned is not None:
+        from .phone_validation import valid_phone
+        if not valid_phone(cleaned):
+            raise ValueError("Enter a valid phone number (10–15 digits).")
     if kind == "email" and cleaned is not None:
         try:
             validate_email(cleaned)
@@ -762,8 +766,9 @@ def asked_questions(layout):
         return {key: builtin_entry(key) for key in FIELD_BY_KEY
                 if key not in RETIRED_PUBLIC_FIELDS and (workplace_enabled() or key not in WORKPLACE_KEYS)}, []
 
-    from .eligibility_layout import structured_address_layout
+    from .eligibility_layout import structured_address_layout, detailed_education_question
     layout = structured_address_layout(layout)
+    detailed = detailed_education_question(layout)
     builtin, custom = {}, []
     for section in layout.get("sections") or []:
         if not isinstance(section, dict) or section.get("hidden"):
@@ -772,6 +777,12 @@ def asked_questions(layout):
             if not isinstance(item, dict):
                 continue
             key = item.get("key")
+            if item.get("builtin") and key == "residenceNotForEducation":
+                continue
+            if key == "residenceForFullTimeEducation":
+                if not detailed:
+                    builtin[key] = builtin_entry(key, True)
+                continue
             if item.get("hidden") and not (item.get("builtin") and key in ALWAYS_VISIBLE_PUBLIC_FIELDS):
                 continue
             if item.get("builtin"):
@@ -783,11 +794,16 @@ def asked_questions(layout):
                         entry["options"] = tuple(item["options"])
                     builtin[key] = entry
             elif item.get("type") in CUSTOM_SQL_TYPES and CUSTOM_COLUMN_RE.match(str(item.get("column") or "")):
-                custom.append(item)
+                if detailed and key == detailed.get("key"):
+                    custom.append({**item, "required": True, "hidden": False, "condition": None})
+                else:
+                    custom.append(item)
     for key in LOCKED:
         builtin[key] = builtin_entry(key, True)
     # Neither an old layout nor a direct client may omit the age evidence.
     builtin["dateOfBirth"] = builtin_entry("dateOfBirth", True)
+    if not detailed:
+        builtin["residenceForFullTimeEducation"] = builtin_entry("residenceForFullTimeEducation", True)
     for prefix in ("employer", "residential"):
         if f"{prefix}AddressLine1" in builtin:
             # Accept optional old-client details without ever restoring an input

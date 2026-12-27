@@ -3,6 +3,7 @@ import math
 import re
 
 from .wizard_layout import _is_shown, custom_fields
+from .phone_validation import valid_phone
 
 # Stable registry identities and existing JSON paths; no new storage columns.
 FIELDS = {
@@ -20,19 +21,27 @@ FIELDS = {
     'lineManagerPhone': 'employer.lineManagerPhone', 'otherTraining': 'otherTraining.attended12m',
     'caring': 'circumstances.caringResponsibilities', 'otherCircumstances': 'circumstances.other',
     'careLeaver': 'circumstances.careLeaver',
-    'residenceNotFte': 'additionalInformation.residenceNotForFullTimeEducation', 'ehcp': 'additionalInformation.ehcp',
-    'over50Percent': 'declarations.over50PercentEngland', 'wageRate': 'declarations.wageRateBand',
+    'residenceForEducation': 'additionalInformation.residenceForFullTimeEducation', 'ehcp': 'additionalInformation.ehcp',
+    'atLeast50Percent': 'declarations.atLeast50PercentEngland', 'wageRate': 'declarations.wageRateBand',
     'knownByOtherName': 'declarations.knownByOtherName', 'plrAccessAware': 'declarations.plrAccessAware',
 }
 BOOLEAN = {'contactPost', 'contactPhone', 'contactEmail', 'nokSameAddress', 'employedInEngland',
            'ukEeaNational', 'resident3Years', 'workPermit', 'otherTraining', 'careLeaver',
-           'over50Percent', 'knownByOtherName', 'plrAccessAware'}
+           'residenceForEducation', 'atLeast50Percent', 'knownByOtherName', 'plrAccessAware'}
 
 
 def value_at(data, path):
     for part in path.split('.'):
         data = data.get(part) if isinstance(data, dict) else None
     return data
+
+
+def validate_next_of_kin_email(answers, learner_email):
+    contact = value_at(answers or {}, 'nextOfKin.email')
+    if (isinstance(contact, str) and isinstance(learner_email, str)
+            and contact.strip() and learner_email.strip()
+            and contact.strip().casefold() == learner_email.strip().casefold()):
+        raise ValueError('Emergency contact email must differ from the learner email address.')
 
 
 def validate_cv_programme_understanding(answers, draft):
@@ -84,7 +93,7 @@ def validate_extended_ilr(answers, layout=None, draft=None):
         if valid and name in {'nokEmail', 'lineManagerEmail'}:
             valid = bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]{2,}', value.strip()))
         if valid and name in {'nokPhone', 'lineManagerPhone'}:
-            valid = bool(re.fullmatch(r'\+?[\d\s().-]{9,}', value.strip())) and 10 <= len(re.sub(r'\D', '', value)) <= 15
+            valid = valid_phone(value)
         if not valid:
             missing.append(path)
         if name == 'nokSameAddress' and value is False:

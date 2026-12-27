@@ -240,7 +240,7 @@ def brand_logo_attachment():
     }
 
 
-def send_mail(*, to, subject, html_body, text_body=None, sender_name=None, save_to_sent=False, attachments=None):
+def send_mail(*, to, subject, html_body, text_body=None, sender_name=None, save_to_sent=False, attachments=None, cc=None, multipart_alternative=False):
     """Send one message. Returns ``(sent, detail)``.
 
     ``save_to_sent`` keeps a copy in the sender mailbox's Sent Items. Off by
@@ -292,28 +292,57 @@ def send_mail(*, to, subject, html_body, text_body=None, sender_name=None, save_
     cfg = mail_config()
     try:
         token = _access_token()
-        response = httpx.post(
-            f"{GRAPH_BASE}/users/{cfg['sender']}/sendMail",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "message": {
-                    "subject": subject,
-                    "body": {"contentType": "HTML", "content": html_body},
-                    "toRecipients": [{"emailAddress": {"address": to}}],
-                    **({"attachments": [_file_attachment(item) for item in attachments]} if attachments else {}),
-                    # Keep the configured mailbox as the authenticated sender,
-                    # while showing the staff member who initiated the message
-                    # in clients that honour the Graph display name.
-                    **({"from": {"emailAddress": {"address": cfg["sender"], "name": sender_name.strip()}}}
-                       if isinstance(sender_name, str) and sender_name.strip() else {}),
+        if multipart_alternative:
+            # Graph JSON's message.body supports only one content type. MIME
+            # carries the actual text/plain alternative and inline crest.
+            from base64 import b64encode
+            from email.message import EmailMessage
+            from email.utils import formataddr
+
+            message = EmailMessage()
+            message['From'] = formataddr((sender_name.strip() if sender_name else '', cfg['sender']))
+            message['To'] = to
+            if cc:
+                message['Cc'] = cc
+            message['Subject'] = subject
+            message.set_content(text_body or '')
+            message.add_alternative(html_body or '', subtype='html')
+            if html_body and f'cid:{BRAND_LOGO_CID}' in html_body:
+                logo = _brand_logo_bytes()
+                if logo:
+                    message.get_payload()[-1].add_related(
+                        logo, maintype='image', subtype='png', cid=f'<{BRAND_LOGO_CID}>',
+                        filename='kent-business-college.png', disposition='inline',
+                    )
+            response = httpx.post(
+                f"{GRAPH_BASE}/users/{cfg['sender']}/sendMail",
+                headers={'Authorization': f'Bearer {token}', 'Content-Type': 'text/plain'},
+                content=b64encode(message.as_bytes()).decode('ascii'), timeout=_HTTP_TIMEOUT,
+            )
+        else:
+            response = httpx.post(
+                f"{GRAPH_BASE}/users/{cfg['sender']}/sendMail",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
                 },
-                "saveToSentItems": bool(save_to_sent),
-            },
-            timeout=_HTTP_TIMEOUT,
-        )
+                json={
+                    "message": {
+                        "subject": subject,
+                        "body": {"contentType": "HTML", "content": html_body},
+                        "toRecipients": [{"emailAddress": {"address": to}}],
+                        **({"ccRecipients": [{"emailAddress": {"address": cc}}]} if cc else {}),
+                        **({"attachments": [_file_attachment(item) for item in attachments]} if attachments else {}),
+                        # Keep the configured mailbox as the authenticated sender,
+                        # while showing the staff member who initiated the message
+                        # in clients that honour the Graph display name.
+                        **({"from": {"emailAddress": {"address": cfg["sender"], "name": sender_name.strip()}}}
+                           if isinstance(sender_name, str) and sender_name.strip() else {}),
+                    },
+                    "saveToSentItems": bool(save_to_sent),
+                },
+                timeout=_HTTP_TIMEOUT,
+            )
     except EmailNotConfigured as exc:
         return False, str(exc)
     except (EmailSendError, httpx.HTTPError) as exc:

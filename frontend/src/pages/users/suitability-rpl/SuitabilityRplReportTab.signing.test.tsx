@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   generate: vi.fn(),
   stream: vi.fn(),
   preview: vi.fn(),
+  issue: vi.fn(),
 }));
 
 vi.mock('@/api/suitabilityRplReport', async (importOriginal) => ({
@@ -27,6 +28,7 @@ vi.mock('@/api/suitabilityRplReport', async (importOriginal) => ({
   generateSuitabilityRplJustification: api.generate,
   streamSuitabilityRplAi: api.stream,
   previewSuitabilityRplReport: api.preview,
+  issueSuitabilityRplReport: api.issue,
 }));
 
 vi.mock('@/pages/users/wizard/steps/SignaturePad', () => ({
@@ -94,6 +96,7 @@ describe('Suitability & RPL assessor signing consent', () => {
     api.fetchIssued.mockResolvedValue({ documents: [issued] });
     api.sign.mockResolvedValue({ status: { issueId: issued.issueId } });
     api.preview.mockResolvedValue(new Blob(['%PDF-test'], { type: 'application/pdf' }));
+    api.issue.mockResolvedValue({ alreadyIssued: false });
     vi.spyOn(window, 'open').mockReturnValue({ opener: null, closed: false, location: { replace: vi.fn() }, close: vi.fn() } as unknown as Window);
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: vi.fn(() => 'blob:issued-preview'), revokeObjectURL: vi.fn() }));
   });
@@ -243,6 +246,17 @@ describe('Suitability & RPL assessor signing consent', () => {
     expect(screen.queryByRole('button', { name: 'Preview PDF' })).not.toBeInTheDocument();
   });
 
+  it('blocks an unmatched finalised report from appearing as an editable unsaved draft', async () => {
+    api.fetchReport.mockResolvedValue({ ...state, report: null });
+    api.fetchIssued.mockResolvedValue({ documents: [] });
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('A finalised report exists for this programme');
+    expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finalise report' })).not.toBeInTheDocument();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
   it('updates version history after saving a new draft and after finalising it', async () => {
     const draft = { ...report, status: 'draft' as const, finalisedAt: null };
     const draftHistory = [{ ...state.history[0], status: 'draft', finalisedAt: null }];
@@ -265,6 +279,42 @@ describe('Suitability & RPL assessor signing consent', () => {
     await waitFor(() => expect(finalise).toBeEnabled());
     fireEvent.click(finalise);
     expect(await within(history).findByText('Finalised')).toBeVisible();
+  });
+
+  it('uses the returned finalised revision for immediate preview and issue', async () => {
+    const draft = { ...report, status: 'draft' as const, revision: 12, finalisedAt: null };
+    const final = { ...report, revision: 13 };
+    api.fetchReport.mockResolvedValue({ ...state, report: draft });
+    api.fetchIssued.mockResolvedValue({ documents: [] });
+    api.save.mockResolvedValue({ ...state, report: final });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Finalise report' }));
+    expect((await screen.findAllByText('Finalised & locked')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview PDF' }));
+    await waitFor(() => expect(api.preview).toHaveBeenCalledWith('apprenticeship', '20',
+      expect.any(Object), { id: final.id, version: final.reportVersion, revision: 13, issueId: undefined }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Issue finalised report' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Issue finalised report' }));
+    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('apprenticeship', '20', {
+      reportId: final.id, reportVersion: final.reportVersion, reportRevision: 13,
+    }));
+  });
+
+  it('rehydrates the finalised report after returning to the tab', async () => {
+    api.fetchReport.mockResolvedValue({ ...state, report });
+    api.fetchIssued.mockResolvedValue({ documents: [] });
+    const first = render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    expect((await screen.findAllByText('Finalised & locked')).length).toBeGreaterThan(0);
+    first.unmount();
+    render(<SuitabilityRplReportTab kind="apprenticeship" learnerId="20" learnerName="Sam Example" />);
+    expect((await screen.findAllByText('Finalised & locked')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Version 2', { selector: 'span' })).toBeVisible();
+    expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finalise report' })).not.toBeInTheDocument();
+    expect(api.fetchReport).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the exact historical PDF and refreshes its signing status after creating an amended version', async () => {

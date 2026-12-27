@@ -17,6 +17,21 @@ const money = (item: unknown) => item === null || item === undefined || item ===
 const fact = (label: string, content: unknown, format: (value: unknown) => string = value) =>
   <div className={styles.fact} key={label}><dt>{label}</dt><dd>{format(content)}</dd></div>;
 
+const approvedSource = (source: unknown) => ({
+  approved_programme_dates: 'Approved Programme Dates',
+  approved_programme: 'Approved Programme',
+  approved_training_plan: 'Approved Training Plan',
+  approved_learner_price: 'Approved Learner Price',
+  finalised_rpl_report: 'Finalised RPL Report',
+} as Record<string, string>)[String(source || '')] || '';
+
+const dateFact = (label: string, content: unknown, provenance: unknown) => {
+  const source = approvedSource((provenance && typeof provenance === 'object'
+    ? (provenance as Data).source : null));
+  return <div className={styles.fact} key={label}><dt>{label}</dt><dd>{date(content)}
+    {source && <small className="block text-[11px] text-foreground-600">{source}</small>}</dd></div>;
+};
+
 const shortCompletionStatus: Record<string, string> = {
   '1': 'Continuing', '2': 'Completed', '3': 'Withdrawn', '6': 'Agreed break',
 };
@@ -130,7 +145,7 @@ function AimRecords({ aim, year, onEdit, editable }: { aim: Aim; year: string; o
         <th>Actions</th>
       </tr></thead><tbody>{active.records.map((row, index) => <tr key={String(row.id || index)}>
         <th>{recordLabel(row, selected)}</th><td><RecordDescription row={row} group={selected} context={aimContext(aim, year)} /></td>
-        <td>{value(row.evidence)}</td>{valueTitle && <td>{selected === 'financial_records' ? money(row.amount)
+        <td>{approvedSource(row.source) && <strong className="block text-foreground-700">{approvedSource(row.source)}</strong>}{value(row.evidence)}</td>{valueTitle && <td>{selected === 'financial_records' ? money(row.amount)
           : value(selected === 'hours_records' ? row.amount : row.value)}</td>}
         {dated ? <><td>{date(row.date_from)}</td><td>{date(row.date_to)}</td></>
           : selected === 'financial_records' && <td>{date(row.date)}</td>}
@@ -157,8 +172,8 @@ function AimCard({ aim, episode, year, open, onToggle, onEdit, editable, source 
       <section><h4><Clock3 size={17} aria-hidden /> Learning start information</h4><dl>
         {codeFact('Aim type', 'aim_type', aim.aim_type, context)}
         <div className={styles.fact}><dt>Standard code</dt><dd><StandardCode code={aim.standard_code} context={context} /></dd></div>
-        {fact('Learning start date', aim.start_date, date)}
-        {fact('Planned end date', aim.planned_end_date, date)}{fact('Original start date', aim.original_start_date, date)}
+        {dateFact('Learning start date', aim.start_date, (aim.field_provenance as Data | undefined)?.start_date)}
+        {dateFact('Planned end date', aim.planned_end_date, (aim.field_provenance as Data | undefined)?.planned_end_date)}{fact('Original start date', aim.original_start_date, date)}
         {fact('Assessment organisation', aim.assessment_organisation)}</dl></section>
       <section><h4><Coins size={17} aria-hidden /> Funding & monitoring</h4><dl>
         {codeFact('Funding model', 'funding_model', aim.funding_model, context)}

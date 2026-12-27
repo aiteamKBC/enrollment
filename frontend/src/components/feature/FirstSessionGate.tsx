@@ -80,6 +80,11 @@ function embeddableBookingsUrl(value: string): boolean {
   }
 }
 
+const BOOKING_CHECK_DELAYS = [1_500, 10_000, 20_000, 30_000, 45_000, 60_000] as const;
+const BOOKING_CHECK_WINDOW_MS = 15 * 60_000;
+const BOOKING_CHECK_LIMIT = 18;
+const BOOKING_RETURN_THROTTLE_MS = 15_000;
+
 export function FirstSessionGate({ children }: { children: ReactNode }) {
   const { auth } = useAuth();
   const account = auth.account;
@@ -114,6 +119,7 @@ function LearnerFirstSessionGate({ children }: { children: ReactNode }) {
       })
       .finally(() => { if (!signal?.aborted) setLoading(false); });
   }, [kind, learnerId]);
+  const onBooked = useCallback(() => { void load(); }, [load]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,7 +141,7 @@ function LearnerFirstSessionGate({ children }: { children: ReactNode }) {
       state={state}
       kind={kind}
       learnerId={learnerId}
-      onBooked={() => void load()}
+      onBooked={onBooked}
       onSignOut={logout}
     />
   );
@@ -184,6 +190,7 @@ export function Waiting({ state, kind, learnerId, onRefresh }: {
       if (result.status !== state.externalAppointment?.status
           || result.startsAt !== state.externalAppointment?.startsAt
           || result.endsAt !== state.externalAppointment?.endsAt
+          || result.meetingLink !== state.externalAppointment?.meetingLink
           || result.displayStatus !== state.externalAppointment?.displayStatus) onRefresh?.();
     } catch (reason) {
       setVerificationError(reason instanceof Error ? reason.message : 'Could not check Microsoft Bookings.');
@@ -214,9 +221,11 @@ export function Waiting({ state, kind, learnerId, onRefresh }: {
   return (
     <>
       <span className="text-[12px] font-semibold text-primary-700" role="status">
-        {confirmed ? state.externalAppointment?.displayStatus || 'Booking confirmed'
+        {confirmed ? 'Booking confirmed'
           : state.bookingStatus === 'review_required' ? 'Requires Admin review' : 'Needs verification'}
       </span>
+      {confirmed && state.externalAppointment?.displayStatus === 'Rescheduled' &&
+        <p className="mt-1 text-[12px] text-primary-700">Rescheduled appointment</p>}
       <h1 className="mt-2 text-xl font-semibold text-foreground-900">
         {confirmed && sessionDate ? `First Learning Session: ${sessionDate}`
           : state.bookingStatus === 'review_required' ? 'Your appointment needs programme team review'
@@ -253,8 +262,7 @@ export function Waiting({ state, kind, learnerId, onRefresh }: {
         {confirmed ? 'Check your email for the invitation.' : 'An invitation has not yet been verified.'}
       </p>
       {state.externalBookingUrl && <div className="mt-3 text-[12px] text-foreground-600">
-        <p>Use the reschedule or cancellation link in your Microsoft confirmation email. Your proposed date updates after Bookings verifies the change.</p>
-        <button type="button" onClick={() => { void checkChanges(); }} className="mt-2 font-semibold text-primary-600 underline">Check booking status</button>
+        <p>Use the reschedule or cancellation link in your Microsoft confirmation email. We check for changes when you return to this page.</p>
         {verificationError && <p role="alert" className="mt-2 text-red-700">{verificationError}</p>}
       </div>}
     </>
@@ -333,12 +341,14 @@ export function Booking({ state, kind, learnerId, onBooked }: {
   const [time, setTime] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const verifying = useRef(false);
-  const checks = useRef(0);
-  const lastCheck = useRef(0);
-  const began = useRef(false);
+  const [verificationError, setVerificationError] = useState('');
+  const beginPromise = useRef<ReturnType<typeof updateExternalFirstSession> | null>(null);
+  const beginAttempts = useRef(0);
+  const beginCompleted = useRef(false);
   const [checksFinished, setChecksFinished] = useState(false);
   const [autoChecking, setAutoChecking] = useState(false);
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [frameTimedOut, setFrameTimedOut] = useState(false);
 
   // Changing the day drops the hour: the new day has its own free hours, and
   // keeping a selection made against the old one would book a time the case
@@ -348,70 +358,160 @@ export function Booking({ state, kind, learnerId, onBooked }: {
   );
 
   const owner = state.skillsCoach || state.caseOwner;
+  const embedded = typeof window !== 'undefined' && window.location.protocol === 'https:'
+    && Boolean(state.externalBookingUrl && embeddableBookingsUrl(state.externalBookingUrl));
+
+  useEffect(() => {
+    if (!embedded) return;
+    setFrameLoaded(false);
+    setFrameTimedOut(false);
+    const timer = window.setTimeout(() => setFrameTimedOut(true), 20_000);
+    return () => window.clearTimeout(timer);
+  }, [embedded, state.externalBookingUrl]);
 
   // Record the start of this booking attempt before looking for a new Graph
-  // appointment. Repeated mounts cannot create another local evidence row.
+  // appointment. The endpoint is idempotent; retry transient failures without
+  // asking the learner to initiate verification.
   useEffect(() => {
-    if (!state.externalBookingUrl || state.externalAppointment?.status !== 'not-booked' || began.current) return;
-    began.current = true;
-    void updateExternalFirstSession(kind, learnerId, 'begin').then(onBooked)
-      .catch(reason => setError(reason instanceof Error ? reason.message : 'Could not prepare booking verification.'));
+    if (!state.externalBookingUrl || state.externalAppointment?.status !== 'not-booked') return;
+    let active = true;
+    let retryTimer: number | undefined;
+    let nextRetryAt = 0;
+    const begin = () => {
+      if (!active || beginCompleted.current || document.visibilityState === 'hidden' || beginAttempts.current >= 4) return;
+      if (!beginPromise.current) {
+        beginAttempts.current += 1;
+        beginPromise.current = updateExternalFirstSession(kind, learnerId, 'begin');
+      }
+      const request = beginPromise.current;
+      void request.then(() => {
+        beginCompleted.current = true;
+        if (active) { setError(''); onBooked(); }
+      }).catch(reason => {
+        if (!active) return;
+        setError(reason instanceof Error ? reason.message : 'Could not prepare booking verification.');
+        if (beginAttempts.current < 4) {
+          const delay = [5_000, 15_000, 30_000][Math.min(beginAttempts.current - 1, 2)];
+          nextRetryAt = Date.now() + delay;
+          if (document.visibilityState === 'visible') {
+            retryTimer = window.setTimeout(() => { retryTimer = undefined; begin(); }, delay);
+          }
+        }
+      }).finally(() => { if (beginPromise.current === request) beginPromise.current = null; });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+        retryTimer = undefined;
+      } else if (!beginCompleted.current && !beginPromise.current && retryTimer === undefined && beginAttempts.current < 4) {
+        retryTimer = window.setTimeout(() => { retryTimer = undefined; begin(); },
+          Math.max(0, nextRetryAt - Date.now()));
+      }
+    };
+    begin();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [state.externalBookingUrl, state.externalAppointment?.status, kind, learnerId, onBooked]);
 
-  // Microsoft hosts the appointment. Check a finite number of times while
-  // visible, then leave a manual action. Iframe load/close never proves booking.
+  // Only Graph can confirm this booking. Check for up to 15 visible minutes,
+  // pause in background tabs, and stop on confirmation or Admin review.
+  // Iframe load/close is deliberately not treated as booking evidence.
   useEffect(() => {
     if (!state.externalBookingUrl || state.booked || state.externalAppointment?.status !== 'pending') return;
     let active = true;
     let timer: number | undefined;
-    const delays = [1_500, 10_000, 20_000, 30_000, 45_000, 60_000];
-    const schedule = () => {
-      if (checks.current >= delays.length) { if (active) setChecksFinished(true); return; }
-      timer = window.setTimeout(() => { void verify(); }, delays[checks.current]);
+    let inFlight = false;
+    let attempts = 0;
+    let failures = 0;
+    let lastCheck = 0;
+    let nextAllowedCheck = 0;
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
+    let deadline = Date.now() + BOOKING_CHECK_WINDOW_MS;
+    setChecksFinished(false);
+    const schedule = (delay: number) => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = undefined;
+      if (!active || document.visibilityState === 'hidden') return;
+      if (attempts >= BOOKING_CHECK_LIMIT || Date.now() >= deadline) {
+        setChecksFinished(true);
+        return;
+      }
+      timer = window.setTimeout(() => { timer = undefined; void verify(); },
+        Math.min(delay, deadline - Date.now()));
     };
     const verify = async () => {
-      if (!active || verifying.current || checks.current >= delays.length) return;
-      if (document.visibilityState === 'hidden') return;
-      verifying.current = true;
-      checks.current += 1;
-      lastCheck.current = Date.now();
+      if (!active || inFlight || document.visibilityState === 'hidden') return;
+      if (attempts >= BOOKING_CHECK_LIMIT || Date.now() >= deadline) {
+        setChecksFinished(true);
+        return;
+      }
+      inFlight = true;
+      attempts += 1;
+      lastCheck = Date.now();
       setAutoChecking(true);
       let resolved = false;
       try {
         const result = await updateExternalFirstSession(kind, learnerId, 'verify');
         if (!active) return;
+        failures = 0;
+        nextAllowedCheck = 0;
+        setVerificationError('');
         if (result.status !== 'pending') { resolved = true; onBooked(); return; }
       } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : 'Microsoft booking verification is unavailable.');
+        failures += 1;
+        nextAllowedCheck = Date.now() + Math.min(120_000, 30_000 * 2 ** (failures - 1));
+        if (active) setVerificationError(reason instanceof Error ? reason.message : 'Microsoft booking verification is temporarily unavailable.');
       } finally {
-        verifying.current = false;
-        if (active) { setAutoChecking(false); if (!resolved) schedule(); }
+        inFlight = false;
+        if (active) {
+          setAutoChecking(false);
+          if (!resolved) {
+            const ordinaryDelay = BOOKING_CHECK_DELAYS[Math.min(attempts, BOOKING_CHECK_DELAYS.length - 1)];
+            const errorDelay = failures ? Math.min(120_000, 30_000 * 2 ** (failures - 1)) : 0;
+            schedule(Math.max(ordinaryDelay, errorDelay));
+          }
+        }
       }
     };
     const onReturn = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastCheck.current >= 15_000) {
-        if (timer) window.clearTimeout(timer);
+      if (document.visibilityState === 'hidden') {
+        if (!hiddenAt) hiddenAt = Date.now();
+        if (timer !== undefined) window.clearTimeout(timer);
+        timer = undefined;
+        return;
+      }
+      if (hiddenAt) { deadline += Date.now() - hiddenAt; hiddenAt = 0; }
+      if (inFlight) return;
+      if (Date.now() - lastCheck >= BOOKING_RETURN_THROTTLE_MS && Date.now() >= nextAllowedCheck) {
+        if (timer !== undefined) window.clearTimeout(timer);
+        timer = undefined;
         void verify();
+      } else if (timer === undefined) {
+        schedule(Math.max(BOOKING_RETURN_THROTTLE_MS - (Date.now() - lastCheck), nextAllowedCheck - Date.now()));
       }
     };
-    schedule();
+    schedule(BOOKING_CHECK_DELAYS[0]);
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);
-    return () => { active = false; if (timer) window.clearTimeout(timer);
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener('focus', onReturn); document.removeEventListener('visibilitychange', onReturn); };
   }, [state.externalBookingUrl, state.booked, state.externalAppointment?.status, kind, learnerId, onBooked]);
 
   if (state.externalBookingUrl) {
-    // Microsoft Bookings requires an HTTPS frame ancestor. Local HTTP remains
-    // usable through the single external fallback below.
-    const embedded = typeof window !== 'undefined' && window.location.protocol === 'https:'
-      && embeddableBookingsUrl(state.externalBookingUrl);
+    // The frame is present throughout status refreshes. Only the authoritative
+    // verification response can turn a pending appointment into a confirmed one.
     return <section aria-label="First session Microsoft booking" className="w-full min-w-0 space-y-4">
       <h1 className="text-xl font-semibold text-foreground-900">Book your First Learning Session</h1>
       <p className="text-[14px] leading-relaxed text-foreground-600">Choose a time with {owner?.name || 'your Skills Coach'} on Microsoft Bookings.</p>
-      <p role="status" className="text-[13px] font-semibold text-primary-700">
-        {saving || autoChecking ? 'Checking booking' : checksFinished || state.externalAppointment?.displayStatus === 'Needs verification'
-          ? 'Needs verification' : 'Awaiting booking'}
+      <p role="status" aria-busy={autoChecking} className="text-[13px] font-semibold text-primary-700">
+        {checksFinished ? 'Booking still pending'
+          : verificationError ? 'Verification temporarily unavailable'
+          : state.externalAppointment?.status === 'not-booked' ? 'Not booked'
+            : 'Checking your booking automatically...'}
       </p>
       {state.learnerIdentity && <div className="grid gap-3 rounded-xl border border-primary-100 bg-primary-50 p-3 text-[13px] text-foreground-700 sm:grid-cols-2">
         {([['Full name', state.learnerIdentity.name], ['Email', state.learnerIdentity.email]] as const).map(([label, value]) =>
@@ -428,22 +528,25 @@ export function Booking({ state, kind, learnerId, onBooked }: {
           </div>)}
         <p className="sm:col-span-2">Enter this same email address in Microsoft Bookings so we can link the appointment to your account.</p>
       </div>}
-      {embedded ? <iframe
-        title={`Microsoft Bookings for ${owner?.name || 'your Skills Coach'}`}
-        src={state.externalBookingUrl}
-        className="h-[min(900px,calc(100dvh-100px))] min-h-[620px] w-full rounded-xl border border-foreground-200 bg-white sm:min-h-[760px]"
-        referrerPolicy="strict-origin-when-cross-origin"
-      /> : <p className="text-[13px] text-foreground-600">Microsoft Bookings can only appear inside a secure HTTPS page. Open the coach’s booking page to choose a time.</p>}
+      {embedded ? <>
+        {!frameLoaded && !frameTimedOut && <p role="status" className="text-[13px] text-foreground-600">Loading Microsoft Bookings…</p>}
+        {!frameLoaded && frameTimedOut && <p role="alert" className="text-[13px] text-foreground-600">The booking page is taking longer than expected. Use the link below if it does not appear.</p>}
+        <iframe
+          title={`Microsoft Bookings for ${owner?.name || 'your Skills Coach'}`}
+          src={state.externalBookingUrl}
+          onLoad={() => { setFrameLoaded(true); setFrameTimedOut(false); }}
+          className="block h-[80dvh] min-h-[680px] max-h-[1000px] w-full min-w-0 rounded-xl border border-foreground-200 bg-white sm:min-h-[800px]"
+          referrerPolicy="no-referrer"
+          loading="eager"
+        />
+      </> : <p className="text-[13px] text-foreground-600">Microsoft Bookings can only appear inside a secure HTTPS page when embedding is supported. Open the coach’s booking page to choose a time.</p>}
       <a href={state.externalBookingUrl} target="_blank" rel="noopener noreferrer"
         className="inline-flex min-h-11 items-center gap-2 text-[13px] font-semibold text-primary-700 underline underline-offset-2">Open Microsoft Bookings in a new tab <i className="ri-external-link-line" aria-hidden="true" /></a>
-      <p className="text-[12px] text-foreground-600">{state.bookingStatus === 'pending' ? 'Your booking is awaiting verification.' : 'Your appointment and provisional Start Date will appear here only after the booking is verified.'} Opening the page does not confirm a booking.</p>
-      <button type="button" disabled={saving || autoChecking} className="min-h-11 text-[13px] font-semibold text-primary-700 underline underline-offset-2 disabled:opacity-50" onClick={async () => {
-        if (verifying.current) return;
-        setSaving(true); setError('');
-        try { await updateExternalFirstSession(kind, learnerId, 'verify'); onBooked(); }
-        catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not verify the booking.'); }
-        finally { setSaving(false); }
-      }}>{saving ? 'Checking booking…' : 'Check booking status'}</button>
+      <p className="text-[12px] text-foreground-600">{checksFinished
+        ? 'We have not found a matching booking yet. Return to this step later for another automatic check, or contact support if your booking remains unconfirmed.'
+        : state.bookingStatus === 'pending' ? 'We will show your appointment and proposed Start Date as soon as Microsoft Bookings verifies them.'
+          : 'Your appointment and proposed Start Date will appear here after Microsoft Bookings verifies them.'} Opening the page does not confirm a booking.</p>
+      {verificationError && <p role="alert" className="text-[12px] text-foreground-700">{verificationError} We will check again automatically.</p>}
       {error && <p role={error.endsWith('copied.') ? 'status' : 'alert'} className="text-[12px] text-foreground-700">{error}</p>}
     </section>;
   }

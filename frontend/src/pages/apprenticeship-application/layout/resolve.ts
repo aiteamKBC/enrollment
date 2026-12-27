@@ -81,6 +81,15 @@ function structuredAddressLayout(raw: EligibilityLayout): EligibilityLayout {
 export function resolveLayout(raw: EligibilityLayout | null | undefined, workplaceEnabled = false): EligibilityLayout {
   if (!raw || !Array.isArray(raw.sections) || raw.sections.length === 0) return defaultLayout(workplaceEnabled);
   raw = structuredAddressLayout(raw);
+  const detailed = raw.sections.flatMap(section => section.items).find(item =>
+    !item.builtin && item.type === 'yesno' && (item.key === 'cf_over_the_last_three_years_have_you_lived'
+      || /last three years.*full-time education/i.test(item.label ?? '')));
+  raw = { ...raw, sections: raw.sections.map(section => ({ ...section, items: section.items.map(item =>
+    item.builtin && item.key === 'residenceNotForEducation'
+      ? { ...item, hidden: true }
+      : detailed && item.key === detailed.key
+        ? { ...item, hidden: false, required: true, condition: undefined }
+      : item) })) };
   const seen = new Set<string>();
   const sections: EligibilitySection[] = [];
   for (const s of raw.sections) {
@@ -89,6 +98,7 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
     const items: EligibilityItem[] = [];
     for (const it of Array.isArray(s.items) ? s.items : []) {
       if (!it || typeof it.key !== 'string' || seen.has(it.key)) continue;
+      if (detailed && it.builtin && it.key === 'residenceForFullTimeEducation') continue;
       if (it.builtin && RETIRED_PUBLIC_FIELDS.has(it.key)) continue;
       if (it.builtin && WORKPLACE_FIELDS.has(it.key) && !workplaceEnabled) continue;
       if (it.builtin ? !BUILTIN_ITEMS[it.key] : !(it.type && TYPES.has(it.type) && typeof it.label === 'string')) continue;
@@ -118,6 +128,7 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
   for (const item of Object.values(BUILTIN_ITEMS)) {
     if (RETIRED_PUBLIC_FIELDS.has(item.key)) continue;
     if (WORKPLACE_FIELDS.has(item.key) && !workplaceEnabled) continue;
+    if (detailed && item.key === 'residenceForFullTimeEducation') continue;
     if (seen.has(item.key)) continue;
     const locked = isBuiltinQuestion(item) && Boolean(item.locked);
     sections.find((s) => s.slug === item.section)!.items.push({
@@ -128,6 +139,12 @@ export function resolveLayout(raw: EligibilityLayout | null | undefined, workpla
     });
   }
   const employment = sections.find(section => section.slug === 'employment');
+  const residencyQ5 = sections.find(section => section.slug === 'residency');
+  if (residencyQ5) {
+    residencyQ5.hidden = false;
+    const q5 = residencyQ5.items.find(item => item.key === (detailed?.key ?? 'residenceForFullTimeEducation'));
+    if (q5) { q5.hidden = false; q5.required = true; }
+  }
   if (employment) employment.items = placeEmploymentNoticeAfterStatus(employment.items);
   if (employment && workplaceEnabled) {
     employment.hidden = false;

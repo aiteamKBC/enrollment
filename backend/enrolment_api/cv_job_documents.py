@@ -45,6 +45,14 @@ def _public(item):
     return {**uploads.public(item), "docKind": item.get("docKind") or ""}
 
 
+def missing_gcse_evidence(kind, learner_id, cv):
+    """Only approved, recorded uploads satisfy a Yes answer."""
+    row = WizardCvJob.objects.filter(learner_kind=kind, learner_id=learner_id).first()
+    kinds = {item.get('docKind') for item in _items(row) if item.get('path')}
+    return [subject for subject, key in (('English', 'gcse-english'), ('Maths', 'gcse-maths'))
+            if (cv or {}).get('gcse' + subject) is True and key not in kinds]
+
+
 def _learner_exists(kind, learner_id):
     return KINDS[kind].objects.filter(pk=learner_id).exists()
 

@@ -48,7 +48,7 @@ class ContractPerformanceTests(SimpleTestCase):
              patch.object(api,'_version',side_effect=AssertionError('No full legal body on the card')):
             result = overview.render(projection())
         self.assertTrue(result['canInvite'])
-        self.assertFalse(result['assessmentLaunchAllowed'])
+        self.assertTrue(result['assessmentLaunchAllowed'])
         self.assertFalse(result['complete'])
         self.assertNotIn('schedule',result)
 

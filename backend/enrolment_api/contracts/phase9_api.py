@@ -10,7 +10,7 @@ from enrolment_api.document_templates.models import TemplateVersion
 from enrolment_api.document_templates.registry import PROGRAMMES
 from learner_api.models import EnrolmentUser, Organisation
 
-from . import assessment_override, http_api as base, invitation_workflow, phase8, phase8_api, prerequisite, services
+from . import http_api as base, invitation_workflow, phase8, phase8_api, prerequisite, services
 from .domain import ContractConflict
 from .models import Contract, ContractCorrection, ContractEvent, ContractInvitation, ContractScope, ContractSignature
 from .status_presentation import dimensions, readiness
@@ -200,11 +200,11 @@ def _status(learner_id, *, share_link=None):
         return _present_status({'required': False, 'state': 'not_required', 'complete': True,
                                 'legalAvailable': True, 'assessmentLaunchAllowed': True})
     allowed, reason, completed_scope = prerequisite.check(learner_id)
-    assessment_access = allowed or prerequisite.assessment_started(learner_id)
-    assessment_completed = prerequisite.assessment_completed(learner_id) if assessment_access else False
+    assessment_access = True
+    assessment_completed = prerequisite.assessment_completed(learner_id)
     learner = EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
-    common = {'required': True, 'complete': bool(allowed and completed_scope),
-              'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': allowed,
+    common = {'required': True, 'complete': bool(completed_scope),
+              'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': True,
               'prerequisiteReason': reason, 'canInvite': False, 'canCopyInvitation': False}
     if not learner.organisation_id:
         return _present_status({**common, 'state': 'organisation_missing',
@@ -270,13 +270,13 @@ def _status(learner_id, *, share_link=None):
         contract=contract, event_type='invitation_delivery_attempted',
         details__invitation_id=str(invitation.pk) if invitation else '').order_by('-occurred_at').first()
     opened = bool(invitation and ContractEvent.objects.using(DB).filter(
-        contract=contract, event_type__in=['otp_requested', 'document_opened'],
+        contract=contract, event_type__in=['direct_link_access', 'otp_requested', 'document_opened'],
         details__invitation_id=str(invitation.pk)).exists())
     signatures = set(ContractSignature.objects.using(DB).filter(
         contract=contract, issue_id=contract.current_issue_id).values_list('signer_party', flat=True)) if contract.current_issue_id else set()
     # A later amendment draft does not revoke evidence already satisfied by a
     # completed employer-signed scope for this learner and programme.
-    complete = bool(allowed and completed_scope)
+    complete = bool(completed_scope)
     fully_executed = contract.status == 'completed'
     employer_pdf_available = False
     final_pdf_available = False
@@ -302,7 +302,7 @@ def _status(learner_id, *, share_link=None):
         'complete': complete, 'onboardingRequirementSatisfied': complete,
         'fullyExecuted': fully_executed and final_pdf_available,
         'prerequisiteSatisfied': allowed, 'prerequisiteReason': reason,
-        'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': allowed,
+        'assessmentAccess': assessment_access, 'assessmentLaunchAllowed': True,
         'organisationName': org.name,
         'representativeName': answers.get('representative', {}).get('name'),
         'representativeEmail': answers.get('representative', {}).get('email'),
@@ -318,6 +318,16 @@ def _status(learner_id, *, share_link=None):
         'completedPdfAvailable': final_pdf_available,
         'updatedAt': contract.updated_at.isoformat(),
     }
+    if contract.status == 'awaiting_provider_signature':
+        from .current_terms import approved_terms_conflict
+        from programme_suitability.models import Assessment
+        review = Assessment.objects.using('default').filter(
+            learner_id=learner_id, learner_kind='apprenticeship').values_list('review', flat=True).first()
+        conflict = approved_terms_conflict((contract.draft_answers or {}).get('programme'), learner, review)
+        if conflict:
+            result['approvedTermsConflict'] = conflict
+            result['message'] = (result['message'] + ' ' + conflict +
+                                 ' Review the signed revision before provider signing.').strip()
     if share_link:
         result['shareLink'] = share_link
     # Copy is independent of transport; only an authorised POST returns a link.
@@ -332,27 +342,6 @@ def _status(learner_id, *, share_link=None):
                            employer_signed='employer_representative' in signatures,
                            provider_signed='provider' in signatures,
                            assessment_completed=assessment_completed)
-
-
-@base.guarded(admin=True)
-@phase9_only
-def admin_assessment_override(request, learner_id):
-    if problem := base.method(request, 'GET', 'PUT'):
-        return problem
-    if not assessment_override.schema_ready():
-        return base.error('Assessment exception storage is unavailable.', 503)
-    requirement = prerequisite.requirement_for(learner_id)
-    if requirement is None or not requirement.required:
-        return base.response({'applicable': False, 'enabled': False, 'revision': 0, 'history': []})
-    if request.method == 'GET':
-        return base.response({'applicable': True, **assessment_override.state(learner_id, history=True)})
-    data = base.body(request)
-    if set(data) != {'enabled', 'reason', 'expectedRevision'}:
-        raise ValueError('State, reason and expected revision are required.')
-    result = assessment_override.change(
-        learner_id, enabled=data['enabled'], reason=data['reason'],
-        expected_revision=data['expectedRevision'], actor=base.admin_account(request))
-    return base.response({'applicable': True, **result})
 
 
 @base.guarded()

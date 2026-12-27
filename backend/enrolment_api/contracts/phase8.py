@@ -55,7 +55,8 @@ def issue_contract(contract_id, *, expected_revision, invitation_id, actor_accou
         from login.identity import normalize_email
         if actor_email is not None and normalize_email(actor_email) != normalize_email(invitation.recipient_email):
             raise ContractConflict('The issuing representative does not match this invitation.')
-        verified = bool(invitation.email_verified_at and not invitation.revoked_at and
+        from .invitation_workflow import has_direct_link_access
+        verified = bool((invitation.email_verified_at or has_direct_link_access(invitation)) and not invitation.revoked_at and
             not invitation.used_at and invitation.expires_at > timezone.now() and
             normalize_email(invitation.recipient_email) == normalize_email(
                 contract.draft_answers.get('representative', {}).get('email')))

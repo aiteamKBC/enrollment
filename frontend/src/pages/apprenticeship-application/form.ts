@@ -8,6 +8,7 @@ import {
   type CustomAnswer,
 } from '@/api/apprenticeshipApplication';
 import { SYSTEM_TIME_ZONE } from '@/lib/format';
+import { phoneError } from '@/lib/phoneValidation';
 import { ADDRESS_GROUPS, REQUIRED_ADDRESS_FIELDS, STRUCTURED_ADDRESS_FIELDS, APPLICATION_FIELDS, BUILTIN_ITEMS, CUSTOM_SECTION_ICON, WORKPLACE_FIELDS, builtinSection, isBuiltinQuestion, textFor } from './layout/registry';
 import { builtinOptions, isLocked, sectionDescription } from './layout/resolve';
 import type { EligibilityCondition, EligibilityItem, EligibilityLayout } from './layout/types';
@@ -176,7 +177,7 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
     case 'date':
       return { ...base, kind: 'date', autoComplete: def.autoComplete, allowFuture: def.allowFuture };
     case 'yesno':
-      return { ...base, kind: 'yesno' };
+      return { ...base, kind: 'yesno', optionLabels: def.optionLabels };
     default:
       return { ...base, kind: def.kind, maxLength: def.maxLength ?? MAX_CUSTOM_TEXT, autoComplete: def.autoComplete, postcode: def.postcode };
   }
@@ -269,7 +270,9 @@ export function validateSection(section: Section, answers: Answers, today = busi
       continue;
     }
     const text = String(value).trim();
-    if (question.kind === 'email' && !EMAIL.test(text)) {
+    if (question.kind === 'tel' && phoneError(text)) {
+      errors[question.key] = phoneError(text);
+    } else if (question.kind === 'email' && !EMAIL.test(text)) {
       errors[question.key] = 'Enter a valid email address.';
     } else if (question.kind === 'date') {
       if (!isValidDate(value)) errors[question.key] = 'Enter a valid date.';

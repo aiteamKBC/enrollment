@@ -26,13 +26,13 @@ const COMPLETE = {
   otherTraining: { attended12m: false, completedWhen: '' },
   circumstances: { caringResponsibilities: 'None', other: 'None', careLeaver: false },
   understanding: { programmeUnderstanding: 'Marketing', careerProgression: 'Manager' },
-  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', ehcp: 'No', otherNames: '' },
+  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', residenceForFullTimeEducation: false, ehcp: 'No', otherNames: '' },
   // Legacy sections, no longer asked: left unanswered on purpose.
   additional: { aged16to18: null, aged19to24: null },
   media: { consent: null },
   declarations: {
     plrShared: null, dfeContact: null, epaoDetails: null, kbcHoldsCerts: null, infoAccurate: null,
-    over50PercentEngland: true, wageRateBand: 'Apprentice Rate £8.00', knownByOtherName: false, plrAccessAware: true,
+    over50PercentEngland: true, atLeast50PercentEngland: true, wageRateBand: 'Apprentice Rate £8.00', knownByOtherName: false, plrAccessAware: true,
   },
   learnerSignature: { firstNames: 'Test', surname: 'Learner', date: '' },
   providerSignature: { printName: '', date: '' },
@@ -116,26 +116,23 @@ describe('Extended ILR additional information', () => {
   });
 
   it('requires the remaining Extended ILR answers', () => {
-    const blank = { ...COMPLETE, additionalInformation: { jobRoleRelevance: ' ', residenceNotForFullTimeEducation: '', ehcp: '', otherNames: '' } };
+    const blank = { ...COMPLETE, additionalInformation: { jobRoleRelevance: ' ', residenceNotForFullTimeEducation: '', residenceForFullTimeEducation: null, ehcp: '', otherNames: '' } };
 
-    expect(missing(blank)).toEqual(['Residence not for full-time education', 'EHCP']);
+    expect(missing(blank)).toEqual(['Residence for full-time education', 'EHCP']);
   });
 
   it('treats answers saved before the section existed as unanswered rather than crashing', () => {
     const { additionalInformation: _unused, ...legacy } = COMPLETE;
 
-    expect(missing(legacy as IlrForm)).toEqual(['Residence not for full-time education', 'EHCP']);
+    expect(missing(legacy as IlrForm)).toEqual(['Residence for full-time education', 'EHCP']);
   });
 
   it('offers Yes/No for residence and EHCP, and the minimum wage rates', async () => {
     render(<Ilr />);
 
-    // LabeledSelect does not tie its label to the <select>, so they are found by
-    // position: residence, EHCP, wage rate.
-    const [residence, ehcp, wage] = within(section()).getAllByRole('combobox');
-    for (const select of [residence, ehcp]) {
-      expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Select…', 'Yes', 'No']);
-    }
+    const [ehcp, wage] = within(section()).getAllByRole('combobox');
+    expect(within(ehcp).getAllByRole('option').map((o) => o.textContent)).toEqual(['Select…', 'Yes', 'No']);
+    expect(within(section()).getByRole('group', { name: /lived in the UK mainly or entirely for full-time education/i })).toBeInTheDocument();
     expect(within(wage).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Select…', 'Apprentice Rate £8.00', '18–20 Year Old Rate £10.85', 'National Living Wage (21 and over) £12.71', 'Above £12.71',
     ]);

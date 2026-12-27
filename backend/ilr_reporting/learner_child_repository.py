@@ -178,6 +178,15 @@ def mutate_child(learner_id: int, episode_id: uuid.UUID, aim_id: uuid.UUID, kind
     if not episode.source_placement.get('administrative_entry'):
         _validated_record(aim, kind, record_id, values, operation)
     if operation == 'delete':
+        if row.source in {'approved_programme', 'approved_training_plan',
+                          'approved_learner_price', 'finalised_rpl_report', 'rpl_approved_price'}:
+            key = (f'fam:{row.fam_type}' if kind == 'fam' else
+                   f'hours:{row.hours_type}{row.hours_code}' if kind == 'hours' else
+                   f'financial:{row.financial_type}{row.financial_code}' if kind == 'financial' else '')
+            if key:
+                provenance = aim.field_provenance or {}
+                aim.field_provenance = {**provenance, 'approved_sync_suppressed':
+                    sorted(set(provenance.get('approved_sync_suppressed', [])) | {key})}
         row.delete()
     elif operation == 'add':
         row = model.objects.create(aim=aim, created_by=actor, updated_by=actor, **values) if kind != 'fam' else model.objects.create(aim=aim, source='staff_entry', **values)
@@ -191,7 +200,7 @@ def mutate_child(learner_id: int, episode_id: uuid.UUID, aim_id: uuid.UUID, kind
         row.save()
     aim.revision += 1
     aim.updated_by = actor
-    aim.save(update_fields=('revision', 'updated_by', 'updated_at'))
+    aim.save(update_fields=('field_provenance', 'revision', 'updated_by', 'updated_at'))
     episode.revision += 1
     episode.save(update_fields=('revision', 'updated_at'))
     after = aim_data(aim)

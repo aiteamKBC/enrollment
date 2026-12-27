@@ -27,10 +27,16 @@
 .enrolment-details-page .ep-hero-facts strong { font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .enrolment-details-page .ep-summary-strip, .enrolment-details-page .ep-status-strip { display: grid; align-items: center; gap: 18px; border: 1px solid #e2cef7; border-radius: 16px; background: linear-gradient(115deg, #fffdfef5, #f4ebffdc); box-shadow: 0 3px 6px #6c3e941a; }
 .enrolment-details-page .ep-summary-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 10px 36px; }
+.enrolment-details-page .ep-summary-strip-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .enrolment-details-page .ep-summary-strip > div { padding-left: 24px; border-left: 1px solid #c9addc; }
 .enrolment-details-page .ep-summary-strip > div:first-child { padding-left: 16px; border-left: none; }
 .enrolment-details-page .ep-summary-strip > div > p:first-child { color: #69577d; font-size: 11px; margin-bottom: 4px; }
 .enrolment-details-page .ep-summary-strip > div > p:last-child { font-weight: 650; color: #29124b; font-size: 14px; }
+.enrolment-details-page .ep-summary-status { min-width: 0; }
+.enrolment-details-page .ep-summary-status > p { font-weight: 650; text-transform: uppercase; letter-spacing: .08em; }
+.enrolment-details-page .ep-summary-status > div, .enrolment-details-page .ep-summary-status > div > div { min-width: 0; width: 100%; }
+.enrolment-details-page .ep-summary-status > div > div { flex-wrap: wrap; }
+.enrolment-details-page .ep-summary-status select { width: 100%; min-width: 0; max-width: 100%; border-color: #d5c6e5; background: #fff; color: #2f164c; }
 .enrolment-details-page .ep-status-strip { grid-template-columns: minmax(150px, .7fr) minmax(0, 3fr) auto; padding: 12px 36px; gap: 24px; }
 .enrolment-details-page .ep-programme-control { min-width: 0; }
 .enrolment-details-page .ep-programme-control select { max-width: 100%; width: 100%; min-width: 130px; background: #fff; border-color: #d5c6e5; color: #2f164c; }
@@ -45,7 +51,34 @@
 .enrolment-details-page .ep-tabs > button[aria-selected='true'] { background: linear-gradient(#a14cc2, #61118e); color: #fff; box-shadow: 0 3px 5px #652b8526; }
 .enrolment-details-page .ep-tabs > button > svg { width: 21px; height: 21px; }
 .enrolment-details-page .ep-tabs > button > span { font-size: 12px; padding: 1px 10px; color: #4b1d74; background: #eee2fb; border: 1px solid #e1d0f1; box-shadow: 0 1px 3px #63328612; }
-.enrolment-details-page .ep-overview-row { gap: 18px; align-items: stretch; }
+.enrolment-details-page .ep-overview-primary { display: grid; gap: 18px; }
+.enrolment-details-page .ep-overview-primary[hidden] { display: none; }
+.enrolment-details-page .ep-overview-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
+.enrolment-details-page .ep-overview-column { display: grid; align-content: start; gap: 18px; min-width: 0; }
+.enrolment-details-page .ep-overview-column--programme { container-type: inline-size; }
+.enrolment-details-page .ep-overview-support { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; min-width: 0; }
+@container (min-width: 640px) {
+  .enrolment-details-page .ep-overview-support { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.enrolment-details-page .ep-programme-dates { min-width: 0; margin-top: 12px; }
+.enrolment-details-page .ep-approved-date-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid #e2d2f4; border-radius: 14px; background: #faf5ff; padding: 12px 16px; }
+.enrolment-details-page .ep-approved-date-grid > div { display: flex; gap: 12px; min-width: 0; padding: 0 14px; border-left: 1px solid #d2bee7; }
+.enrolment-details-page .ep-approved-date-grid > div:first-child { padding-left: 0; border-left: 0; }
+.enrolment-details-page .ep-approved-date-grid > div:last-child { padding-right: 0; }
+.enrolment-details-page .ep-approved-date-grid svg { flex: none; color: #6820a1; }
+.enrolment-details-page .ep-approved-date-grid span, .enrolment-details-page .ep-approved-date-grid strong, .enrolment-details-page .ep-approved-date-grid small { display: block; overflow-wrap: anywhere; }
+.enrolment-details-page .ep-approved-date-grid span { font-size: 12px; font-weight: 650; }
+.enrolment-details-page .ep-approved-date-grid strong { margin-top: 8px; font-size: 15px; }
+.enrolment-details-page .ep-approved-date-grid small { margin-top: 2px; font-size: 11px; }
+.enrolment-details-page .ep-date-choice { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid #e2d2f4; border-radius: 12px; }
+.enrolment-details-page .ep-date-choice legend { font-size: 13px; font-weight: 700; }
+.enrolment-details-page .ep-date-choice label { display: flex; align-items: start; gap: 8px; font-size: 13px; cursor: pointer; }
+.enrolment-details-page .ep-date-choice input[type='radio'] { margin-top: 3px; accent-color: #6820a1; }
+.enrolment-details-page .ep-date-choice input[type='date'] { width: 100%; max-width: 260px; padding: 7px 10px; border: 1px solid #d5c6e5; border-radius: 8px; background: #fff; }
+.enrolment-details-page .ep-date-preview, .enrolment-details-page .ep-date-rpl, .enrolment-details-page .ep-date-feedback { margin-top: 10px; font-size: 12px; line-height: 1.5; }
+.enrolment-details-page .ep-date-rpl { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 10px; border-top: 1px solid #e6d8f5; color: #554469; }
+.enrolment-details-page .ep-date-rpl strong { color: #43116f; }
+.enrolment-details-page .ep-date-feedback { display: flex; align-items: start; gap: 6px; }
 .enrolment-details-page .ep-card { border: 1px solid #ddc9f4; border-radius: 18px; background: linear-gradient(110deg, #fffdfef5, #f7f0ffed); box-shadow: 0 4px 8px #5c327e21; }
 .enrolment-details-page .ep-card > header { padding: 8px 18px; gap: 12px; border-color: #e6d8f5; }
 .enrolment-details-page .ep-card > header h3 { color: #43116f; font-size: 20px; font-weight: 750; letter-spacing: -.4px; text-transform: capitalize; }
@@ -80,7 +113,8 @@
 .enrolment-details-page .ep-card[aria-label='Employer & Manager'] .ep-facts { gap: 7px; }
 .enrolment-details-page .ep-card[aria-label='Employer & Manager'] dt { font-size: 10px; }
 
-@media (min-width: 1024px) { .enrolment-details-page .ep-overview-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1199px) { .enrolment-details-page .ep-summary-strip-five { grid-template-columns: repeat(3, minmax(0, 1fr)); } .enrolment-details-page .ep-summary-strip.ep-summary-strip-five > div { padding-left: 0; border-left: 0; } }
+@media (min-width: 1024px) and (max-width: 1279px) { .enrolment-details-page .ep-approved-date-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; } .enrolment-details-page .ep-approved-date-grid > div { padding: 12px 0 0; border-left: 0; border-top: 1px solid #d2bee7; } .enrolment-details-page .ep-approved-date-grid > div:first-child { padding-top: 0; border-top: 0; } }
 @media (max-width: 1450px) {
   .enrolment-details-page .ep-hero { padding-left: 22px; gap: 18px; padding-right: 24%; }
   .enrolment-details-page .ep-avatar { width: 74px; height: 80px; font-size: 28px; }
@@ -98,6 +132,8 @@
   .enrolment-details-page .ep-tabs > button { padding-inline: 15px; }
 }
 @media (max-width: 1023px) {
+  .enrolment-details-page .ep-overview-columns { grid-template-columns: minmax(0, 1fr); }
+  .enrolment-details-page .ep-summary-strip-five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .enrolment-details-page .ep-hero { flex-wrap: wrap; padding: 22px 28% 22px 22px; }
   .enrolment-details-page .ep-identity { flex: 1 1 100%; }
   .enrolment-details-page .ep-hero-facts { flex: 1 1 100%; }
@@ -108,6 +144,9 @@
   .enrolment-details-page .ep-onboarding { justify-self: start; }
 }
 @media (max-width: 640px) {
+  .enrolment-details-page .ep-approved-date-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .enrolment-details-page .ep-approved-date-grid > div { padding: 12px 0 0; border-left: 0; border-top: 1px solid #d2bee7; }
+  .enrolment-details-page .ep-approved-date-grid > div:first-child { padding-top: 0; border-top: 0; }
   .enrolment-details-page { padding: 12px; }
   .enrolment-details-page .ep-page-actions { padding: 0; gap: 8px; }
   .enrolment-details-page .ep-page-actions > button, .enrolment-details-page .ep-page-actions > span { padding: 8px 12px; }
@@ -128,3 +167,4 @@
   .enrolment-details-page .ep-contact-facts, .enrolment-details-page .ep-programme-facts { grid-template-columns: minmax(0, 1fr); }
   .enrolment-details-page .ep-card > div > div { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 480px) { .enrolment-details-page .ep-summary-strip-five { grid-template-columns: minmax(0, 1fr); } }

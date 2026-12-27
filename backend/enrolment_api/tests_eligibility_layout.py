@@ -114,6 +114,36 @@ def item(layout, key):
 
 
 class ResidencyConfirmationTests(SimpleTestCase):
+    def test_published_detailed_education_answer_replaces_duplicate_builtin(self):
+        from enrolment_api.tests_eligibility_form import application
+
+        raw = standard_layout()
+        detailed = {
+            "key": el.DETAILED_EDUCATION_KEY, "column": "custom_over_the_last_three_years_have_you_lived",
+            "builtin": False, "type": "yesno", "hidden": False, "required": True,
+            "label": "Over the last three years, have you lived in the UK mainly or entirely for full-time education?",
+            "optionLabels": {"Yes": "Yes - I have lived in the UK mainly or solely for full-time education.",
+                             "No": "No - I have not lived in the UK mainly or solely for full-time education."},
+            "condition": {"field": "residentPrev3Years", "values": ["Yes"]},
+        }
+        items_of(raw, "residency").append(detailed)
+        before = deepcopy(raw)
+        visible = el.public_layout(raw)
+        keys = [entry["key"] for entry in items_of(visible, "residency") if not entry.get("hidden")]
+        self.assertEqual(keys.count(el.DETAILED_EDUCATION_KEY), 1)
+        self.assertNotIn("residenceForFullTimeEducation", keys)
+        self.assertNotIn("condition", item(visible, el.DETAILED_EDUCATION_KEY))
+        self.assertEqual(item(visible, el.DETAILED_EDUCATION_KEY)["optionLabels"], detailed["optionLabels"])
+        self.assertEqual(raw, before)
+        row, errors = ef.clean_application(application(residentPrev3Years=False, yearsInUk="2",
+            residenceForFullTimeEducation=True, custom={el.DETAILED_EDUCATION_KEY: False}), layout=raw)
+        self.assertEqual(errors, {})
+        self.assertIs(row[detailed["column"]], False)
+        self.assertIsNone(row["residence_for_full_time_education"])
+        _, errors = ef.clean_application(application(residentPrev3Years=True,
+            residenceForFullTimeEducation=True, custom={}), layout=raw)
+        self.assertIn(el.DETAILED_EDUCATION_KEY, errors)
+
     def test_legacy_layout_exposes_expected_leaving_date_after_education_without_changing_storage(self):
         from copy import deepcopy
         from enrolment_api.tests_eligibility_form import application
@@ -130,7 +160,7 @@ class ResidencyConfirmationTests(SimpleTestCase):
         self.assertEqual(row["expected_leaving_date"].isoformat(), "2027-06-30")
         self.assertEqual(raw, before)
 
-    def test_removed_residency_confirmation_stays_removed_without_rewriting_published_layout(self):
+    def test_old_negative_residency_question_becomes_independent_positive_q5(self):
         from copy import deepcopy
         from enrolment_api.tests_eligibility_form import application
 
@@ -138,17 +168,16 @@ class ResidencyConfirmationTests(SimpleTestCase):
             with self.subTest(mode=mode):
                 raw = standard_layout()
                 residency = items_of(raw, "residency")
-                residency[:] = [entry for entry in residency if entry["key"] != "residenceNotForEducation"]
+                residency[:] = [entry for entry in residency if entry["key"] != "residenceForFullTimeEducation"]
                 if mode == "hidden-moved":
                     residency.append({"key": "residenceNotForEducation", "builtin": True, "hidden": True})
                 before = deepcopy(raw)
                 visible = el.public_layout(raw)
                 keys = [entry["key"] for entry in items_of(visible, "residency")]
                 self.assertIn("residentPrev3Years", keys)
-                if mode == "missing":
-                    self.assertNotIn("residenceNotForEducation", keys)
-                else:
-                    self.assertTrue(item(visible, "residenceNotForEducation")["hidden"])
+                self.assertIn("residenceForFullTimeEducation", keys)
+                self.assertFalse(item(visible, "residenceForFullTimeEducation")["hidden"])
+                self.assertNotIn("residenceNotForEducation", keys)
                 self.assertEqual(raw, before)
                 _row, errors = ef.clean_application(application(residenceNotForEducation=None), layout=visible)
                 self.assertNotIn("residenceNotForEducation", errors)
@@ -387,7 +416,9 @@ class NormalizeLayoutTests(SimpleTestCase):
         residency = next(s for s in layout["sections"] if s["slug"] == "residency")
         self.assertFalse(residency["hidden"])
         self.assertFalse(item(layout, "livesInUk")["hidden"])
-        self.assertTrue(item(layout, "representativeEmail")["hidden"])
+        # Protected screening details are restored visibly when an older
+        # published layout leaves them out.
+        self.assertFalse(item(layout, "representativeEmail")["hidden"])
 
     def test_the_questions_that_identify_the_applicant_must_stay(self):
         raw = standard_layout()

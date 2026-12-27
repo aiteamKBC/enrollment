@@ -2,9 +2,10 @@
  * The Policies step: the Kent Business College policies, each opened from
  * storage and acknowledged by the learner — and no IBIS documents.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { POLICY_DOCS_KBC } from '@/mocks/enrolment-console';
 import { WIZARD_STEPS, type WizardDraft } from '../../types';
@@ -28,20 +29,16 @@ beforeEach(() => {
   vi.stubGlobal('AppIcon', AppIcon);
   wizard.acknowledged = {};
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('Policies step', () => {
   const learner = (show = false) => <LearnerEnrolmentVisualContext.Provider value={true}><StepErrorsContext.Provider value={{ show, missing: show ? missing(wizard.acknowledged) : [] }}><Policies /></StepErrorsContext.Provider></LearnerEnrolmentVisualContext.Provider>;
 
-  it('keeps every learner policy name, URL, order and acknowledgement statement unchanged', () => {
+  it('keeps every learner policy name, order and acknowledgement statement unchanged', () => {
     render(learner());
     expect(screen.getByRole('heading', { name: 'Documents' })).toBeInTheDocument();
-    const links = screen.getAllByRole('link');
-    expect(links.map(link => link.textContent)).toEqual(POLICY_DOCS_KBC.map(doc => doc.label));
-    links.forEach((link, index) => {
-      expect(link).toHaveAttribute('href', POLICY_DOCS_KBC[index].url);
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    });
+    const previews = POLICY_DOCS_KBC.map(doc => screen.getByRole('button', { name: doc.label }));
+    expect(previews.map(button => button.textContent)).toEqual(POLICY_DOCS_KBC.map(doc => doc.label));
     expect(screen.getAllByRole('checkbox', { name: 'I have read and understood this document' })).toHaveLength(POLICY_DOCS_KBC.length);
     expect(screen.getAllByRole('checkbox').every(box => !(box as HTMLInputElement).checked)).toBe(true);
     expect(wizard.setSection).not.toHaveBeenCalled();
@@ -53,7 +50,7 @@ describe('Policies step', () => {
     const view = render(learner());
     expect(screen.getByText(`2 of ${POLICY_DOCS_KBC.length} acknowledged`)).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox').filter(box => (box as HTMLInputElement).checked)).toHaveLength(2);
-    const row = screen.getByRole('link', { name: third.label }).parentElement!;
+    const row = screen.getByRole('button', { name: third.label }).parentElement!;
     await userEvent.click(within(row).getByRole('checkbox'));
     expect(wizard.setSection).toHaveBeenCalledWith('policies', { acknowledged: { [first.id]: true, [second.id]: true, [third.id]: true } });
     wizard.acknowledged = Object.fromEntries(POLICY_DOCS_KBC.map(doc => [doc.id, true]));
@@ -107,16 +104,30 @@ describe('Policies step', () => {
     expect(boxes[0]).not.toHaveAttribute('aria-invalid');
     boxes.slice(1).forEach(box => expect(box).toHaveAttribute('aria-invalid', 'true'));
   });
-  it('lists every KBC policy, opening each from storage in a new tab', () => {
+  it('lists every KBC policy with a preview action', () => {
     render(<Policies />);
 
     expect(POLICY_DOCS_KBC).toHaveLength(15);
-    const link = screen.getByRole('link', { name: 'A1_-_Library_Policy.pdf' });
-    expect(link).toHaveAttribute('href', '/enrolment_api/policy-documents/kbc-policy-library/');
-    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('button', { name: 'A1_-_Library_Policy.pdf' })).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')).toHaveLength(15);
     expect(screen.getByText('0 of 15 acknowledged')).toBeInTheDocument();
   });
+
+  it('previews inline without acknowledging and only downloads on explicit action', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    render(<MemoryRouter>{learner()}</MemoryRouter>);
+    await userEvent.click(screen.getByRole('button', { name: 'A1_-_Library_Policy.pdf' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Loading and rendering PDF');
+    expect(within(dialog).queryByTitle('A1_-_Library_Policy.pdf PDF preview')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Download PDF' }))
+      .toHaveAttribute('href', '/enrolment_api/policy-documents/kbc-policy-library/?download=1');
+    expect(wizard.setSection).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close preview' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'A1_-_Library_Policy.pdf' })).toBeInTheDocument();
+  });
+
 
   it('no longer shows any IBIS document', () => {
     render(<Policies />);
@@ -128,7 +139,7 @@ describe('Policies step', () => {
   it('records a tick against the document’s own id', async () => {
     render(<Policies />);
 
-    const row = screen.getByRole('link', { name: 'A1_-_Library_Policy.pdf' }).parentElement!;
+    const row = screen.getByRole('button', { name: 'A1_-_Library_Policy.pdf' }).parentElement!;
     await userEvent.click(within(row).getByRole('checkbox'));
 
     expect(wizard.setSection).toHaveBeenCalledWith('policies', { acknowledged: { 'kbc-policy-library': true } });

@@ -123,6 +123,8 @@ describe('CV/Job Description step', () => {
 
   it('offers GCSE evidence uploads only for a GCSE the learner has', () => {
     render(<CvJob />);
+    expect(screen.getByText(/A PLR qualification alone does not replace the required upload/)).toBeInTheDocument();
+    expect(screen.queryByText(/we will update your selection to "No"/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Please upload your English GCSE evidence:')).toBeInTheDocument();
     expect(screen.queryByLabelText('Please upload your Maths GCSE evidence:')).not.toBeInTheDocument();
   });

@@ -1,11 +1,13 @@
-"""Kent Business College policies the enrolment wizard asks learners to read.
+"""Authenticated delivery of the existing Kent Business College policies.
 
 The PDFs live in the private AZURE_ENROLMENT_DOCS_CONTAINER under POLICY_PREFIX,
-put there by ``manage.py upload_policy_documents``. Opening one goes through
-this view, which checks the caller is signed in and then redirects to a
-short-lived read SAS — the container itself is never public.
+put there by ``manage.py upload_policy_documents``. Inline preview passes
+through this signed-in endpoint; explicit downloads use a read-only SAS.
+The container remains private. The old inline iframe followed a redirect to
+Azure, which did not render reliably in the learner's browser.
 
-    GET /enrolment_api/policy-documents/<doc_id>/   -> 302 to the PDF
+    GET /enrolment_api/policy-documents/<doc_id>/            -> PDF bytes
+    GET /enrolment_api/policy-documents/<doc_id>/?download=1 -> 302 to PDF
 
 The ids are what learners' acknowledgements are stored against
 (enrolment."Wizard_Policy_Acks".Policy_id), so an id is never reused for a
@@ -14,15 +16,17 @@ the history for the document it was actually given to. The wizard's list
 (frontend/src/mocks/enrolment-console.ts, POLICY_DOCS_KBC) must use these ids.
 """
 from django.conf import settings
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.http import require_GET
+from azure.core.exceptions import AzureError, ResourceNotFoundError
 
-from learner_api.evidence_storage import azure_configured, get_read_sas
+from learner_api.evidence_storage import azure_configured, download_blob_bytes, get_read_sas
 
 from .auth import enrolment_login_required
 
 #: Folder inside the enrolment documents container.
 POLICY_PREFIX = "policies/kbc"
+MAX_POLICY_BYTES = 20 * 1024 * 1024
 
 #: id -> file name, in the order the wizard lists them.
 POLICY_DOCUMENTS = {
@@ -56,6 +60,11 @@ def _inline_disposition(file_name):
     return f'inline; filename="{safe}"'
 
 
+def _download_disposition(file_name):
+    safe = file_name.replace('"', '').replace('\r', '').replace('\n', '')
+    return f'attachment; filename="{safe}"'
+
+
 @enrolment_login_required
 @require_GET
 def open_policy_document(request, doc_id):
@@ -64,9 +73,28 @@ def open_policy_document(request, doc_id):
         return JsonResponse({"error": "Policy document not found."}, status=404)
     if not azure_configured():
         return JsonResponse({"error": "Document storage is not configured."}, status=503)
-    url = get_read_sas(
-        settings.AZURE_ENROLMENT_DOCS_CONTAINER,
-        blob_name_for(file_name),
-        content_disposition=_inline_disposition(file_name),
-    )
-    return HttpResponseRedirect(url)
+    container = settings.AZURE_ENROLMENT_DOCS_CONTAINER
+    blob = blob_name_for(file_name)
+    if request.GET.get('download') == '1':
+        url = get_read_sas(container, blob,
+                           content_disposition=_download_disposition(file_name),
+                           content_type='application/pdf')
+        result = HttpResponseRedirect(url)
+    else:
+        try:
+            pdf = download_blob_bytes(container, blob, max_bytes=MAX_POLICY_BYTES)
+        except ResourceNotFoundError:
+            return JsonResponse({"error": "Policy document not found in storage."}, status=404)
+        except ValueError:
+            return JsonResponse({"error": "Policy document exceeds the preview limit."}, status=413)
+        except AzureError:
+            return JsonResponse({"error": "Policy document storage is temporarily unavailable."}, status=503)
+        if not pdf.startswith(b'%PDF-'):
+            return JsonResponse({"error": "Stored policy document is not a valid PDF."}, status=502)
+        result = HttpResponse(pdf, content_type='application/pdf')
+        result['Content-Disposition'] = _inline_disposition(file_name)
+        result['Content-Length'] = str(len(pdf))
+    result['Cache-Control'] = 'private, no-store'
+    result['Referrer-Policy'] = 'no-referrer'
+    result['X-Content-Type-Options'] = 'nosniff'
+    return result

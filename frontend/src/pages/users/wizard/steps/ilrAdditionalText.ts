@@ -7,6 +7,10 @@ export const IlrText = {
     'Please explain how your current job role relates to the apprenticeship programme you are applying for. In your answer, include your job title, main duties, and how this programme will help you develop new knowledge, skills and behaviours in your role.',
   residenceNotForFullTimeEducation:
     'Please confirm that your ordinary residence in the UK for the last 3 years has not been mainly or wholly for the purpose of full-time education.',
+  residenceForFullTimeEducation:
+    'Over the last three years, have you lived in the UK mainly or entirely for full-time education?',
+  residentPrev3Years:
+    'Have you been ordinarily resident in the UK and Islands for the last 3 years?',
   ehcpSharing:
     'I understand that if my EHCP status affects apprenticeship funding, employer co-investment, or any related employer payment, Kent Business College may need to inform my employer that a funding exemption or adjustment applies. Kent Business College will only share the minimum necessary information and will not share my full EHCP document with my employer unless there is a clear lawful reason and I have given my explicit consent.',
   ehcp: 'Do you currently have an Education, Health and Care Plan EHCP issued by a local authority?',
@@ -14,6 +18,8 @@ export const IlrText = {
     'This EHCP information helps us confirm any funding eligibility, reasonable adjustments and learning support needs. You may be asked to provide evidence. We will handle this information confidentially and only share it where necessary, lawful and proportionate',
   over50PercentEngland:
     'Could you confirm whether you expect to spend more than 50% of your working hours in England? (The measure of 50% should exclude any time expected to be spent outside of England in remote and/or hybrid working)',
+  atLeast50PercentEngland:
+    'Could you confirm whether you expect to spend at least 50% of your working hours in England? (The measure of 50% should exclude any time expected to be spent outside of England in remote and/or hybrid working)',
   wageRateBand: 'Please confirm your "current wage rate per hour" is equal to or higher than the minimum wage rates:',
   wageRateLink: 'https://www.gov.uk/national-minimum-wage-rates',
   /** The wage-rate choices; the answer is stored as the label itself. */

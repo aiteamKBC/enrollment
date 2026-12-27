@@ -101,7 +101,7 @@ it('replaces Submit with a booking action after authoritative submission', async
   expect(onFinish).not.toHaveBeenCalled();
 });
 
-it('uses the verified coach-specific external link in the submitted footer', async () => {
+it('keeps the submitted booking action inside the onboarding step', async () => {
   const layout = defaultLayout();
   layout.steps = layout.steps.filter(step => step.slug === 'next-steps');
   fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
@@ -109,9 +109,36 @@ it('uses the verified coach-specific external link in the submitted footer', asy
     board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
     draft: { ...fixture.wizard.draft, completedContentSteps: { 'next-steps': true } } };
   render(<WizardShell currentIndex={0} mode="learner" onNavigateStep={vi.fn()} onFinish={vi.fn()}
-    enrolmentSubmitted firstSessionBookable firstSessionExternalUrl="https://outlook.office.com/book/assigned-coach" />);
-  expect(await screen.findByRole('link', { name: 'Book First Learning Session' })).toHaveAttribute('href', 'https://outlook.office.com/book/assigned-coach');
+    enrolmentSubmitted firstSessionBookable />);
+  const book = await screen.findByRole('button', { name: 'Book First Learning Session' });
+  expect(book).toBeEnabled();
+  expect(screen.queryByRole('link', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
+  const bookingSection = document.createElement('section');
+  bookingSection.id = 'first-session-booking';
+  bookingSection.scrollIntoView = vi.fn();
+  document.body.appendChild(bookingSection);
+  fireEvent.click(book);
+  expect(bookingSection.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+  bookingSection.remove();
   expect(screen.queryByRole('button', { name: 'Submit enrolment' })).not.toBeInTheDocument();
+});
+
+it('labels the bottom action for pending and confirmed Microsoft bookings', async () => {
+  const layout = defaultLayout();
+  layout.steps = layout.steps.filter(step => step.slug === 'next-steps');
+  fixture.wizard = { ...fixture.wizard, ready: true, hydrated: true, layoutReady: true, layout,
+    steps: layout.steps, isCommercial: false, setSection: vi.fn(), saveIlr: vi.fn(),
+    board: { programme: { name: '', cohort: '' } }, stepLeaveMessage: () => null,
+    draft: { ...fixture.wizard.draft, completedContentSteps: { 'next-steps': true } } };
+  const props = { currentIndex: 0, mode: 'learner' as const, onNavigateStep: vi.fn(), onFinish: vi.fn() };
+  const { rerender } = render(<WizardShell {...props} enrolmentSubmitted firstSessionBookable
+    firstSessionBookingStatus="pending" />);
+  expect(await screen.findByRole('button', { name: 'Checking your booking…' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
+  rerender(<WizardShell {...props} enrolmentSubmitted firstSessionBooked
+    firstSessionBookingStatus="confirmed" />);
+  expect(screen.getByRole('button', { name: 'Booking confirmed' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Book First Learning Session' })).not.toBeInTheDocument();
 });
 
 it('does not invoke Finish twice while the submission request is pending', async () => {

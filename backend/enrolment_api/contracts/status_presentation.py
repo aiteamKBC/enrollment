@@ -114,8 +114,8 @@ def dimensions(*, required, missing, contract=None, invitation=None, delivery=No
         assessment = 'completed'
     elif not required and assessment_allowed:
         assessment = 'available_contract_not_required'
-    elif assessment_allowed and assessment_reason == 'admin_assessment_exception':
-        assessment = 'available_admin_exception'
+    elif assessment_allowed and assessment_reason not in {'onboarding_contract_satisfied', 'employer_requirements_complete'}:
+        assessment = 'available_independent_of_contract'
     elif assessment_allowed:
         assessment = 'available_employer_requirements'
     else:

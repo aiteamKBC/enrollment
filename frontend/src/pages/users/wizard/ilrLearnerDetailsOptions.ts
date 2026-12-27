@@ -47,8 +47,6 @@ export const PRIOR_ATTAINMENT_OPTIONS: IlrOption[] = [
   { code: '5', label: 'Level 5' },
   { code: '6', label: 'Level 6' },
   { code: '7', label: 'Level 7 and above' },
-  { code: '97', label: 'Other qualification, level not known' },
-  { code: '98', label: 'Not known' },
 ];
 
 /** ILR "EmpStat" — employment status before starting. */
@@ -99,6 +97,6 @@ export const STATE_BENEFIT_OPTIONS: IlrOption[] = [
 ];
 
 /** ILR "Sex". */
-export const LEGAL_SEX_OPTIONS = ['Male', 'Female'];
+export const LEGAL_SEX_OPTIONS = ['Male', 'Female', 'Other', 'Prefer not to say'];
 
 export const labels = (options: IlrOption[]): string[] => options.map((o) => o.label);

@@ -226,7 +226,10 @@ it('confirms a historical mark explicitly, retaining its date and the separate h
 it('captures and clears using the existing component and persists the same address/signature contract across refresh', async () => {
   let saved = personal;
   api.fetch.mockImplementation(async () => ({ answers: null, draft: { personalDetails: saved }, meta: { updatedAt: 'saved' } }));
-  api.save.mockImplementation(async (_kind, _id, _answers, draft) => { saved = draft.personalDetails; return { meta: { updatedAt: 'new-save' } }; });
+  api.save.mockImplementation(async (_kind, _id, _answers, draft) => {
+    saved = { ...saved, ...draft.personalDetails };
+    return { meta: { updatedAt: 'new-save' } };
+  });
   let view = open(); await screen.findByRole('img', { name: 'Your signature' });
   fireEvent.click(within(screen.getByRole('region', { name: 'Enrolment paperwork signature' })).getByRole('button', { name: 'Clear' }));
   expect(latest.draft.personalDetails).toMatchObject({ signature: '', signatureDate: '', address: personal.address });

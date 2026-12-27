@@ -220,6 +220,14 @@ def derive_answers(learner):
         kin['postcode'] = _s(learner.current_postcode)
         kin['address'] = '\n'.join(filter(None, [_s(learner.address_line_1) or _s(learner.address),
                                                _s(learner.address_line_2), _s(learner.address_line_3), _s(learner.address_line_4)]))
+    from enrolment_api.ilr_employer_details import employer_details_for
+    employer = result.get('employer')
+    if not isinstance(employer, dict):
+        employer = {}
+        result['employer'] = employer
+    for field, value in employer_details_for(learner).items():
+        if not _s(employer.get(field)) and value:
+            employer[field] = value
     return result
 
 

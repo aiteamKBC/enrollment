@@ -395,7 +395,8 @@ def record_terms_acceptance(contract_id, *, invitation_id, expected_revision):
             raise ContractConflict('Contract draft changed before terms acceptance.')
         invitation = ContractInvitation.objects.using(DB).get(pk=invitation_id, contract=contract)
         rep_email = contract.draft_answers.get('representative', {}).get('email')
-        if (not invitation.email_verified_at or invitation.revoked_at or invitation.used_at
+        from .invitation_workflow import has_direct_link_access
+        if (not (invitation.email_verified_at or has_direct_link_access(invitation)) or invitation.revoked_at or invitation.used_at
                 or invitation.expires_at <= timezone.now()
                 or normalize_email(invitation.recipient_email) != normalize_email(rep_email)):
             raise ContractConflict('Email verification is required for terms acceptance.')
@@ -420,7 +421,8 @@ def record_terms_acceptance(contract_id, *, invitation_id, expected_revision):
         ContractEvent.objects.using(DB).create(contract=contract, event_type='terms_accepted',
             actor_email=normalize_email(rep_email), details={'terms_version': approved['terms_version'],
                 'terms_hash': approved['terms_hash'], 'template_version_id': approved['template_version_id'],
-                'accepted_parts': required_parts})
+                'accepted_parts': required_parts,
+                'access_method': 'email_otp' if invitation.email_verified_at else 'secure_email_link'})
         return contract
 
 
@@ -433,7 +435,8 @@ def mark_ready_to_issue(contract_id, *, expected_revision, invitation_id):
         from .input_rules import validate_patch
         validate_patch(contract.draft_answers)
         invitation = ContractInvitation.objects.using(DB).get(pk=invitation_id, contract=contract)
-        verified = bool(invitation.email_verified_at and not invitation.revoked_at and
+        from .invitation_workflow import has_direct_link_access
+        verified = bool((invitation.email_verified_at or has_direct_link_access(invitation)) and not invitation.revoked_at and
                         not invitation.used_at and invitation.expires_at > timezone.now() and
                         normalize_email(invitation.recipient_email) == normalize_email(contract.draft_answers.get('representative', {}).get('email')))
         pending = ContractCorrection.objects.using(DB).filter(contract=contract,
@@ -1039,8 +1042,9 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
                 return prior
             raise ContractConflict('This issue has already been signed with different evidence.')
         invitation = ContractInvitation.objects.using(DB).select_for_update().get(pk=invitation_id, contract=contract)
+        from .invitation_workflow import has_direct_link_access
         if (invitation.revoked_at or invitation.used_at or invitation.expires_at <= timezone.now()
-                or not invitation.email_verified_at
+                or not (invitation.email_verified_at or has_direct_link_access(invitation))
                 or normalize_email(invitation.recipient_email) != normalize_email(signer_email)):
             raise ContractConflict('A current email-verified contract invitation is required.')
         scope = ContractScope.objects.using(DB).select_for_update().get(contract=contract, status='active')
@@ -1122,7 +1126,8 @@ def submit_employer_signature(contract_id, *, issue_id, artifact_sha256, signer_
         invitation.used_at = timezone.now()
         invitation.save(using=DB, update_fields=['used_at'])
         ContractEvent.objects.using(DB).create(contract=contract, scope=scope, event_type='employer_signed',
-            actor_email=normalize_email(signer_email), details={'issue_id': str(issue_id), 'pdf_sha256': artifact_sha256})
+            actor_email=normalize_email(signer_email), details={'issue_id': str(issue_id), 'pdf_sha256': artifact_sha256,
+                'access_method': 'email_otp' if invitation.email_verified_at else 'secure_email_link'})
         if not account.has_password:
             ContractEvent.objects.using(DB).create(contract=contract, scope=scope,
                 event_type='manager_activation_queued', details={'account_id': account.pk,
@@ -1162,6 +1167,9 @@ def record_provider_signature(contract_id, *, account_id, issue_id, signer_name,
         approved = approved_terms(issue.version)
         if consent_version != approved['terms_version'] or not issued_binding_matches(contract, issue, approved):
             raise ContractConflict('Provider consent does not match the issued contract.')
+        from .current_terms import contract_terms_conflict
+        if conflict := contract_terms_conflict(contract):
+            raise ContractConflict(conflict)
         artifact = RenderHistory.objects.using(DB).filter(issue=issue, payload__sha256=issue.template_snapshot.get('pdfSha256')).first()
         if not artifact:
             raise ContractConflict('Issued PDF is unavailable.')
@@ -1201,6 +1209,9 @@ def complete_contract(contract_id):
         approved = approved_terms(issue.version)
         if not issued_binding_matches(contract, issue, approved):
             raise ContractConflict('Issued legal text or contract snapshot changed.')
+        from .current_terms import contract_terms_conflict
+        if conflict := contract_terms_conflict(contract):
+            raise ContractConflict(conflict)
         if issue.version.content.get('signatureRequirements', {}).get('provider') is not contract.provider_signature_required:
             raise ContractConflict('Provider signing rule differs from the approved template.')
         if issue.template_snapshot.get('providerSignatureRequired') is not contract.provider_signature_required:

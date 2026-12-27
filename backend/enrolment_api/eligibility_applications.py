@@ -23,7 +23,7 @@ LIST_COLUMNS = (
 )
 DETAIL_COLUMNS = tuple(dict.fromkeys(
     LIST_COLUMNS + form.COLUMNS + form.LOCATION_COLUMNS + form.WORKPLACE_COLUMNS
-    + ("layout_version", "eligible", "ineligible_reason")
+    + ("layout_version", "eligible", "ineligible_reason", "full_time_education_residence")
 ))
 STATUSES = (form.PENDING_ASSESSMENT, form.PROVISIONAL_ELIGIBLE, form.NOT_ELIGIBLE, "legacy", "all")
 STATUS_SQL = "to_jsonb(a)->>'assessment_status'"
@@ -36,8 +36,14 @@ UNAVAILABLE = "Eligibility applications could not be loaded. Please try again."
 
 def _projection(columns, *, outcome=False):
     # Only server-owned identifiers reach SQL. Never SELECT * into an API.
-    pairs = [f"'{key}', to_jsonb(a)->'{key}'" if key in METADATA_COLUMNS
-             else f"'{key}', a.answers->'{key}'" for key in columns]
+    pairs = [
+        ("'full_time_education_residence', CASE WHEN a.answers ? "
+         "'custom_over_the_last_three_years_have_you_lived' THEN "
+         "a.answers->'custom_over_the_last_three_years_have_you_lived' "
+         "ELSE a.answers->'residence_for_full_time_education' END") if key == 'full_time_education_residence'
+        else f"'{key}', to_jsonb(a)->'{key}'" if key in METADATA_COLUMNS
+        else f"'{key}', a.answers->'{key}'" for key in columns
+    ]
     if outcome:
         pairs.append("'invitation_outcome', to_jsonb(a)->'submission_response'->'outcome'")
     # PostgreSQL limits a function call to 100 arguments (two per key/value).

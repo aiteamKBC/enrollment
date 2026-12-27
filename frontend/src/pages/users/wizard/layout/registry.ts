@@ -193,17 +193,12 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       }),
       { ...content('ild.telephone', 'Telephone number (from the learner record)'), defaultRequired: true,
         missing: (d, r) => text('Telephone number', d.personalDetails.phone, r, 'tel') },
-      field('ild.postcodePrior', 'Postcode prior to enrolment', (d, r) =>
-        text('Postcode prior to enrolment', ild(d).postcodePriorToEnrolment, r)),
       field('ild.ni', 'National Insurance number', (d, r) => {
         const i = ild(d);
         const ni = (i.niNumber ?? '').trim();
-        if (!ni) return r && i.niApplied !== true ? ['NI number application confirmation'] : [];
+        if (!ni) return r ? ['National Insurance number'] : [];
         return NI_RE.test(ni) ? [] : ['National Insurance number — enter a valid National Insurance number'];
-      }, { defaultRequired: false }),
-      field('ild.niApplied', 'NI number application confirmation', (d, r) =>
-        r && !ild(d).niNumber?.trim() && ild(d).niApplied !== true
-          ? ['NI number application confirmation'] : []),
+      }),
       content('ild.email', 'Email address (from the learner record)'),
       field('ild.legalSex', 'Legal Sex', (d, r) => text('Legal Sex', ild(d).legalSex, r), {
         options: () => LEGAL_SEX_OPTIONS,
@@ -299,7 +294,12 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('xilr.nokName', 'Next of kin — full name', (d, r) => text('Next of kin — full name', d.ilr.nextOfKin.fullName, r)),
       field('xilr.nokRelationship', 'Next of kin — relationship', (d, r) =>
         text('Next of kin — relationship', d.ilr.nextOfKin.relationship, r)),
-      field('xilr.nokEmail', 'Next of kin — email', (d, r) => text('Next of kin — email', d.ilr.nextOfKin.email, r, 'email')),
+      field('xilr.nokEmail', 'Next of kin — email', (d, r) => {
+        const contact = d.ilr.nextOfKin.email?.trim().toLowerCase();
+        const learner = d.personalDetails?.email?.trim().toLowerCase();
+        if (contact && learner && contact === learner) return ['Next of kin — email must differ from learner email'];
+        return text('Next of kin — email', d.ilr.nextOfKin.email, r, 'email');
+      }),
       field('xilr.nokPhone', 'Next of kin — phone', (d, r) => text('Next of kin — phone', d.ilr.nextOfKin.phone, r, 'tel')),
       field('xilr.nokSameAddress', 'Next of kin — same address (and their address)', (d, r) => {
         if (!r) return [];
@@ -323,8 +323,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         options: () => NATIONALITY_OPTIONS,
         path: 'ilr.eligibility.nationality',
       }),
-      field('xilr.resident3Years', 'Resident for the previous 3 years', (d, r) =>
-        yesNo('Resident for the previous 3 years', d.ilr.eligibility.residentPrev3Years, r)),
+      field('xilr.resident3Years', 'Ordinary residence in the UK and Islands for 3 years', (d, r) =>
+        yesNo('Ordinary residence in the UK and Islands for 3 years', d.ilr.eligibility.residentPrev3Years, r)),
       // Only asked of learners who have NOT been resident for 3 years.
       field('xilr.yearsInUk', 'Years in the UK', (d, r) =>
         r && d.ilr.eligibility.residentPrev3Years === false && (typeof d.ilr.eligibility.yearsInUk !== 'number' ||
@@ -368,17 +368,14 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       heading('xilr.h.additional', 'Additional Information'),
       // Read defensively: answers saved before the section existed have no
       // `additionalInformation` until the wizard's defaults are merged in.
-      field('xilr.residenceNotFte', 'Residence not for full-time education', (d, r) =>
-        text('Residence not for full-time education', d.ilr.additionalInformation?.residenceNotForFullTimeEducation, r), {
-        options: () => YES_NO_SELECT,
-        path: 'ilr.additionalInformation.residenceNotForFullTimeEducation',
-      }),
+      field('xilr.residenceForEducation', 'Residence for full-time education', (d, r) =>
+        yesNo('Residence for full-time education', d.ilr.additionalInformation?.residenceForFullTimeEducation, r)),
       field('xilr.ehcp', 'EHCP', (d, r) => text('EHCP', d.ilr.additionalInformation?.ehcp, r), {
         options: () => YES_NO_SELECT,
         path: 'ilr.additionalInformation.ehcp',
       }),
-      field('xilr.over50Percent', 'Declaration — over 50% in England', (d, r) =>
-        yesNo('Declaration — over 50% in England', d.ilr.declarations.over50PercentEngland, r)),
+      field('xilr.atLeast50Percent', 'At least 50% of working hours in England', (d, r) =>
+        yesNo('At least 50% of working hours in England', d.ilr.declarations.atLeast50PercentEngland, r)),
       field('xilr.wageRate', 'Wage rate band', (d, r) => text('Wage rate band', d.ilr.declarations.wageRateBand, r), {
         options: () => [...IlrText.wageRateOptions],
         path: 'ilr.declarations.wageRateBand',
@@ -518,7 +515,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       key: 'block.contractOfServices', kind: 'block',
       label: 'Employer Contract of Services',
       requirable: false, defaultRequired: true,
-      missing: (d) => d.contractOfServices?.complete ? [] : ['Completed employer Contract of Services'],
+      missing: () => [],
     }],
   },
   {

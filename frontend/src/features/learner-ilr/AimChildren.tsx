@@ -25,7 +25,11 @@ const rowsFor = (aim: LearnerAim, kind: ChildSection) => kind === 'act'
 const ukDate = (value?: string | null) => value && /^\d{4}-\d{2}-\d{2}$/.test(value)
   ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
   : value || '';
-const sourceLabel = (source: string) => ({ published_template: 'Published template default', staff_entry: 'Staff entry' })[source] || source.replaceAll('_', ' ');
+const sourceLabel = (source: string) => ({
+  published_template: 'Published template default', staff_entry: 'Staff entry',
+  approved_programme: 'Approved Programme', approved_training_plan: 'Approved Training Plan',
+  approved_learner_price: 'Approved Learner Price', finalised_rpl_report: 'Finalised RPL Report',
+})[source] || source.replaceAll('_', ' ');
 
 function EvidenceDisclosure({ evidence }: { evidence: string }) {
   return <details className="mt-1 max-w-sm text-[12px] text-foreground-600"><summary className="cursor-pointer font-medium">View evidence</summary>

@@ -1,4 +1,4 @@
-"""Contract-only invitations; share links stay private and always require OTP."""
+"""Contract-only invitations with scoped, expiring employer access links."""
 import hashlib
 import hmac
 import logging
@@ -54,9 +54,8 @@ def _frontend_url(frontend_url=None):
     base = (frontend_url or os.environ.get('CONTRACT_FRONTEND_URL') or frontend_base_url()).rstrip('/')
     try:
         parsed = urlsplit(base)
-        port = parsed.port
-        local = parsed.scheme == 'http' and parsed.hostname == 'localhost' and port is not None
-        valid = (bool(parsed.hostname) and (parsed.scheme == 'https' or local)
+        _ = parsed.port  # Reject malformed port values before issuing a link.
+        valid = (bool(parsed.hostname) and parsed.scheme == 'https'
                  and not parsed.username and not parsed.password and not parsed.query and not parsed.fragment
                  and not any(ord(char) < 33 for char in base))
     except ValueError:
@@ -280,10 +279,10 @@ def invitation_message(link, *, resend=False):
     subject = 'Your Contract of Services invitation' if not resend else 'Your renewed Contract of Services invitation'
     text = ('A new secure link has been issued for you to review your Contract of Services.' if resend else
             'You have been invited to review your Contract of Services.')
-    text += f'\nOpen this link to request a verification code: {link}\nThis link expires in 7 days.'
+    text += f'\nOpen your agreement directly using this private link: {link}\nThis link expires in 7 days. Do not forward it.'
     html = ('<p>A secure Contract of Services invitation is ready.</p>'
             f'<p><a href="{escape(link, quote=True)}" rel="noreferrer noopener">Open invitation</a></p>'
-            '<p>You will receive a separate email verification code. The link expires in 7 days.</p>')
+            '<p>This private link opens your agreement directly. Do not forward it. The link expires in 7 days.</p>')
     return subject, html, text
 
 
@@ -347,7 +346,7 @@ def send(contract_id, *, learner_id, actor_account_id, resend=False, request_id=
             'share_link': link if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False) else None}
 
 
-def _load_invitation_for_token(invitation_id, token, *, lock=False):
+def _load_invitation_for_token(invitation_id, token, *, lock=False, read_signed=False):
     query = ContractInvitation.objects.using(DB)
     try:
         initial = query.get(pk=invitation_id)
@@ -358,8 +357,9 @@ def _load_invitation_for_token(invitation_id, token, *, lock=False):
         invitation = query.select_for_update().get(pk=invitation_id, contract=contract) if lock else initial
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Contract invitation is invalid.') from exc
-    if (invitation.revoked_at or invitation.used_at or invitation.email_verified_at or invitation.expires_at <= timezone.now()
-            or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}
+    signed_read = read_signed and _signed_read_allowed(contract, invitation)
+    if (invitation.revoked_at or (invitation.used_at and not signed_read) or invitation.email_verified_at or invitation.expires_at <= timezone.now()
+            or (not signed_read and contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'})
             or not token or not _valid_link_token(invitation, token)
             or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
         raise ContractConflict('Contract invitation is invalid.')
@@ -371,6 +371,34 @@ def _load_invitation_for_token(invitation_id, token, *, lock=False):
     if learner.organisation_id != contract.organisation_id:
         raise ContractConflict('Contract invitation is invalid.')
     return contract, invitation
+
+
+def has_direct_link_access(invitation):
+    """A link session is recorded against the current token generation only."""
+    return ContractEvent.objects.using(DB).filter(
+        contract_id=invitation.contract_id, event_type='direct_link_access',
+        details__invitation_id=str(invitation.pk),
+        details__generation=invitation.token_hash).exists()
+
+
+def open_direct_link(invitation_id, *, token):
+    """Exchange a fragment-only bearer link for a short, scoped HttpOnly session."""
+    with transaction.atomic(using=DB):
+        contract, invitation = _load_invitation_for_token(invitation_id, token, lock=True, read_signed=True)
+        recent = ContractEvent.objects.using(DB).filter(
+            contract=contract, event_type='direct_link_access',
+            details__invitation_id=str(invitation.pk),
+            occurred_at__gte=timezone.now() - timedelta(minutes=1))
+        if recent.count() >= 20:
+            raise ContractConflict('Please wait before reopening this invitation.')
+        session_id = secrets.token_urlsafe(24)
+        _event(contract, 'direct_link_access', actor_email=invitation.recipient_email,
+            details={'invitation_id': str(invitation.pk), 'generation': invitation.token_hash,
+                     'issue_id': str(contract.current_issue_id) if contract.current_issue_id else None,
+                     'contract_revision': contract.revision})
+        payload = {'invitation': str(invitation.pk), 'contract': str(contract.pk),
+                   'generation': invitation.token_hash, 'access': 'link', 'session_id': session_id}
+    return signing.dumps(payload, salt=SESSION_SALT, compress=True)
 
 
 def request_otp(invitation_id, *, token):
@@ -543,10 +571,16 @@ def _verified_context(session_token, *, contract_id=None, lock=False, read_signe
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Verified contract session is no longer valid.') from exc
     signed_read = read_signed and not lock and _signed_read_allowed(contract, invitation)
+    direct = payload.get('access') == 'link' and isinstance(payload.get('session_id'), str)
+    if direct:
+        direct = (has_direct_link_access(invitation) and not ContractEvent.objects.using(DB).filter(
+            contract=contract, event_type='direct_link_session_ended',
+            details__session_id=payload['session_id']).exists())
+    else:
+        direct = bool(invitation.email_verified_at and invitation.email_verified_at.isoformat() == payload.get('verified_at'))
     if ((not signed_read and (contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'} or invitation.used_at))
             or invitation.revoked_at or invitation.expires_at <= timezone.now()
-            or not invitation.email_verified_at
-            or invitation.email_verified_at.isoformat() != payload.get('verified_at')
+            or not direct
             or invitation.token_hash != payload.get('generation')
             or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
         raise ContractConflict('Verified contract session is no longer valid.')

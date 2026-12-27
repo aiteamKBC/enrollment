@@ -273,12 +273,17 @@ def _validate_rpl_narrative(value, report, payload):
         raise ReportInputError('The AI service returned invalid replacement characters.')
     if len(text) > MAX_TEXT:
         raise ReportInputError('The AI service returned an oversized RPL draft.')
+    # AI, prompt and workflow can describe a learner's actual occupational
+    # experience. Reject explicit drafting commentary, not those words alone.
     if re.search(r'\b(?:json|metadata|sourceSnapshot|rplAiMetadata|cvEvidence|'
                  r'learnerEvidence|trainingPlan|relevantPriorLearning|reductionJustified|'
                  r'plannedHours|reducedHours|reductionHours|remainingHours|originalHours|'
                  r'assessorEvidenceReview|assessmentReview|confirmedDiscount|suggestedDiscount|'
-                 r'reductions?\s+array|internal field|'
-                 r'workflow|prompt|artificial intelligence|\bAI\b)\b', text, re.IGNORECASE):
+                 r'reductions?\s+array|internal field|internal workflow|'
+                 r'(?:system|developer|this|the)\s+prompt\s+(?:asks|instructs|requires|says)|'
+                 r'as\s+an?\s+(?:AI|artificial intelligence)\s+(?:assistant|model)|'
+                 r'(?:AI|artificial intelligence)\s+(?:service|model|draft|output|response)|'
+                 r'generated\s+by\s+(?:AI|artificial intelligence))\b', text, re.IGNORECASE):
         raise ReportInputError('The AI service returned technical or internal workflow language.')
     if text[-1] not in '.!?\u201d\u2019"\')\u005d}':
         raise ReportInputError('The AI service returned an unfinished RPL narrative.')
@@ -307,11 +312,11 @@ def _validate_rpl_narrative(value, report, payload):
 
     modules = ((payload.get('trainingPlan') or {}).get('modules') or []) if isinstance(payload, dict) else []
     authoritative_ksbs = {
-        _s(code)
+        _s(mapping.get('code'))
         for module in modules
         if isinstance(module, dict)
-        for code in (module.get('ksbCodes') or [])
-        if _s(code)
+        for mapping in (module.get('authoritativeKsbMappings') or [])
+        if isinstance(mapping, dict) and _s(mapping.get('code'))
     }
     mentioned_codes = {code.casefold() for code in re.findall(r'\b[KSBI]\d+[A-Z]?\b', text, re.IGNORECASE)}
     if mentioned_codes - {code.casefold() for code in authoritative_ksbs}:
@@ -442,6 +447,23 @@ def _reports_for_context(kind, learner_id, context):
     exact = reports.filter(context_key=context['key'])
     if exact.exists():
         return exact
+
+    # Finalisation approves the official start date and writes it to the
+    # learner. Older reports were keyed while that date was still blank. The
+    # provider reference and programme identify that same enrolment even
+    # after its date changes; never infer a match from the learner id alone.
+    reference = context['_referenceNumber']
+    if reference:
+        matching = reports.filter(
+            enrolment_reference=reference,
+            programme_id=context['programmeId'],
+            programme_name=context['programmeName'],
+        ).values_list('context_key', flat=True).distinct()
+        keys = list(matching[:2])
+        if len(keys) == 1:
+            return reports.filter(context_key=keys[0])
+        if len(keys) > 1:
+            raise ReportContextConflict('Multiple saved enrolment contexts match this learner. Confirm the learner reference before using or creating a report.')
 
     legacy_key = _report_context_key(kind, learner_id, context, '')
     if context['_referenceNumber'] and not reports.filter(context_key=legacy_key).exists():
@@ -1138,11 +1160,6 @@ def _save_report(request, learner, kind, context, assessment, data):
             raise ReportInputError('This report changed in another session. Reload before saving.')
 
         prior_revision = report.revision
-        prior_summary = report.final_summary
-        prior_evidence_review = report.assessor_evidence_review
-        prior_no_reduction_reason = report.no_reduction_reason
-        prior_cv_acknowledged = report.cv_extraction_acknowledged
-
         if data.get('baselineHash') and data['baselineHash'] != _json_hash(report.source_snapshot.get('trainingPlan')):
             raise ReportInputError('The Programme Structure baseline changed. Reload and review it before saving.')
 
@@ -1185,7 +1202,6 @@ def _save_report(request, learner, kind, context, assessment, data):
         )
 
         suitability = _text(data, 'suitabilityJustification')
-        prior_suitability_justification = report.suitability_justification
         rpl = _text(data, 'rplJustification')
         rpl_changed = rpl != report.rpl_justification
         outcome = data.get('suitabilityOutcome', SuitabilityRplReport.SUITABILITY_NOT_ASSESSED)
@@ -1197,11 +1213,10 @@ def _save_report(request, learner, kind, context, assessment, data):
         if outcome in {SuitabilityRplReport.SUITABILITY_SUITABLE,
                        SuitabilityRplReport.SUITABILITY_NOT_ASSESSED}:
             # The hidden outcome field cannot approve a learner by itself.
-            # A changed approved narrative needs a separate fresh confirmation.
+            # A changed narrative needs explicit assessor confirmation; the
+            # same finalisation request may carry that fresh review.
             confirmed = (outcome == SuitabilityRplReport.SUITABILITY_SUITABLE
-                         and requested_confirmation
-                         and not (report.suitability_reviewed_at
-                                  and suitability != prior_suitability_justification))
+                         and requested_confirmation)
             if confirmed and len(suitability.strip()) < 30:
                 raise ReportInputError('Provide a specific assessment justification before confirming suitability.')
             outcome = (SuitabilityRplReport.SUITABILITY_SUITABLE if confirmed
@@ -1248,8 +1263,6 @@ def _save_report(request, learner, kind, context, assessment, data):
         amendment_draft = report.parent_report_id is not None and report.revision == 0
         if amendment_draft:
             data = {**data, 'suitabilityReviewed': False, 'rplReviewed': False}
-        if report.suitability_reviewed_at and suitability != prior_suitability_justification:
-            data = {**data, 'suitabilityReviewed': False}
         # The simplified positive confirmation is unchecked for historical
         # non-positive outcomes. Merely saving such a draft must not erase its
         # unchanged assessor review record.
@@ -1263,7 +1276,7 @@ def _save_report(request, learner, kind, context, assessment, data):
         if not preserve_negative_review:
             _review_state(report, data, 'suitability', suitability_changed, request)
         _review_state(report, data, 'rpl', rpl_changed, request)
-        if decision_changed:
+        if decision_changed and data.get('rplReviewed') is not True:
             report.rpl_reviewed_by = None
             report.rpl_reviewed_by_name = ''
             report.rpl_reviewed_at = None
@@ -1285,15 +1298,6 @@ def _save_report(request, learner, kind, context, assessment, data):
                     raise ReportInputError('Explicitly confirm the financial reduction before finalising.')
             _validate_finalisation(report, reductions)
             plan_status = (((getattr(assessment, 'review', None) or {}).get('trainingPlanApproval')) or {}).get('status')
-            if (report.suitability_outcome == SuitabilityRplReport.SUITABILITY_SUITABLE
-                    and plan_status == 'awaiting_assessment'):
-                if (decision_changed or suitability_changed or rpl_changed
-                        or prior_summary != report.final_summary
-                        or prior_evidence_review != report.assessor_evidence_review
-                        or prior_no_reduction_reason != report.no_reduction_reason
-                        or prior_cv_acknowledged != report.cv_extraction_acknowledged
-                        or old_review != review):
-                    raise ReportInputError('Save and review the updated suitable decision and Programme cost adjustment before finalising.')
             report.status = SuitabilityRplReport.STATUS_FINALISED
             report.finalised_by = _actor_id(request)
             report.finalised_at = timezone.now()
@@ -1339,6 +1343,10 @@ def _save_report(request, learner, kind, context, assessment, data):
                         raise ReportInputError('Select and confirm programme dates in the report before finalising.')
                 from learner_api.learner_progression import advance_learner_by_id
                 advance_learner_by_id(learner.pk, allow_delivery=False)
+            # Populate editable ILR drafts from the newly approved values. A
+            # missing draft will be initialised and synced when Admin opens ILR.
+            from ilr_reporting.approved_sync import sync_approved_draft
+            sync_approved_draft(learner.pk, _actor_id(request))
         return SuitabilityRplReport.objects.prefetch_related('reductions').get(pk=report.pk)
 
 
@@ -2598,6 +2606,14 @@ def generate_ai_justification(report, draft_type, *, stream=False):
         purpose = ('The assessor identified relevant prior learning but selected no training reduction. Explain how the prior experience relates to the programme while justifying retention of the full training plan. State material verification gaps without proposing an unselected reduction.')
     else:
         purpose = 'Explain the assessor-entered RPL decision and training adjustment exactly as supplied, without changing modules, hours, or costs.'
+    if draft_type == 'rpl' and not any(
+        isinstance(mapping, dict) and _s(mapping.get('code'))
+        for module in (payload.get('trainingPlan') or {}).get('modules', [])
+        if isinstance(module, dict)
+        for mapping in (module.get('authoritativeKsbMappings') or [])
+    ):
+        purpose += (' No authoritative module KSB mappings are supplied. Draft from the other available evidence, '
+                    'identify the mapping gap for assessor review, and do not name or claim coverage of any KSB code.')
     model = getattr(settings, 'OPENAI_MODEL', 'gpt-4.1-mini')
     base_url = getattr(settings, 'SUITABILITY_RPL_AI_BASE_URL', '') or None
     request = {

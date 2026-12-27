@@ -173,7 +173,6 @@ export default function IlrLearnerDetails() {
   // signs it themselves, by clicking to sign.
   useEffect(() => {
     const fill: Partial<IlrLearnerDetailsState> = {};
-    if (freshRecord?.currentPostcode && !d.postcodePriorToEnrolment) fill.postcodePriorToEnrolment = freshRecord.currentPostcode;
     if (freshRecord?.nationalInsuranceNumber && !d.niNumber && d.niApplied !== true) fill.niNumber = freshRecord.nationalInsuranceNumber;
     if (d.sinceBirth === true && ageYears !== null && d.yearsAtAddress !== ageYears) fill.yearsAtAddress = ageYears;
     const permittedDefaults = isCommercial ? fill : 'yearsAtAddress' in fill ? { yearsAtAddress: fill.yearsAtAddress } : {};
@@ -181,16 +180,16 @@ export default function IlrLearnerDetails() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [freshRecord, waitingForPolicy, ageYears, d.sinceBirth]);
 
-  const niError = d.niNumber.trim() && !NI_RE.test(d.niNumber.trim())
-    ? 'Enter a valid National Insurance number'
-    : '';
+  const niError = !d.niNumber.trim() && missing('National Insurance number')
+    ? 'Enter your National Insurance number.'
+    : d.niNumber.trim() && !NI_RE.test(d.niNumber.trim())
+      ? 'Enter a valid National Insurance number' : '';
   const legalSexMissing = Boolean(missing('Legal Sex'));
   const yearsMissing = Boolean(missing('How long have you been at this address (years)?'));
   const benefitsMissing = Boolean(missing('State benefits'));
   const healthMissing = Boolean(missing('Health conditions'));
   const primaryHealthMissing = Boolean(missing('Primary health condition'));
   const hoursMissing = Boolean(missing('Working hours per week'));
-  const niAppliedMissing = Boolean(missing('NI number application confirmation'));
   const supportMissing = Boolean(missing('Additional support details'));
   const signatoryName = record ? [record.givenNames, record.familyName].filter(Boolean).join(' ') : '';
   // The certification comes last: clicking to sign while a required question
@@ -340,23 +339,13 @@ export default function IlrLearnerDetails() {
       value={identity.phone ?? ''}
       onChange={value => setPersonal('phone', value)}
       readOnly={isCommercial ? !isStaff || !freshRecord || Boolean(freshRecord.telephone) : fieldReadOnly('personalDetails.phone')} />,
-    'ild.postcodePrior': ({ required }) => (
-      <LabeledInput
-        label={t('ild.postcodePrior.label')}
-        missingKey="Postcode prior to enrolment"
-        required={required}
-        value={d.postcodePriorToEnrolment}
-        onChange={(v) => set({ postcodePriorToEnrolment: v.toUpperCase() })}
-        placeholder="CT1 1AA"
-      />
-    ),
     'ild.ni': ({ required }) => (
       <>
-        <FieldRow label={t('ild.ni.label')} required={(required || !isCommercial) && d.niApplied !== true}>
+        <FieldRow label={t('ild.ni.label')} required={required || !isCommercial}>
           <input
             value={d.niNumber}
             readOnly={fieldReadOnly('ilrDetails.niNumber')}
-            onChange={(e) => set({ niNumber: e.target.value.toUpperCase(), niApplied: e.target.value.trim() ? null : d.niApplied })}
+            onChange={(e) => set({ niNumber: e.target.value.toUpperCase() })}
             placeholder="AB 12 34 56 C"
             aria-invalid={niError ? true : undefined}
             className={`${inputClass}${niError ? invalidClass : ''}`}
@@ -365,16 +354,9 @@ export default function IlrLearnerDetails() {
         </FieldRow>
         {!isCommercial && !d.niNumber.trim() && <div className="mb-4 rounded-lg border border-foreground-100 bg-background-50 px-4 py-3 text-[12px] leading-relaxed text-foreground-700">
           <p>{t('ild.ni.help')}</p>
-          <label className="mt-2 flex cursor-pointer items-start justify-between gap-3">
-            <span>{t('ild.ni.confirm')}</span>
-            <input type="checkbox" disabled={fieldReadOnly('ilrDetails.niApplied')} checked={d.niApplied === true} onChange={event => set({ niApplied: event.target.checked })}
-              aria-invalid={niAppliedMissing || undefined} className="mt-0.5 shrink-0 accent-primary-500" />
-          </label>
-          {niAppliedMissing && <FieldError message="Confirm that you have applied for a National Insurance number." />}
         </div>}
       </>
     ),
-    'ild.niApplied': () => null,
     'ild.email': () => <LabeledInput label={t('ild.email.label')} type="email" missingKey="Email" required={!isCommercial} value={identity.email ?? record?.email ?? ''} onChange={v => setPersonal('email', v)} readOnly={isCommercial || fieldReadOnly('personalDetails.email')} />,
     'ild.legalSex': ({ required }) => (
       <FieldRow label={t('ild.legalSex.label')} required={required}>
@@ -385,6 +367,7 @@ export default function IlrLearnerDetails() {
                 type="radio"
                 name="ilr-legal-sex"
                 checked={d.legalSex === option}
+                disabled={fieldReadOnly('ilrDetails.legalSex')}
                 onChange={() => set({ legalSex: option })}
                 aria-invalid={legalSexMissing || undefined}
                 className="accent-primary-500"
@@ -397,10 +380,10 @@ export default function IlrLearnerDetails() {
       </FieldRow>
     ),
     'ild.pronouns': ({ required }) => (
-      <LabeledInput label={t('ild.pronouns.label')} missingKey="What pronouns do you use?" required={required} value={d.pronouns} onChange={(v) => set({ pronouns: v })} />
+      <LabeledInput label={t('ild.pronouns.label')} missingKey="What pronouns do you use?" required={required} value={d.pronouns} readOnly={fieldReadOnly('ilrDetails.pronouns')} onChange={(v) => set({ pronouns: v })} />
     ),
     'ild.ethnicity': ({ required }) => (
-      <LabeledSelect label={t('ild.ethnicity.label')} missingKey="Ethnicity" required={required} value={d.ethnicity} options={labels(ETHNICITY_OPTIONS)} onChange={(v) => set({ ethnicity: v })} />
+      <LabeledSelect label={t('ild.ethnicity.label')} missingKey="Ethnicity" required={required} value={d.ethnicity} readOnly={fieldReadOnly('ilrDetails.ethnicity')} options={labels(ETHNICITY_OPTIONS)} onChange={(v) => set({ ethnicity: v })} />
     ),
     'ild.h.health': ({ children }) => <Section title={t('ild.h.health.title')}>{children}</Section>,
     'ild.disability': ({ required }) => (
@@ -410,6 +393,7 @@ export default function IlrLearnerDetails() {
         missingKey="Long-term disability, health problem or learning difficulty"
         required={required}
         value={d.longTermDisability}
+        readOnly={fieldReadOnly('ilrDetails.longTermDisability')}
         onChange={(v) => set({ longTermDisability: v, ...(v ? {} : {
           healthConditionCodes: [], primaryHealthConditionCode: '', additionalSupportDetails: '',
         }) })}
@@ -421,7 +405,7 @@ export default function IlrLearnerDetails() {
           {selectedHealthCodes.length > 0 && <div className="mb-3 flex flex-wrap gap-2" aria-label="Selected health conditions">
             {selectedHealthCodes.map(code => <span key={code} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-100 px-2.5 py-1 text-[12px] text-foreground-900">
               <span className="truncate">{healthLabel(code)}</span>
-              <button type="button" onClick={() => toggleHealthCode(code)} aria-label={`Remove ${healthLabel(code)}`}
+              <button type="button" disabled={fieldReadOnly('ilrDetails.healthConditionCodes')} onClick={() => toggleHealthCode(code)} aria-label={`Remove ${healthLabel(code)}`}
                 className="rounded-full px-1 font-semibold hover:bg-primary-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500">×</button>
             </span>)}
           </div>}
@@ -434,7 +418,7 @@ export default function IlrLearnerDetails() {
           <div role="group" className="mt-2 max-h-48 space-y-0.5 overflow-y-auto" aria-label="Health condition options">
             {HEALTH_CONDITIONS.filter(option => option.label.toLowerCase().includes(healthSearch.trim().toLowerCase())).map(option => (
               <label key={option.code} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-[12px] text-foreground-800 hover:bg-primary-50">
-                <input type="checkbox" checked={selectedHealthCodes.includes(option.code)} onChange={() => toggleHealthCode(option.code)}
+                <input type="checkbox" disabled={fieldReadOnly('ilrDetails.healthConditionCodes')} checked={selectedHealthCodes.includes(option.code)} onChange={() => toggleHealthCode(option.code)}
                   className="mt-0.5 accent-primary-500" />
                 <span>{option.label}{'expired' in option && <span className="ml-1 text-foreground-500">(historical ILR code)</span>}</span>
               </label>
@@ -448,7 +432,7 @@ export default function IlrLearnerDetails() {
     ),
     'ild.primaryHealth': () => d.longTermDisability === true && !isCommercial && !nondisclosure && selectedHealthCodes.length > 0 && (
       <FieldRow label={t('ild.primaryHealth.label')} required>
-        <select value={d.primaryHealthConditionCode ?? ''} onChange={event => set({ primaryHealthConditionCode: event.target.value })}
+        <select value={d.primaryHealthConditionCode ?? ''} disabled={fieldReadOnly('ilrDetails.primaryHealthConditionCode')} onChange={event => set({ primaryHealthConditionCode: event.target.value })}
           aria-label={t('ild.primaryHealth.label')}
           aria-invalid={primaryHealthMissing || undefined} className={`${inputClass} cursor-pointer${primaryHealthMissing ? invalidClass : ''}`}>
           <option value="">Select primary condition</option>
@@ -459,7 +443,7 @@ export default function IlrLearnerDetails() {
     ),
     'ild.additionalSupport': ({ required }) => d.longTermDisability === true && !isCommercial && needsSupportDetail && (
       <FieldRow label="If you require any additional support in order for you to successfully complete your apprenticeship, please specify the details below." required={required}>
-        <textarea value={d.additionalSupportDetails ?? ''} onChange={event => set({ additionalSupportDetails: event.target.value })}
+        <textarea value={d.additionalSupportDetails ?? ''} readOnly={fieldReadOnly('ilrDetails.additionalSupportDetails')} onChange={event => set({ additionalSupportDetails: event.target.value })}
           aria-label="If you require any additional support in order for you to successfully complete your apprenticeship, please specify the details below."
           aria-invalid={supportMissing || undefined} maxLength={4000} rows={4} className={`${inputClass} min-h-24 w-full${supportMissing ? invalidClass : ''}`} />
         {supportMissing && <FieldError message="Describe the additional support you may need." />}
@@ -473,7 +457,9 @@ export default function IlrLearnerDetails() {
         missingKey="Highest qualification achieved"
         required={required}
         value={d.highestQualification}
-        options={labels(PRIOR_ATTAINMENT_OPTIONS)}
+        readOnly={fieldReadOnly('ilrDetails.highestQualification')}
+        options={d.highestQualification && !labels(PRIOR_ATTAINMENT_OPTIONS).includes(d.highestQualification)
+          ? [d.highestQualification, ...labels(PRIOR_ATTAINMENT_OPTIONS)] : labels(PRIOR_ATTAINMENT_OPTIONS)}
         onChange={(v) => set({ highestQualification: v })}
       />
       {isAdmin && <LabeledInput label="Date Level Applies From" type="date"
@@ -563,6 +549,7 @@ export default function IlrLearnerDetails() {
       <FieldRow label={t('ild.workingHours.label')} required>
         <input type="number" min="0.01" max="168" step="0.01" inputMode="decimal"
           value={d.workingHoursPerWeek ?? ''} onChange={event => set({ workingHoursPerWeek: event.target.value })}
+          readOnly={fieldReadOnly('ilrDetails.workingHoursPerWeek')}
           aria-label={t('ild.workingHours.label')} aria-invalid={hoursMissing || undefined}
           className={`${inputClass} !w-32${hoursMissing ? invalidClass : ''}`} />
         {hoursMissing && <FieldError message="Enter weekly working hours greater than 0 and no more than 168 (up to two decimal places)." />}
