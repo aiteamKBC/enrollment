@@ -10,6 +10,21 @@ export function mergeFields<T>(base: T, incoming: Partial<T>): T {
   return result as T;
 }
 
+/** A configured default also defers to answers recovered by a client fallback. */
+export function fillBlankFields<T>(base: T, defaults: Partial<T>): T {
+  const result = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(defaults)) {
+    const current = result[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const section = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+      result[key] = fillBlankFields(section, value);
+    } else if (current == null || current === '') {
+      result[key] = value;
+    }
+  }
+  return result as T;
+}
+
 /** A late response may fill untouched fields, never edits made while loading. */
 export function preserveEdits<T>(baseline: T, current: T, incoming: T): T {
   if (JSON.stringify(current) === JSON.stringify(baseline)) return incoming;

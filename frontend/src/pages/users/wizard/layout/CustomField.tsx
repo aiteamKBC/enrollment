@@ -73,14 +73,14 @@ export function CustomField({ item }: { item: LayoutItem }) {
     );
   }
 
-  if (isChoiceFieldType(item.type)) {
+  if (isChoiceFieldType(item.type) || item.type === 'yesno') {
     return <CustomChoiceField item={item} label={label} required={required} helper={helper} />;
   }
 
   return (
     <LabeledInput
       label={label}
-      type={item.type === 'number' ? 'number' : 'text'}
+      type={item.type === 'number' || item.type === 'date' ? item.type : 'text'}
       required={required}
       missingKey={label}
       value={value}
@@ -94,7 +94,7 @@ export function CustomField({ item }: { item: LayoutItem }) {
 function CustomChoiceField({ item, label, required, helper }: { item: LayoutItem; label: string; required: boolean; helper?: string }) {
   const { draft, setCustom } = useWizard();
   const missing = useMissing(label);
-  const options = item.options ?? [];
+  const options = item.type === 'yesno' ? ['Yes', 'No'] : item.options ?? [];
   const raw = draft.custom?.[item.key];
   const selected = item.type === 'checkbox'
     ? (Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : [])
