@@ -27,7 +27,6 @@ SELECT u.id AS learner_id, u."Organisation_id" AS organisation_id,
        rep.contact_name AS representative_name, rep.contact_email AS representative_email,
        rep.contact_phone AS representative_phone, rep.contact_role AS representative_position,
        req.required, req.satisfied_by_scope_id,
-       COALESCE(ov.new_state, false) AS assessment_override,
        EXISTS(SELECT 1 FROM enrolment."Contract_scopes" prior
               JOIN enrolment."Contract_of_services" signed ON signed.id=prior.contract_id
               WHERE prior.learner_id=u.id AND prior.status='active' AND prior.programme_ref=pr.code
@@ -66,7 +65,7 @@ SELECT u.id AS learner_id, u."Organisation_id" AS organisation_id,
        EXISTS(SELECT 1 FROM enrolment."Contract_corrections" x WHERE x.contract_id=c.id
               AND x.status IN ('pending','approved','stale')) AS corrections_pending,
        EXISTS(SELECT 1 FROM enrolment."Contract_events" x WHERE x.contract_id=c.id
-              AND x.event_type IN ('otp_requested','document_opened')
+              AND x.event_type IN ('direct_link_access','otp_requested','document_opened')
               AND x.details->>'invitation_id'=inv.id::text) AS opened,
        legal.id IS NOT NULL AS legal_available,
        requested.id AS job_id, requested.occurred_at AS job_requested_at,
@@ -97,10 +96,6 @@ LEFT JOIN LATERAL (
  ORDER BY (r.id=u."Representative_contact_id") DESC NULLS LAST,r.id DESC LIMIT 1
 ) rep ON true
 LEFT JOIN enrolment."Contract_onboarding_requirements" req ON req.learner_id=u.id
-LEFT JOIN LATERAL (
- SELECT new_state FROM enrolment."Contract_assessment_access_overrides"
- WHERE learner_id=u.id ORDER BY revision DESC LIMIT 1
-) ov ON true
 LEFT JOIN LATERAL (
  SELECT bool_or("Status" NOT IN ('not_started','error') OR "Provider_session_id" IS NOT NULL OR
         COALESCE("Attempts",'null'::jsonb) NOT IN ('null','""','{}','[]','false','0')) AS started,
@@ -195,7 +190,7 @@ def render(data, *, allow_changed=False):
                                     'legalAvailable': True, 'assessmentLaunchAllowed': True})
     if not data or data['required'] is None or not data['contract_id'] or data['current_issue_id']:
         return None  # First preparation/issued-document evidence retains its full existing workflow.
-    if data.get('onboarding_candidate') and not data['assessment_override']:
+    if data.get('onboarding_candidate'):
         return None  # An earlier signed scope still requires the full evidence check.
     if not allow_changed and (
             str(data.get('prepared_layout_version')) != str(data.get('current_layout_version')) or
@@ -229,7 +224,6 @@ def render(data, *, allow_changed=False):
     contract = SimpleNamespace(pk=data['contract_id'], status=data['status'], current_issue_id=None,
                                provider_signature_required=data['provider_signature_required'])
     invitation, delivery, attempted = (_record(data[key]) for key in ('invitation','delivery','attempted'))
-    allowed = not data['required'] or data['assessment_override']
     result = {'required': bool(data['required']), 'contractId': str(data['contract_id']),
         'state': next((key for key in ('programme_missing','legal_unavailable','representative_missing',
             'cohort_incomplete','organisation_incomplete','learner_incomplete') if key in missing),
@@ -237,9 +231,9 @@ def render(data, *, allow_changed=False):
         'canInvite': not missing and not data['corrections_pending'] and data['status'] in {'draft','invited'},
         'missingInformation': missing,'message':' '.join(api._missing_messages(missing,answers)),
         'legalAvailable':data['legal_available'],'complete':False,'onboardingRequirementSatisfied':False,
-        'fullyExecuted':False,'prerequisiteSatisfied':bool(allowed),
-        'prerequisiteReason':'not_required' if not data['required'] else 'admin_assessment_exception' if allowed else 'contract_incomplete',
-        'assessmentAccess':bool(allowed or data['assessment_started']),'assessmentLaunchAllowed':bool(allowed),
+        'fullyExecuted':False,'prerequisiteSatisfied':False,
+        'prerequisiteReason':'contract_incomplete',
+        'assessmentAccess':True,'assessmentLaunchAllowed':True,
         'organisationName':answers['organisation'].get('name'),
         'representativeName':answers['representative'].get('name'),'representativeEmail':answers['representative'].get('email'),
         'programmeName':answers['programme'].get('title'),'programmeRef':data['programme_ref'],

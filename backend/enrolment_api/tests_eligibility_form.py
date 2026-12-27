@@ -118,6 +118,7 @@ def application(**overrides):
         "nationality": "United Kingdom",
         "residentPrev3Years": True,
         "residenceNotForEducation": True,
+        "residenceForFullTimeEducation": False,
         "fullTimeEducationPrior": False,
         "residencyStatus": "Pre-settled Status",
         "programme": "Associate Project Manager Level 4",

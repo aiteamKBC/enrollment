@@ -15,6 +15,11 @@ HEALTH_CODES = frozenset({
 NONDISCLOSURE_CODES = frozenset({'98', '99'})
 OTHER_CODES = frozenset({'93', '94', '95', '96', '97'})
 NI_RE = re.compile(r'^[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]$', re.I)
+CURRENT_PRIOR_ATTAINMENT = frozenset({
+    'No qualifications', 'Entry level', 'Level 1', 'Full level 2',
+    'Full level 3', 'Level 4', 'Level 5', 'Level 6', 'Level 7 and above',
+})
+HISTORICAL_PRIOR_ATTAINMENT = frozenset({'Other qualification, level not known', 'Not known'})
 
 
 def validate_ilr_additions(details, *, finalise=False):
@@ -70,11 +75,14 @@ def validate_ilr_additions(details, *, finalise=False):
         ni = ni.strip()
     if ni and (not isinstance(ni, str) or not NI_RE.fullmatch(ni.strip())):
         raise ValueError('Enter a valid National Insurance number.')
-    applied = details.get('niApplied')
-    if (applied is not None and not isinstance(applied, bool)) or (ni and applied is True):
-        raise ValueError('NI application confirmation is only available without an NI number.')
-    if finalise and not ni and applied is not True:
-        raise ValueError('Enter a valid National Insurance number or confirm that you have applied for one using the checkbox.')
+    if finalise and not ni:
+        raise ValueError('Enter a valid National Insurance number before signing.')
+    sex = details.get('legalSex')
+    if sex and sex not in {'Male', 'Female', 'Other', 'Prefer not to say'}:
+        raise ValueError('Choose a listed Legal Sex option.')
+    qualification = details.get('highestQualification')
+    if qualification and qualification not in CURRENT_PRIOR_ATTAINMENT | HISTORICAL_PRIOR_ATTAINMENT:
+        raise ValueError('Choose a listed Education Level option.')
 
 
 def working_hours_value(value):

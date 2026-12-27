@@ -215,8 +215,6 @@ function ContractForLearner({ userId, isCommercial }: { userId: string; isCommer
   const signature = status?.signatureProgress;
   const missing = status ? applicableMissing(status) : [];
   const employerRequirementsComplete = verified && signature?.employer === 'signed' && status?.complete === true;
-  const adminAssessmentException = verified && status?.assessmentLaunchAllowed &&
-    (status?.prerequisiteReason === 'admin_assessment_exception' || status?.assessmentStatus === 'available_admin_exception');
   const invitationDisabled = busy || loading || !verified || Boolean(error) || !status?.canInvite;
 
   const displayStatus = status && !verified ? {
@@ -258,12 +256,8 @@ function ContractForLearner({ userId, isCommercial }: { userId: string; isCommer
         </div> : <p className="mt-5 text-sm font-medium text-green-700">All required information is ready.</p>}
         <p className="mt-4 text-sm text-foreground-600"><span className="font-medium">Next:</span> {nextSteps[lifecycle]}</p>
         {employerRequirementsComplete &&
-          <p className="mt-3 text-sm font-medium text-green-700">Employer requirements are complete. Initial Assessment is available.</p>}
-        {adminAssessmentException && <p className="mt-3 text-sm text-foreground-600">{isStaff
-          ? 'An individual Admin Assessment Override allows Initial Assessment while the contract remains outstanding.'
-          : 'Initial Assessment is available for you.'}</p>}
-        {verified && status.assessmentAccess && !status.assessmentLaunchAllowed &&
-          <p className="mt-3 text-sm text-foreground-600">Existing assessment work can be reviewed. New assessment work will be available when the remaining requirements are met.</p>}
+          <p className="mt-3 text-sm font-medium text-green-700">Employer contract requirements are complete.</p>}
+        <p className="mt-3 text-sm text-foreground-600">You can continue to Initial Assessments while the employer agreement is being completed.</p>
       </section>
       <section className="rounded-2xl border border-foreground-200 bg-white p-5 shadow-sm" aria-label="Signatures progress">
         <h3 className="text-base font-semibold text-foreground-900">Signatures Progress</h3>

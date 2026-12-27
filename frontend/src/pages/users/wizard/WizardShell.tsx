@@ -230,11 +230,9 @@ export function WizardShell({
   // A deferred Inclusion response keeps its own incomplete status.
   const lastIndex = steps.length - 1;
   const earlierStepsPassable = stepPassable.slice(0, lastIndex).every(Boolean);
-  const hasContractStep = steps.some(step => step.slug === 'contract-of-services');
   const shownComplete = stepComplete.map((complete, i) =>
     i === lastIndex ? complete && earlierStepsPassable
-      : steps[i].slug === 'initial-assessments' && hasContractStep
-        ? complete && Boolean(draft.contractOfServices?.complete) : complete
+      : complete
   );
   useEffect(() => {
     if (mode !== 'learner' || !ready || currentIndex !== lastIndex || !earlierStepsPassable || draft.completedContentSteps?.['next-steps']) return;
@@ -519,7 +517,7 @@ export function WizardShell({
   const doneCount = shownComplete.filter((complete, index) => complete && steps[index].slug !== 'inclusion').length;
   const pct = requiredCount ? Math.round((doneCount / requiredCount) * 100) : 0;
   const contractStatus = draft.contractOfServices;
-  const tracksContract = mode === 'learner' && hasContractStep && Boolean(wizard.retryContractProgress);
+  const tracksContract = mode === 'learner' && steps.some(step => step.slug === 'contract-of-services') && Boolean(wizard.retryContractProgress);
   const checkingContract = statusKnown && tracksContract && Boolean(contractStatus?.loading);
   const contractUnavailable = statusKnown && tracksContract && Boolean(contractStatus?.error);
   const progressUnresolved = checkingContract || contractUnavailable;
@@ -538,7 +536,7 @@ export function WizardShell({
   );
   const unresolvedContractLabel = (slug: string, index: number) => {
     if (!progressUnresolved) return '';
-    if (slug === 'contract-of-services' || slug === 'initial-assessments' && stepComplete[index]) {
+    if (slug === 'contract-of-services') {
       return contractUnavailable ? 'Status unavailable' : 'Verifying';
     }
     return '';

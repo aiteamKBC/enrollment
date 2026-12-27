@@ -15,6 +15,7 @@ export interface CvDocument {
   contentType: string;
   sizeBytes: number | null;
   uploadedAt: string | null;
+  approved?: boolean;
 }
 
 const base = (kind: LearnerKind, learnerId: string) => `/enrolment_api/wizard/${kind}/${learnerId}/cv-documents`;

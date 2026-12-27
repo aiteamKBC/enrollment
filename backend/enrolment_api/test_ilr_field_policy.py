@@ -47,12 +47,59 @@ class IlrFieldPolicyTests(SimpleTestCase):
             policy.accept(learner(phone_number='07123456789'), {},
                           {'ilrDetails': {'jobTitle': 'Changed'}}, prefill, request())
 
+    def test_unrelated_ilr_answer_can_save_without_replaying_protected_employment(self):
+        prefill = {'applicationId': 'verified', 'draft': {'ilrDetails': {
+            'employmentStatus': 'In paid employment'}}}
+        details = {'employmentStatus': 'In paid employment', 'pronouns': ''}
+        state, canonical = policy.accept(learner(), {},
+                                         {'ilrDetails': {'pronouns': 'they/them'}},
+                                         prefill, request(), details=details)
+        self.assertEqual(canonical['ilrDetails']['employmentStatus'], 'In paid employment')
+        self.assertEqual(state[policy.KEY]['fields']['ilrDetails.employmentStatus']['source'], 'eligibility')
+        with self.assertRaisesMessage(policy.PolicyError, 'employmentStatus is protected'):
+            policy.accept(learner(), {}, {'ilrDetails': {
+                'employmentStatus': 'Not in paid employment', 'pronouns': 'they/them'}},
+                prefill, request(), details=details)
+
+    def test_learner_owned_employment_status_remains_editable_on_return(self):
+        person = learner()
+        state, _ = policy.accept(person, {}, {'ilrDetails': {
+            'employmentStatus': 'In paid employment'}}, None, request())
+        saved = {**state, 'ilrDetails': {'employmentStatus': 'In paid employment'}}
+        updated, _ = policy.accept(person, saved, {'ilrDetails': {
+            'employmentStatus': 'Not in paid employment, looking for work and available to start work'}},
+            None, request(), details=saved['ilrDetails'])
+        self.assertEqual(updated[policy.KEY]['fields']['ilrDetails.employmentStatus']['source'], 'learner')
+
     def test_partially_populated_eligibility_does_not_claim_missing_values(self):
         actual, _ = policy.resolve(learner(), {}, {'applicationId': 'application', 'draft': {
             'personalDetails': {'title': '', 'addressLine1': '1 Street', 'addressLine3': None}}})
         self.assertFalse(actual['fields']['personalDetails.title']['readOnly'])
         self.assertFalse(actual['fields']['personalDetails.addressLine3']['readOnly'])
         self.assertTrue(actual['fields']['personalDetails.addressLine1']['readOnly'])
+
+    def test_empty_ilr_answer_is_editable_even_with_stale_unverified_provenance(self):
+        saved = {policy.KEY: {'version': 1, 'fields': {
+            'ilrDetails.employmentStatus': {'source': 'unverified',
+                                            'valueHash': policy.fingerprint('Old value')}}}}
+        actual, _ = policy.resolve(learner(), saved, details={'employmentStatus': ''})
+        self.assertEqual(actual['fields']['ilrDetails.employmentStatus'],
+                         {'source': 'learner', 'readOnly': False})
+        state, _ = policy.accept(learner(), saved, {'ilrDetails': {
+            'employmentStatus': 'In paid employment'}}, None, request(), details={'employmentStatus': ''})
+        self.assertEqual(state[policy.KEY]['fields']['ilrDetails.employmentStatus']['source'], 'learner')
+
+    def test_existing_eligibility_value_stays_authoritative_over_an_old_learner_answer(self):
+        saved = {policy.KEY: {'version': 1, 'fields': {
+            'ilrDetails.employmentStatus': {'source': 'learner',
+                                            'valueHash': policy.fingerprint('Older answer')}}}}
+        prefill = {'applicationId': 'verified', '_sourceDraft': {'ilrDetails': {
+            'employmentStatus': 'In paid employment'}}}
+        actual, shown = policy.resolve(learner(), saved, prefill,
+                                       details={'employmentStatus': 'Older answer'})
+        self.assertEqual(actual['fields']['ilrDetails.employmentStatus']['source'], 'eligibility')
+        self.assertTrue(actual['fields']['ilrDetails.employmentStatus']['readOnly'])
+        self.assertEqual(shown['ilrDetails']['employmentStatus'], 'In paid employment')
 
     def test_display_profile_overlays_are_not_eligibility_provenance(self):
         prefill = {'applicationId': 'application', 'draft': {'personalDetails': {'title': 'Dr'}},

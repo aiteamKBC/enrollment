@@ -91,6 +91,105 @@ beforeEach(() => {
   fetchKsbProfile.mockResolvedValue({ results: [] });
 });
 
+it('does not resend a historical prior postcode when another ILR answer changes', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null,
+    draft: { ilrDetails: { postcodePriorToEnrolment: 'CT1 1AA' } },
+    meta: { updatedAt: '2026-09-27T00:00:00Z' } });
+  renderWizard(board());
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, niNumber: 'AB123456C' }));
+  await act(async () => { await latest!.saveIlr(); });
+  expect(saveExtendedIlr).toHaveBeenCalledTimes(1);
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails.niNumber).toBe('AB123456C');
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails).not.toHaveProperty('postcodePriorToEnrolment');
+});
+
+it('omits protected eligibility answers while saving a learner-editable ILR answer', async () => {
+  const ilrFieldPolicy = { version: 1, fields: {
+    'ilrDetails.employmentStatus': { source: 'eligibility', readOnly: true },
+    'ilrDetails.employmentStartDate': { source: 'eligibility', readOnly: true },
+    'ilrDetails.jobTitle': { source: 'eligibility', readOnly: true },
+    'personalDetails.currentPostcode': { source: 'eligibility', readOnly: true },
+    'ilrDetails.pronouns': { source: 'learner', readOnly: false },
+  } };
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+    personalDetails: { currentPostcode: 'CT1 1AA' },
+    ilrDetails: { employmentStatus: 'In paid employment', employmentStartDate: '2024-01-01',
+      jobTitle: 'Analyst', postcodePriorToEnrolment: 'CT1 1AA', pronouns: '' },
+  }, meta: { updatedAt: '2026-09-27T00:00:00Z', ilrFieldPolicy } });
+  renderWizard(board());
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, pronouns: 'they/them' }));
+  await act(async () => { await latest!.saveIlr(); });
+  const payload = saveExtendedIlr.mock.calls[0][3];
+  expect(payload.ilrDetails.pronouns).toBe('they/them');
+  expect(payload.ilrDetails).not.toHaveProperty('employmentStatus');
+  expect(payload.ilrDetails).not.toHaveProperty('employmentStartDate');
+  expect(payload.ilrDetails).not.toHaveProperty('jobTitle');
+  expect(payload.ilrDetails).not.toHaveProperty('postcodePriorToEnrolment');
+  expect(payload.personalDetails).toBeUndefined();
+});
+
+it('does not turn an eligibility-only employment prefill into a learner edit', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null,
+    prefill: { applicationId: 'synthetic', draft: { ilrDetails: {
+      employmentStatus: 'In paid employment' } }, answers: {},
+      employerRepresentative: { name: '', email: '' } },
+    meta: { updatedAt: '', ilrFieldPolicy: { version: 1, fields: {
+      'ilrDetails.employmentStatus': { source: 'eligibility', readOnly: true },
+    } } } });
+  renderWizard(board());
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  expect(latest!.draft.ilrDetails.employmentStatus).toBe('In paid employment');
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, pronouns: 'they/them' }));
+  await act(async () => { await latest!.saveIlr(); });
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails.pronouns).toBe('they/them');
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails).not.toHaveProperty('employmentStatus');
+});
+
+it('still sends an employment status answered by a learner without protected prefill', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '', ilrFieldPolicy: {
+    version: 1, fields: { 'ilrDetails.employmentStatus': { source: 'learner', readOnly: false } },
+  } } });
+  renderWizard(board());
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, employmentStatus: 'In paid employment' }));
+  await act(async () => { await latest!.saveIlr(); });
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails.employmentStatus).toBe('In paid employment');
+});
+
+it('signs with the learner declaration while leaving protected prefill to the server', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+    personalDetails: { signature: SIGNATURE, signatureDeclaration: {
+      text: 'Synthetic ILR declaration', confirmedAt: '2026-09-27T12:00:00Z' } },
+    ilrDetails: { employmentStatus: 'In paid employment', pronouns: 'they/them' },
+  }, meta: { updatedAt: 'saved', ilrFieldPolicy: { version: 1, fields: {
+    'ilrDetails.employmentStatus': { source: 'eligibility', readOnly: true },
+    'ilrDetails.pronouns': { source: 'learner', readOnly: false },
+  } } } });
+  renderWizard(board());
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  await act(async () => { await latest!.saveIlr({ finalizeIlr: true }); });
+  const [, , , payload, options] = saveExtendedIlr.mock.calls[0];
+  expect(options.finalizeIlr).toBe(true);
+  expect(payload.ilrDetails).not.toHaveProperty('pronouns');
+  expect(payload.ilrDetails).not.toHaveProperty('employmentStatus');
+  expect(payload.personalDetails).not.toHaveProperty('signature');
+  expect(payload.personalDetails).not.toHaveProperty('signatureDeclaration');
+});
+
+it('sends only an edited signed ILR answer from the Admin wizard', async () => {
+  fetchExtendedIlr.mockResolvedValue({ answers: null, draft: {
+    personalDetails: { signature: SIGNATURE },
+    ilrDetails: { employmentStatus: 'In paid employment', pronouns: 'she/her' },
+  }, meta: { updatedAt: 'saved', ilrFinalisedAt: '2026-11-04T12:00:00Z' } });
+  renderWizard(board(), { mode: 'staff' });
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  act(() => latest!.setSection('ilrDetails', { ...latest!.draft.ilrDetails, pronouns: 'they/them' }));
+  await act(async () => { await latest!.saveIlr(); });
+  expect(saveExtendedIlr.mock.calls[0][3].ilrDetails).toEqual({ pronouns: 'they/them' });
+});
+
 describe('consolidated policy acknowledgement persistence', () => {
   it('keeps learner Next blocked until all policies are acknowledged, then waits for one successful save', async () => {
     const layout = { ...DEFAULT_LAYOUT, steps: DEFAULT_LAYOUT.steps.map(step => ({ ...step, hidden: !['policies', 'next-steps'].includes(step.slug) })) };
@@ -442,7 +541,7 @@ describe('legacy PLR enrolment regression', () => {
       const saved = saveExtendedIlr.mock.calls[0][3];
       expect(saved.plr).toEqual({ ...plr, records: [{ ...plr.records[0], grade: '6' }] });
       if (mode === 'learner') expect(saved).not.toHaveProperty('personalDetails');
-      else expect(saved.personalDetails.firstName).toBe('Existing');
+      else expect(saved.personalDetails).not.toHaveProperty('firstName');
       expect(latest!.draft.personalDetails.firstName).toBe('Existing');
       expect(saveExtendedIlr.mock.calls[0][4].mergeDraft).toBe(mode === 'learner' ? true : undefined);
     });

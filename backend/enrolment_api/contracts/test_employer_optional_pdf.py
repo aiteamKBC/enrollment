@@ -115,5 +115,7 @@ class EmployerOptionalPdfTests(SimpleTestCase):
 
     def test_missing_email_verification_still_blocks(self):
         self.invitation.email_verified_at=None
-        with self.assertRaises(ContractConflict):services.submit_employer_signature(self.contract.pk,**self.payload)
+        with patch('enrolment_api.contracts.invitation_workflow.has_direct_link_access', return_value=False), \
+             self.assertRaises(ContractConflict):
+            services.submit_employer_signature(self.contract.pk,**self.payload)
         self.signature_create.assert_not_called()

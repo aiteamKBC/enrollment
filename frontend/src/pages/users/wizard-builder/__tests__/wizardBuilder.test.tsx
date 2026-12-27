@@ -410,8 +410,7 @@ describe('the builder page', () => {
     expect(within(legacySignature as HTMLElement).getByText(/Declaration text only/)).toBeInTheDocument();
     expect(within(legacySignature as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).toBeDisabled();
     expect(within(legacySignature as HTMLElement).getByText(/This version stores mandatory/)).toBeInTheDocument();
-    const priorPostcode = screen.getByRole('button', { name: 'Remove Postcode prior to enrolment' }).closest('.wb-block')!;
-    expect(within(priorPostcode as HTMLElement).getByRole('checkbox', { name: 'Mandatory' })).not.toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Remove Postcode prior to enrolment' })).not.toBeInTheDocument();
   });
 
   it('offers separate single-line and multi-line text fields', async () => {

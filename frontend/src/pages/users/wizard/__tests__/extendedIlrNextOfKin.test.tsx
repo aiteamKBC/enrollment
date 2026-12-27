@@ -24,12 +24,12 @@ const COMPLETE: IlrForm = {
   otherTraining: { attended12m: false, completedWhen: '' },
   circumstances: { caringResponsibilities: 'None', other: 'None', careLeaver: false },
   understanding: { programmeUnderstanding: 'Marketing', careerProgression: 'Manager' },
-  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', ehcp: 'No', otherNames: '' },
+  additionalInformation: { jobRoleRelevance: 'Marketing assistant', residenceNotForFullTimeEducation: 'Yes', residenceForFullTimeEducation: false, ehcp: 'No', otherNames: '' },
   additional: { aged16to18: false, aged19to24: false },
   media: { consent: true },
   declarations: {
     plrShared: true, dfeContact: true, epaoDetails: true, kbcHoldsCerts: true, infoAccurate: true,
-    over50PercentEngland: true, wageRateBand: 'Band 1', knownByOtherName: false, plrAccessAware: true,
+    over50PercentEngland: true, atLeast50PercentEngland: true, wageRateBand: 'Band 1', knownByOtherName: false, plrAccessAware: true,
   },
   learnerSignature: { firstNames: 'Test', surname: 'Learner', date: '2026-09-27', signatureUrl: 'data:image/png;base64,AAAA' },
   providerSignature: { printName: '', date: '' },
@@ -57,6 +57,12 @@ import { LearnerStepPresentationContext } from '@/features/learner-enrolment/ste
 const ILR_STEP = WIZARD_STEPS.findIndex((s) => s.slug === 'ilr');
 const missing = (nextOfKin: Partial<IlrForm['nextOfKin']>) =>
   missingForStep(ILR_STEP, { ilr: { ...COMPLETE, nextOfKin: { ...COMPLETE.nextOfKin, ...nextOfKin } } } as WizardDraft);
+
+it('rejects an emergency contact email matching the learner after case and whitespace normalization', () => {
+  const draft = { ilr: { ...COMPLETE, nextOfKin: { ...COMPLETE.nextOfKin, email: ' STUDENT@example.com ' } },
+    personalDetails: { email: 'student@EXAMPLE.com' } } as WizardDraft;
+  expect(missingForStep(ILR_STEP, draft)).toContain('Next of kin — email must differ from learner email');
+});
 const kinGroup = () => screen.getByRole('group', { name: 'Emergency contact details / Next of kin' });
 
 beforeEach(() => {

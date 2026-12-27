@@ -18,7 +18,7 @@ import { importPlrPdf } from '@/api/plrPdfPreview';
 import type { IlrLearnerRecord, IlrFieldPolicy } from '@/api/ilrLearnerRecord';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
-import { changedWizardSections, samePersistedWizardDraft, sameIlrAnswers } from './persistedDraft';
+import { changedWizardSections, changedWizardAnswerFields, samePersistedWizardDraft, sameIlrAnswers, withoutProtectedIlrFields } from './persistedDraft';
 import { signedIlrComplete, submittedModuleProposal } from './validation';
 import type { CustomAnswer, LayoutStep, WizardLayout } from './layout/types';
 import { type WizardBoard, type IlrForm, type Ksb, type WizardDraft } from '../types';
@@ -52,12 +52,12 @@ function emptyIlr(firstNames: string, surname: string): IlrForm {
     otherTraining: { attended12m: null, completedWhen: '' },
     circumstances: { caringResponsibilities: '', other: '', careLeaver: null },
     understanding: { programmeUnderstanding: '', careerProgression: '' },
-    additionalInformation: { jobRoleRelevance: '', residenceNotForFullTimeEducation: '', ehcp: '', otherNames: '' },
+    additionalInformation: { jobRoleRelevance: '', residenceNotForFullTimeEducation: '', residenceForFullTimeEducation: null, ehcp: '', otherNames: '' },
     additional: { aged16to18: null, aged19to24: null },
     media: { consent: null },
     declarations: {
       plrShared: null, dfeContact: null, epaoDetails: null, kbcHoldsCerts: null, infoAccurate: null,
-      over50PercentEngland: null, wageRateBand: '', knownByOtherName: null, plrAccessAware: null,
+      over50PercentEngland: null, atLeast50PercentEngland: null, wageRateBand: '', knownByOtherName: null, plrAccessAware: null,
     },
     // Pre-fill the declaration name from the learner record; the signature and
     // date stay empty until someone actually signs.
@@ -96,7 +96,7 @@ function makeInitialDraft(b: WizardBoard, isCommercial = false): WizardDraft {
     },
     // ILR Learner Details. Benefits require an explicit learner answer.
     ilrDetails: {
-      yearsAtAddress: null, sinceBirth: null, postcodePriorToEnrolment: '', niNumber: '', niApplied: null,
+      yearsAtAddress: null, sinceBirth: null, niNumber: '', niApplied: null,
       legalSex: '', pronouns: '', ethnicity: '', longTermDisability: null,
       ...(!isCommercial ? { healthConditionCodes: [], primaryHealthConditionCode: '', additionalSupportDetails: '' } : {}),
       highestQualification: '',
@@ -182,9 +182,11 @@ function mergeSaved(prev: WizardDraft, res: ExtendedIlrResponse): WizardDraft {
     careerProgression: 'cf_career_progression',
     jobRoleRelevance: 'cf_job_role_and_the_programme',
   };
-  const currentOrLegacy = (key: 'programmeUnderstanding' | 'careerProgression' | 'jobRoleRelevance', legacy?: string) =>
-    Object.prototype.hasOwnProperty.call(storedCv, key) ? next.cvJob[key]
-      : (legacyCvCustom[customKeys[key]] || legacy || '');
+  const currentOrLegacy = (key: 'programmeUnderstanding' | 'careerProgression' | 'jobRoleRelevance', legacy?: string) => {
+    if (Object.prototype.hasOwnProperty.call(storedCv, key)) return next.cvJob[key];
+    const saved = legacyCvCustom[customKeys[key]];
+    return typeof saved === 'string' ? saved : legacy || '';
+  };
   next.cvJob = {
     ...next.cvJob,
     programmeUnderstanding: currentOrLegacy('programmeUnderstanding', legacyUnderstanding?.programmeUnderstanding),
@@ -317,6 +319,7 @@ export function WizardProvider({
   const [ilrSavedAt, setIlrSavedAt] = useState(() => seed?.meta.updatedAt ?? '');
   const [ilrFinalisedAt, setIlrFinalisedAt] = useState(() => seed?.meta.ilrFinalisedAt ?? '');
   const [ilrFieldPolicy, setIlrFieldPolicy] = useState<IlrFieldPolicy | undefined>(() => seed?.meta.ilrFieldPolicy);
+  const [eligibilityAnswers, setEligibilityAnswers] = useState(() => seed?.prefill?.answers);
   const fieldPolicyRef = useRef(ilrFieldPolicy);
   fieldPolicyRef.current = ilrFieldPolicy;
   const [ilrCorrectionToken, setIlrCorrectionToken] = useState(() => seed?.meta.ilrCorrectionToken ?? '');
@@ -492,12 +495,15 @@ export function WizardProvider({
           // saved yet, so they leave the draft dirty and go out on the next move.
           // Early edits have not been saved. Source-only defaults are written
           // on the next normal save, never as a side effect of this read.
-          lastSavedDraft.current = res.answers || res.draft ? server : null;
+          // Record defaults are visible in `server`, but absent from the
+          // persisted response. Keep that distinction for field-level saves.
+          lastSavedDraft.current = res.answers || res.draft ? mergeSaved(initial.saved, res) : null;
           return kind === 'commercial' || res.meta.ilrFinalisedAt || res.meta.ilrLegacyReadOnly ? merged : withRecordDefaults(merged, boardRef.current);
         });
         setIlrSavedAt(res.meta.updatedAt);
         setIlrFinalisedAt(res.meta.ilrFinalisedAt ?? '');
         setIlrFieldPolicy(res.meta.ilrFieldPolicy);
+        setEligibilityAnswers(res.prefill?.answers);
         setIlrCorrectionToken(res.meta.ilrCorrectionToken ?? '');
         setIlrLegacyReadOnly(res.meta.ilrLegacyReadOnly ?? false);
       })
@@ -513,7 +519,7 @@ export function WizardProvider({
     return () => {
       cancelled = true;
     };
-  }, [kind, userId, initial.filled]);
+  }, [kind, userId, initial.filled, initial.saved]);
 
   /**
    * Seed an unrated row for every competency on the learner's programme.
@@ -785,6 +791,7 @@ export function WizardProvider({
       applyLearnerRecord,
       identityReadOnly: !readOnlyLearnerSteps,
       ilrFieldPolicy,
+      eligibilityAnswers,
       isCommercial,
       board,
       onFunctionalSkillsStatusSaved,
@@ -969,7 +976,7 @@ export function WizardProvider({
               saving.personalDetails.signature === '' && !readOnlyLearnerSteps) {
             throw new Error('Your ILR changes could not be prepared. Please refresh and retry.');
           }
-          const lockedIlr = Boolean((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial);
+          const lockedIlr = Boolean((ilrState.current.finalisedAt || ilrState.current.legacy) && !isCommercial && !readOnlyLearnerSteps);
           const ulnUpdate = canEditUln && !saving.plr.loadError && saving.plr.uln !== requestedUlnBaseline && saving.plr.uln !== ulnBaseline.current
             ? { value: saving.plr.uln, expected: requestedUlnBaseline } : undefined;
           if (ulnUpdate && ulnUpdate.value !== '' && !/^[0-9]{10}$/.test(ulnUpdate.value)) {
@@ -978,8 +985,11 @@ export function WizardProvider({
           // Nothing has changed since the last write — moving off a step the
           // learner didn't touch costs no request and shows no spinner.
           const mustRecordVersion = Boolean(options.skillsRadarCheckpoint || options.yourModulesCheckpoint || options.validateExtendedIlr || options.submitted);
+          const learnerPolicy = !isCommercial && !readOnlyLearnerSteps ? fieldPolicyRef.current : undefined;
+          const savedComparable = withoutProtectedIlrFields(saving, learnerPolicy);
+          const baselineComparable = withoutProtectedIlrFields(lastSavedDraft.current ?? initial.saved, learnerPolicy);
           if (!options.finalizeIlr && !options.plrRecordChange && !mustRecordVersion && lastSavedDraft.current &&
-              samePersistedWizardDraft(saving, lastSavedDraft.current, lockedIlr)) return;
+              samePersistedWizardDraft(savedComparable, baselineComparable, lockedIlr)) return;
           // Captured before the await: the learner can keep typing while the
           // request is in flight, and marking *that* newer draft saved would
           // silently drop the edits made during the round-trip.
@@ -988,7 +998,7 @@ export function WizardProvider({
             // Modules use their own endpoint; the remaining answers keep the
             // existing wizard persistence and projection workflow.
             const { ilr, ...savedRest } = saving;
-            const rest: Partial<typeof savedRest> = { ...savedRest };
+            const rest: Partial<typeof savedRest> = withoutProtectedIlrFields({ ...savedRest }, learnerPolicy);
             if (rest.ilrDetails?.additionalSupportDetails && (rest.ilrDetails.longTermDisability !== true ||
                 rest.ilrDetails.healthConditionCodes?.some(code => ['98', '99'].includes(code)))) {
               rest.ilrDetails = { ...rest.ilrDetails, additionalSupportDetails: '' };
@@ -1037,7 +1047,13 @@ export function WizardProvider({
             const mergeDraft = !readOnlyLearnerSteps && !isCommercial && !options.finalizeIlr &&
               !options.plrRecordChange && !ulnUpdate && !mustRecordVersion &&
               !(saving.yourModulesProposal && academicChanged);
-            const sending = mergeDraft ? changedWizardSections(rest, lastSavedDraft.current ?? initial.saved) : rest;
+            const changedRest = changedWizardAnswerFields(rest, baselineComparable);
+            const sending = mergeDraft ? changedRest : {
+              ...rest,
+              ...(rest.personalDetails ? { personalDetails: changedRest.personalDetails ?? {} } : {}),
+              ...(rest.ilrDetails ? { ilrDetails: changedRest.ilrDetails ?? {} } : {}),
+              ...(rest.custom ? { custom: changedRest.custom ?? {} } : {}),
+            };
             // Always retain the programme-change concurrency guard.
             if (mergeDraft && rest.programmeChangeRevision !== undefined) sending.programmeChangeRevision = rest.programmeChangeRevision;
             const res = await saveExtendedIlr(kind, userId, answers, sending, {
@@ -1132,7 +1148,7 @@ export function WizardProvider({
       plrCheck,
     }),
     [
-      ilrFieldPolicy, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
+      ilrFieldPolicy, eligibilityAnswers, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
       checksContractProgress, retryContractProgress,
       readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
       kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,

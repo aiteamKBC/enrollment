@@ -1070,6 +1070,11 @@ def enrolment_user_detail(request, pk):
                     try:
                         validate_cv_programme_understanding(
                             saved_wizard.answers or {}, saved_wizard.wizard_draft or {})
+                        from enrolment_api.cv_job_documents import missing_gcse_evidence
+                        missing_gcse = missing_gcse_evidence('apprenticeship', pk,
+                                                             (saved_wizard.wizard_draft or {}).get('cvJob'))
+                        if missing_gcse:
+                            raise ValueError('Upload your saved GCSE evidence for: ' + ', '.join(missing_gcse) + '.')
                     except ValueError as exc:
                         return _error(str(exc), 400)
                 from programme_suitability.completion import submission_error

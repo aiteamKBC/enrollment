@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => setCachedResourceScope(''));
 
 describe('learner employer agreement', () => {
-  it('keeps a snapshot visible while a fresh read verifies invitation actions and assessment eligibility', async () => {
+  it('keeps a snapshot visible while a fresh read verifies invitation actions', async () => {
     let finish!: (value: ContractOnboardingStatus) => void;
     mock.peek.mockReturnValue({ ...ready, assessmentLaunchAllowed: true, complete: true });
     mock.fetch.mockReturnValue(new Promise(resolve => { finish = resolve; }));
@@ -47,7 +47,7 @@ describe('learner employer agreement', () => {
     expect(screen.getByText('Ready to send')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send to employer' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeDisabled();
-    expect(stage('Initial Assessments available')).not.toHaveAttribute('data-complete');
+    expect(stage('Employer signature completed')).not.toHaveAttribute('data-complete');
     expect(mock.setSection).not.toHaveBeenCalled();
     await act(async () => finish(ready));
     expect(screen.getByRole('button', { name: 'Send to employer' })).toBeEnabled();
@@ -243,13 +243,13 @@ describe('learner employer agreement', () => {
     expect(mock.action).toHaveBeenCalledExactlyOnceWith('fictional-41', 'copy');
   });
 
-  it.each([false, true])('uses actual assessment eligibility %s independently of the pending KBC countersignature', async allowed => {
+  it.each([false, true])('keeps contract completion %s independent of the pending KBC countersignature', async allowed => {
     mock.fetch.mockResolvedValue({ ...invitation(), lifecycleStatus: 'employer_signed_awaiting_kbc', state: 'awaiting_provider_signature',
       canInvite: false, complete: allowed, assessmentLaunchAllowed: allowed,
       signatureProgress: { employer: 'signed', kbc: 'awaiting' }, employerSignedPdfAvailable: true });
     view(); await screen.findByText('Employer signed');
     expect(stage('Employer signature completed')).toHaveAttribute('data-complete', 'true');
-    expect(stage('Initial Assessments available').hasAttribute('data-complete')).toBe(allowed);
+    expect(stage('Employer signature completed')).toHaveAttribute('data-complete', 'true');
     expect(screen.getByText(/KBC countersignature: Pending/)).toBeInTheDocument();
     expect(mock.setSection).toHaveBeenLastCalledWith('contractOfServices', { complete: allowed });
     expect(screen.getByRole('link', { name: 'View employer-signed agreement' })).toHaveAttribute('href', '/enrolment_api/contracts/learner/apprenticeship/fictional-41/pdf/');
@@ -262,7 +262,7 @@ describe('learner employer agreement', () => {
     view(); await screen.findByText('Agreement complete');
     expect(screen.getByRole('link', { name: 'View fully signed agreement' })).toHaveAttribute('target', '_blank');
     expect(screen.getByText(/KBC countersignature: Completed/)).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Agreement progress' }).querySelectorAll('li[data-complete]')).toHaveLength(4);
+    expect(screen.getByRole('region', { name: 'Agreement progress' }).querySelectorAll('li[data-complete]')).toHaveLength(3);
     expect(mock.action).not.toHaveBeenCalled();
   });
 

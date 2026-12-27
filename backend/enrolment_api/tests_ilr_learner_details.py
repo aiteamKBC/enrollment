@@ -46,6 +46,15 @@ PERSONAL = {"firstName": "Test", "lastName": "Learner"}
 
 class SeparationTests(SimpleTestCase):
     def setUp(self):
+        def accept_fixture(_learner, _saved, incoming, _prefill, _request, **_kwargs):
+            return None, {key: dict(incoming.get(key) or {})
+                          for key in ('personalDetails', 'ilrDetails', 'custom')}
+        self.enterContext(patch.object(extended_ilr.ilr_field_policy, 'accept', side_effect=accept_fixture))
+        self.enterContext(patch.object(extended_ilr, 'signed_snapshot', return_value=None))
+        self.enterContext(patch.object(extended_ilr, 'read_ilr_details', return_value=None))
+        self.enterContext(patch.object(extended_ilr, 'ilr_details_row', return_value=None))
+        self.enterContext(patch.object(extended_ilr.ExtendedIlr.objects, 'filter',
+                                       return_value=SimpleNamespace(first=lambda: None)))
         stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
         stale_draft.start()
         self.addCleanup(stale_draft.stop)
@@ -65,6 +74,10 @@ class SeparationTests(SimpleTestCase):
                                         data=json.dumps({"draft": draft}), content_type="application/json")
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username="Test Learner")
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(
+            username="Test Learner", title='', country='', current_postcode='',
+            address_line_1='', address_line_2='', address_line_3='', address_line_4='',
+            phone_number='', save=MagicMock())
         row = SimpleNamespace(wizard_draft=None, answers=None)
         def save_row(**kwargs):
             row.wizard_draft = kwargs["defaults"]["wizard_draft"]
@@ -82,7 +95,9 @@ class SeparationTests(SimpleTestCase):
         returned = json.loads(response.content)["draft"]["personalDetails"]
         self.assertEqual(returned["signature"], personal["signature"])
         self.assertEqual(returned["signatureDeclaration"], personal["signatureDeclaration"])
-        project.assert_called_once_with("apprenticeship", 41, draft, personal_stored=True)
+        projected = {**draft, "personalDetails": {**personal, "age": None, "sex": "Female", "address": ""}, "ilrDetails": {
+            key: value for key, value in draft["ilrDetails"].items() if key != "postcodePriorToEnrolment"}}
+        project.assert_called_once_with("apprenticeship", 41, projected, personal_stored=True)
         self.assertEqual(draft["ilrDetails"]["signature"], ILR_DETAILS["signature"])
         self.assertEqual(draft["ilrDetails"]["signatureDate"], ILR_DETAILS["signatureDate"])
 
@@ -100,6 +115,10 @@ class SeparationTests(SimpleTestCase):
         )
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.first.return_value = SimpleNamespace(username="Test Learner")
+        learner_model.objects.select_for_update.return_value.get.return_value = SimpleNamespace(
+            username="Test Learner", title='', country='', current_postcode='',
+            address_line_1='', address_line_2='', address_line_3='', address_line_4='',
+            phone_number='', save=MagicMock())
         row = MagicMock()
         with patch.dict(os.environ, {"ENROLMENT_API_REQUIRE_AUTH": "0"}), \
                 patch.dict(extended_ilr.KINDS, {"apprenticeship": learner_model}), \
@@ -112,15 +131,20 @@ class SeparationTests(SimpleTestCase):
             response = extended_ilr.extended_ilr(request, kind="apprenticeship", learner_id=41)
 
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(upsert.call_args.kwargs["defaults"]["wizard_draft"], {"personalDetails": PERSONAL})
-        # The step still reaches its own table.
-        project.assert_called_once_with("apprenticeship", 41, {"personalDetails": PERSONAL, "ilrDetails": {
-            key: value for key, value in ILR_DETAILS.items() if key != "dateLevelAppliesFrom"
+        stored = upsert.call_args.kwargs["defaults"]["wizard_draft"]
+        self.assertNotIn("ilrDetails", stored)
+        self.assertEqual({key: stored["personalDetails"][key] for key in PERSONAL}, PERSONAL)
+        # The step still reaches its own table without rewriting the retired value.
+        project.assert_called_once_with("apprenticeship", 41, {"personalDetails": {
+            **PERSONAL, "age": None, "sex": "Female", "address": ""}, "ilrDetails": {
+            key: value for key, value in ILR_DETAILS.items()
+            if key not in ("dateLevelAppliesFrom", "postcodePriorToEnrolment")
         }}, personal_stored=True)
 
     def test_reading_hands_the_ilr_step_back_from_its_own_table(self):
         with patch.object(extended_ilr, "_read_extended_ilr_row", return_value={"draft": {"personalDetails": PERSONAL}}), \
-                patch.object(extended_ilr, "read_ilr_details", return_value=ILR_DETAILS):
+                patch.object(extended_ilr, "ilr_details_row", return_value=object()), \
+                patch.object(extended_ilr, "ilr_details_draft", return_value=ILR_DETAILS):
             payload = extended_ilr.read_extended_ilr("apprenticeship", 41, "Test Learner")
 
         self.assertEqual(payload["draft"]["personalDetails"], PERSONAL)
@@ -170,6 +194,13 @@ class ProjectionTests(SimpleTestCase):
                 patch.object(wizard_steps, "_project_row"):
             wizard_steps.project_draft("apprenticeship", 41, {"ilrDetails": ILR_DETAILS})
         personal.assert_not_called()
+
+    def test_saving_other_ilr_answers_does_not_clear_historical_prior_postcode(self):
+        active = {key: value for key, value in ILR_DETAILS.items()
+                  if key != 'postcodePriorToEnrolment'}
+        with patch.object(wizard_steps, '_project_row') as upsert:
+            wizard_steps.project_draft('apprenticeship', 41, {'ilrDetails': active})
+        self.assertNotIn('postcode_prior_to_enrolment', upsert.call_args.kwargs['defaults'])
 
     def test_explicit_signature_clear_preserves_identity_in_the_draft(self):
         draft = {**PERSONAL, "email": "historic@example.invalid", "signature": "", "signatureDate": ""}
@@ -238,6 +269,12 @@ class ProjectionTests(SimpleTestCase):
 
 class ProfileWriteThroughTests(SimpleTestCase):
     def setUp(self):
+        self.enterContext(patch.object(extended_ilr, 'can_edit_uln', return_value=False))
+        self.enterContext(patch.object(extended_ilr, 'signed_snapshot', return_value=None))
+        self.enterContext(patch.object(extended_ilr, 'read_ilr_details', return_value=None))
+        self.enterContext(patch('enrolment_api.eligibility_prefill.verified_application', return_value=None))
+        self.enterContext(patch.object(extended_ilr.ExtendedIlr.objects, 'filter',
+                                       return_value=SimpleNamespace(first=lambda: None)))
         stale_draft = patch('programme_suitability.programme_change.stale_draft_message', return_value=None)
         stale_draft.start()
         self.addCleanup(stale_draft.stop)
@@ -251,7 +288,9 @@ class ProfileWriteThroughTests(SimpleTestCase):
             data=json.dumps({'draft': draft}), content_type='application/json',
         )
         learner = SimpleNamespace(username='Test Learner', current_postcode='',
-                                  country='', date_of_birth='', save=MagicMock())
+                                  country='', date_of_birth='', title='', address_line_1='',
+                                  address_line_2='', address_line_3='', address_line_4='',
+                                  phone_number='', save=MagicMock())
         model = MagicMock()
         model.objects.filter.return_value.first.return_value = learner
         model.objects.select_for_update.return_value.get.return_value = learner
@@ -275,7 +314,10 @@ class ProfileWriteThroughTests(SimpleTestCase):
             data=json.dumps({'draft': {'personalDetails': {'dob': '1991-06-12'}}}),
             content_type='application/json',
         )
-        learner = SimpleNamespace(username='Test Learner', date_of_birth='', save=MagicMock())
+        request.login_account = SimpleNamespace(is_active=True, role='admin', subject_type='staff', id=1)
+        learner = SimpleNamespace(username='Test Learner', date_of_birth='', title='', country='',
+                                  current_postcode='', address_line_1='', address_line_2='',
+                                  address_line_3='', address_line_4='', phone_number='', save=MagicMock())
         model = MagicMock()
         model.objects.filter.return_value.first.return_value = learner
         model.objects.select_for_update.return_value.get.return_value = learner
@@ -425,6 +467,11 @@ class NextOfKinColumnTests(SimpleTestCase):
     """The Extended ILR next of kin's own address lands in its own columns."""
 
     def setUp(self):
+        self.enterContext(patch.object(extended_ilr, 'signed_snapshot', return_value=None))
+        self.enterContext(patch.object(extended_ilr, 'read_ilr_details', return_value=None))
+        self.enterContext(patch('enrolment_api.eligibility_prefill.verified_application', return_value=None))
+        self.enterContext(patch.object(extended_ilr.ExtendedIlr.objects, 'filter',
+                                       return_value=SimpleNamespace(first=lambda: None)))
         plr = patch.object(extended_ilr, 'read_plr', return_value={'uln': '', 'records': []})
         plr.start()
         self.addCleanup(plr.stop)

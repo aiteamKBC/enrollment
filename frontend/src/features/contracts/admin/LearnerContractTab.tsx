@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchContractOnboarding, type ContractOnboardingStatus } from '@/api/contractOnboarding';
 import { contractPdf, contractRequest, uploadExternalContract } from '../httpClient';
-import { AssessmentOverrideControl } from './AssessmentOverrideControl';
 import { ContractPdfCanvasPreview } from './ContractPdfCanvasPreview';
 
 type Contract = { id: string; status: string };
@@ -143,7 +142,6 @@ export function LearnerContractTab({ learnerId, legacyDocuments = [], onOpenLega
         <button className={actionStyle} onClick={() => onOpenLegacy?.(row.id)}>Open document</button>
       </div>)}
     </details>}
-    {status?.required && <div className="border-t border-foreground-100 px-3 pb-2"><AssessmentOverrideControl learnerId={learnerId} onChange={refresh} /></div>}
     {error && <p className="px-3 pb-2 text-[11px] text-red-700" role="alert">{error}</p>}
     {decision && <div className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Review external contract PDF">
       <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">

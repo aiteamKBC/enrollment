@@ -111,6 +111,17 @@ describe('contract field catalogue and fixture service', () => {
 describe('contract wizard preview', () => {
   vi.stubGlobal('scrollTo', vi.fn());
   afterEach(() => vi.restoreAllMocks());
+  it('opens the live contract from its link without showing a verification-code screen', async () => {
+    const api = new FixtureContractApi('approved');
+    const openLink = vi.spyOn(api, 'openLink');
+    window.history.replaceState(null, '', '/contract-invitation/preview-invitation#t=preview-token');
+    render(<ContractFormPage live scenario="approved" createApi={() => api} />);
+    await screen.findByText('Example Engineering Ltd');
+    expect(openLink).toHaveBeenCalledWith('preview-invitation', 'preview-token');
+    expect(screen.queryByLabelText('Six-digit verification code')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send verification code/i })).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
   async function openPreview() {
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractPreviewPage />);

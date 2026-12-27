@@ -129,7 +129,7 @@ export function buildRows(ilr: IlrForm, board: WizardBoard, texts?: Record<strin
   rows.push({ kind: 'text', label: w('xilr.countryOfResidence.label', 'Country of residence'), value: ilr.eligibility.countryOfResidence });
   rows.push({ kind: 'yesno', label: w('xilr.ukEeaNational.label', 'Are you a UK/EEA National?'), value: ilr.eligibility.ukEeaNational });
   rows.push({ kind: 'text', label: w('xilr.nationality.label', 'Nationality'), value: ilr.eligibility.nationality });
-  rows.push({ kind: 'yesno', label: w('xilr.resident3Years.label', 'Have you been resident in the UK/EEA for the previous 3 years?'), value: ilr.eligibility.residentPrev3Years });
+  rows.push({ kind: 'yesno', label: IlrText.residentPrev3Years, value: ilr.eligibility.residentPrev3Years });
   rows.push({ kind: 'text', label: w('xilr.yearsInUk.label', 'How many full years have you lived in the UK?'), value: ilr.eligibility.yearsInUk != null ? String(ilr.eligibility.yearsInUk) : '' });
   rows.push({ kind: 'yesno', label: w('xilr.workPermit.label', 'Do you require a Work Permit?'), value: ilr.eligibility.requiresWorkPermit });
   rows.push({ kind: 'text', label: 'Evidence provided', value: ilr.eligibility.evidenceDescription });
@@ -166,12 +166,12 @@ export function buildRows(ilr: IlrForm, board: WizardBoard, texts?: Record<strin
   const ai = ilr.additionalInformation;
   rows.push({ kind: 'section', title: w('xilr.h.additional.title', 'Additional Information') });
   if (ai?.jobRoleRelevance?.trim()) rows.push({ kind: 'text', label: w('xilr.jobRoleRelevance.label', IlrText.jobRoleRelevance), value: ai.jobRoleRelevance });
-  rows.push({ kind: 'text', label: w('xilr.residenceNotFte.label', IlrText.residenceNotForFullTimeEducation), value: ai?.residenceNotForFullTimeEducation ?? '' });
+  rows.push({ kind: 'yesno', label: IlrText.residenceForFullTimeEducation, value: ai?.residenceForFullTimeEducation ?? null });
   rows.push({ kind: 'section', title: w('xilr.ehcp.heading', 'EHCP Status') });
   rows.push({ kind: 'note', text: w('xilr.ehcp.sharing', IlrText.ehcpSharing) });
   rows.push({ kind: 'text', label: w('xilr.ehcp.label', IlrText.ehcp), value: ai?.ehcp ?? '' });
   rows.push({ kind: 'note', text: w('xilr.ehcp.use', IlrText.ehcpUse) });
-  rows.push({ kind: 'yesno', label: w('xilr.over50Percent.label', IlrText.over50PercentEngland), value: ilr.declarations.over50PercentEngland });
+  rows.push({ kind: 'yesno', label: IlrText.atLeast50PercentEngland, value: ilr.declarations.atLeast50PercentEngland ?? null });
   rows.push({ kind: 'note', text: `Check the date-effective National Minimum Wage rates at ${IlrText.wageRateLink}.` });
   rows.push({ kind: 'text', label: w('xilr.wageRate.label', IlrText.wageRateBand), value: ilr.declarations.wageRateBand });
   rows.push({ kind: 'yesno', label: w('xilr.knownByOtherName.label', IlrText.knownByOtherName), value: ilr.declarations.knownByOtherName });

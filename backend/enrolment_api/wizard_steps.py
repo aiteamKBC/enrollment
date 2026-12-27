@@ -194,7 +194,8 @@ def project_draft(kind, learner_id, draft, *, plr_deleted_refs=(), plr_record_ty
             defaults={
                 "years_at_address": _int(d.get("yearsAtAddress")),
                 "at_address_since_birth": _bool(d.get("sinceBirth")),
-                "postcode_prior_to_enrolment": _s(d.get("postcodePriorToEnrolment")),
+                **({"postcode_prior_to_enrolment": _s(d["postcodePriorToEnrolment"])}
+                   if "postcodePriorToEnrolment" in d else {}),
                 "national_insurance_number": _s(d.get("niNumber")),
                 "ni_number_applied": _bool(d.get("niApplied")),
                 "legal_sex": _s(d.get("legalSex")),

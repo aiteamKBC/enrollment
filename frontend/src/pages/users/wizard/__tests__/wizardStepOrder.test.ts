@@ -1,6 +1,6 @@
 /** The onboarding wizard's steps, in the order learners and staff walk them. */
 import { describe, expect, it } from 'vitest';
-import { WIZARD_STEPS } from '../../types';
+import { WIZARD_STEPS, type WizardDraft } from '../../types';
 import { STEP_BODIES } from '../WizardShell';
 import { preloadWizardStepBody } from '../stepComponents';
 import Introduction from '../steps/Introduction';
@@ -18,6 +18,7 @@ import ContractOfServices from '../steps/ContractOfServices';
 import InitialAssessments from '../steps/InitialAssessments';
 import NextSteps from '../steps/NextSteps';
 import { defaultLayout, resolveLayout, visibleSteps } from '../layout/resolve';
+import { canCompleteOnNext, missingForProgression } from '../validation';
 
 describe('wizard step order', () => {
   it('follows the onboarding flow, with slugs (page addresses) unchanged', () => {
@@ -76,5 +77,18 @@ describe('Contract of Services layout rollout', () => {
     const slugs = visibleSteps(resolveLayout(publication)).map(step => step.slug);
     expect(slugs.indexOf('contract-of-services')).toBe(slugs.indexOf('policies') + 1);
     expect(slugs.indexOf('initial-assessments')).toBe(slugs.indexOf('contract-of-services') + 1);
+  });
+
+  it('lets an unsigned contract step be reviewed before Initial Assessments', () => {
+    const publication = defaultLayout();
+    publication.steps.find(step => step.slug === 'contract-of-services')!.hidden = false;
+    const layout = resolveLayout(publication);
+    const index = visibleSteps(layout).findIndex(step => step.slug === 'contract-of-services');
+    const unsigned = { contractOfServices: { complete: false, loading: false } } as WizardDraft;
+    expect(missingForProgression(index, unsigned, layout)).toEqual(['Review Contract of Services and continue']);
+    expect(canCompleteOnNext(index, unsigned, layout)).toBe(true);
+    const reviewed = { ...unsigned, completedContentSteps: { 'contract-of-services': true } };
+    expect(missingForProgression(index, reviewed, layout)).toEqual([]);
+    expect(reviewed.contractOfServices.complete).toBe(false);
   });
 });

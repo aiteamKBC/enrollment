@@ -114,7 +114,7 @@ describe('Contract of Services simplified status', () => {
     expect(within(signatures).getAllByText(signed ? 'Signed' : 'Not started')).toHaveLength(signed && lifecycleStatus === 'fully_signed' || !signed ? 2 : 1);
     if (lifecycleStatus === 'employer_signed_awaiting_kbc') {
       expect(within(signatures).getByText('Awaiting KBC countersignature')).toBeInTheDocument();
-      expect(within(status).getByText(/Initial Assessment is available/)).toBeInTheDocument();
+      expect(within(status).getByText(/Employer contract requirements are complete/)).toBeInTheDocument();
     }
   });
 
@@ -127,13 +127,13 @@ describe('Contract of Services simplified status', () => {
     expect(mock.setSection).toHaveBeenCalledWith('contractOfServices', { complete: false });
   });
 
-  it('shows an admin exception without changing the contract status or disclosing it to learners', async () => {
+  it('lets the learner continue to Initial Assessments while the contract remains unsigned', async () => {
     mock.fetch.mockResolvedValue({ ...ready, assessmentLaunchAllowed: true,
-      assessmentStatus: 'available_admin_exception' });
+      assessmentStatus: 'available_independent_of_contract' });
     view('learner');
     expect(await screen.findByText('Ready to send')).toBeInTheDocument();
-    expect(screen.getByText('Initial Assessments available').closest('li')).toHaveAttribute('data-complete', 'true');
-    expect(screen.queryByText(/Admin Assessment Override/)).not.toBeInTheDocument();
+    expect(screen.getByText(/You can continue to Initial Assessments while this is in progress/)).toBeInTheDocument();
+    expect(screen.getByText('Employer signature completed').closest('li')).not.toHaveAttribute('data-complete');
   });
 
   it('keeps invitation and delivery independent, showing expiry only after issue', async () => {

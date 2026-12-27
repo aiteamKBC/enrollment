@@ -424,6 +424,112 @@ class FinalisationEndpointTests(SimpleTestCase):
         self.assertEqual(saved['ilr_signed_snapshot']['personalDetails']['signature'], PERSONAL['signature'])
         self.assertEqual(json.loads(response.content)['meta']['ilrFinalisedAt'], saved['ilr_signed_snapshot']['finalisedAt'])
 
+    def test_admin_corrects_signed_answer_with_audit_without_replacing_snapshot(self):
+        from copy import deepcopy
+        learner_model = MagicMock()
+        learner = MagicMock(username='Synthetic Learner', title='Ms', current_postcode='CT1 1AA')
+        learner_model.objects.filter.return_value.first.return_value = learner
+        learner_model.objects.select_for_update.return_value.get.return_value = learner
+        row = MagicMock()
+        row.wizard_draft = {'personalDetails': deepcopy(PERSONAL), 'ilrDetails': deepcopy(DETAILS),
+                            'policies': {'acknowledged': {'policy': True}}}
+        original = deepcopy(SNAPSHOT)
+        admin_request = self.request({'ilrDetails': {'pronouns': 'they/them'}})
+        admin_request.login_account = SimpleNamespace(role='admin', subject_type='staff',
+                                                        subject_id=7, id=7, is_active=True)
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=SNAPSHOT), \
+                patch.object(extended_ilr, 'project_draft') as project, \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr, 'can_edit_uln', return_value=False), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: row)), \
+                patch.object(extended_ilr.WizardIlrLearnerDetails.objects, 'filter') as details, \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            response = extended_ilr.extended_ilr(admin_request, 'apprenticeship', 41)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(row.wizard_draft['_ilrCorrectionHistory'][-1]['changes']['ilrDetails.pronouns'],
+                         {'before': DETAILS['pronouns'], 'after': 'they/them'})
+        self.assertEqual(row.wizard_draft['_ilrCorrectionHistory'][-1]['actorId'], '7')
+        self.assertEqual(row.wizard_draft['policies'], {'acknowledged': {'policy': True}})
+        self.assertEqual(SNAPSHOT, original)
+        self.assertEqual(project.call_args.args[2]['ilrDetails']['pronouns'], 'they/them')
+        details.return_value.update.assert_not_called()
+
+    def test_working_hours_partial_save_uses_protected_employment_status(self):
+        learner_model = MagicMock()
+        learner = MagicMock(username='Synthetic Learner', title='Ms', current_postcode='CT1 1AA')
+        learner_model.objects.filter.return_value.first.return_value = learner
+        learner_model.objects.select_for_update.return_value.get.return_value = learner
+        row = MagicMock()
+        row.wizard_draft = {'ilrDetails': {'employmentStatus': 'In paid employment',
+                                          'workingHoursPerWeek': ''}}
+        prefill = {'applicationId': 'synthetic', '_sourceDraft': {'ilrDetails': {
+            'employmentStatus': 'In paid employment'}}}
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch('enrolment_api.eligibility_prefill.defaults', return_value=prefill), \
+                patch.object(extended_ilr, 'read_ilr_details', return_value={
+                    'employmentStatus': 'In paid employment', 'workingHoursPerWeek': ''}), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=None), \
+                patch.object(extended_ilr, 'project_draft') as project, \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: row)), \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            good = extended_ilr.extended_ilr(self.request({
+                'ilrDetails': {'workingHoursPerWeek': '36.5'}}), 'apprenticeship', 41)
+            bad = extended_ilr.extended_ilr(self.request({
+                'ilrDetails': {'workingHoursPerWeek': '0'}}), 'apprenticeship', 41)
+        self.assertEqual(good.status_code, 200, good.content)
+        self.assertEqual(project.call_args.args[2]['ilrDetails']['employmentStatus'], 'In paid employment')
+        self.assertEqual(project.call_args.args[2]['ilrDetails']['workingHoursPerWeek'], '36.5')
+        self.assertEqual(bad.status_code, 400, bad.content)
+
+    def test_protected_employment_is_restored_for_signing_and_a_forged_change_is_rejected(self):
+        learner_model = MagicMock()
+        learner = MagicMock(username='Synthetic Learner', title='Ms', current_postcode='CT1 1AA')
+        learner_model.objects.filter.return_value.first.return_value = learner
+        learner_model.objects.select_for_update.return_value.get.return_value = learner
+        prefill = {'applicationId': 'synthetic', '_sourceDraft': {'ilrDetails': {
+            'employmentStatus': DETAILS['employmentStatus']}}, 'draft': {'ilrDetails': {
+                'employmentStatus': DETAILS['employmentStatus']}}}
+        unsigned = {key: value for key, value in DETAILS.items() if key != 'employmentStatus'}
+        with patch.dict(os.environ, {'ENROLMENT_API_REQUIRE_AUTH': '0'}), \
+                patch.dict(extended_ilr.KINDS, {'apprenticeship': learner_model}), \
+                patch.object(extended_ilr.transaction, 'atomic', lambda **_: nullcontext()), \
+                patch('enrolment_api.eligibility_prefill.defaults', return_value=prefill), \
+                patch.object(extended_ilr, 'read_ilr_details', return_value={
+                    **DETAILS, 'postcodePriorToEnrolment': 'CT1 1AA'}), \
+                patch.object(extended_ilr, 'signed_snapshot', return_value=None), \
+                patch.object(extended_ilr, 'validate_finalisation'), \
+                patch.object(extended_ilr, 'project_draft') as project, \
+                patch.object(extended_ilr, 'project_custom_fields'), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'filter', return_value=SimpleNamespace(first=lambda: None)), \
+                patch.object(extended_ilr, 'published_ilr_custom_keys', return_value=set()), \
+                patch.object(extended_ilr, 'learner_record', return_value={'title': 'Ms'}), \
+                patch.object(extended_ilr.ExtendedIlr.objects, 'update_or_create', return_value=(MagicMock(), True)), \
+                patch.object(extended_ilr.WizardIlrLearnerDetails.objects, 'filter') as details, \
+                patch.object(extended_ilr, '_payload', return_value={'meta': {}, 'draft': {}}):
+            details.return_value.update.return_value = 1
+            rejected = extended_ilr.extended_ilr(self.request({
+                'ilrDetails': {'employmentStatus': ''}}), 'apprenticeship', 41)
+            self.assertEqual(rejected.status_code, 403, rejected.content)
+            self.assertEqual(json.loads(rejected.content), {'error':
+                'employmentStatus is protected. Ask an authorised administrator to correct it.'})
+            project.assert_not_called()
+            accepted = extended_ilr.extended_ilr(self.request({'personalDetails': {
+                key: value for key, value in PERSONAL.items() if key != 'currentPostcode'},
+                'ilrDetails': {**unsigned, 'postcodePriorToEnrolment': 'OUTDATED'}}, True),
+                'apprenticeship', 41)
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        snapshot = details.return_value.update.call_args.kwargs['ilr_signed_snapshot']
+        self.assertEqual(snapshot['ilrDetails']['employmentStatus'], DETAILS['employmentStatus'])
+        self.assertEqual(snapshot['ilrDetails']['postcodePriorToEnrolment'], 'CT1 1AA')
+        self.assertEqual(snapshot['personalDetails']['currentPostcode'], 'CT1 1AA')
+        self.assertEqual(snapshot['personalDetails']['signature'], PERSONAL['signature'])
+
     def test_retired_pending_signature_cannot_change_the_original_finalisation(self):
         from copy import deepcopy
         learner_model = MagicMock()

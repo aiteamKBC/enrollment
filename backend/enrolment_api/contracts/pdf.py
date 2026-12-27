@@ -1031,7 +1031,7 @@ def render_signed(unsigned_pdf, *, issue_id, unsigned_hash, signatures, fully_ex
         page.drawString(23*mm, top-5*mm, capacity)
         identity = Paragraph('<br/>'.join(escape(line) for line in (
             f'Name: {signature.signer_name}',
-            f'Verified email: {signature.verified_email}',
+            f'Email: {signature.verified_email}',
             f'Signed: {_date(signature.signed_at)}',
             f'Authority declared: {"Yes" if signature.authority_declared else "Not applicable"}',
         )), ParagraphStyle(f'signature-{index}', fontName=_font(), fontSize=8,

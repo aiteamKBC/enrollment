@@ -415,7 +415,8 @@ export interface PersonalDetails {
 export interface IlrLearnerDetails {
   yearsAtAddress: number | null;
   sinceBirth: boolean | null;
-  postcodePriorToEnrolment: string;
+  /** Historical saved answer; no longer collected in the learner wizard. */
+  postcodePriorToEnrolment?: string;
   niNumber: string;
   /** Ticked when the learner has no NI number and has applied for one. */
   niApplied: boolean | null;
@@ -553,6 +554,8 @@ export interface IlrForm {
     /** Eligibility Form answer, also used to select supporting residency evidence. */
     residencyStatus?: string;
     residentPrev3Years: boolean | null;
+    /** Positive-polarity Q5 from the Eligibility Form; absent on historical answers. */
+    residenceForFullTimeEducation?: boolean | null;
     yearsInUk?: number;
     requiresWorkPermit: boolean | null;
     evidenceDescription: string;
@@ -582,6 +585,8 @@ export interface IlrForm {
     jobRoleRelevance: string;
     /** 'Yes' | 'No' | '' — residence in the UK for 3 years not mainly for full-time education. */
     residenceNotForFullTimeEducation: string;
+    /** Positive-polarity Eligibility Q5, stored independently from the legacy negative answer. */
+    residenceForFullTimeEducation?: boolean | null;
     /** 'Yes' | 'No' | '' — holds an EHCP issued by a local authority. */
     ehcp: string;
     /** Only asked when knownByOtherName is true; cleared when it is not. */
@@ -596,6 +601,8 @@ export interface IlrForm {
     kbcHoldsCerts: boolean | null;
     infoAccurate: boolean | null;
     over50PercentEngland: boolean | null;
+    /** Eligibility Q10, at least 50%, independent of the legacy more-than answer. */
+    atLeast50PercentEngland?: boolean | null;
     wageRateBand: string;
     knownByOtherName: boolean | null;
     plrAccessAware: boolean | null;

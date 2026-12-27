@@ -41,7 +41,7 @@ const open = async () => {
   await screen.findByText(/^Section 1 of/);
 };
 const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const choose = (group: RegExp, option: string) =>
+const choose = (group: RegExp, option: string | RegExp) =>
   fireEvent.click(within(screen.getByRole('radiogroup', { name: group })).getByLabelText(option));
 const next = () => fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
 const heading = (name: string) => screen.findByRole('heading', { name });
@@ -140,7 +140,7 @@ function fillResidency() {
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
   fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
-  choose(/ordinary residence in the UK/, 'Yes');
+  choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');
   choose(/government-funded training programmes/, 'No');
   type(/Residential Street Address/, '1 Example Street');
@@ -371,7 +371,7 @@ it('walks the three sections and submits one complete application', async () => 
     employerName: 'Example Ltd', employerAddress: '2 Business Park, Exampletown', employerPostcode: 'EX3 4MP',
     representativeName: 'Alex Manager', representativeEmail: 'alex@employer.example',
     livesInUk: true, countryOfResidence: 'United Kingdom', nationality: 'United Kingdom', residentPrev3Years: true, yearsInUk: '',
-    residenceNotForEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null, residencyStatus: 'Pre-settled Status',
+    residenceForFullTimeEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null, residencyStatus: 'Pre-settled Status',
     programme: 'Associate Project Manager Level 4', attendedFundedTraining: true,
     fundedTrainingCompletedOn: '2026-03-01', notPreviouslyCompletedProgramme: null,
     employerAddressLine1: '2 Business Park', employerAddressLine2: '', employerTownCity: 'Exampletown', employerCounty: '',
@@ -381,7 +381,7 @@ it('walks the three sections and submits one complete application', async () => 
   expect(screen.getByText('Thank you for completing your application.')).toBeInTheDocument();
 });
 
-it.each(['standard', 'missing', 'hidden-moved'])('keeps the residency Yes confirmation directly below its parent and numbers only visible questions (%s layout)', async mode => {
+it.each(['standard', 'missing', 'hidden-moved'])('keeps one detailed education question and sequential visible numbering (%s layout)', async mode => {
   const layout = defaultLayout();
   const residency = layout.sections.find(section => section.slug === 'residency')!;
   if (mode !== 'standard') {
@@ -394,21 +394,19 @@ it.each(['standard', 'missing', 'hidden-moved'])('keeps the residency Yes confir
   fillPersonalDetails(); next();
   await heading('Employment'); fillEmployment(); next();
   await heading('Residency');
-  const confirmationLabel = /Please confirm that your ordinary residence in the UK for the last 3 years has not been mainly or wholly for the purpose of full-time education\./;
-  expect(screen.queryByRole('radiogroup', { name: confirmationLabel })).not.toBeInTheDocument();
-  expect(screen.getByLabelText(/^6\. Residential Street Address/)).toBeInTheDocument();
+  const confirmationLabel = /Over the last three years, have you lived in the UK mainly or entirely for full-time education/;
   const parent = screen.getByRole('radiogroup', { name: /Have you been ordinarily resident in the UK and Islands for the last 3 years/ });
-  choose(/Have you been ordinarily resident/, 'Yes');
   const confirmation = screen.getByRole('radiogroup', { name: confirmationLabel });
   expect(parent).toHaveAccessibleName(/^5\./);
   expect(confirmation).toHaveAccessibleName(/^6\./);
-  expect(parent.parentElement!.parentElement!.nextElementSibling).toBe(confirmation.parentElement!.parentElement);
+  expect(within(confirmation).getByLabelText(/Yes — I have lived/)).toBeInTheDocument();
+  expect(within(confirmation).getByLabelText(/No — I have not lived/)).toBeInTheDocument();
   expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
   expect(screen.queryByLabelText(/How many full years/)).not.toBeInTheDocument();
   choose(/Have you been ordinarily resident/, 'No');
-  expect(screen.queryByRole('radiogroup', { name: confirmationLabel })).not.toBeInTheDocument();
+  expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^7\./);
   expect(screen.getByLabelText(/^6\. How many full years/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/^8\. Residential Street Address/)).toBeInTheDocument();
   choose(/Have you been ordinarily resident/, 'Yes');
   expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^6\./);
   expect(JSON.stringify(layout)).toBe(original);
@@ -1102,7 +1100,7 @@ it.each([
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
   fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
-  choose(/ordinary residence in the UK/, 'Yes');
+  choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');
   choose(/government-funded training programmes/, 'No');
   type(/Residential Street Address/, '1 Example Street');

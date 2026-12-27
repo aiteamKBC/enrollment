@@ -25,7 +25,7 @@ import type { YourModulesProposal } from '@/features/programme-suitability/your-
 import { ASSESSMENT_LABEL } from '@/features/programme-suitability/useSuitability';
 import { SUITABILITY_STEP } from '@/features/programme-suitability/wizardStep';
 
-const REVIEW_ON_NEXT = new Set(['introduction', 'before-you-begin', 'plr', 'your-modules', 'initial-assessments']);
+const REVIEW_ON_NEXT = new Set(['introduction', 'before-you-begin', 'plr', 'your-modules', 'contract-of-services', 'initial-assessments']);
 
 /** Use the validated proposal captured at submission for historical progress.
  * The editable draft can later be cleared by a curriculum refresh. */

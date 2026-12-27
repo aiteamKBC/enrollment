@@ -1,5 +1,10 @@
 # Contract assessment access exception — isolated implementation
 
+> Historical implementation record. On 27 December 2026 the Admin control and
+> write route were removed, and BKSB Initial Assessment access was decoupled
+> from Contract completion. Existing override rows remain immutable audit
+> history. See [direct-link access](DIRECT_LINK_ACCESS.md) for the current model.
+
 Verified on 1 December 2026 against `127.0.0.1:55477/contract_phase7_isolated` only. Branch: `contract`. No shared database schema or data was changed.
 
 ## Behaviour

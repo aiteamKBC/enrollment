@@ -186,18 +186,14 @@ describe('validation against a layout', () => {
     expect(published.steps.find(step => step.slug === 'ilr-details')!.items.find(item => item.key === 'ild.ethnicity')?.required).toBe(false);
   });
 
-  it('follows published optional and mandatory choices for other ILR questions', () => {
+  it('drops retired prior postcode from old publications and their learner layouts', () => {
     const published = defaultLayout();
     const ilr = published.steps.find(step => step.slug === 'ilr-details')!;
-    const draft = { ...draftWith({}), ilrDetails: { postcodePriorToEnrolment: '', niNumber: '', niApplied: true } } as unknown as WizardDraft;
-    for (const required of [false, true]) {
-      ilr.items = ilr.items.map(item => ['ild.postcodePrior', 'ild.ni'].includes(item.key) ? { ...item, required } : item);
-      const learner = layoutForLearner(resolveLayout(published), true);
-      const learnerIlr = learner.steps.find(step => step.slug === 'ilr-details')!;
-      const missing = missingForLayoutStep(learnerIlr, draft, learner);
-      expect(missing.includes('National Insurance number')).toBe(false);
-      expect(missing.includes('Postcode prior to enrolment')).toBe(required);
-    }
+    expect(ilr.items.some(item => item.key === 'ild.postcodePrior')).toBe(false);
+    ilr.items.push({ key: 'ild.postcodePrior', builtin: true, hidden: false, required: true });
+    const resolved = resolveLayout(published);
+    expect(resolved.steps.flatMap(step => step.items).some(item => item.key === 'ild.postcodePrior')).toBe(false);
+    expect(layoutForLearner(resolved, true).steps.flatMap(step => step.items).some(item => item.key === 'ild.postcodePrior')).toBe(false);
   });
 
   it('asks a follow-up only for the answer it belongs to', () => {
@@ -268,7 +264,7 @@ describe('the wizard with a published layout', () => {
   it('renders custom fields where placed and blocks Next until a mandatory one is answered', async () => {
     const layout = withIlrItems((items) => [...items.map((i) => (i.key === 'pd.address' ? { ...i, hidden: true } : i)), SHIFT, NIGHT_NOTE]);
     fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { personalDetails: COMPLETE_PD,
-      ilrDetails: { yearsAtAddress: 3, postcodePriorToEnrolment: 'CT1 1AA', niApplied: true,
+      ilrDetails: { yearsAtAddress: 3, postcodePriorToEnrolment: 'CT1 1AA', niNumber: 'AB123456C',
         legalSex: 'Female', ethnicity: 'Irish', longTermDisability: false, highestQualification: 'Full level 3',
         employmentStatus: 'In paid employment', employmentStartDate: '2024-01-15', jobTitle: 'Analyst',
         selfEmployed: false, fullTimeEducation: false, stateBenefits: 'None', workingHoursPerWeek: '37.5' },

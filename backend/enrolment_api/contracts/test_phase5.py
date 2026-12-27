@@ -119,8 +119,16 @@ class InvitationTests(SimpleTestCase):
         self.assertEqual(link, 'https://app.example.test/contract-invitation/inv-1#t=secret')
         self.assertNotIn('?token=', link)
         self.assertIn('noreferrer', flow.invitation_message(link)[1])
+        self.assertIn('Open your agreement directly', flow.invitation_message(link)[2])
+        self.assertNotIn('verification code', flow.invitation_message(link)[2].lower())
         self.assertIn('renewed', flow.invitation_message(link, resend=True)[0])
         self.assertIn('10 minutes', flow.otp_message('123456')[2])
+
+    def test_invitation_configuration_rejects_http_and_malformed_urls(self):
+        for url in ('http://localhost:3001', 'https://user:pass@app.example.test',
+                    'https://app.example.test?token=secret', 'https://app.example.test#secret'):
+            with self.subTest(url=url), self.assertRaisesRegex(ContractConflict, 'secure frontend URL'):
+                flow.share_link('inv-1', 'secret', frontend_url=url)
 
     def test_otp_is_sent_only_to_stored_recipient_and_not_returned(self):
         events = Mock()
@@ -233,7 +241,8 @@ class InvitationTests(SimpleTestCase):
         account.assert_not_called()
 
     def test_delivery_failure_is_retryable_without_account_creation(self):
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
+        with patch.dict('os.environ', {'CONTRACT_FRONTEND_URL': 'https://localhost:3001'}), \
+             patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
              patch.object(flow, '_locked_contract', return_value=(self.contract, self.scope, 'rep@example.test')), \
              patch.object(flow, '_active', return_value=None), \
              patch.object(flow, '_issue', return_value=(self.invitation, 'secret')) as issue, \
@@ -246,7 +255,8 @@ class InvitationTests(SimpleTestCase):
 
     def test_delivery_uses_new_invitation_recipient_after_generation(self):
         self.invitation.recipient_email = 'new@example.test'
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
+        with patch.dict('os.environ', {'CONTRACT_FRONTEND_URL': 'https://localhost:3001'}), \
+             patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
              patch.object(flow, '_locked_contract', return_value=(self.contract, self.scope, 'new@example.test')), \
              patch.object(flow, '_active', return_value=None), \
              patch.object(flow, '_issue', return_value=(self.invitation, 'secret')), \
@@ -317,3 +327,72 @@ class InvitationTests(SimpleTestCase):
             with self.assertRaises(ContractConflict):
                 flow.request_resume_otp('inv-1')
         mail.assert_not_called()
+
+    def test_direct_link_creates_scoped_session_without_changing_otp_or_token(self):
+        self.contract.current_issue_id = None
+        events = Mock()
+        events.using.return_value.filter.return_value.count.return_value = 0
+        original_hash = self.invitation.token_hash
+        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
+             patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)) as loaded, \
+             patch.object(flow.ContractEvent, 'objects', events), patch.object(flow, '_event') as event:
+            session = flow.open_direct_link('inv-1', token='secret')
+        loaded.assert_called_once_with('inv-1', 'secret', lock=True, read_signed=True)
+        payload = signing.loads(session, salt=flow.SESSION_SALT)
+        self.assertEqual((payload['contract'], payload['invitation'], payload['generation']),
+                         ('contract-1', 'inv-1', original_hash))
+        self.assertEqual(payload['access'], 'link')
+        self.assertIsNone(self.invitation.email_verified_at)
+        self.assertEqual(self.invitation.token_hash, original_hash)
+        self.assertEqual(event.call_args.args[1], 'direct_link_access')
+        self.assertNotIn('secret', str(event.call_args))
+
+    def test_direct_link_session_rechecks_contract_scope_generation_and_revocation(self):
+        session = signing.dumps({'invitation': 'inv-1', 'contract': 'contract-1',
+            'generation': self.invitation.token_hash, 'access': 'link', 'session_id': 'session-1'},
+            salt=flow.SESSION_SALT)
+        contracts, invitations, scopes, learners = Mock(), Mock(), Mock(), Mock()
+        contracts.using.return_value.get.return_value = self.contract
+        invitations.using.return_value.get.return_value = self.invitation
+        scopes.using.return_value.get.return_value = self.scope
+        learners.using.return_value.only.return_value = learners.using.return_value
+        learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
+        with patch.object(flow.Contract, 'objects', contracts), \
+             patch.object(flow.ContractInvitation, 'objects', invitations), \
+             patch.object(flow.ContractScope, 'objects', scopes), \
+             patch.object(flow.EnrolmentUser, 'all_learners', learners), \
+             patch.object(flow, 'has_direct_link_access', return_value=True), \
+             patch.object(flow.ContractEvent, 'objects') as events:
+            events.using.return_value.filter.return_value.exists.return_value = False
+            self.assertIs(flow._verified_context(session)[0], self.contract)
+            with self.assertRaises(ContractConflict):
+                flow._verified_context(session, contract_id='another-contract')
+            self.invitation.revoked_at = timezone.now()
+            with self.assertRaises(ContractConflict): flow._verified_context(session)
+            self.invitation.revoked_at = None
+            self.invitation.token_hash = flow._token_hash('rotated')
+            with self.assertRaises(ContractConflict): flow._verified_context(session)
+            self.invitation.token_hash = flow._token_hash('secret')
+            events.using.return_value.filter.return_value.exists.return_value = True
+            with self.assertRaises(ContractConflict): flow._verified_context(session)
+
+    def test_signed_direct_link_is_read_only_and_recipient_bound(self):
+        self.contract.status = 'completed'
+        self.invitation.used_at = timezone.now()
+        invitations, contracts, scopes, learners = Mock(), Mock(), Mock(), Mock()
+        invitations.using.return_value.get.return_value = self.invitation
+        invitations.using.return_value.select_for_update.return_value.get.return_value = self.invitation
+        contracts.using.return_value.select_for_update.return_value.get.return_value = self.contract
+        scopes.using.return_value.get.return_value = self.scope
+        learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
+        with patch.object(flow.ContractInvitation, 'objects', invitations), \
+             patch.object(flow.Contract, 'objects', contracts), \
+             patch.object(flow.ContractScope, 'objects', scopes), \
+             patch.object(flow.EnrolmentUser, 'all_learners', learners), \
+             patch.object(flow, '_signed_read_allowed', return_value=True):
+            self.assertIs(flow._load_invitation_for_token('inv-1', 'secret', lock=True, read_signed=True)[0], self.contract)
+            with self.assertRaises(ContractConflict):
+                flow._load_invitation_for_token('inv-1', 'secret', lock=True)
+            self.contract.draft_answers['representative']['email'] = 'different@example.test'
+            with self.assertRaises(ContractConflict):
+                flow._load_invitation_for_token('inv-1', 'secret', lock=True, read_signed=True)

@@ -39,9 +39,6 @@ function readyApi(){
 }
 async function open(api:ReturnType<typeof readyApi>['api']){
   render(<StrictMode><ContractFormPage live scenario="" createApi={()=>api}/></StrictMode>);
-  fireEvent.click(screen.getByRole('button',{name:'Send verification code'}));
-  fireEvent.change(await screen.findByLabelText('Six-digit verification code'),{target:{value:'123456'}});
-  fireEvent.click(screen.getByRole('button',{name:/Verify and open draft/}));
   await screen.findByRole('heading',{name:'Review & Sign'});
 }
 
@@ -170,7 +167,7 @@ describe('verified representative automatic issuance',()=>{
     const {api,document}=readyApi();vi.stubGlobal('URL',{...URL,revokeObjectURL:vi.fn()});
     api.openIssuedPdf.mockResolvedValue({...document,issueId:'different-issue',url:'blob:wrong'});
     await open(api);fireEvent.click(await screen.findByRole('button',{name:'Review issued PDF'}));
-    await screen.findByText('The issued PDF changed. Re-verify your invitation.');
+    await screen.findByText('The issued PDF changed. Reopen your invitation.');
     expect(screen.queryByTitle('Exact issued Contract of Services PDF')).not.toBeInTheDocument();
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();
   });

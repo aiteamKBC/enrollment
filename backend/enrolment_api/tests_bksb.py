@@ -145,7 +145,7 @@ class BksbHelpersTests(SimpleTestCase):
         learner = SimpleNamespace()
         request = RequestFactory().post("/enrolment_api/wizard/apprenticeship/1601/initial-assessments/bksb-account/")
         request._dont_enforce_csrf_checks = True
-        with patch.dict("os.environ", {"ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_AUTO_LOGIN_ALLOWED_HOSTS": "login.example.test"}, clear=False), patch.object(
+        with patch('enrolment_api.contracts.prerequisite.check', side_effect=AssertionError('Contract must not gate BKSB')), patch.dict("os.environ", {"ENROLMENT_API_REQUIRE_AUTH": "0", "BKSB_AUTO_LOGIN_ALLOWED_HOSTS": "login.example.test"}, clear=False), patch.object(
             bksb.BksbClient, "licensed_courses", return_value=[{"CourseSubject": "ENG_NEW", "CourseName": "English", "IsLicensed": True}]
         ), patch.object(
             bksb, "_get_or_create_row", return_value=row

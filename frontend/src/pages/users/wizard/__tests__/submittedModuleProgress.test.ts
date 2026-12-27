@@ -9,7 +9,7 @@ it('uses the validated submitted module snapshot after the editable draft is cle
     ...layout.steps.find(step => step.slug === slug)!, items: [], hidden: false,
   }));
   const draft = { completedContentSteps: { 'your-modules': true, 'next-steps': true },
-    yourModulesSelectionRequired: true, yourModulesProposal: null } as WizardDraft;
+    yourModulesSelectionRequired: true, yourModulesProposal: null } as unknown as WizardDraft;
   const review = { learnerFinishCompleted: { at: '2026-12-16T20:00:00Z' },
     yourModulesProposal: { saved: { contextKey: 'saved-context', complete: true,
       selections: [{ moduleId: 'module', deliveryId: 'delivery' }] } } };

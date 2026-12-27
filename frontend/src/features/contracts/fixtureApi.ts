@@ -93,6 +93,13 @@ export class FixtureContractApi implements ContractApi {
     if (Date.now() >= this.verifiedUntil) throw new ContractAccessError('session_expired', 'Your verified session has ended.');
   }
 
+  async openLink(invitationId: string, linkToken: string): Promise<void> {
+    this.linkState();
+    if (invitationId !== 'preview-invitation' || linkToken !== 'preview-token' || this.spent)
+      throw new ContractAccessError('invalid', 'This invitation link is invalid.');
+    this.verifiedUntil = Date.now() + 15 * 60_000;
+  }
+
   async requestOtp(invitationId: string, linkToken: string): Promise<void> {
     this.linkState();
     if (invitationId !== 'preview-invitation' || linkToken !== 'preview-token') throw new ContractAccessError('invalid', 'This invitation link is invalid.');

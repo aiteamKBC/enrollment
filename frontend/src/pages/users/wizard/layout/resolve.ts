@@ -63,12 +63,11 @@ const APPRENTICESHIP_ONLY_ITEMS = new Set(['block.inclusion', 'ild.niApplied', '
  * Required by validate_finalisation() and validate_ilr_additions() on the
  * server, regardless of a published layout's optional flag. The grouped items
  * own their conditional follow-up questions. These rules apply to ILR only.
- * NI accepts either a valid number or the
- * application confirmation; conditional follow-ups require applicable answers.
+ * NI requires a valid number; conditional follow-ups require applicable answers.
  */
 export const SYSTEM_REQUIRED_ILR_ITEMS = new Set([
   'ild.record', 'ild.dob', 'ild.currentPostcode', 'ild.title',
-  'ild.yearsAtAddress', 'ild.telephone', 'ild.niApplied',
+  'ild.yearsAtAddress', 'ild.telephone', 'ild.ni',
   'ild.legalSex', 'ild.ethnicity', 'ild.disability',
   'ild.healthConditions', 'ild.primaryHealth',
   'ild.highestQualification', 'ild.employmentStatus',
@@ -118,7 +117,7 @@ export function layoutForLearner(layout: WizardLayout, commercial: boolean): Wiz
     const declaration = steps.flatMap(step => step.items).find(item => item.builtin && item.key === 'ild.signature')
       ?? { key: 'ild.signature', builtin: true };
     for (const step of steps) {
-      step.items = step.items.filter(item => !(item.builtin && ['pd.signature', 'ild.signature', 'ild.postcodePrior'].includes(item.key)));
+      step.items = step.items.filter(item => !(item.builtin && ['pd.signature', 'ild.signature'].includes(item.key)));
     }
     const ilr = steps.find(step => step.slug === 'ilr-details');
     if (ilr) {

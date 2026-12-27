@@ -48,7 +48,7 @@ export interface ContractOnboardingStatus {
   invitationDelivery?: { invitation: string; delivery: string; expiresAt: string | null; note: string | null };
   signatureProgress?: { employer: string; kbc: string };
   assessmentStatus?: 'locked_contract_outstanding' | 'available_contract_not_required' | 'available_employer_requirements'
-    | 'available_admin_exception' | 'completed';
+    | 'available_independent_of_contract' | 'completed';
 }
 
 const base = (learnerId: string) => `/learner/apprenticeship/${encodeURIComponent(learnerId)}`;

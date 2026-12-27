@@ -1,8 +1,7 @@
-"""Central, default-off Contract of Services prerequisite for Initial Assessment."""
+"""Contract completion evidence retained independently of Initial Assessment."""
 import os
 
 from django.db import connections, transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from enrolment_api.document_templates.models import IssuedTemplate
@@ -10,7 +9,7 @@ from enrolment_api.models import BksbInitialAssessment
 from learner_api.models import EnrolmentUser
 from login.models import LoginAccount
 
-from . import assessment_override, phase8, services
+from . import phase8, services
 from .domain import ContractConflict, completion_valid, issuance_missing
 from .models import (ContractCorrection, ContractRequirement, ContractScope,
                      ContractSignature, ManagerAssignment)
@@ -169,11 +168,6 @@ def check(learner_id):
     requirement = requirement_for(learner_id)
     if requirement is None or not requirement.required:
         return True, 'not_required', None
-    # Historical pre-rollout learners have required=False. For a covered
-    # learner, only the subject's active attempt may continue after revocation;
-    # a prior assessment must not unlock all future subjects or new launches.
-    if assessment_override.enabled_for(learner_id):
-        return True, 'admin_assessment_exception', None
     learner = EnrolmentUser.all_learners.using(DB).get(pk=learner_id)
     if not learner.organisation_id:
         return False, 'organisation_missing', None
@@ -187,46 +181,3 @@ def check(learner_id):
     if scope and requirement.satisfied_by_scope_id != scope.pk:
         ContractRequirement.objects.using(DB).filter(pk=learner_id).update(satisfied_by_scope=scope)
     return (True, 'onboarding_contract_satisfied', scope) if scope else (False, 'contract_incomplete', None)
-
-
-def active_attempt(learner_id, subject):
-    """An already opened session can continue; completed work is read-only."""
-    return BksbInitialAssessment.objects.using(DB).filter(
-        learner_kind='apprenticeship', learner_id=learner_id,
-        subject=subject).filter(
-            Q(status='in_progress') |
-            Q(status='error', provider_session_id__isnull=False, result__isnull=True)).exists()
-
-
-def bksb_denial(kind, learner_id, *, operation='status', subject=None):
-    """Shared guard for status, direct launch and auto-login entry points."""
-    if kind != 'apprenticeship':
-        return None
-    from django.http import JsonResponse
-    if not enabled():
-        # An explicitly active rollout cannot turn a schema failure into an
-        # assessment bypass. Default-off installations retain legacy access.
-        standard_rollout = (os.environ.get('CONTRACT_STANDARD_RUNTIME_ENABLED') == '1'
-                            and os.environ.get('CONTRACT_STANDARD_SCHEMA_APPROVED') == '1'
-                            and os.environ.get('CONTRACT_STANDARD_ONBOARDING_ENABLED') == '1'
-                            and os.environ.get('CONTRACT_STANDARD_SIGNING_ENABLED') == '1')
-        isolated_rollout = (os.environ.get('CONTRACT_PHASE7_API_ENABLED') == '1'
-                            and os.environ.get('CONTRACT_PHASE9_ENABLED') == '1'
-                            and os.environ.get('CONTRACT_PHASE8_SIGNING_ENABLED') == '1')
-        if standard_rollout or isolated_rollout:
-            return JsonResponse({'error': 'Contract prerequisite is temporarily unavailable.'}, status=503)
-        return None
-    try:
-        allowed, _reason, _scope = check(learner_id)
-    except Exception:
-        # A missing requirement table/record or unavailable evidence is never
-        # permission to open an external assessment during an active rollout.
-        return JsonResponse({'error': 'Contract prerequisite is temporarily unavailable.'}, status=503)
-    if allowed:
-        return None
-    if operation == 'status' and assessment_started(learner_id):
-        # Read access to active and completed evidence remains available.
-        return None
-    if operation in {'launch', 'account'} and subject and active_attempt(learner_id, subject):
-        return None
-    return JsonResponse({'error': 'Complete the Contract of Services before Initial Assessment.'}, status=409)

@@ -168,7 +168,8 @@ class EligibilityApplicationsTests(SimpleTestCase):
         self.assertEqual(params, [42])
         self.assertIn("->'submission_response'->'outcome'", sql)
         self.assertNotIn("submission_fingerprint", sql)
-        self.assertNotIn("custom_", sql)
+        self.assertIn("a.answers ? 'custom_over_the_last_three_years_have_you_lived'", sql)
+        self.assertIn("ELSE a.answers->'residence_for_full_time_education'", sql)
         self.assertNotIn("SELECT *", sql)
         self.assertTrue(all(not guard.called for guard in self.guards))
 

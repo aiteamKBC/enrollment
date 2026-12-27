@@ -31,6 +31,36 @@ class JsonbSourceTests(SimpleTestCase):
 
 
 class PrefillTests(SimpleTestCase):
+    def test_ayman_answer_shape_uses_detailed_custom_source_without_inverting_no(self):
+        row = {**ROW, 'id': 17, 'resident_prev_3_years': True,
+               'custom_over_the_last_three_years_have_you_lived': False,
+               'residence_for_full_time_education': True, 'majority_hours_in_england': True}
+        with patch.object(prefill, 'verified_application', return_value=row):
+            result = prefill.defaults(1638, include_source=True)
+        for answers in (result['answers'], result['_sourceAnswers']):
+            self.assertIs(answers['eligibility']['residentPrev3Years'], True)
+            self.assertIs(answers['additionalInformation']['residenceForFullTimeEducation'], False)
+            self.assertIs(answers['declarations']['atLeast50PercentEngland'], True)
+
+    def test_missing_detailed_answer_never_falls_back_to_duplicate_builtin(self):
+        row = {**ROW, 'id': 17, 'custom_over_the_last_three_years_have_you_lived': None,
+               'residence_for_full_time_education': True}
+        with patch.object(prefill, 'verified_application', return_value=row):
+            answers = prefill.defaults(1638)['answers']
+        self.assertNotIn('residenceForFullTimeEducation', answers.get('additionalInformation', {}))
+
+    def test_legacy_custom_key_uses_its_immutable_published_layout(self):
+        row = {**ROW, 'id': 17, 'layout_version': 12,
+               'custom_legacy_education': True, 'residence_for_full_time_education': False}
+        layout = {'sections': [{'items': [{'key': 'cf_legacy_education', 'column': 'custom_legacy_education',
+            'type': 'yesno', 'label': 'Over the last three years, have you lived in the UK mainly for full-time education?'}]}]}
+        connection = MagicMock()
+        with patch.object(prefill, 'verified_application', return_value=row), \
+             patch.object(prefill, 'connections', {'enrolment': connection}), \
+             patch.object(prefill, 'read_published_version', return_value={'layout': layout}):
+            answers = prefill.defaults(1638)['answers']
+        self.assertIs(answers['additionalInformation']['residenceForFullTimeEducation'], True)
+
     def test_residency_keeps_both_boolean_answers_and_does_not_default_missing(self):
         for value in (True, False, None):
             with self.subTest(value=value), patch.object(prefill, 'verified_application', return_value={**ROW, 'id': 41, 'resident_prev_3_years': value}):
@@ -70,7 +100,7 @@ class PrefillTests(SimpleTestCase):
         self.assertEqual(result['draft']['personalDetails']['phone'],'new phone')
         self.assertEqual(result['draft']['personalDetails']['address'],'Corrected street')
         self.assertEqual(result['answers']['eligibility']['countryOfResidence'],'France')
-        self.assertEqual(result['draft']['ilrDetails']['postcodePriorToEnrolment'],'75001')
+        self.assertNotIn('ilrDetails', result['draft'])
 
     def test_residency_status_uses_the_submitted_eligibility_answer(self):
         row = {**ROW, 'id': 41, 'residency_status': 'Pre-settled Status'}

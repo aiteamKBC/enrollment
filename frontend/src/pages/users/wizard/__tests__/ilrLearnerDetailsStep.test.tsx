@@ -117,6 +117,9 @@ describe('ILR Learner Details step', () => {
     expect(screen.getByRole('combobox', { name: /^Title/ })).toBeDisabled();
     expect(screen.getAllByDisplayValue('BR8 7EU')[0]).toHaveAttribute('readonly');
     expect(screen.getByRole('spinbutton', { name: 'Years at this address' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Working hours per week' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: /pronouns/i })).toHaveAttribute('readonly');
+    expect(screen.getByRole('combobox', { name: 'Ethnicity' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Re-sign' })).not.toBeInTheDocument();
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
@@ -210,21 +213,19 @@ describe('ILR Learner Details step', () => {
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
 
-  it('keeps a prior postcode the learner already gave', async () => {
+  it('does not offer an old prior postcode for editing', async () => {
     wizard.details = { ...BLANK, postcodePriorToEnrolment: 'CT1 1AA' };
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
-
+    expect(screen.queryByDisplayValue('CT1 1AA')).not.toBeInTheDocument();
     expect(wizard.setSection).not.toHaveBeenCalled();
   });
 
-  it('shows NI guidance and the stored application confirmation only when the number is absent', async () => {
+  it('shows NI application guidance without offering a confirmation alternative', async () => {
     render(<IlrLearnerDetails />);
     await screen.findByDisplayValue('1 Waterton');
     expect(screen.getByText(/apply for one by phoning/i)).toBeInTheDocument();
-    const confirmation = screen.getByRole('checkbox', { name: /confirm that you have done so/i });
-    await userEvent.click(confirmation);
-    expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({ niApplied: true }));
+    expect(screen.queryByRole('checkbox', { name: /confirm that you have done so/i })).not.toBeInTheDocument();
     cleanup();
     wizard.details = { ...ANSWERED };
     render(<IlrLearnerDetails />);
@@ -483,6 +484,20 @@ describe('Apprenticeship ILR health and hours', () => {
     await userEvent.selectOptions(screen.getByDisplayValue('10 - In paid employment'), 'Not known / not provided');
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({ workingHoursPerWeek: '' }));
   });
+
+  it('locks an Eligibility answer while leaving an empty ILR answer editable', async () => {
+    wizard.details = { ...ANSWERED, workingHoursPerWeek: '' };
+    verifyIlr.mockResolvedValue({ meta: { ilrFieldPolicy: { version: 1, fields: {
+      'ilrDetails.employmentStatus': { source: 'eligibility', readOnly: true },
+      'ilrDetails.workingHoursPerWeek': { source: 'learner', readOnly: false },
+    } } } });
+    render(<IlrLearnerDetails />);
+    expect(await screen.findByDisplayValue('10 - In paid employment')).toBeDisabled();
+    const hours = screen.getByRole('spinbutton', { name: 'Working hours per week' });
+    expect(hours).not.toHaveAttribute('readonly');
+    fireEvent.change(hours, { target: { value: '37.5' } });
+    expect(wizard.setSection).toHaveBeenCalledWith('ilrDetails', expect.objectContaining({ workingHoursPerWeek: '37.5' }));
+  });
 });
 
 describe('ILR Learner Details completeness', () => {
@@ -561,7 +576,7 @@ describe('ILR Learner Details completeness', () => {
     expect(missingForStep(index, draft)).toEqual([
       'Current postcode',
       'How long have you been at this address (years)?',
-      'NI number application confirmation',
+      'National Insurance number',
       'Legal Sex',
       'Ethnicity',
       'Long-term disability, health problem or learning difficulty',
@@ -598,8 +613,8 @@ describe('ILR Learner Details completeness', () => {
     expect(missingForStep(index, draftWith({ ...unemployed, lengthOfUnemployment: 'Learner has been unemployed for less than 6 months', volunteers: false }))).toEqual([]);
   });
 
-  it('accepts confirmation of an NI application in place of the number', () => {
-    expect(missingForStep(index, draftWith({ ...complete, niNumber: '', niApplied: true }))).toEqual([]);
+  it('requires an NI number even if an old draft recorded an application confirmation', () => {
+    expect(missingForStep(index, draftWith({ ...complete, niNumber: '', niApplied: true }))).toEqual(['National Insurance number']);
   });
 
   it('rejects a malformed NI number', () => {

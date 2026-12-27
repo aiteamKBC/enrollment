@@ -4,6 +4,8 @@ Representatives are not assumed to be line managers. Extended ILR Employer
 Details uses company information; actual workplace evidence stays separate.
 """
 from .eligibility_link import verified_application
+from django.db import connections
+from .eligibility_layout import DETAILED_EDUCATION_KEY, detailed_education_question, read_published_version
 
 DRAFT_FIELDS = {
     'personalDetails.firstName': 'first_name', 'personalDetails.lastName': 'surname',
@@ -13,7 +15,6 @@ DRAFT_FIELDS = {
     'personalDetails.addressLine1': 'residential_address_line1', 'personalDetails.addressLine2': 'residential_address_line2',
     'personalDetails.addressLine3': 'residential_town_city', 'personalDetails.addressLine4': 'residential_county',
     'personalDetails.dob': 'date_of_birth', 'personalDetails.address': 'full_address',
-    'ilrDetails.postcodePriorToEnrolment': 'postcode',
     'ilrDetails.employmentStatus': 'employment_status',
     'ilrDetails.employmentStartDate': 'start_date_with_employer', 'ilrDetails.jobTitle': 'job_title',
     'ilrDetails.fullTimeEducation': 'full_time_education_prior', 'ilrDetails.expectedLeavingDate': 'expected_leaving_date',
@@ -22,6 +23,7 @@ ANSWER_FIELDS = {
     'eligibility.countryOfResidence': 'country_of_residence', 'eligibility.ukEeaNational': 'lives_in_uk',
     'eligibility.nationality': 'nationality', 'eligibility.residencyStatus': 'residency_status',
     'eligibility.residentPrev3Years': 'resident_prev_3_years',
+    'declarations.atLeast50PercentEngland': 'majority_hours_in_england',
     'employer.organisationName': 'employer_name',
     'otherTraining.attended12m': 'attended_funded_training', 'otherTraining.completedWhen': 'funded_training_completed_on',
 }
@@ -52,6 +54,31 @@ def mapped(row, fields):
     return result
 
 
+def education_residence_value(row):
+    """Use the detailed question in the application's published layout.
+
+    A missing detailed answer stays missing; a legacy built-in answer cannot
+    silently stand in for it or reverse its Yes/No meaning.
+    """
+    column = f'custom_{DETAILED_EDUCATION_KEY[3:]}'
+    if column in row:
+        return row[column]
+    version = row.get('layout_version')
+    if version:
+        with connections['enrolment'].cursor() as cursor:
+            publication = read_published_version(cursor, version)
+        detailed = detailed_education_question((publication or {}).get('layout'))
+        if detailed:
+            return row.get(detailed['column'])
+    return row.get('residence_for_full_time_education')
+
+
+def add_education_residence(answers, row):
+    value = education_residence_value(row)
+    if isinstance(value, bool):
+        answers.setdefault('additionalInformation', {})['residenceForFullTimeEducation'] = value
+
+
 def company_employer_values(row):
     """Company address, independent of the separately verified workplace.
 
@@ -80,6 +107,13 @@ def defaults(learner_id, *, include_source=False):
     # Ownership evidence must describe the actual Eligibility answers, before
     # current profile overlays used for display. Never send this private copy.
     source_draft = mapped(row, DRAFT_FIELDS) if include_source else None
+    source_answers = mapped(row, ANSWER_FIELDS) if include_source else None
+    if include_source:
+        add_education_residence(source_answers, row)
+        source_answers.setdefault('employer', {}).update(company_employer_values(row))
+        source_years = row.get('years_in_uk')
+        if isinstance(source_years, str) and source_years.isdecimal():
+            source_answers.setdefault('eligibility', {})['yearsInUk'] = int(source_years)
     current = row.get('_learner') or {}
     # First-login/staff identity corrections are newer than the application.
     for source, column in {'phone_number':'Phone_number', 'date_of_birth':'Date_of_birth',
@@ -96,6 +130,7 @@ def defaults(learner_id, *, include_source=False):
     if any(address):
         row['full_address'] = ', '.join(part for part in address if part)
     answers = mapped(row, ANSWER_FIELDS)
+    add_education_residence(answers, row)
     answers.setdefault('employer', {}).update(company_employer_values(row))
     years = row.get('years_in_uk')
     if isinstance(years, str) and years.isdecimal():
@@ -105,7 +140,7 @@ def defaults(learner_id, *, include_source=False):
     # collected or copied from the public eligibility application.
     if current.get('Title'):
         draft.setdefault('personalDetails', {})['title'] = current['Title']
-    return {**({'_sourceDraft': source_draft} if include_source else {}),
+    return {**({'_sourceDraft': source_draft, '_sourceAnswers': source_answers} if include_source else {}),
             'applicationId': str(row['id']), 'draft': draft, 'answers': answers,
             'employerRepresentative': {'name': row.get('representative_name') or '', 'email': row.get('representative_email') or ''}}
 
