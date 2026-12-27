@@ -34,7 +34,6 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [needsReview, setNeedsReview] = useState(false);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const [count, setCount] = useState(previewData?.rows.length ?? 0);
   const [summary, setSummary] = useState({ total: previewData?.rows.length ?? 0, needsReview: previewData?.rows.filter(row => row.status === 'correction_pending').length ?? 0, completed: previewData?.rows.filter(row => row.status === 'completed').length ?? 0 });
   const [statuses, setStatuses] = useState<string[]>([]);
   const [documentResult, setDocumentResult] = useState<{ contractId: string; documents: ContractDocument[] | null; error: string } | null>(null);
@@ -74,11 +73,11 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       if (status) params.set('status', status);
       if (needsReview) params.set('needsReview', 'true');
       const [contracts, templateState] = await Promise.all([
-        contractRequest<{ results: Summary[]; summary: typeof summary; count: number; pages: number; statuses: string[] }>(`/admin/?${params}`), contractRequest<TemplateOverview>('/admin/templates/'),
+        contractRequest<{ results: Summary[]; summary: typeof summary; pages: number; statuses: string[] }>(`/admin/?${params}`), contractRequest<TemplateOverview>('/admin/templates/'),
       ]);
       setRows(contracts.results); setTemplates(templateState);
       setSummary(contracts.summary ?? { total: contracts.results.length, needsReview: contracts.results.filter(row => row.status === 'correction_pending').length, completed: contracts.results.filter(row => row.status === 'completed').length });
-      setCount(contracts.count ?? contracts.results.length); setPages(Math.max(1, contracts.pages ?? 1));
+      setPages(Math.max(1, contracts.pages ?? 1));
       setStatuses(contracts.statuses ?? Array.from(new Set(contracts.results.map(row => row.status))));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contracts.'); }
     finally { setLoading(false); }
@@ -152,7 +151,10 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       if (typeof result.amendmentContractId === 'string') { setSelectedId(result.amendmentContractId); setDetail(null); setTab('contracts'); }
       setSelectionRefresh(value => value + 1);
       await reload();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); if (rethrow) throw cause; }
+    } catch (cause) {
+      if (rethrow) throw cause;
+      setError(cause instanceof Error ? cause.message : 'Action failed.');
+    }
   };
   const frame = <div className={`cos-admin${templateOnly ? ' cos-admin-template-only' : ''}`}>
     {import.meta.env.DEV && preview ? <div className="cos-admin-preview"><ShieldCheck size={17} /> Fictional contract records · original incomplete Terms source · no database connection or actions</div> : null}
@@ -172,7 +174,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     {!loading && tab === 'contracts' ? <div className="cos-admin-grid">
       <section className="cos-admin-card">
         <div className="cos-admin-card-head cos-admin-list-head">
-          <h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span>
+          <h2>All Contracts</h2>
           <div className="cos-admin-list-actions">
             <button ref={createDraftButton} className="cos-admin-soft" type="button" aria-haspopup="dialog" onClick={() => setCreateDraftOpen(true)}><Plus size={16} aria-hidden="true" /> Create draft</button>
             <button className="cos-admin-soft" type="button" onClick={() => { setSelectionRefresh(value => value + 1); void reload(); }}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
@@ -184,7 +186,9 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
         {!preview && pages > 1 ? <nav className="cos-admin-pagination" aria-label="Contracts pages"><button type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => setPage(value => value + 1)}>Next</button></nav> : null}
       </section>
       <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">
-        {selected ? <ContractDetailPanel detail={selected} documents={selectedDocuments?.documents ?? null} documentsError={selectedDocuments?.error} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} />
+        {selected ? <ContractDetailPanel detail={selected} documents={selectedDocuments?.documents ?? null} documentsError={selectedDocuments?.error} preview={preview} link={link} onAction={action}
+          onAmend={note => action(`/admin/${selected.id}/amendment/`, { note }, 'Amendment draft created.', 'POST', true)}
+          onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} />
           : detailError ? <div className="cos-admin-alert error" role="alert">Could not load contract details. {detailError}</div>
           : selectedId ? <p role="status">Loading contract details…</p>
           : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}

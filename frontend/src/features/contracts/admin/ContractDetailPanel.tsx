@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText, History, LockKeyhole, Mail } from 'lucide-react';
 import { StatusBadge } from '@/pages/admin/_shared/AdminPage';
+import { Modal } from '@/pages/users/components/Modal';
 import { contractSigningUiEnabled } from '../featureFlags';
 import type { Detail } from './ContractAdminPage';
 
@@ -9,6 +10,7 @@ export type ContractDocument = { kind: string; issueId: string | null; version: 
 type Props = {
   detail: Detail; documents: ContractDocument[] | null; documentsError?: string; preview: boolean; link: string;
   onAction: (path: string, payload: unknown, success: string) => Promise<void>;
+  onAmend: (reason: string) => Promise<void>;
   onPreview: (url: string, label: string) => void;
 };
 const fmt = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -18,7 +20,45 @@ const tone = (value: string): 'ok' | 'warn' | 'bad' | 'neutral' => ['completed',
 const active = (value: string) => ['pending', 'approved', 'stale'].includes(value);
 const documentLabel = (item: ContractDocument) => item.kind === 'draft' ? 'Draft Contract' : item.kind === 'issued' ? item.current ? 'Issued Contract' : 'Revised / Historical Contract' : item.kind === 'employer' ? 'Employer Signed Copy' : 'Completed Signed Contract';
 
-export function ContractDetailPanel({ detail, documents, documentsError, preview, link, onAction, onPreview }: Props) {
+function ContractAmendment({ learnerName, preview, onAmend }: Pick<Props, 'preview' | 'onAmend'> & { learnerName: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const close = () => { setOpen(false); setReason(''); setError(''); };
+  const submit = async () => {
+    const note = reason.trim();
+    if (saving || !note) return;
+    setSaving(true);
+    setError('');
+    try { await onAmend(note); close(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start the amendment.'); }
+    finally { setSaving(false); }
+  };
+
+  return <>
+    <button ref={trigger} type="button" className="cos-admin-soft" aria-haspopup="dialog" disabled={preview} onClick={() => setOpen(true)}>
+      Amend signed contract
+    </button>
+    {open && <Modal title="Amend signed contract" onClose={close} returnFocusRef={trigger} dismissible={!saving}
+      className="cos-admin-draft-dialog" size="max-w-xl" footer={<>
+        <button type="button" className="cos-admin-soft" disabled={saving} onClick={close}>Cancel</button>
+        <button type="button" className="cos-admin-primary" disabled={saving || !reason.trim()} onClick={() => void submit()}>
+          {saving ? 'Starting amendment…' : 'Start amendment'}
+        </button>
+      </>}>
+      <p className="cos-admin-muted">Create an amendment draft linked to the signed agreement for {learnerName}.</p>
+      <label className="cos-admin-note">Amendment reason
+        <textarea rows={3} maxLength={2000} required value={reason} readOnly={saving} onChange={event => setReason(event.target.value)} />
+      </label>
+      {error && <p className="cos-admin-alert error" role="alert">{error}</p>}
+    </Modal>}
+  </>;
+}
+
+export function ContractDetailPanel({ detail, documents, documentsError, preview, link, onAction, onAmend, onPreview }: Props) {
   const [note, setNote] = useState('');
   const [edited, setEdited] = useState('');
   useEffect(() => { setNote(''); setEdited(''); }, [detail.id]);
@@ -33,13 +73,18 @@ export function ContractDetailPanel({ detail, documents, documentsError, preview
   const canInvite = ['draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'].includes(detail.status);
   const action = async (path: string, payload: unknown, success: string) => { await onAction(path, payload, success); setNote(''); setEdited(''); };
   return <div className="cos-admin-detail-content">
-    <div className="cos-admin-card-head"><h2>Contract Overview</h2><StatusBadge status={label(detail.status)} tone={tone(detail.status)} /></div>
+    <div className="cos-admin-card-head cos-admin-detail-head">
+      <h2>Contract Overview</h2>
+      {(!preview || detail.status === 'completed') && <div className="cos-admin-detail-actions">
+        {!preview && <Link className="cos-admin-soft" to={`/users/${detail.learner.id}?tab=contract-of-services`}>Open learner profile</Link>}
+        {detail.status === 'completed' && <ContractAmendment key={detail.id} learnerName={detail.learner.name} preview={preview} onAmend={onAmend} />}
+      </div>}
+    </div>
     <dl className="cos-admin-overview"><div><dt>Learner</dt><dd>{detail.learner.name}</dd></div><div><dt>Organisation</dt><dd>{detail.organisation.name}</dd></div><div><dt>Programme</dt><dd>{detail.programme.name || detail.programme.ref || 'Pending'}</dd></div><div><dt>Revision</dt><dd>{detail.revision}</dd></div></dl>
+    <div className="cos-admin-detail-status"><StatusBadge status={label(detail.status)} tone={tone(detail.status)} /></div>
     {programmeReview.length ? <div className="cos-admin-alert warning"><div><strong>Programme Structure review required</strong>
       <p>Missing or unassigned: {programmeReview.map(item => label(item.field)).join(', ')}. Update the authoritative programme or cohort data before issuing a revised contract.</p>
       {!preview ? <Link to="/users/programme-structure">Open Programme Structure</Link> : null}</div></div> : null}
-    {!preview ? <Link className="cos-admin-inline" to={`/users/${detail.learner.id}?tab=contract-of-services`}>Open learner profile →</Link> : null}
-    {detail.status === 'completed' ? <div className="cos-admin-action-block"><h3>Amendment</h3><p className="cos-admin-muted">Create a separate draft. This signed agreement and its documents remain preserved.</p><label className="cos-admin-note">Amendment reason<textarea value={note} onChange={event => setNote(event.target.value)} /></label><button disabled={preview || !note.trim()} onClick={() => void action(`/admin/${detail.id}/amendment/`, { note }, 'Separate amendment draft created.')}>Start amendment draft</button></div> : null}
 
     <section className="cos-admin-detail-section"><h3>Correction Review {corrections.length ? <span className="cos-admin-count">{corrections.length} requiring attention</span> : null}</h3>
       {corrections.length ? corrections.map(item => <article className="cos-admin-correction" key={item.id}>

@@ -84,7 +84,7 @@ export function ContractCreateDraft({ preview, enabled, onCreate, onClose, retur
       returnFocusRef={returnFocusRef}
       dismissible={!creating}
       size="max-w-xl"
-      className="cos-admin-create-dialog"
+      className="cos-admin-draft-dialog"
       footer={<>
         <button type="button" className="cos-admin-soft" disabled={creating} onClick={onClose}>Cancel</button>
         <button ref={createButton} type="button" className="cos-admin-primary" disabled={!canCreate || creating} onClick={() => void create()}>

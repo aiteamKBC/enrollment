@@ -109,9 +109,15 @@
 .cos-admin-list-head > h2, .cos-admin-list-actions { flex: 1; }
 .cos-admin-list-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .cos-admin-list-actions button { white-space: nowrap; }
-.cos-admin-create-dialog { --cos-border: #e2d3f0; color: #27104f; font-size: 14px; }
-.cos-admin-create-dialog button:disabled { opacity: .45; cursor: not-allowed; }
-.cos-admin-create-dialog .cos-admin-muted { margin-top: 10px; color: #493760; }
+.cos-admin-draft-dialog { --cos-border: #e2d3f0; --cos-muted: #493760; color: #27104f; font-size: 14px; }
+.cos-admin-draft-dialog button:disabled { opacity: .45; cursor: not-allowed; }
+.cos-admin-draft-dialog .cos-admin-muted { color: var(--cos-muted); }
+.cos-admin-draft-dialog .cos-admin-muted:not(:first-child) { margin-top: 10px; }
+.cos-admin-draft-dialog .cos-admin-note { margin-bottom: 0; }
+.cos-admin-detail-head { flex-wrap: wrap; }
+.cos-admin-detail-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.cos-admin-detail-status { display: flex; justify-content: flex-end; margin-top: 12px; }
+.cos-admin-detail-status > span { font-size: 13px; }
 .cos-admin-search-label { display: flex; align-items: center; gap: 8px; border: 1px solid #d9c6eb; border-radius: 9px; padding: 0 10px; background: white; }
 .cos-admin-search-label:focus-within { outline: 2px solid #7823bc; outline-offset: 2px; }
 .cos-admin-search-label input { flex: 1; min-width: 0; border: 0; padding: 10px 0; outline: 0; font-size: 13px; }

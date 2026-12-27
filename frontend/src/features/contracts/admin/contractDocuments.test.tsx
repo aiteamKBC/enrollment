@@ -151,3 +151,49 @@ it('opens draft creation next to Refresh and lets staff retry a failed submissio
     { learnerId: learner.id, templateVersionId: template.id },
   ]);
 });
+
+it('starts a linked amendment from the signed contract after staff confirm a reason', async () => {
+  const originalId = '11111111-1111-4111-8111-111111111111';
+  const amendmentId = '22222222-2222-4222-8222-222222222222';
+  const detail = {
+    id: originalId, status: 'completed', revision: 7,
+    learner: { id: 42, name: 'Test Learner' }, organisation: { id: 1, name: 'Test Employer' },
+    programme: { ref: 'Test Programme' }, corrections: [], invitations: [], outstanding: [], audit: [],
+  };
+  const amendmentPath = `/admin/${originalId}/amendment/`;
+  let failAmendment = true;
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path.startsWith('/admin/?')) return { results: [] };
+    if (path === '/admin/templates/') return overview;
+    if (path.endsWith('/documents/')) return { documents: [] };
+    if (path === `/admin/${originalId}/`) return detail;
+    if (path === `/admin/${amendmentId}/`) return { ...detail, id: amendmentId, status: 'draft', revision: 1 };
+    if (path === amendmentPath) {
+      if (failAmendment) throw new Error('Could not prepare the amendment.');
+      return { originalContractId: originalId, amendmentContractId: amendmentId };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
+  const trigger = await screen.findByRole('button', { name: 'Amend signed contract' });
+  expect(screen.queryByLabelText('Amendment reason')).toBeNull();
+  fireEvent.click(trigger);
+  const dialog = within(screen.getByRole('dialog', { name: 'Amend signed contract' }));
+  const submit = dialog.getByRole('button', { name: 'Start amendment' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Amendment reason'), { target: { value: '  Update the programme dates.  ' } });
+  fireEvent.click(submit);
+
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Could not prepare the amendment.');
+  failAmendment = false;
+  fireEvent.click(submit);
+
+  expect(await screen.findByText('Amendment draft created.')).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Amend signed contract' })).toBeNull());
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledWith(`/admin/${amendmentId}/`, expect.anything()));
+  const writes = mocks.request.mock.calls.filter(([, options]) => options?.method === 'POST');
+  expect(writes).toEqual(Array(2).fill([amendmentPath, {
+    method: 'POST', body: JSON.stringify({ note: 'Update the programme dates.' }),
+  }]));
+});
