@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://localhost:3001/learner/onboarding/next-steps"}
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -11,7 +12,7 @@ const session: LearnerFirstSession = {
   caseOwner: null,
   skillsCoach: { name: 'Assigned Coach', email: 'coach@example.test' },
   learnerIdentity: { id: 1631, name: 'Stephanie Margaret Smith', email: 'learner@example.test' },
-  externalBookingUrl: 'https://outlook.office.com/book/assigned-coach',
+  externalBookingUrl: 'https://bookings.cloud.microsoft/book/assigned-coach/s/first-session',
   booked: false,
   event: null,
   startsOn: null,
@@ -62,6 +63,21 @@ describe('What Happens Now? step', () => {
     expect(screen.getByText(/Opening the page does not confirm a booking/)).toBeInTheDocument();
   });
 
+  it('keeps the embedded booking frame mounted while refreshing status', () => {
+    const value: FirstSessionStepState = {
+      submitted: true, kind: 'apprenticeship', learnerId: '77',
+      session: { ...session, externalAppointment: { status: 'pending' }, bookingStatus: 'pending' },
+      loading: false, error: '', refresh: vi.fn(),
+    };
+    const content = (loading: boolean) => <MemoryRouter><LearnerEnrolmentVisualContext.Provider value={true}>
+      <FirstSessionStepContext.Provider value={{ ...value, loading }}><NextSteps /></FirstSessionStepContext.Provider>
+    </LearnerEnrolmentVisualContext.Provider></MemoryRouter>;
+    const view = render(content(false));
+    const frame = screen.getByTitle('Microsoft Bookings for Assigned Coach');
+    view.rerender(content(true));
+    expect(screen.getByTitle('Microsoft Bookings for Assigned Coach')).toBe(frame);
+  });
+
   it('shows a pending state when the coach booking configuration is unavailable', () => {
     renderLearner(true, { canBook: false, externalBookingUrl: undefined, bookingIssue: 'Booking configuration is pending.' });
     expect(screen.getByText(/Booking configuration is pending/)).toBeInTheDocument();
@@ -70,8 +86,8 @@ describe('What Happens Now? step', () => {
   });
 
   it('keeps the submitted step available when an external appointment is incomplete', () => {
-    renderLearner(true, { bookingStatus: 'pending' });
-    expect(screen.getByText(/awaiting verification/)).toBeInTheDocument();
+    renderLearner(true, { bookingStatus: 'pending', externalAppointment: { status: 'pending' } });
+    expect(screen.getByText('Checking your booking automatically...')).toBeInTheDocument();
     expect(screen.getByText(/return to this step later/)).toBeInTheDocument();
   });
 
@@ -83,10 +99,10 @@ describe('What Happens Now? step', () => {
     expect(screen.getByText(/return to this step later/)).toBeInTheDocument();
   });
 
-  it('keeps a manual reconciliation action when Microsoft needs Admin review', () => {
+  it('shows Admin review without a manual learner verification action', () => {
     renderLearner(true, { bookingStatus: 'review_required', canBook: false });
     expect(screen.getByText('Requires Admin review')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check booking status' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check booking status' })).not.toBeInTheDocument();
     expect(screen.queryByText('Booking confirmed')).not.toBeInTheDocument();
   });
 

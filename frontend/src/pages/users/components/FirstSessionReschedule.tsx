@@ -65,16 +65,22 @@ function firstSessionOf(events: LearnerCalendarEvent[]): LearnerCalendarEvent | 
   );
 }
 
-export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '', onMoved }: {
+export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '', onMoved, display = 'inline' }: {
   kind: LearnerKind;
   learnerId: string;
   confirmedStartDate?: string;
   /** Refresh the header and booking state after a move. */
   onMoved?: () => void;
+  display?: 'inline' | 'tab';
 }) {
+  const isTab = display === 'tab';
   const [session, setSession] = useState<LearnerCalendarEvent | null>(null);
   const [external, setExternal] = useState<LearnerFirstSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [externalLoading, setExternalLoading] = useState(kind === 'apprenticeship');
+  const [calendarReadError, setCalendarReadError] = useState('');
+  const [externalReadError, setExternalReadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
@@ -85,8 +91,11 @@ export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setExternalLoading(kind === 'apprenticeship');
     setSession(null);
     setExternal(null);
+    setCalendarReadError('');
+    setExternalReadError('');
     setOpen(false);
     setError('');
     setMessage('');
@@ -95,18 +104,55 @@ export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '
       // A calendar that cannot be read is not an error worth shouting about in
       // the header: the rest of the enrolment record is still usable, and the
       // session can still be moved from the learner's own calendar.
-      .catch(() => { if (!cancelled) setSession(null); })
+      .catch(reason => { if (!cancelled) {
+        setSession(null);
+        setCalendarReadError(reason instanceof Error ? reason.message : 'Could not load the first-session calendar.');
+      } })
       .finally(() => { if (!cancelled) setLoading(false); });
     if (kind === 'apprenticeship') void fetchLearnerFirstSession(kind, learnerId)
       .then(result => { if (!cancelled) setExternal(result); })
-      .catch(() => { if (!cancelled) setExternal(null); });
+      .catch(reason => { if (!cancelled) {
+        setExternal(null);
+        setExternalReadError(reason instanceof Error ? reason.message : 'Could not load the First Learning Session.');
+      } })
+      .finally(() => { if (!cancelled) setExternalLoading(false); });
     return () => { cancelled = true; };
-  }, [kind, learnerId]);
+  }, [kind, learnerId, reloadKey]);
 
-  if (loading) return null;
+  if (loading || (isTab && externalLoading)) return isTab ? <p role="status" className="text-sm text-foreground-600">Loading First Learning Session…</p> : null;
   if (!session?.scheduledDate && external?.externalBookingUrl) {
     const appointment = external.externalAppointment;
     const confirmed = external.bookingStatus === 'confirmed' && appointment?.startsAt;
+    const bookedTime = confirmed ? ukSessionTime(appointment.startsAt) : '';
+    const bookedEndTime = confirmed ? ukSessionTime(appointment.endsAt) : '';
+    const bookingLabel = confirmed ? 'Verified' : external.bookingStatus === 'review_required' ? 'Review required'
+      : external.bookingStatus === 'not-booked' ? 'Not booked' : 'Pending';
+    if (isTab) return <div className="min-w-0 space-y-4 text-sm text-foreground-700">
+      <div className="flex flex-wrap items-center gap-3">
+        <span role="status" className={`rounded-full px-3 py-1 text-xs font-semibold ${confirmed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+          {bookingLabel}
+        </span>
+        <span>{appointment?.displayStatus || (confirmed ? 'Booking confirmed' : external.bookingStatus === 'not-booked' ? 'Awaiting booking' : 'Awaiting booking verification')}</span>
+      </div>
+      <dl className="grid min-w-0 gap-3 rounded-xl border border-primary-100 bg-primary-50/40 p-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="min-w-0"><dt className="text-xs font-semibold text-foreground-600">Confirmed date</dt><dd className="mt-1 font-medium">{confirmed ? ukSessionDate(appointment.startsAt) : 'Awaiting verification'}</dd></div>
+        <div className="min-w-0"><dt className="text-xs font-semibold text-foreground-600">UK-local time</dt><dd className="mt-1 font-medium">{bookedTime ? `${bookedTime}${bookedEndTime ? `–${bookedEndTime}` : ''} UK` : 'Awaiting verification'}</dd></div>
+        <div className="min-w-0"><dt className="text-xs font-semibold text-foreground-600">Skills Coach</dt><dd className="mt-1 font-medium break-words">{external.skillsCoach?.name || 'Not assigned'}</dd></div>
+      </dl>
+      {confirmed && appointment.meetingLink && <a href={appointment.meetingLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-primary-700 underline">Verified Teams meeting</a>}
+      {external.bookingIssue && <p role="alert" className="text-amber-900">{external.bookingIssue}</p>}
+      <details className="rounded-xl border border-primary-100 bg-white p-4">
+        <summary className="cursor-pointer font-semibold text-primary-900">Booking details and rescheduling</summary>
+        <div className="mt-3 space-y-2 text-sm">
+          {appointment?.appointmentId && <p>Microsoft Bookings appointment: <span className="break-all">{appointment.appointmentId}</span></p>}
+          {confirmed && appointment.durationMinutes && <p>Duration: {appointment.durationMinutes} minutes</p>}
+          {confirmed && <p>Proposed Start Date: {external.provisionalStartDate || 'Pending'} · Official Start Date: {external.adminStartDateApproval === 'approved' ? 'Admin confirmed' : 'Pending Admin confirmation'}</p>}
+          <p>Manage changes in Microsoft Bookings; this application does not move its appointment.</p>
+          <a href={external.externalBookingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-primary-700 underline">Open Microsoft Bookings</a>
+        </div>
+      </details>
+      <p className="text-xs text-foreground-600">This is the First Learning Session. MCM and Progress Review reservations are separate calendar activities.</p>
+    </div>;
     return <section aria-label="Microsoft First Learning Session" className="min-w-0 text-xs text-foreground-700">
       <p className="font-semibold">First Learning Session · {appointment?.displayStatus || 'Awaiting booking'}</p>
       {confirmed && <>
@@ -118,7 +164,19 @@ export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '
       <p className="mt-1">Manage changes in Microsoft Bookings; this application does not move its appointment.</p>
     </section>;
   }
-  if (!session?.scheduledDate) return null;
+  if (!session?.scheduledDate) {
+    if (!isTab) return null;
+    const unavailable = Boolean(externalReadError || calendarReadError || external?.bookingIssue || !external?.externalBookingUrl);
+    return <div className="space-y-4 text-sm text-foreground-700">
+      <span role="status" className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+        {unavailable ? 'Unavailable' : external?.bookingStatus === 'review_required' ? 'Review required' : external?.bookingStatus === 'pending' ? 'Pending' : 'Not booked'}
+      </span>
+      <p>{external?.bookingIssue || externalReadError || calendarReadError || 'No First Learning Session has been verified yet.'}</p>
+      {external?.skillsCoach?.name && <p>Skills Coach: <strong>{external.skillsCoach.name}</strong></p>}
+      {(externalReadError || calendarReadError) && <button type="button" className="font-semibold text-primary-700 underline" onClick={() => setReloadKey(value => value + 1)}>Retry booking details</button>}
+      <p className="text-xs text-foreground-600">MCM and Progress Review reservations are separate calendar activities.</p>
+    </div>;
+  }
 
   const scheduledDate = session.scheduledDate;
   const scheduledTime = (session.scheduledTime || '').slice(0, 5);
@@ -192,6 +250,15 @@ export function FirstSessionReschedule({ kind, learnerId, confirmedStartDate = '
 
   return (
     <div className="min-w-0">
+      {isTab && <div className="mb-4 space-y-2 text-sm text-foreground-700">
+        <span role="status" className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${session.syncState === 'synced' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+          {session.syncState === 'synced' ? 'Verified' : 'Pending'}
+        </span>
+        <p>Skills Coach: <strong>{session.coachName || external?.skillsCoach?.name || 'Not assigned'}</strong></p>
+        <p>First Learning Session date and UK-local time: <strong>{when} UK</strong>{session.durationMinutes ? ` · ${session.durationMinutes} minutes` : ''}</p>
+        {session.syncState === 'synced' && session.meetingLink?.includes('teams.microsoft.com') && <a href={session.meetingLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-primary-700 underline">Verified Teams meeting</a>}
+        <p className="text-xs text-foreground-600">MCM and Progress Review reservations are separate calendar activities.</p>
+      </div>}
       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
         {kind === 'apprenticeship'
           ? session.syncState === 'synced' ? 'Provisional Start Date · First session' : 'First session · Awaiting confirmation'

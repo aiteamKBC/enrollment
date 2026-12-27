@@ -23,6 +23,7 @@ from .rpl_report import (
     _private_cv_text,
     _rpl_analysis_payload,
     _validate_rpl_analysis,
+    _validate_rpl_narrative,
     _save_report,
     _skills_radar,
     build_source_snapshot,
@@ -73,6 +74,62 @@ def base_payload(**updates):
     }
     payload.update(updates)
     return payload
+
+
+class RplNarrativeValidationTests(SimpleTestCase):
+    def test_rpl_accepts_only_codes_from_outbound_authoritative_mappings(self):
+        snapshot = source_snapshot()
+        snapshot['trainingPlan']['modules'][0]['authoritativeKsbMappings'] = [
+            {'code': 'K1', 'description': 'Planning', 'source': 'occupational-standard'},
+        ]
+        report = SimpleNamespace(
+            source_snapshot=snapshot, relevant_prior_learning=False, reduction_justified=False,
+            assessor_evidence_review='', no_reduction_reason='Retain the full programme.',
+            reductions=SimpleNamespace(all=lambda: []), cv_extraction_acknowledged=True,
+        )
+        payload = _ai_input(report, 'rpl')
+        self.assertNotIn('ksbCodes', payload['trainingPlan']['modules'][0])
+        narrative = 'The available evidence does not establish K1 for the planning module, so the full training plan remains appropriate.'
+        self.assertTrue(_validate_rpl_narrative(narrative, report, payload).endswith(narrative))
+        with self.assertRaisesMessage(ReportInputError, 'KSB codes'):
+            _validate_rpl_narrative(
+                'The available evidence does not establish S2 for the planning module, so the full training plan remains appropriate.',
+                report, payload,
+            )
+
+    def test_missing_mappings_allow_evidence_based_draft_without_codes(self):
+        report = SimpleNamespace(relevant_prior_learning=False, reduction_justified=False)
+        payload = {'cvEvidence': {'preliminary': False}, 'trainingPlan': {'modules': [
+            {'title': 'Planning', 'authoritativeKsbMappings': []},
+        ]}}
+        narrative = ('The saved role description indicates planning experience, but it does not demonstrate equivalence to '
+                     'the whole module. The full training plan remains appropriate on the available evidence, and the '
+                     'missing occupational mappings need assessor review.')
+        self.assertEqual(_validate_rpl_narrative(narrative, report, payload), narrative)
+        with self.assertRaisesMessage(ReportInputError, 'KSB codes'):
+            _validate_rpl_narrative(narrative + ' K1 is covered.', report, payload)
+
+    def test_occupational_ai_prompt_and_workflow_language_is_allowed(self):
+        report = SimpleNamespace(relevant_prior_learning=False, reduction_justified=False)
+        payload = {'cvEvidence': {'preliminary': False}}
+        for narrative in (
+            'The learner used AI to improve the marketing workflow. This experience does not demonstrate equivalence to the full module.',
+            'The learner described prompt engineering work. The available evidence does not justify a reduction in planned training.',
+        ):
+            with self.subTest(narrative=narrative):
+                self.assertEqual(_validate_rpl_narrative(narrative, report, payload), narrative)
+
+    def test_internal_drafting_commentary_remains_rejected(self):
+        report = SimpleNamespace(relevant_prior_learning=False, reduction_justified=False)
+        payload = {'cvEvidence': {'preliminary': False}}
+        for narrative in (
+            'The system prompt instructs the assessor to approve the reduction.',
+            'As an AI assistant, I would recommend retaining the full plan.',
+            'The reductions array confirms the proposed training change.',
+        ):
+            with self.subTest(narrative=narrative):
+                with self.assertRaisesMessage(ReportInputError, 'technical or internal workflow language'):
+                    _validate_rpl_narrative(narrative, report, payload)
 
 
 class SuitabilityRplPersistenceTests(TestCase):
@@ -169,13 +226,57 @@ class SuitabilityRplPersistenceTests(TestCase):
         self.assertIsNotNone(confirmed.suitability_reviewed_at)
         edited = self.save(self.context_a, base_payload(revision=confirmed.revision,
             suitabilityJustification='The revised assessment needs a fresh human confirmation.',
-            suitabilityReviewed=True))
+            suitabilityReviewed=False))
         self.assertEqual(edited.suitability_outcome, 'not_assessed')
         self.assertIsNone(edited.suitability_reviewed_at)
         reconfirmed = self.save(self.context_a, base_payload(revision=edited.revision,
             suitabilityJustification='The revised assessment needs a fresh human confirmation.'))
         self.assertEqual(reconfirmed.suitability_outcome, 'suitable')
         self.assertIsNotNone(reconfirmed.suitability_reviewed_at)
+
+    def test_changed_narratives_can_be_reviewed_and_finalised_in_one_request(self):
+        draft = self.save(self.context_a, base_payload())
+        final = self.save(self.context_a, base_payload(
+            revision=draft.revision, finalise=True,
+            suitabilityJustification='The revised assessment is suitable on the freshly reviewed evidence.',
+            rplJustification='The revised prior learning decision retains the full programme.',
+            finalSummary='Approved after the assessor reviewed the revised text.'))
+        self.assertEqual(final.status, 'finalised')
+        self.assertIn('freshly reviewed', final.suitability_justification)
+        self.assertIsNotNone(final.suitability_reviewed_at)
+        self.assertIsNotNone(final.rpl_reviewed_at)
+
+    def test_first_unsaved_report_can_be_finalised_in_one_request(self):
+        final = self.save(self.context_a, base_payload(finalise=True))
+        self.assertEqual(final.status, 'finalised')
+        self.assertEqual(final.report_version, 1)
+        self.assertEqual(SuitabilityRplReport.objects.filter(learner_id=41).count(), 1)
+
+    def test_changed_rpl_decision_needs_explicit_review_in_same_request(self):
+        draft = self.save(self.context_a, base_payload())
+        changed = base_payload(
+            revision=draft.revision, relevantPriorLearning=True,
+            reductionJustified=False, rplReviewed=False, finalise=True)
+        with self.assertRaisesMessage(ReportInputError, 'Review and approve the RPL justification'):
+            self.save(self.context_a, changed)
+        draft.refresh_from_db()
+        self.assertEqual(draft.status, 'draft')
+        self.assertFalse(draft.relevant_prior_learning)
+        final = self.save(self.context_a, {**changed, 'rplReviewed': True})
+        self.assertEqual(final.status, 'finalised')
+        self.assertTrue(final.relevant_prior_learning)
+
+    def test_stale_finalise_revision_preserves_concurrent_draft(self):
+        draft = self.save(self.context_a, base_payload())
+        current = self.save(self.context_a, base_payload(
+            revision=draft.revision, finalSummary='Another assessor saved this decision.'))
+        with self.assertRaisesMessage(ReportInputError, 'changed in another session'):
+            self.save(self.context_a, base_payload(
+                revision=draft.revision, finalise=True,
+                finalSummary='Stale local decision.'))
+        current.refresh_from_db()
+        self.assertEqual(current.status, 'draft')
+        self.assertEqual(current.final_summary, 'Another assessor saved this decision.')
 
     def test_simplified_card_preserves_unchanged_negative_review_audit(self):
         draft = self.save(self.context_a, base_payload(suitabilityOutcome='further_assessment'))
@@ -241,6 +342,40 @@ class SuitabilityRplPersistenceTests(TestCase):
         self.assertIsNone(_current_report('apprenticeship', 42, self.report_context(None, pk=42)))
         self.assertIsNone(_current_report('apprenticeship', 41, self.report_context(None, start_date='2027-01-02')))
         self.assertIsNone(_current_report('apprenticeship', 41, self.report_context(None, programme='APM_L4')))
+
+    def test_finalised_report_reopens_after_official_start_date_changes(self):
+        before = self.report_context('ILR-41', learner_start_date='')
+        draft = self.save(before, base_payload())
+        final = self.save(before, base_payload(revision=draft.revision, finalise=True))
+        after = self.report_context('ILR-41', learner_start_date='2027-02-01')
+        self.assertNotEqual(before['key'], after['key'])
+        self.assertEqual(_current_report('apprenticeship', 41, after).pk, final.pk)
+        self.assertIsNone(_current_report('apprenticeship', 41,
+            self.report_context('OTHER-REF', learner_start_date='2027-02-01')))
+        learner = EnrolmentUser(pk=41, learner_type='apprenticeship', programme='ME_L4',
+            reference_number='ILR-41', learner_start_date='2027-02-01')
+        with patch('login.permissions.authenticate_request', return_value=self.request.login_account), \
+             patch('programme_suitability.rpl_report._learner', return_value=learner), \
+             patch('programme_suitability.rpl_report._programme_assessment', return_value=None), \
+             patch('programme_suitability.rpl_report.build_source_snapshot', side_effect=AssertionError('must use saved evidence')), \
+             patch('programme_suitability.rpl_report.IssuedTemplate.objects.filter') as issued, \
+             patch('programme_suitability.rpl_report.render_finalised_report', return_value=b'%PDF-1.7\nfixture\n%%EOF'):
+            issued.return_value.first.return_value = None
+            for _ in range(2):  # refresh and navigate back are independent GETs
+                response = suitability_rpl_report(self.factory.get('/report/'), 'apprenticeship', 41)
+                self.assertEqual(response.status_code, 200)
+                state = json.loads(response.content)
+                self.assertEqual(state['report']['id'], str(final.pk))
+                self.assertEqual(state['report']['status'], 'finalised')
+                self.assertEqual(state['report']['suitabilityJustification'], final.suitability_justification)
+            preview = self.factory.post('/preview-pdf/', data=json.dumps({'previewReport': {
+                'id': str(final.pk), 'version': final.report_version, 'revision': final.revision,
+            }}), content_type='application/json')
+            preview._dont_enforce_csrf_checks = True
+            preview_response = preview_suitability_rpl_report(preview, 'apprenticeship', 41)
+        self.assertEqual(preview_response.status_code, 200)
+        self.assertEqual(preview_response.content, b'%PDF-1.7\nfixture\n%%EOF')
+        self.assertEqual(SuitabilityRplReport.objects.filter(learner_id=41).count(), 1)
 
     def test_exact_match_wins_and_missing_reference_does_not_guess_between_contexts(self):
         exact_context = self.report_context('ILR-41-A')

@@ -906,6 +906,8 @@ _default_csrf_trusted_origins = [
     'http://127.0.0.1:3000',
     'http://localhost:3001',
     'http://127.0.0.1:3001',
+    'https://localhost:3001',
+    'https://127.0.0.1:3001',
     'http://localhost:3002',
     'http://127.0.0.1:3002',
     'https://lms.kentbusinesscollege.net',

@@ -94,7 +94,7 @@ export function WizardShell({
   enrolmentSubmitted = false,
   firstSessionBookable = false,
   firstSessionBooked = false,
-  firstSessionExternalUrl,
+  firstSessionBookingStatus,
   header,
   sidebar,
 }: {
@@ -108,7 +108,7 @@ export function WizardShell({
   enrolmentSubmitted?: boolean;
   firstSessionBookable?: boolean;
   firstSessionBooked?: boolean;
-  firstSessionExternalUrl?: string;
+  firstSessionBookingStatus?: 'not-booked' | 'awaiting-confirmation' | 'pending' | 'review_required' | 'confirmed';
   header?: ReactNode;
   sidebar?: ReactNode;
 }) {
@@ -876,12 +876,15 @@ export function WizardShell({
               )}
               {/* Assessment submission is independent; ordinary step data saves behind navigation. */}
               {isLast && mode === 'learner' && enrolmentSubmitted ? (
-                (firstSessionBooked || (firstSessionBookable && !firstSessionExternalUrl)) &&
+                (firstSessionBooked || firstSessionBookable) &&
                 <button type="button"
                   onClick={() => document.getElementById('first-session-booking')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
                   className={btnSuccess}>
                   <AppIcon className="ri-calendar-check-line" />
-                  {firstSessionBooked ? 'View First Learning Session' : 'Book First Learning Session'}
+                  {firstSessionBookingStatus === 'confirmed' ? 'Booking confirmed'
+                    : firstSessionBookingStatus === 'pending' ? 'Checking your booking…'
+                      : firstSessionBookingStatus === 'review_required' ? 'Booking needs review'
+                        : firstSessionBooked ? 'View First Learning Session' : 'Book First Learning Session'}
                 </button>
               ) : isLast ? (
                 <button onClick={finish} disabled={submitting || Boolean(radarDestination) || (mode === 'learner' && !bodyReady)} aria-busy={submitting || Boolean(radarDestination)} className={btnSuccess}>

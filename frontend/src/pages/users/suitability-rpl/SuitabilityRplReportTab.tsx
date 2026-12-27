@@ -179,7 +179,11 @@ export function SuitabilityRplReportTab({ kind, learnerId, learnerName, programm
       setFinaliseUnverified(false);
       setAiEnabled(state.aiEnabled);
       setHistory(state.history);
-      setContextError(state.contextError ?? null);
+      const unmatchedFinalised = !state.report && state.history.some(item =>
+        item.status === 'finalised' && item.programmeName === state.context.programmeName);
+      setContextError(state.contextError || (unmatchedFinalised
+        ? 'A finalised report exists for this programme, but it could not be matched to the current enrolment. Reload the page or ask an administrator to reconcile the report before creating another version.'
+        : null));
       setRplAnalysis(null);
       await refreshIssuedDocuments(sequence, signal).catch(() => null);
     } catch (cause) {

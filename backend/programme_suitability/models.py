@@ -419,3 +419,38 @@ class SuitabilityRplDocumentSignature(models.Model):
         indexes = [
             models.Index(fields=('learner_kind', 'learner_id', 'issued_document_id'), name='suit_rpl_sig_issue_idx'),
         ]
+
+
+class SigningInvitation(models.Model):
+    """One recipient and one exact issued package; attempts are retained separately."""
+
+    learner_id = models.BigIntegerField()
+    role = models.CharField(max_length=12)
+    package_fingerprint = models.CharField(max_length=64)
+    recipient_email = models.EmailField(max_length=320)
+    cc_email = models.EmailField(max_length=320, blank=True)
+    status = models.CharField(max_length=16, default='sending')
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'signing_invitations'
+        constraints = [models.UniqueConstraint(
+            fields=('learner_id', 'role', 'package_fingerprint', 'recipient_email', 'cc_email'),
+            name='unique_signing_invitation_package',
+        )]
+
+
+class SigningInvitationAttempt(models.Model):
+    invitation = models.ForeignKey(SigningInvitation, on_delete=models.PROTECT, related_name='attempts')
+    request_key = models.UUIDField(unique=True)
+    sender_account_id = models.BigIntegerField(null=True, blank=True)
+    attempted_at = models.DateTimeField(auto_now_add=True)
+    provider_status = models.CharField(max_length=16, default='sending')
+    provider_error = models.CharField(max_length=500, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    resend = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = 'signing_invitation_attempts'

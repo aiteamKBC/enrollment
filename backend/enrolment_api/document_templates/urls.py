@@ -1,7 +1,10 @@
 from django.urls import path
 from . import views, original_pdf, admin_preview, pdf_views
+from enrolment_api import signing_invitation_api
 
 urlpatterns = [
+    path('learners/<int:pk>/signing-invitations/', signing_invitation_api.invitation_state),
+    path('learners/<int:pk>/signing-invitations/<str:role>/send/', signing_invitation_api.send_invitation),
     path('', views.templates),
     path('fields/<str:key>/', views.fields),
     path('issued/<uuid:issue_id>/history/', views.issued_history),

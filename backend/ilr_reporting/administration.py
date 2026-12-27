@@ -42,10 +42,15 @@ def admin_records(learner_id, year, actor):
         IlrLearnerEvent.objects.create(
             episode=episode, event_type='programme_linked' if link_existing else 'admin_initialised',
             episode_revision=episode.revision, actor=actor, after={'programme': str(programme.pk) if programme else None})
-        episodes = current = list_episodes(learner_id)
+        episodes = list_episodes(learner_id)
+        current = [episode for episode in episodes if episode['collection_year'] == year]
+    from .approved_sync import approved_source_conflicts, sync_approved_draft
+    if sync_approved_draft(learner_id, actor):
+        episodes = list_episodes(learner_id)
+        current = [episode for episode in episodes if episode['collection_year'] == year]
     from .identity_verification import episode_identity
     preview['identity_verification'] = episode_identity(learner_id)
-    preview['validation'] = entry_issues(current, year)
+    preview['validation'] = entry_issues(current, year) + approved_source_conflicts(learner_id, year)
     return {'episodes': episodes, 'preview': preview}
 
 

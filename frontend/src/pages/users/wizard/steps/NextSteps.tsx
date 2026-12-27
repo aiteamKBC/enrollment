@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { Booking, Waiting } from '@/components/feature/FirstSessionGate';
 import { useLearnerEnrolmentVisuals } from '@/features/learner-enrolment/enrolmentPresentation';
 import { RichText } from '../layout/RichText';
@@ -16,6 +16,12 @@ export default function NextSteps() {
   const state = firstSession?.session;
   const coachName = state?.skillsCoach?.name;
   const submitted = firstSession?.submitted ?? false;
+  useEffect(() => {
+    if (!learner || !submitted || firstSession?.loading || window.location.hash !== '#first-session-booking') return;
+    const frame = window.requestAnimationFrame(() => document.getElementById('first-session-booking')
+      ?.scrollIntoView?.({ block: 'start' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [learner, submitted, firstSession?.loading]);
 
   return (
     <div className={learner ? `${styles.finalStep} ${styles.nextStep}` : undefined}>
@@ -40,12 +46,13 @@ export default function NextSteps() {
               <h2 className="mt-2 font-semibold text-foreground-900">Your enrolment has been submitted</h2>
               <p className="mt-2">Your enrolment team will review Suitability and RPL, confirm your Training Plan and official Start Date, then make each applicable document and review available for signing when ready.</p>
               <div className="mt-4 min-w-0 bg-white p-2 sm:p-3">
-                {firstSession.loading ? <p role="status">Checking your Skills Coach booking options…</p>
-                  : firstSession.error ? <p role="alert">Booking status is unavailable: {firstSession.error} <button type="button" onClick={firstSession.refresh} className="ml-2 font-semibold text-primary-700 underline">Try again</button></p>
+                {firstSession.loading && !state ? <p role="status">Checking your Skills Coach booking options…</p>
+                  : firstSession.error && !state ? <p role="alert">Booking status is unavailable: {firstSession.error} <button type="button" onClick={firstSession.refresh} className="ml-2 font-semibold text-primary-700 underline">Try again</button></p>
                     : state?.booked || (state?.externalBookingUrl && state.bookingStatus === 'review_required')
                       ? <Waiting state={state} kind={firstSession.kind} learnerId={firstSession.learnerId} onRefresh={firstSession.refresh} />
                       : state?.canBook ? <Booking state={state} kind={firstSession.kind} learnerId={firstSession.learnerId} onBooked={firstSession.refresh} />
                         : <p role="status">{state?.bookingStatus === 'review_required' ? 'Requires Admin review. ' : 'Awaiting booking. '}{state?.bookingIssue || 'Your programme team is preparing your Skills Coach booking configuration. Please check again shortly.'}</p>}
+                {firstSession.error && state && <p role="alert" className="mt-3 text-xs">Booking status could not be refreshed: {firstSession.error} <button type="button" onClick={firstSession.refresh} className="font-semibold text-primary-700 underline">Try again</button></p>}
               </div>
               {state?.bookingStatus !== 'confirmed' && <p className="mt-3 text-xs">You can return to this step later if booking is incomplete. Your submitted enrolment remains saved.</p>}
             </>
