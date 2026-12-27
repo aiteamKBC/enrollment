@@ -181,10 +181,23 @@ export function QuestionEditor({
             )}
           </fieldset>
         )}
-        {!isContent && <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-help`}>
-          Help text (optional)
-          <input id={`${idPrefix}-help`} className={`${inputClass} mt-1`} value={draft.helpText} onChange={(e) => set({ helpText: e.target.value })} />
-        </label>}
+        {!isContent && <div className="sm:col-span-2">
+          <label className="block text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-help`}>
+            Help text (optional)
+          </label>
+          <p id={`${idPrefix}-help-description`} className="mt-1 text-[11px] text-foreground-500">
+            Applicants see these instructions below the question.
+          </p>
+          <textarea
+            id={`${idPrefix}-help`}
+            aria-describedby={`${idPrefix}-help-description`}
+            rows={3}
+            maxLength={500}
+            className={`${inputClass} mt-1`}
+            value={draft.helpText}
+            onChange={(e) => set({ helpText: e.target.value })}
+          />
+        </div>}
 
         <div className="rounded-lg border border-foreground-100 bg-background-50 p-3 sm:col-span-2">
           <label className="flex items-center gap-2 text-[12px] font-medium text-foreground-700">

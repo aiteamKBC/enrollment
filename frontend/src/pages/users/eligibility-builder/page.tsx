@@ -661,7 +661,7 @@ function ItemRow({
           <p className={`break-words text-[13px] text-foreground-900 ${descriptionSummary !== null ? 'line-clamp-2 font-normal leading-relaxed' : 'font-medium'}`}>
             {descriptionSummary ?? label}
           </p>
-          {hint && !note && <p className="mt-0.5 break-words text-[12px] text-foreground-500">{hint}</p>}
+          {hint && !note && <p className="mt-0.5 whitespace-pre-line break-words text-[12px] text-foreground-500">{hint}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">
               {note ? 'Information' : item.builtin ? 'Standard question' : `Custom · ${TYPE_LABEL[item.type ?? 'text']}`}

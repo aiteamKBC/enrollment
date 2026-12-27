@@ -108,7 +108,7 @@
 .label { font-size: 0.8125rem; font-weight: 700; line-height: 1.5; color: var(--app-text); }
 .number { margin-right: 2px; }
 .required { color: #e11d48; }
-.hint { font-size: 0.75rem; line-height: 1.6; color: var(--app-text-secondary); }
+.hint { font-size: 0.75rem; line-height: 1.6; color: var(--app-text-secondary); white-space: pre-line; overflow-wrap: anywhere; }
 .control { display: grid; gap: 8px; width: 100%; max-width: 500px; }
 .descriptionBlock { padding: 10px 0; overflow-wrap: anywhere; }
 

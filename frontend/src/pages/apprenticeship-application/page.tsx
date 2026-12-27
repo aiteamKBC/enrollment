@@ -538,7 +538,6 @@ function Frame({ hero, children }: { hero?: FormPage; children: ReactNode }) {
         )}
         {children}
         <footer className={`${frame.footer} ${styles.footer}`}>
-          <span>Kent Business College</span>
           <span>Contact us: office@kentbusinesscollege.org</span>
         </footer>
       </div>
@@ -643,6 +642,7 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
             label={question.label}
             hideLabel
             inputId={id}
+            describedBy={hintId}
             value={String(value ?? '')}
             onChange={onChange}
             required={question.required}
