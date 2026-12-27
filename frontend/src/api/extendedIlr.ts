@@ -57,6 +57,8 @@ export interface ExtendedIlrMeta {
 }
 
 export interface ExtendedIlrResponse {
+  /** Builder-configured values that still need to go through the wizard save. */
+  wizardPrefill?: Partial<WizardDraft>;
   /** Verified linked application defaults, separate from persisted wizard answers. */
   prefill?: {
     applicationId: string;

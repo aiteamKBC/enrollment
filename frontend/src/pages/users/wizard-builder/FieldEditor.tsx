@@ -7,6 +7,7 @@ import { BUILTIN_ITEMS } from '../wizard/layout/registry';
 import { conditionSources, existingFollowUps, type FollowUpDraft } from './builderOps';
 import { fieldDraftFrom, type FieldDraft } from './fieldDraft';
 import { FieldTypeControl } from './FieldTypeControl';
+import { compatibleSources, customPrefillType, EligibilityPrefillPicker, type PrefillQuestions } from './EligibilityPrefillPicker';
 
 
 interface OptionRow {
@@ -51,12 +52,14 @@ function initialRows(layout: WizardLayout, item?: LayoutItem): OptionRow[] {
 export function FieldEditor({
   layout,
   item,
+  prefillQuestions,
   onSave,
   onCancel,
 }: {
   layout: WizardLayout;
   /** The field being edited; absent when adding. */
   item?: LayoutItem;
+  prefillQuestions?: PrefillQuestions;
   onSave: (draft: FieldDraft) => void;
   onCancel: () => void;
 }) {
@@ -90,8 +93,14 @@ export function FieldEditor({
   const filled = rows.filter((r) => r.value.trim());
   const options = filled.map((r) => r.value.trim());
   const duplicates = new Set(options.filter((o, i) => options.indexOf(o) !== i));
+  const target = customPrefillType(draft.type, options);
+  const prefill = draft.prefillFromEligibility;
 
   const errors: string[] = [];
+  if (prefill && target && prefillQuestions?.catalogue &&
+      !compatibleSources(prefillQuestions.catalogue, target).some((source) => source.key === prefill)) {
+    errors.push('Choose a compatible Eligibility Form question or clear the prefill link.');
+  }
   if (!isContent && draft.type !== 'divider' && !draft.label.trim()) errors.push('Enter a label for the field.');
   if (isOptionField && options.length === 0) errors.push(`Add at least one ${isDropdown ? 'dropdown ' : ''}option.`);
   if (isOptionField && duplicates.size) errors.push(`Each option must be different (${[...duplicates].join(', ')}).`);
@@ -123,6 +132,7 @@ export function FieldEditor({
       label: draft.label.trim(),
       helpText: draft.helpText.trim(),
       options: isOptionField ? options : [],
+      prefillFromEligibility: target ? prefill : undefined,
       followUps,
       removedFollowUps: initialFollowUps.filter((k) => !kept.has(k)),
     });
@@ -183,7 +193,7 @@ export function FieldEditor({
           </label>
         )}
         <div>
-          <FieldTypeControl id={`${idPrefix}-type`} value={draft.type} disabled={published} onChange={(type) => set({ type })} />
+          <FieldTypeControl id={`${idPrefix}-type`} value={draft.type} disabled={published} onChange={(type) => set({ type, prefillFromEligibility: undefined })} />
           {published && <span className="mt-1 block text-[11px] font-normal text-foreground-400">Published fields keep their type — remove it and add a new field to change it.</span>}
         </div>
         {!isContent && <label className="flex items-center gap-2 self-end pb-2 text-[12px] font-medium text-foreground-700">
@@ -338,6 +348,11 @@ export function FieldEditor({
             <input id={`${idPrefix}-help`} className={`${inputClass} mt-1`} value={draft.helpText} onChange={(e) => set({ helpText: e.target.value })} />
           </label>
         )}
+
+        {prefillQuestions && target && <div className="sm:col-span-2">
+          <EligibilityPrefillPicker questions={prefillQuestions} target={target} value={prefill}
+            onChange={(prefillFromEligibility) => set({ prefillFromEligibility })} />
+        </div>}
 
         {!isContent && <div className="sm:col-span-2 rounded-lg border border-foreground-100 bg-background-50 p-3">
           <label className="flex items-center gap-2 text-[12px] font-medium text-foreground-700">

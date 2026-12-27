@@ -21,12 +21,14 @@ const publishWizardLayout = vi.fn();
 const fetchWizardVersions = vi.fn();
 const fetchWizardVersion = vi.fn();
 const updateWizardVersion = vi.fn();
+const fetchEligibilityPrefillCatalogue = vi.fn();
 vi.mock('@/api/wizardLayout', () => ({
   fetchWizardLayout: (...args: unknown[]) => fetchWizardLayout(...args),
   publishWizardLayout: (...args: unknown[]) => publishWizardLayout(...args),
   fetchWizardVersions: (...args: unknown[]) => fetchWizardVersions(...args),
   fetchWizardVersion: (...args: unknown[]) => fetchWizardVersion(...args),
   updateWizardVersion: (...args: unknown[]) => updateWizardVersion(...args),
+  fetchEligibilityPrefillCatalogue: (...args: unknown[]) => fetchEligibilityPrefillCatalogue(...args),
 }));
 
 import WizardBuilderPage from '../page';
@@ -44,6 +46,7 @@ beforeEach(() => {
   fetchWizardVersions.mockResolvedValue([]);
   fetchWizardVersion.mockResolvedValue({ layout: null, version: 6, updatedAt: '', updatedBy: '' });
   updateWizardVersion.mockResolvedValue({});
+  fetchEligibilityPrefillCatalogue.mockResolvedValue({ sources: [], targets: {} });
   publishWizardLayout.mockImplementation(async (layout: WizardLayout) => ({ layout, version: 1, updatedAt: '2026-10-03T10:00:00Z', updatedBy: 'Admin' }));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
@@ -420,7 +423,7 @@ describe('the builder page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add field' }));
     const type = screen.getByLabelText('Field type');
     expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Single-line text', 'Multi-line text', 'Number', 'Dropdown', 'File upload',
+      'Single-line text', 'Multi-line text', 'Number', 'Date', 'Yes / No', 'Dropdown', 'File upload',
       'Heading', 'Description', 'Divider', 'Radio (single choice)', 'Checkbox (multiple choice)',
     ]);
     await userEvent.type(screen.getByLabelText('Question / label'), 'Additional details');
@@ -433,6 +436,35 @@ describe('the builder page', () => {
     await waitFor(() => expect(publishWizardLayout).toHaveBeenCalled());
     const custom = stepItems(publishWizardLayout.mock.calls[0][0] as WizardLayout, 'cv-job').filter((i) => !i.builtin);
     expect(custom).toContainEqual(expect.objectContaining({ label: 'Additional details', type: 'multi_line' }));
+  });
+
+  it('publishes a prefill from a compatible Yes/No Eligibility Form question', async () => {
+    fetchEligibilityPrefillCatalogue.mockResolvedValue({
+      sources: [
+        { key: 'cf_lived_abroad', label: 'Have you lived abroad?', type: 'yesno' },
+        { key: 'cf_previous_country', label: 'Previous country', type: 'text' },
+      ],
+      targets: { 'cv.gcseEnglish': { type: 'yesno' } },
+    });
+    renderBuilder();
+    await openStep('CV/Job Description');
+    await userEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    await userEvent.type(screen.getByLabelText('Question / label'), 'Lived abroad');
+    await userEvent.selectOptions(screen.getByLabelText('Field type'), 'yesno');
+    const picker = screen.getByLabelText('Prefill from Eligibility Form');
+    expect(within(picker).queryByRole('option', { name: 'Previous country' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(picker, 'cf_lived_abroad');
+    await userEvent.click(screen.getByRole('button', { name: /^Add field$/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Configure Eligibility Form prefill for GCSE in English' }));
+    await userEvent.selectOptions(screen.getByLabelText('Prefill from Eligibility Form'), 'cf_lived_abroad');
+
+    await userEvent.click(screen.getByRole('button', { name: /Publish changes/ }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
+    const items = stepItems(publishWizardLayout.mock.calls[0][0] as WizardLayout, 'cv-job');
+    expect(items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'cv.gcseEnglish', prefillFromEligibility: 'cf_lived_abroad' }),
+      expect.objectContaining({ label: 'Lived abroad', type: 'yesno', prefillFromEligibility: 'cf_lived_abroad' }),
+    ]));
   });
 
   it('adds a dropdown and a follow-up shown for one answer, and publishes them', async () => {
@@ -576,7 +608,7 @@ describe('the builder page', () => {
 
     const type = screen.getByLabelText('Answer type');
     expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Single-line text', 'Multi-line text', 'Number', 'Dropdown', 'File upload',
+      'Single-line text', 'Multi-line text', 'Number', 'Date', 'Yes / No', 'Dropdown', 'File upload',
       'Radio (single choice)', 'Checkbox (multiple choice)',
     ]);
     await userEvent.selectOptions(type, 'dropdown');

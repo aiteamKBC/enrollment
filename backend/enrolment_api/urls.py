@@ -136,6 +136,7 @@ urlpatterns = [
     path('wizard/<str:kind>/<int:learner_id>/initial-assessments/<str:subject>/launch/', bksb.launch_initial_assessment, name='wizard-initial-assessment-launch'),
     path('wizard-layout/', wizard_layout.wizard_layout, name='wizard-layout'),
     path('wizard-layout/publish/', wizard_layout.publish_wizard_layout, name='wizard-layout-publish'),
+    path('wizard-layout/eligibility-prefill/', wizard_layout.wizard_prefill_catalogue, name='wizard-prefill-catalogue'),
     path('wizard-layout/versions/', wizard_layout.wizard_layout_versions, name='wizard-layout-versions'),
     path('wizard-layout/versions/<int:version>/', wizard_layout.wizard_layout_version, name='wizard-layout-version'),
     path('wizard-layout/assignments/', wizard_layout.assign_wizard_layout, name='wizard-layout-assignments'),

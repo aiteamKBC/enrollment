@@ -29,7 +29,7 @@ import { saveModuleSelection } from '@/features/programme-suitability/modules/ap
 import { invalidateWizardLearningReads, invalidateYourModules } from '@/features/programme-suitability/api';
 import { invalidateCachedResource, onCachedResourceScopeChange } from '@/api/cachedRequest';
 import { ModuleSaveQueue } from '@/features/programme-suitability/modules/moduleSaveQueue';
-import { mergeFields, preserveEdits } from './prefill';
+import { fillBlankFields, mergeFields, preserveEdits } from './prefill';
 import { isPcpRadar, radarProfileProgramme, resolvePcpRadar } from '@/features/programme-suitability/skills-radar/allocation';
 import { isMmRadar, mmRadarProfileProgramme, resolveMmRadar } from '@/features/programme-suitability/skills-radar/marketingManager';
 import { isMeRadar, meRadarProfileProgramme, resolveMeRadar } from '@/features/programme-suitability/skills-radar/marketingExecutive';
@@ -286,7 +286,8 @@ export function WizardProvider({
     const blank = makeInitialDraft(board, isCommercial);
     const saved = seed && (seed.answers || seed.draft || seed.prefill) ? mergeSaved(blank, seed) : blank;
     // Apprentices only: the first-sign-in screens that capture these are theirs.
-    return { saved, filled: isCommercial || seed?.meta.ilrFinalisedAt || seed?.meta.ilrLegacyReadOnly ? saved : withRecordDefaults(saved, board) };
+    const recordDefaults = isCommercial || seed?.meta.ilrFinalisedAt || seed?.meta.ilrLegacyReadOnly ? saved : withRecordDefaults(saved, board);
+    return { saved, recordDefaults, filled: fillBlankFields(recordDefaults, seed?.wizardPrefill ?? {}) };
   });
   const [draft, setDraft] = useState<WizardDraft>(initial.filled);
   const [savedModuleChoice, setSavedModuleChoice] = useState<ProgrammeModuleSelection | undefined>(initial.saved.programmeModules);
@@ -486,7 +487,7 @@ export function WizardProvider({
         setUlnAllowed(res.meta.canEditUln === true);
         if (res.draft?.plr && !res.draft.plr.loadError) ulnBaseline.current = res.draft.plr.uln ?? '';
         setDraft((prev) => {
-          const server = mergeSaved(initial.filled, res);
+          const server = fillBlankFields(mergeSaved(initial.recordDefaults, res), res.wizardPrefill ?? {});
           const merged = preserveEdits(initial.filled, prev, server);
           if (moduleServerLoaded.current) merged.programmeModules = prev.programmeModules;
           // What just came back from the server is, by definition, saved — so
@@ -519,7 +520,7 @@ export function WizardProvider({
     return () => {
       cancelled = true;
     };
-  }, [kind, userId, initial.filled, initial.saved]);
+  }, [kind, userId, initial.filled, initial.recordDefaults, initial.saved]);
 
   /**
    * Seed an unrated row for every competency on the learner's programme.

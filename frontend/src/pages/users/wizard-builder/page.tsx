@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/useToast.helpers";
 import { roleNavMap } from '@/mocks/navigation';
 import * as WizardLayoutApi from '@/api/wizardLayout';
 import { fetchWizardLayout, publishWizardLayout } from '@/api/wizardLayout';
-import type { WizardLayoutVersion } from '@/api/wizardLayout';
+import type { EligibilityPrefillCatalogue, WizardLayoutVersion } from '@/api/wizardLayout';
 import { fetchEnrolmentUsers } from '@/api/enrolmentUsers';
 import type { LearnerKind } from '@/api/extendedIlr';
 import type { UserListRow } from '@/pages/users/types';
@@ -21,6 +21,7 @@ import { btnPrimary, btnSecondary, btnDestructive, iconBtn, inputClass } from '.
 import { builtinDef, isRequired, itemLabel, resolveLayout, SYSTEM_DISPLAY_ONLY_ILR_ITEMS, SYSTEM_VISIBLE_ILR_ITEMS, systemRequirement } from '../wizard/layout/resolve';
 import { isChoiceFieldType, isContentFieldType, type LayoutItem, type LayoutStep, type WizardLayout, type WizardLayoutResponse } from '../wizard/layout/types';
 import { FieldEditor } from './FieldEditor';
+import { EligibilityPrefillPicker, type PrefillQuestions } from './EligibilityPrefillPicker';
 import { TextEditor } from './TextEditor';
 import { TEXT_SLOTS_BY_ITEM, textFor } from '../wizard/layout/texts';
 import type { FieldDraft } from './fieldDraft';
@@ -58,6 +59,8 @@ const TYPE_LABEL: Record<string, string> = {
   single_line: 'Single-line text',
   multi_line: 'Multi-line text',
   number: 'Number',
+  date: 'Date',
+  yesno: 'Yes / No',
   dropdown: 'Dropdown',
   upload: 'File upload',
   heading: 'Heading',
@@ -81,6 +84,21 @@ const clone = (layout: WizardLayout): WizardLayout => JSON.parse(JSON.stringify(
 export default function WizardBuilderPage() {
   const { success, error } = useToast();
   const [kind, setKind] = useState<LearnerKind>('apprenticeship');
+  const [prefillCatalogue, setPrefillCatalogue] = useState<EligibilityPrefillCatalogue | null>(null);
+  const [prefillLoadError, setPrefillLoadError] = useState(false);
+  const [prefillRequest, setPrefillRequest] = useState(0);
+  useEffect(() => {
+    if (kind !== 'apprenticeship') return;
+    let active = true;
+    setPrefillLoadError(false);
+    WizardLayoutApi.fetchEligibilityPrefillCatalogue()
+      .then((catalogue) => { if (active) setPrefillCatalogue(catalogue); })
+      .catch(() => { if (active) setPrefillLoadError(true); });
+    return () => { active = false; };
+  }, [kind, prefillRequest]);
+  const prefillQuestions = kind === 'apprenticeship' ? {
+    catalogue: prefillCatalogue, error: prefillLoadError, retry: () => setPrefillRequest((request) => request + 1),
+  } : undefined;
   const [versions, setVersions] = useState<WizardLayoutVersion[]>([]);
   const [showArchivedVersions, setShowArchivedVersions] = useState(false);
   const [defaultVersion, setDefaultVersion] = useState<number | null>(null);
@@ -366,6 +384,7 @@ export default function WizardBuilderPage() {
                   key={step.slug}
                   layout={layout}
                   step={step}
+                  prefillQuestions={prefillQuestions}
                   editing={editing}
                   setEditing={setEditing}
                   edit={edit}
@@ -473,6 +492,7 @@ function StepEditor({
   version,
   layout,
   step,
+  prefillQuestions,
   editing,
   setEditing,
   edit,
@@ -481,6 +501,7 @@ function StepEditor({
   version: number | null;
   layout: WizardLayout;
   step: LayoutStep;
+  prefillQuestions?: PrefillQuestions;
   editing: string | 'new' | null;
   setEditing: (v: string | 'new' | null) => void;
   edit: (fn: (l: WizardLayout) => WizardLayout) => void;
@@ -501,6 +522,7 @@ function StepEditor({
       helpText: isContentFieldType(draft.type) ? undefined : draft.helpText || undefined,
       required: isContentFieldType(draft.type) ? false : draft.required,
       condition: isContentFieldType(draft.type) ? null : draft.condition,
+      prefillFromEligibility: draft.prefillFromEligibility,
     };
     if (editing) {
       const key = editing === 'new' ? null : editing;
@@ -603,12 +625,13 @@ function StepEditor({
             className={draggedKey === item.key ? 'opacity-50' : undefined}
           >
             {editing === item.key ? (
-              <FieldEditor layout={layout} item={item} onSave={saveField} onCancel={() => setEditing(null)} />
+              <FieldEditor layout={layout} item={item} prefillQuestions={prefillQuestions} onSave={saveField} onCancel={() => setEditing(null)} />
             ) : (
               <ItemRow
                 layout={layout}
                 step={step}
                 item={item}
+                prefillQuestions={prefillQuestions}
                 edit={edit}
                 onEdit={() => setEditing(item.key)}
                 onDragStart={(e) => {
@@ -631,7 +654,7 @@ function StepEditor({
 
       <div className="px-5 pb-5">
         {editing === 'new' ? (
-          <FieldEditor layout={layout} onSave={saveField} onCancel={() => setEditing(null)} />
+          <FieldEditor layout={layout} prefillQuestions={prefillQuestions} onSave={saveField} onCancel={() => setEditing(null)} />
         ) : (
           <button ref={addRef} type="button" className={btnSecondary} onClick={() => setEditing('new')}>
             <AppIcon className="ri-add-line" />Add field
@@ -668,6 +691,7 @@ function ItemRow({
   layout,
   step,
   item,
+  prefillQuestions,
   edit,
   onEdit,
   onDragStart,
@@ -677,6 +701,7 @@ function ItemRow({
   layout: WizardLayout;
   step: LayoutStep;
   item: LayoutItem;
+  prefillQuestions?: PrefillQuestions;
   edit: (fn: (l: WizardLayout) => WizardLayout) => void;
   onEdit: () => void;
   onDragStart: (e: DragEvent<HTMLButtonElement>) => void;
@@ -700,6 +725,8 @@ function ItemRow({
   // question shows its wording in one line until asked to edit it.
   const wordy = def?.kind === 'block' || def?.kind === 'content';
   const [showWording, setShowWording] = useState(wordy);
+  const [showPrefill, setShowPrefill] = useState(false);
+  const prefillTarget = item.builtin ? prefillQuestions?.catalogue?.targets[item.key] : undefined;
   const editedCount = slots.filter((s) => typeof layout.texts?.[s.key] === 'string').length;
 
   const remove = () => {
@@ -738,6 +765,7 @@ function ItemRow({
             {SYSTEM_VISIBLE_ILR_ITEMS.has(item.key) && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">System visible: NI or application confirmation</span>}
             {item.builtin && def?.kind === 'field' && !system && <span className="text-foreground-400">{def.defaultRequired ? 'Mandatory by default' : 'Optional by default'}</span>}
             {editedCount > 0 && <span className="rounded-full bg-primary-100 px-2 py-0.5 text-primary-700">Wording edited</span>}
+            {item.prefillFromEligibility && <span className="text-primary-700">Eligibility prefill</span>}
           </div>
         </div>
 
@@ -767,6 +795,11 @@ function ItemRow({
           </select>
         )}
         <div className="flex shrink-0 items-center">
+          {prefillTarget && <button type="button" className={iconBtn} aria-expanded={showPrefill}
+            aria-label={`Configure Eligibility Form prefill for ${label}`} title="Configure Eligibility Form prefill"
+            onClick={() => setShowPrefill((open) => !open)}>
+            <AppIcon className="ri-link" />
+          </button>}
           {slots.length > 0 && (
             <button
               type="button"
@@ -795,6 +828,12 @@ function ItemRow({
           </button>
         </div>
       </div>
+      {showPrefill && prefillQuestions && prefillTarget && (
+        <div className="mt-3 border-t border-foreground-100 pt-3">
+          <EligibilityPrefillPicker questions={prefillQuestions} target={prefillTarget} value={item.prefillFromEligibility}
+            onChange={(prefillFromEligibility) => edit((l) => updateItem(l, item.key, { prefillFromEligibility }))} />
+        </div>
+      )}
       {showWording && slots.length > 0 && (
         <div className="mt-3 space-y-3 border-t border-foreground-100 pt-3">
           {slots.map((slot) => (

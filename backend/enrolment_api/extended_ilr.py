@@ -284,6 +284,18 @@ def read_extended_ilr(kind, learner_id, learner_name, show_signed_snapshot=False
         policy, displayed = ilr_field_policy.public_read(learner, payload['draft'], payload.get('prefill'))
         payload['meta']['ilrFieldPolicy'] = policy
         payload['draft'].update(displayed)
+    if kind == 'apprenticeship' and payload.get('prefill'):
+        from .wizard_prefill import wizard_defaults
+        extended_signed = bool(ilr_row and (ilr_row.learner_signed or ilr_row.provider_signed or ilr_row.completed))
+        meta = payload['meta']
+        with connections['enrolment'].cursor() as cursor:
+            configured = wizard_defaults(
+                cursor, int(learner_id), payload,
+                signed_ilr=bool(meta.get('ilrFinalisedAt') or meta.get('ilrLegacyReadOnly') or extended_signed),
+                signed_extended=extended_signed,
+            )
+        if configured:
+            payload['wizardPrefill'] = configured
     if payload.get('prefill'):
         payload['prefill'].pop('_sourceDraft', None)
         payload['prefill'].pop('_sourceAnswers', None)

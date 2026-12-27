@@ -9,6 +9,7 @@ export interface FieldDraft {
   helpText: string;
   required: boolean;
   condition: LayoutCondition | null;
+  prefillFromEligibility?: string;
   /** Dropdowns: the follow-up question for each answer that has one. */
   followUps: FollowUpDraft[];
   /** Keys of follow-ups the admin unticked or whose answer was deleted. */
@@ -23,6 +24,7 @@ export function fieldDraftFrom(item?: LayoutItem): FieldDraft {
     helpText: item?.helpText ?? '',
     required: item?.required ?? false,
     condition: item?.condition ?? null,
+    prefillFromEligibility: item?.prefillFromEligibility,
     followUps: [],
     removedFollowUps: [],
   };

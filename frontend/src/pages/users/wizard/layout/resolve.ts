@@ -355,6 +355,9 @@ export function customMissing(item: LayoutItem, draft: WizardDraft): string[] {
   if (item.type === 'number' && typeof value === 'string' && Number.isNaN(Number(value.trim()))) {
     return [`${label} — Enter a number`];
   }
+  if (item.type === 'yesno' && value !== 'Yes' && value !== 'No') {
+    return isRequired(item) ? [label] : [];
+  }
   if (item.type === 'dropdown' && typeof value === 'string' && item.options && !item.options.includes(value)) {
     return isRequired(item) ? [label] : [];
   }

@@ -19,6 +19,24 @@ const open=()=>render(<WizardProvider userId="812" board={board}><Probe/></Wizar
 beforeEach(()=>{vi.clearAllMocks();api.fetch.mockResolvedValue({answers:null,draft:null,prefill,meta:{updatedAt:''}});api.save.mockResolvedValue({meta:{updatedAt:'saved'}});});
 afterEach(cleanup);
 
+it('includes new configured answers in the normal save even when the learner leaves the defaults alone', async () => {
+  api.fetch.mockResolvedValue({
+    answers: { contact: { byPhone: true } },
+    draft: { custom: { cf_existing: 'Yes' } },
+    prefill,
+    wizardPrefill: { ilr: { contact: { byPost: false } }, custom: { cf_new: 'No' } },
+    meta: { updatedAt: 'already saved' },
+  });
+  open();
+  await waitFor(() => expect(latest.hydrated).toBe(true));
+  expect(latest.draft.custom).toEqual({ cf_new: 'No', cf_existing: 'Yes' });
+  expect(latest.draft.ilr.contact).toMatchObject({ byPost: false, byPhone: true });
+  expect(api.save).not.toHaveBeenCalled();
+  await act(async () => { await latest.saveIlr(); });
+  expect(api.save.mock.calls[0][2].contact).toMatchObject({ byPost: false, byPhone: true });
+  expect(api.save.mock.calls[0][3].custom).toEqual({ cf_new: 'No' });
+});
+
 it('prefills factual fields while programme, declarations, signatures and line manager stay independent',async()=>{
   open();await waitFor(()=>expect(latest.hydrated).toBe(true));
   expect(latest.draft.ilrDetails.jobTitle).toBe('Analyst');

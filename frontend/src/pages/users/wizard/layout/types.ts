@@ -19,6 +19,8 @@ export type CustomFieldType =
   | 'single_line'
   | 'multi_line'
   | 'number'
+  | 'date'
+  | 'yesno'
   | 'upload'
   | 'dropdown'
   | 'heading'
@@ -31,6 +33,8 @@ export const CUSTOM_FIELD_TYPES: { value: CustomFieldType; label: string }[] = [
   { value: 'single_line', label: 'Single-line text' },
   { value: 'multi_line', label: 'Multi-line text' },
   { value: 'number', label: 'Number' },
+  { value: 'date', label: 'Date' },
+  { value: 'yesno', label: 'Yes / No' },
   { value: 'dropdown', label: 'Dropdown' },
   { value: 'upload', label: 'File upload' },
   { value: 'heading', label: 'Heading' },
@@ -87,6 +91,7 @@ export interface LayoutItem {
   /** Undefined on a built-in item = its registry default. */
   required?: boolean;
   condition?: LayoutCondition | null;
+  prefillFromEligibility?: string;
   // ── custom fields only ──
   label?: string;
   type?: CustomFieldType;
