@@ -60,7 +60,7 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
     def test_linked_organisation_and_both_assigned_contacts_are_mapped(self):
         learner = self._learner(organisation_id=41, line_manager_contact_id=9, representative_contact_id=10)
         organisation = SimpleNamespace(name="Bright Ideas Ltd", address_1="71 Queen Street",
-            address_2="Floor 2", city_town="London", county="Greater London", post_code="EC2A 4BX",
+            address_2="Floor 2", city_town="London", county="Greater London", post_code="ec2a4bx",
             country="United Kingdom")
         manager = SimpleNamespace(full_name="Kerry Manager", email="manager@example.test", mobile="020 7946 0123")
         representative = SimpleNamespace(contact_name="John Smith", contact_email="john@example.test")
@@ -74,7 +74,8 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
         self.assertEqual(contact_lookup.call_args_list[1].args, (learner, "representative_contact_id"))
         self.assertEqual(details["organisation"], {
             "name": "Bright Ideas Ltd",
-            "address": "71 Queen Street, Floor 2, London, Greater London, EC2A 4BX, United Kingdom",
+            "address": "71 Queen Street, Floor 2, London, Greater London, United Kingdom",
+            "postcode": "EC2A 4BX",
         })
         self.assertEqual(details["employerRepresentative"], {"name": "John Smith", "email": "john@example.test"})
         self.assertEqual(details["lineManager"], {
@@ -96,7 +97,7 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
             details = _employment_details(learner)
 
         self.assertEqual(details["organisation"], {
-            "name": "Saved Company", "address": "10 Saved Road, York, YO1 1AA",
+            "name": "Saved Company", "address": "10 Saved Road, York", "postcode": "YO1 1AA",
         })
         self.assertEqual(details["lineManager"], {
             "name": "Saved Manager", "email": "saved@example.test", "phone": "01904 000000",
@@ -110,7 +111,7 @@ class EmploymentDetailsMappingTests(SimpleTestCase):
             details = _employment_details(legacy)
             empty = _employment_details(self._learner())
 
-        self.assertEqual(details["organisation"], {"name": "Legacy Company", "address": "Legacy address"})
+        self.assertEqual(details["organisation"], {"name": "Legacy Company", "address": "Legacy address", "postcode": ""})
         self.assertEqual(details["lineManager"], {"name": "Legacy Manager", "email": "", "phone": ""})
         self.assertIsNone(details["employerRepresentative"])
         self.assertEqual(empty, {"organisation": None, "employerRepresentative": None, "lineManager": None})

@@ -295,7 +295,7 @@ export interface EnrolmentBoard {
     skillsCoach: { name: string; email: string } | null;
   };
   employmentDetails: {
-    organisation: { name: string; address: string } | null;
+    organisation: { name: string; address: string; postcode?: string } | null;
     employerRepresentative: { name: string; email: string } | null;
     lineManager: { name: string; email: string; phone: string } | null;
   };

@@ -55,9 +55,8 @@
 .enrolment-details-page .ep-overview-primary[hidden] { display: none; }
 .enrolment-details-page .ep-overview-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
 .enrolment-details-page .ep-overview-column { display: grid; align-content: start; gap: 18px; min-width: 0; }
-.enrolment-details-page .ep-overview-column--programme { container-type: inline-size; }
 .enrolment-details-page .ep-overview-support { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px; min-width: 0; }
-@container (min-width: 640px) {
+@media (min-width: 1500px) {
   .enrolment-details-page .ep-overview-support { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .enrolment-details-page .ep-programme-dates { min-width: 0; margin-top: 12px; }
@@ -131,8 +130,19 @@
   .enrolment-details-page .ep-tabs { gap: 4px; }
   .enrolment-details-page .ep-tabs > button { padding-inline: 15px; }
 }
-@media (max-width: 1023px) {
+@media (max-width: 1279px) {
   .enrolment-details-page .ep-overview-columns { grid-template-columns: minmax(0, 1fr); }
+  .enrolment-details-page .ep-contacts-table > div { overflow-x: visible; }
+  .enrolment-details-page .ep-contacts-table table,
+  .enrolment-details-page .ep-contacts-table tbody,
+  .enrolment-details-page .ep-contacts-table tbody tr { display: block; width: 100%; }
+  .enrolment-details-page .ep-contacts-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .enrolment-details-page .ep-contacts-table tbody { display: grid; gap: 12px; }
+  .enrolment-details-page .ep-contacts-table tbody tr { padding: 8px 10px; border: 1px solid #e3d4f4; border-radius: 12px; background: #fff; }
+  .enrolment-details-page .ep-contacts-table tbody td { display: grid; grid-template-columns: minmax(72px, .4fr) minmax(0, 1fr); gap: 10px; padding: 6px 4px; overflow-wrap: anywhere; }
+  .enrolment-details-page .ep-contacts-table tbody td::before { content: attr(data-label); color: #685478; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+}
+@media (max-width: 1023px) {
   .enrolment-details-page .ep-summary-strip-five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .enrolment-details-page .ep-hero { flex-wrap: wrap; padding: 22px 28% 22px 22px; }
   .enrolment-details-page .ep-identity { flex: 1 1 100%; }
@@ -142,6 +152,10 @@
   .enrolment-details-page .ep-summary-strip > div { padding-left: 12px; }
   .enrolment-details-page .ep-status-strip { grid-template-columns: minmax(0, 1fr); }
   .enrolment-details-page .ep-onboarding { justify-self: start; }
+}
+@media (min-width: 641px) and (max-width: 1023px) {
+  .enrolment-details-page .ep-hero { padding-right: 22px; }
+  .enrolment-details-page .ep-hero-artwork { top: 10px; bottom: auto; width: 22%; height: 110px; }
 }
 @media (max-width: 640px) {
   .enrolment-details-page .ep-approved-date-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
