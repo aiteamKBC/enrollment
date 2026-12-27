@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Filter, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { FileText, Filter, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminPage, StatusBadge } from '@/pages/admin/_shared/AdminPage';
 import { contractRequest } from '../httpClient';
 import { ContractBuilderWorkspace } from './ContractBuilderWorkspace';
 import { ContractCreateDraft } from './ContractCreateDraft';
-import { ContractDetailPanel } from './ContractDetailPanel';
+import { ContractDetailPanel, type ContractDocument } from './ContractDetailPanel';
 import './contractAdmin.css';
 import type { LegalReviewAssessment } from './LegalReviewSummary';
 
@@ -37,7 +37,9 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [count, setCount] = useState(previewData?.rows.length ?? 0);
   const [summary, setSummary] = useState({ total: previewData?.rows.length ?? 0, needsReview: previewData?.rows.filter(row => row.status === 'correction_pending').length ?? 0, completed: previewData?.rows.filter(row => row.status === 'completed').length ?? 0 });
   const [statuses, setStatuses] = useState<string[]>([]);
-  const [documents, setDocuments] = useState<{ kind: string; issueId: string | null; version: number | null; termsVersion: string | null; issuedAt: string | null; current: boolean }[]>([]);
+  const [documentResult, setDocumentResult] = useState<{ contractId: string; documents: ContractDocument[] | null; error: string } | null>(null);
+  const [detailError, setDetailError] = useState('');
+  const [selectionRefresh, setSelectionRefresh] = useState(0);
   const [pdfUrl, setPdfUrl] = useState('');
   const [pdfLabel, setPdfLabel] = useState('');
   const [pdfPage, setPdfPage] = useState(1);
@@ -51,6 +53,8 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
   const [content, setContent] = useState<Record<string, unknown> | null>(null);
+  const [createDraftOpen, setCreateDraftOpen] = useState(false);
+  const createDraftButton = useRef<HTMLButtonElement>(null);
   const loadedDraftKey = useRef('');
   const loadedDraftContent = useRef<Record<string, unknown> | null>(null);
 
@@ -76,14 +80,34 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       setSummary(contracts.summary ?? { total: contracts.results.length, needsReview: contracts.results.filter(row => row.status === 'correction_pending').length, completed: contracts.results.filter(row => row.status === 'completed').length });
       setCount(contracts.count ?? contracts.results.length); setPages(Math.max(1, contracts.pages ?? 1));
       setStatuses(contracts.statuses ?? Array.from(new Set(contracts.results.map(row => row.status))));
-      if (selectedId) {
-        const [contract, files] = await Promise.all([contractRequest<Detail>(`/admin/${selectedId}/`), contractRequest<{ documents: typeof documents }>(`/admin/${selectedId}/documents/`)]);
-        setDetail(contract); setDocuments(files.documents);
-      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contracts.'); }
     finally { setLoading(false); }
-  }, [preview, templateOnly, selectedId, page, search, status, needsReview]);
+  }, [preview, templateOnly, page, search, status, needsReview]);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (preview || templateOnly || !selectedId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const path = `/admin/${selectedId}/`;
+    setDetailError('');
+    setDocumentResult(null);
+
+    void contractRequest<Detail>(path, { signal }).then(contract => {
+      if (!signal.aborted) setDetail(contract);
+    }, cause => {
+      if (signal.aborted) return;
+      setDetail(null);
+      setDetailError(cause instanceof Error ? cause.message : 'Request failed.');
+    });
+    void contractRequest<{ documents: ContractDocument[] }>(`${path}documents/`, { signal }).then(files => {
+      if (!signal.aborted) setDocumentResult({ contractId: selectedId, documents: files.documents, error: '' });
+    }, cause => {
+      if (signal.aborted) return;
+      setDocumentResult({ contractId: selectedId, documents: null, error: cause instanceof Error ? cause.message : 'Request failed.' });
+    });
+
+    return () => controller.abort();
+  }, [preview, templateOnly, selectedId, selectionRefresh]);
   useEffect(() => {
     const key = templates?.draft ? `${templates.draft.draftSeriesId || templates.draft.baseVersion}:${templates.draft.revision}` : '';
     if (key !== loadedDraftKey.current) {
@@ -98,24 +122,24 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const filtered = useMemo(() => preview ? rows.filter(row => (!status || row.status === status) &&
     `${row.id} ${row.learner.name} ${row.learner.id} ${row.organisation.name} ${row.programmeRef || ''}`.toLowerCase().includes(query.toLowerCase())) : rows, [preview, rows, query, status]);
   const selected = detail && detail.id === selectedId ? detail : null;
+  const selectedDocuments = documentResult?.contractId === selectedId ? documentResult : null;
   const draftDirty = Boolean(content && templates?.draft && JSON.stringify(content) !== JSON.stringify(templates.draft.content));
   useEffect(() => { onDirtyChange?.(draftDirty); }, [draftDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const createContract = async (learnerId: number) => {
     if (preview || !templates?.current) return;
-    try {
-      const created = await contractRequest<Detail>('/admin/', { method: 'POST', body: JSON.stringify({ learnerId, templateVersionId: templates.current.id }) });
-      setSelectedId(created.id); setDetail(created);
-      setNotice('Draft created from linked learner and organisation records.');
-      await reload();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create draft.'); throw cause; }
+    const created = await contractRequest<Detail>('/admin/', { method: 'POST', body: JSON.stringify({ learnerId, templateVersionId: templates.current.id }) });
+    setSelectedId(created.id); setDetail(created);
+    setNotice('Draft created from linked learner and organisation records.');
+    await reload();
   };
-  const choose = async (id: string) => {
+  const choose = (id: string) => {
     setSelectedId(id); setLink(''); setNotice(''); setPdfUrl('');
-    const showDetail = () => window.requestAnimationFrame(() => document.getElementById('cos-contract-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    const showDetail = () => window.requestAnimationFrame(() => document.getElementById('cos-contract-detail')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
     if (previewData) { const row = previewData.rows.find(item => item.id === id); setDetail(id === previewData.detail.id || !row ? previewData.detail : { ...previewData.detail, id, status: row.status, revision: row.revision, learner: { ...row.learner, email: previewData.detail.learner.email }, organisation: row.organisation, programme: { ref: row.programmeRef }, corrections: [], audit: previewData.detail.audit.slice(1), outstanding: [] }); showDetail(); return; }
-    try { const [contract, files] = await Promise.all([contractRequest<Detail>(`/admin/${id}/`), contractRequest<{ documents: typeof documents }>(`/admin/${id}/documents/`)]); setDetail(contract); setDocuments(files.documents); showDetail(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load contract.'); }
+    setDetailError('');
+    setSelectionRefresh(value => value + 1);
+    showDetail();
   };
   const action = async (path: string, payload: unknown, success: string, method = 'POST', rethrow = false) => {
     if (preview) return;
@@ -126,6 +150,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       if (typeof result.share_link === 'string') setLink(result.share_link);
       if (typeof result.replacementContractId === 'string') { setSelectedId(result.replacementContractId); setDetail(null); setTab('contracts'); }
       if (typeof result.amendmentContractId === 'string') { setSelectedId(result.amendmentContractId); setDetail(null); setTab('contracts'); }
+      setSelectionRefresh(value => value + 1);
       await reload();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Action failed.'); if (rethrow) throw cause; }
   };
@@ -145,15 +170,27 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     {loading ? <div className="cos-admin-card">{templateOnly ? 'Loading contract template…' : 'Loading contracts…'}</div> : null}
     {templateOnly && error ? <button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Retry contract template</button> : null}
     {!loading && tab === 'contracts' ? <div className="cos-admin-grid">
-      <section className="cos-admin-card"><div className="cos-admin-card-head"><h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span><button className="cos-admin-soft" type="button" onClick={() => void reload()}><RefreshCw size={16} /> Refresh</button></div>
-        <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} />
+      <section className="cos-admin-card">
+        <div className="cos-admin-card-head cos-admin-list-head">
+          <h2>All Contracts</h2><span>{preview ? filtered.length : count} matching</span>
+          <div className="cos-admin-list-actions">
+            <button ref={createDraftButton} className="cos-admin-soft" type="button" aria-haspopup="dialog" onClick={() => setCreateDraftOpen(true)}><Plus size={16} aria-hidden="true" /> Create draft</button>
+            <button className="cos-admin-soft" type="button" onClick={() => { setSelectionRefresh(value => value + 1); void reload(); }}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
+          </div>
+        </div>
         <div className="cos-admin-filters"><label><Search size={15} /><input aria-label="Search contracts" placeholder="Search learner, organisation, programme or contract ID" value={query} onChange={event => setQuery(event.target.value)} /></label><label><Filter size={15} /><select aria-label="Filter by status" value={status} onChange={event => setStatus(event.target.value)}><option value="">All statuses</option>{(preview ? Array.from(new Set(rows.map(row => row.status))) : statuses).map(value => <option key={value} value={value}>{human(value)}</option>)}</select></label></div>
         <label className="cos-admin-check cos-admin-quick-filter"><input type="checkbox" checked={needsReview} onChange={event => setNeedsReview(event.target.checked)} /> Needs My Review</label>
         {filtered.length ? <div className="cos-admin-list"><table className="cos-admin-table"><thead><tr><th>Learner</th><th>Organisation</th><th>Programme</th><th>Contract Status</th><th>Last Updated</th></tr></thead><tbody>{filtered.map(row => <tr key={row.id} className={selectedId === row.id ? 'selected' : ''}><td><button type="button" onClick={() => void choose(row.id)}><strong>{row.learner.name}</strong><small>Ref {row.id.slice(0, 8).toUpperCase()}</small></button></td><td>{row.organisation.name}</td><td>{row.programmeName || row.programmeRef || 'Programme pending'}</td><td><StatusBadge status={human(row.status)} tone={tone(row.status)} /></td><td>{fmt(row.updatedAt)}</td></tr>)}</tbody></table></div> : <p className="cos-admin-empty">No contracts match the search.</p>}
         {!preview && pages > 1 ? <nav className="cos-admin-pagination" aria-label="Contracts pages"><button type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page >= pages} onClick={() => setPage(value => value + 1)}>Next</button></nav> : null}
       </section>
-      <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">{selected ? <ContractDetailPanel detail={selected} documents={documents} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}</section>
+      <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">
+        {selected ? <ContractDetailPanel detail={selected} documents={selectedDocuments?.documents ?? null} documentsError={selectedDocuments?.error} preview={preview} link={link} onAction={action} onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} />
+          : detailError ? <div className="cos-admin-alert error" role="alert">Could not load contract details. {detailError}</div>
+          : selectedId ? <p role="status">Loading contract details…</p>
+          : <div className="cos-admin-empty">Select a contract to review its progress and history.</div>}
+      </section>
     </div> : null}
+    {createDraftOpen ? <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} onClose={() => setCreateDraftOpen(false)} returnFocusRef={createDraftButton} /> : null}
     {!loading && tab === 'builder' ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={(path, payload, success, method) => action(path, payload, success, method, true)} onReload={reload} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
     {pdfUrl ? <div className="cos-admin-pdf-overlay" role="dialog" aria-modal="true" aria-label={`${pdfLabel} preview`}><div className="cos-admin-pdf-viewer" id="cos-admin-pdf-viewer"><div className="cos-admin-pdf-toolbar"><strong>{pdfLabel}</strong><button type="button" onClick={() => setPdfPage(value => Math.max(1, value - 1))}>Previous page</button><span>Page {pdfPage}</span><button type="button" onClick={() => setPdfPage(value => value + 1)}>Next page</button><button type="button" onClick={() => setPdfZoom(value => Math.max(50, value - 25))}>−</button><span>{pdfZoom}%</span><button type="button" onClick={() => setPdfZoom(value => Math.min(200, value + 25))}>+</button><button type="button" onClick={() => void document.getElementById('cos-admin-pdf-viewer')?.requestFullscreen()}>Full screen</button><a href={pdfUrl} download="contract.pdf">Download</a><button type="button" onClick={() => setPdfUrl('')}>Close</button></div><iframe title={pdfLabel} src={`${pdfUrl}#page=${pdfPage}&zoom=${pdfZoom}`} /></div></div> : null}
   </div>;
