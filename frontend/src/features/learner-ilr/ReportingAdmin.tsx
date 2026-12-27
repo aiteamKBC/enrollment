@@ -5,7 +5,7 @@ import { RowsSkeleton } from '@/components/feature/Skeletons';
 import { createLearnerEpisode, fetchLearnerEpisodes, type LearnerAdminPreview, type LearnerEpisode } from './api';
 import { createReportingProfile, fetchReportingProfile, fetchReportingProviders, fetchQaState,
   fetchDiagnosticStatus, fetchReportingBatchPreview, generateDiagnosticXml, openReportingCorrection,
-  runReportingValidation, submitQaDecision,
+  fetchReportingSources, reconcileReportingSources, runReportingValidation, sealReportingCorrection, submitQaDecision,
   type DiagnosticStatus, type QaState, type ReportingBatchPreview, type ReportingProfile } from './reportingAdminApi';
 import { ReportingReadiness } from './ReportingReadiness';
 import { ReportingAdminOverview } from './ReportingAdminOverview';
@@ -82,19 +82,18 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
       const result = await fetchReportingProfile(learnerId, year, signal);
       if (signal?.aborted) return;
       setProfile(result.profile); setBatchPreview(null); setAccessDenied(false); setError('');
+      const batch = await fetchReportingBatchPreview(learnerId, year).catch(() => null);
+      if (signal?.aborted) return;
+      setBatchPreview(batch);
       if (result.profile?.candidate) {
-        const [diagnostic, batch] = await Promise.all([
-          fetchDiagnosticStatus(learnerId, year).catch(() => null),
-          fetchReportingBatchPreview(learnerId, year).catch(() => null),
-        ]);
+        const diagnostic = await fetchDiagnosticStatus(learnerId, year).catch(() => null);
         if (signal?.aborted) return;
         const qa = diagnostic ?? await fetchQaState(learnerId, year).catch(() => null);
         if (signal?.aborted) return;
         const current = qa?.status && qa.candidate?.id === result.profile.candidate.id
           && qa.candidate.sha256 === result.profile.candidate.sha256;
-        setDiagnosticStatus(current ? diagnostic : null);
-        setQaState(current ? qa : null);
-        setBatchPreview(batch);
+        setDiagnosticStatus(current && !result.profile.open_draft ? diagnostic : null);
+        setQaState(current && !result.profile.open_draft ? qa : null);
       }
       if (fetchOwnEpisodes) {
         try { const base = await fetchLearnerEpisodes(learnerId, signal, year); setFetchedEpisodes(base.episodes); }
@@ -141,7 +140,7 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
         currentProfile = await createReportingProfile(learnerId, year, providerId, episodeDate, reason);
       }
       await openReportingCorrection(learnerId, year, currentProfile, reason);
-      await reload(); await onChanged(); setShowFirstRevision(false); setTarget('review');
+      await reload(); await onChanged(); setShowFirstRevision(false);
     } catch (value) {
       await reload(); await onChanged();
       setShowFirstRevision(false);
@@ -151,8 +150,23 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
   }
   async function validate() {
     setBusy(true); setError('');
-    try { if (!profile?.candidate) { await onChanged(); setShowChecks(true); return; }
-      await runReportingValidation(learnerId, year); await reload(); }
+    try {
+      if (profile?.open_draft) {
+        const draft = profile.open_draft;
+        const sources = await fetchReportingSources(learnerId, year, draft.id);
+        if (sources.proposals.some(item => item.changed)) {
+          throw new Error('Authoritative learner sources changed. Review the source differences before preparing an export snapshot.');
+        }
+        const decisions = Object.fromEntries(sources.proposals.map(item => [item.field, 'keep_correction']));
+        const reconciled = await reconcileReportingSources(learnerId, year, draft.id, draft.revision,
+          sources, decisions, draft.reason);
+        await sealReportingCorrection(learnerId, year, { ...profile, source_digest: sources.source_digest },
+          draft.id, reconciled.revision, draft.reason);
+      } else if (!profile?.candidate) {
+        await onChanged(); setShowChecks(true); return;
+      }
+      await runReportingValidation(learnerId, year); await reload();
+    }
     catch (value) { setError(value instanceof Error ? value.message : 'Validation could not run.'); }
     finally { setBusy(false); }
   }
@@ -185,6 +199,12 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
   const ready = error || !yearEpisodes ? null
     : !candidate || profile?.open_draft ? false
     : qaState?.diagnostic_export_eligible;
+  const startMismatchWarnings = preview?.warnings?.filter(message =>
+    message.startsWith('The recorded ILR learning start differs')) || [];
+  const showSetupIssues = showChecks || Boolean(preview?.missing?.length)
+    || startMismatchWarnings.length > 0
+    || Boolean(!profile && hasBaseEpisode && !baseEpisodeStart && !entry)
+    || Boolean(!profile && !providerId);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-3 text-[13px] font-semibold">
       Reporting readiness <ReportingReadiness ready={ready} learnerId={learnerId} year={year} />
@@ -197,11 +217,11 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
       ukprn={profile?.provider_ukprn ?? null} batchPreview={batchPreview}
       identityEvidenceCount={identityEvidenceCount} onViewEvidence={onViewEvidence}
       onEdit={target => { if (profile?.candidate || profile?.open_draft || entry) setTarget(target); else if (target === 'learner') onOpenIlr(); }} />
-    {!error && !profile?.candidate && <section className={section}>
-      <h3 className="font-heading text-[15px] font-semibold">{ready === false ? 'Not ready for reporting' : 'Reporting setup'}</h3>
+    {!error && !profile?.candidate && showSetupIssues && <section className={section}>
+      <h3 className="font-heading text-[15px] font-semibold">Reporting setup issues</h3>
       {showChecks && <div role="status" className="mt-2 text-sm"><strong>Validation findings</strong>
         <ul className="list-disc pl-5">{[...new Set([...(preview?.validation || []), ...(preview?.missing || [])])].map(item => <li key={item}>{item}</li>)}</ul></div>}
-      <p className="mt-1 text-[12px] text-foreground-600">{profile ? 'No sealed reporting revision yet.' : 'No official reporting profile has been created.'} Confirm actual learning commencement and prior returns before preparing a revision.</p>
+      {startMismatchWarnings.map(message => <p key={message} className="mt-2 text-[12px] text-amber-800">{message}</p>)}
       {preview?.missing?.length ? <details className="mt-2 text-[12px]"><summary className="cursor-pointer font-semibold text-primary-700">Programme and learner setup</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">{preview.missing.map(item => <li key={item}>{item}</li>)}</ul></details> : null}
       {!profile && hasBaseEpisode && !baseEpisodeStart && !entry && <p className="mt-2 text-[12px] text-amber-800">Multiple base episodes for this collection year need review before an initial reporting profile can be prepared.</p>}
@@ -211,9 +231,9 @@ export function ReportingAdmin({ learnerId, year = '2026-27', onViewEvidence = (
     <ReportingActions canValidateEntry={Boolean(entry || profile?.open_draft)} profile={profile} state={qaState} diagnostic={diagnosticStatus} busy={busy}
       learnerId={learnerId} year={year} history={supplementary} onRun={validate} onDecision={decide}
       onGenerate={exportXml} onResolve={resolve} onContinueDraft={() => setTarget('review')}
-      canPrepare={preparationReady} onPrepare={() => profile?.open_draft ? setTarget('review') : setShowFirstRevision(true)} />
+      canPrepare={preparationReady} onPrepare={() => setShowFirstRevision(true)} />
     {target && (profile || entry) && <ReportingContextEditor entry={entry} adminPreview={preview} key={target} target={target} profile={profile} learnerId={learnerId} year={year}
-      onReload={async () => { if (!entry || profile) await reload(); await onChanged(); }} onClose={() => setTarget(null)} />}
+      onReload={async () => { await reload(); await onChanged(); }} onClose={() => setTarget(null)} />}
     {showFirstRevision && <FirstRevisionDialog needsEpisode={needsCommencement} onClose={() => setShowFirstRevision(false)}
       onCreate={createFirstRevision} busy={busy} error={error} />}
     {error && !showFirstRevision && <p role="alert" className="rounded-lg bg-red-50 p-3 text-[12px] text-red-800">{error}</p>}

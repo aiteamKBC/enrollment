@@ -11,7 +11,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.db import connections, transaction
 from django.utils import timezone
 
-from learner_api.models import EnrolmentUser
+from learner_api.models import EnrolmentUser, Organisation
+from enrolment_api.eligibility_link import verified_application
+from enrolment_api.postcode_lookup import formatted, is_valid
 from programme_suitability.learner_ilr_models import (
     IlrAimFam, IlrAimFinancialRecord, IlrAimHoursRecord, IlrLearnerEpisode,
     IlrLearnerEvent, IlrLearningDelivery,
@@ -46,6 +48,29 @@ def _approved_dates(state):
     except (KeyError, TypeError, ValueError):
         return None
     return (start, end) if end > start else None
+
+
+def _delivery_location(learner):
+    """Choose a physical workplace default without inferring remote delivery."""
+    learner_id = getattr(learner, 'pk', None)
+    application = verified_application(learner_id) if learner_id is not None else None
+    if application:
+        arrangement = application.get('workplace_arrangement')
+        if arrangement in {'different', 'same'}:
+            postcode = application.get('main_workplace_postcode') or (
+                application.get('employer_postcode') if arrangement == 'same' else None)
+            if postcode and is_valid(postcode):
+                return {'postcode': formatted(postcode), 'source': 'verified_workplace',
+                        'reference_id': str(application['id'])}
+        if arrangement != 'same':
+            return None  # A different or mixed location must not fall back to the registered office.
+    organisation_id = getattr(learner, 'organisation_id', None)
+    organisation = Organisation.objects.filter(pk=organisation_id).first() if organisation_id else None
+    postcode = getattr(organisation, 'post_code', None)
+    if postcode and is_valid(postcode):
+        return {'postcode': formatted(postcode), 'source': 'employer_organisation',
+                'reference_id': str(organisation.pk)}
+    return None
 
 
 def _approved_sources(learner_id):
@@ -91,6 +116,7 @@ def _approved_sources(learner_id):
         return None
     return {
         'report': report, 'start': approved_dates[0], 'end': approved_dates[1],
+        'delivery_location': _delivery_location(learner),
         'programme_id': str(quote['programme_id']),
         'hours': {'1': _amount(projected), '4': _amount(reduction) if reduction > 0 else None},
         'financial': {'TNP1': _amount(quote['base_cost']),
@@ -129,6 +155,16 @@ def _sync_aim(aim, sources, actor):
     for field, value in (('start_date', sources['start']), ('planned_end_date', sources['end'])):
         if _set_aim_field(aim, field, value, 'approved_programme_dates', report):
             changes.append(field)
+    location = sources.get('delivery_location')
+    postcode_source = (aim.field_provenance or {}).get('delivery_postcode') or {}
+    if (location and not str(aim.delivery_postcode or '').strip()
+            and postcode_source.get('source') not in {'staff_correction', 'staff_entry',
+                                                     'staff_confirmed'}):
+        aim.delivery_postcode = location['postcode']
+        aim.field_provenance = {**(aim.field_provenance or {}), 'delivery_postcode': {
+            'source': location['source'], 'reference_id': location['reference_id'],
+            'value': location['postcode']}}
+        changes.append('delivery_postcode')
     programme = aim.episode.catalogue_programme
     standard = standard_code(programme)
     if standard and _set_aim_field(aim, 'standard_code', standard, 'approved_programme', report):

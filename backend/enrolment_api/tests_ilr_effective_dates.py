@@ -57,18 +57,21 @@ class EffectiveDateTests(SimpleTestCase):
         rows = display_records([], {"employmentStatus": "In paid employment"}, initial_date="2026-06-03")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["dateStatusApplies"], "2026-06-03")
-        self.assertTrue(rows[0]["pendingReview"])
+        self.assertFalse(rows[0]["pendingReview"])
 
     def test_admin_reads_effective_dates_without_leaking_server_metadata(self):
         stored = {EDUCATION_KEY: {"appliesFrom": "2026-06-03", "firstSavedAt": self.now.isoformat()},
                   EMPLOYMENT_FIRST_SAVED_KEY: self.now.isoformat()}
-        with patch.object(extended_ilr, "_read_extended_ilr_row", side_effect=lambda *_: deepcopy({"meta": {}, "draft": stored})), \
+        with patch.object(extended_ilr, "_read_extended_ilr_row", side_effect=lambda *_, **__: deepcopy({"meta": {}, "draft": stored})), \
                 patch.object(extended_ilr, "read_plr", return_value={"uln": "", "records": []}), \
-                patch.object(extended_ilr, "read_ilr_details", return_value={"highestQualification": "Full level 3",
-                                                                            "employmentStartDate": "2020-01-01"}), \
+                patch.object(extended_ilr, "ilr_details_row", return_value=object()), \
+                patch.object(extended_ilr, "ilr_details_draft", return_value={"highestQualification": "Full level 3",
+                                                                              "employmentStartDate": "2020-01-01"}), \
                 patch("enrolment_api.eligibility_prefill.add_defaults"):
-            admin = extended_ilr.read_extended_ilr("apprenticeship", 17, "Test Learner", show_admin_dates=True)
-            staff = extended_ilr.read_extended_ilr("apprenticeship", 17, "Test Learner")
+            row = type('DraftRow', (), {'wizard_draft': stored})()
+            admin = extended_ilr.read_extended_ilr("apprenticeship", 17, "Test Learner",
+                                                   show_admin_dates=True, ilr_row=row)
+            staff = extended_ilr.read_extended_ilr("apprenticeship", 17, "Test Learner", ilr_row=row)
         self.assertEqual(admin["draft"]["ilrDetails"]["dateLevelAppliesFrom"], "2026-06-03")
         self.assertEqual(admin["draft"]["ilrDetails"]["dateStatusApplies"], "2026-06-03")
         self.assertNotIn(EDUCATION_KEY, admin["draft"])

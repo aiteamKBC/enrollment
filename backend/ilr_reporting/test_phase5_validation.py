@@ -53,6 +53,29 @@ def candidate():
 
 
 class Phase5ValidationTests(SimpleTestCase):
+    def test_missing_agreement_is_an_act1_readiness_issue_not_a_draft_requirement(self):
+        snapshot = candidate()
+        snapshot['employment_records'][0]['agreementIdentifier'] = ''
+        issues = self.evaluate(snapshot)['issues']
+        self.assertIn('agreement_evidence', {issue['code'] for issue in issues})
+        self.assertTrue(any('Employment Status editor' in issue['message']
+                            for issue in issues if issue['code'] == 'agreement_evidence'))
+        snapshot['episodes'][0]['aims'][0]['fam_records'][1]['code'] = '2'
+        issues = self.evaluate(snapshot)['issues']
+        self.assertNotIn('agreement_evidence', {issue['code'] for issue in issues})
+
+    def test_delivery_readiness_checks_each_aim_and_accepts_populated_defaults(self):
+        snapshot = candidate()
+        for aim in snapshot['episodes'][0]['aims']:
+            aim['delivery_postcode'] = ''
+        missing = [issue for issue in self.evaluate(snapshot)['issues']
+                   if issue['code'] == 'delivery_postcode']
+        self.assertEqual(len(missing), 2)
+        for aim in snapshot['episodes'][0]['aims']:
+            aim['delivery_postcode'] = 'ME14 1XQ'
+        self.assertFalse(any(issue['code'] == 'delivery_postcode'
+                             for issue in self.evaluate(snapshot)['issues']))
+
     def test_missing_financial_evidence_remains_a_review_finding(self):
         snapshot = candidate()
         snapshot['episodes'][0]['aims'][0]['financial_records'][0]['evidence'] = ''

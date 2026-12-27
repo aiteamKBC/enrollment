@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LearnerReadError, readLearnerJson } from '@/api/learnerRead';
-import { fetchDiagnosticStatus, fetchReportingBatchPreview, fetchQaState, createReportingProfile, fetchReportingProfile, fetchReportingProviders, openReportingCorrection } from './reportingAdminApi';
+import { fetchDiagnosticStatus, fetchReportingBatchPreview, fetchQaState, createReportingProfile, fetchReportingProfile, fetchReportingProviders, openReportingCorrection,
+  fetchReportingSources, reconcileReportingSources, sealReportingCorrection, runReportingValidation } from './reportingAdminApi';
 import { createLearnerEpisode, fetchLearnerEpisodes } from './api';
 import { ReportingAdmin } from './ReportingAdmin';
 
@@ -16,6 +17,7 @@ vi.mock('./reportingAdminApi', () => ({
   fetchReportingProfile: vi.fn(), fetchReportingProviders: vi.fn(),
   fetchDiagnosticStatus: vi.fn(), fetchReportingBatchPreview: vi.fn(), fetchQaState: vi.fn(),
   createReportingProfile: vi.fn(), openReportingCorrection: vi.fn(),
+  fetchReportingSources: vi.fn(), reconcileReportingSources: vi.fn(), sealReportingCorrection: vi.fn(), runReportingValidation: vi.fn(),
 }));
 vi.mock('./api', () => ({ fetchLearnerEpisodes: vi.fn(), createLearnerEpisode: vi.fn() }));
 vi.mock('./ReportingAdminOverview', () => ({ ReportingAdminOverview: () => null }));
@@ -25,6 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(readLearnerJson).mockResolvedValue({ results: [] } as never);
   vi.mocked(fetchLearnerEpisodes).mockResolvedValue({ episodes: [] } as never);
+  vi.mocked(fetchReportingBatchPreview).mockResolvedValue({ items: [], blocked: false, learner_intent: 'default' } as never);
 });
 afterEach(cleanup);
 
@@ -60,12 +63,24 @@ it('keeps current ILR Admin available without creating a reporting profile', asy
   vi.mocked(fetchReportingProviders).mockResolvedValue({ providers: [] });
   render(<ReportingAdmin learnerId="42" supplementary={<p>Base episode history</p>} />);
   expect(await screen.findByText(/An approved reporting identity is required for official reporting/)).toBeTruthy();
-  expect(screen.getByText(/No official reporting profile has been created/)).toBeTruthy();
+  expect(screen.getByText('Reporting setup issues')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Start reporting' })).toBeNull();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   fireEvent.click(screen.getByRole('button', { name: 'Show History' }));
   expect(screen.getByText('Base episode history')).toBeTruthy();
+});
+
+it('retains an actual start-date conflict without the reconciliation banner', async () => {
+  vi.mocked(fetchReportingProfile).mockResolvedValue({ profile: null });
+  vi.mocked(fetchReportingProviders).mockResolvedValue({ providers: [
+    { id: 'provider', legal_name: 'Synthetic Provider', ukprn: 12345678, status: 'approved' },
+  ] });
+  const mismatch = 'The recorded ILR learning start differs from the learner-specific programme Start Date.';
+  render(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoaded
+    preview={{ warnings: [mismatch], missing: [] } as never} />);
+  expect(await screen.findByText(mismatch)).toBeInTheDocument();
+  expect(screen.queryByText('Programme and ILR reconciliation')).not.toBeInTheDocument();
 });
 
 it('shows the administrator access state for a denied learner', async () => {
@@ -83,7 +98,7 @@ it('does not silently choose between two approved reporting identities', async (
   ] });
   render(<ReportingAdmin learnerId="42" />);
   expect(await screen.findByText(/More than one reporting identity is approved/)).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Prepare reporting revision' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Prepare export snapshot' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it('keeps an existing reporting profile available when provider setup cannot load', async () => {
@@ -93,8 +108,9 @@ it('keeps an existing reporting profile available when provider setup cannot loa
   vi.mocked(fetchLearnerEpisodes).mockResolvedValue({ episodes: [] } as never);
   vi.mocked(fetchReportingProviders).mockRejectedValue(new Error('Setup unavailable'));
   render(<ReportingAdmin learnerId="42" />);
-  expect(await screen.findByText(/No sealed reporting revision yet/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Prepare reporting revision' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Reporting actions' })).toBeTruthy();
+  expect(screen.queryByText(/Seal a reporting candidate/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Prepare export snapshot' })).toBeTruthy();
   expect(fetchReportingProviders).not.toHaveBeenCalled();
 });
 
@@ -104,9 +120,9 @@ it('waits for the episode request when the reporting profile arrives first', asy
   const view = render(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoading />);
   await waitFor(() => expect(readLearnerJson).toHaveBeenCalled());
   expect(screen.getByLabelText('Loading learner reporting records')).toBeTruthy();
-  expect(screen.queryByText(/No official reporting profile has been created/)).toBeNull();
+  expect(screen.queryByText('Reporting setup issues')).toBeNull();
   view.rerender(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoaded />);
-  expect(await screen.findByText(/No official reporting profile has been created/)).toBeTruthy();
+  expect(await screen.findByText('Reporting setup issues')).toBeTruthy();
   expect(fetchReportingProfile).toHaveBeenCalledTimes(1);
 });
 
@@ -114,7 +130,7 @@ it('reuses the Admin tab episode read instead of fetching it twice', async () =>
   vi.mocked(fetchReportingProfile).mockResolvedValue({ profile: null });
   vi.mocked(fetchReportingProviders).mockResolvedValue({ providers: [] });
   render(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoaded />);
-  expect(await screen.findByText(/No official reporting profile has been created/)).toBeTruthy();
+  expect(await screen.findByText('Reporting setup issues')).toBeTruthy();
   expect(fetchLearnerEpisodes).not.toHaveBeenCalled();
 });
 
@@ -131,7 +147,7 @@ it('creates the episode and profile only after confirmed review, then opens a co
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 
   render(<ReportingAdmin learnerId="42" />);
-  const action = await screen.findByRole('button', { name: 'Prepare reporting revision' });
+  const action = await screen.findByRole('button', { name: 'Prepare export snapshot' });
   await waitFor(() => expect((action as HTMLButtonElement).disabled).toBe(false));
   expect(createReportingProfile).not.toHaveBeenCalled();
   expect(createLearnerEpisode).not.toHaveBeenCalled();
@@ -163,4 +179,47 @@ it('only displays Ready for a verified current candidate, then clears it after a
   await waitFor(() => expect(fetchQaState).toHaveBeenCalledTimes(1));
   expect(screen.getByText('Readiness unavailable')).toBeTruthy();
   expect(screen.queryByText('Ready')).toBeNull();
+});
+
+it('creates an immutable candidate only when validation is requested after draft edits', async () => {
+  const candidate = { id: 'old', sha256: 'old-hash', number: 1 };
+  const profile = { id: 'profile', candidate, source_digest: 'old-source',
+    open_draft: { id: 'draft', revision: 2, reason: 'Synthetic Admin correction' } };
+  vi.mocked(fetchReportingProfile).mockResolvedValue({ profile } as never);
+  vi.mocked(fetchDiagnosticStatus).mockResolvedValue({ candidate, status: 'qa_verified',
+    diagnostic_export_eligible: true } as never);
+  vi.mocked(fetchReportingSources).mockResolvedValue({ source_digest: 'current-source',
+    proposals: ['employment_records', 'health_records', 'prior_attainment', 'learner.uln', 'learner.fields']
+      .map(field => ({ field, changed: false })) } as never);
+  vi.mocked(reconcileReportingSources).mockResolvedValue({ revision: 3 } as never);
+  vi.mocked(sealReportingCorrection).mockResolvedValue({ candidate: { id: 'new' } } as never);
+  vi.mocked(runReportingValidation).mockResolvedValue({} as never);
+  render(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoaded />);
+  const validate = await screen.findByRole('button', { name: 'Run Validation' });
+  expect(screen.getByRole('button', { name: 'Export to XML' })).toBeDisabled();
+  expect(sealReportingCorrection).not.toHaveBeenCalled();
+  fireEvent.click(validate);
+  await waitFor(() => expect(runReportingValidation).toHaveBeenCalledWith('42', '2026-27'));
+  expect(reconcileReportingSources).toHaveBeenCalledWith('42', '2026-27', 'draft', 2,
+    expect.objectContaining({ source_digest: 'current-source' }),
+    expect.objectContaining({ 'learner.uln': 'keep_correction' }), 'Synthetic Admin correction');
+  expect(sealReportingCorrection).toHaveBeenCalledWith('42', '2026-27',
+    expect.objectContaining({ source_digest: 'current-source' }),
+    'draft', 3, 'Synthetic Admin correction');
+});
+
+it('does not seal an export snapshot when authoritative sources changed', async () => {
+  const candidate = { id: 'old', sha256: 'old-hash', number: 1 };
+  vi.mocked(fetchReportingProfile).mockResolvedValue({ profile: { id: 'profile', candidate,
+    open_draft: { id: 'draft', revision: 2, reason: 'Synthetic Admin correction' } } } as never);
+  vi.mocked(fetchDiagnosticStatus).mockResolvedValue(null as never);
+  vi.mocked(fetchQaState).mockResolvedValue(null as never);
+  vi.mocked(fetchReportingSources).mockResolvedValue({ source_digest: 'changed-source',
+    proposals: [{ field: 'learner.uln', changed: true }] } as never);
+  render(<ReportingAdmin learnerId="42" baseEpisodes={[]} episodesLoaded />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Run Validation' }));
+  expect(await screen.findByText(/Authoritative learner sources changed/)).toBeInTheDocument();
+  expect(reconcileReportingSources).not.toHaveBeenCalled();
+  expect(sealReportingCorrection).not.toHaveBeenCalled();
+  expect(runReportingValidation).not.toHaveBeenCalled();
 });

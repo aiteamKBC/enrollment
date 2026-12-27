@@ -11,6 +11,15 @@ from .readiness import validation_issues
 
 
 class ReadinessTests(SimpleTestCase):
+    def test_missing_contract_agreement_links_to_employment_editor(self):
+        snapshot = {'episodes': [], 'employment_records': [{'id': 'employment:2026-09-01'}]}
+        finding = {'severity': 'review_required', 'code': 'agreement_evidence',
+                   'message': 'Enter the employer Agreement ID.', 'path': 'employment_records',
+                   'record_id': 'employment:2026-09-01', 'aim_id': None}
+        issues = list(validation_issues(snapshot, [finding]))
+        self.assertEqual(issues[0]['action'], 'employment_status')
+        self.assertEqual(issues[0]['section'], 'Learner reporting identity')
+
     def test_groups_existing_blockers_preserving_distinct_records(self):
         aim = {'logical_aim_id': 'a', 'aim_seq_number': 1, 'learn_aim_ref': 'ZPROG001',
                'financial_records': [{'id': 'r1', 'type': 'TNP', 'code': '1', 'amount': None, 'date': ''},
@@ -67,11 +76,11 @@ class ReadinessTests(SimpleTestCase):
                 (True, 'force', '2026-08-01'), (True, 'exclude', '2026-08-01'),
                 (True, 'force', '2026-09-01'), (False, 'force', '2026-08-01')]):
             pk = uuid4()
-            reads[pk] = dict(profile=SimpleNamespace(pk=pk, provider_id=provider.pk),
+            reads[pk] = dict(profile=SimpleNamespace(pk=pk, provider_id=provider.pk, collection_year='2026-27'),
                 snapshot={'episodes': [{'aims': [{'start_date': start, 'aim_seq_number': 1}]}]},
                 batch_intent={'items': [{'decision': 'exclude' if intent == 'exclude' else 'include', 'intent': intent}]},
                 revision=SimpleNamespace(id=uuid4(), snapshot_sha256='a' * 64),
-                latest_decision=SimpleNamespace(decision='force'))
+                latest_decision=SimpleNamespace(decision='force', collection_year='2026-27'))
             matches.append(_preview_row({'id': number, 'ready': ready}, reads[pk], 'R01'))
 
         def result():
@@ -79,7 +88,7 @@ class ReadinessTests(SimpleTestCase):
 
         with patch('ilr_reporting.phase7_batch.batch_identity_issues', return_value=[]):
             preview = result()
-            self.assertEqual(preview['counts'], dict(matching=4, eligible=2, not_ready=1, excluded=1, included=1))
+            self.assertEqual(preview['counts'], dict(matching=4, eligible=1, not_ready=1, excluded=1, included=1))
             self.assertEqual(preview['entries'][0]['profile_id'], matches[0]['profile_id'])
             next(iter(reads.values()))['revision'].id = uuid4()
             self.assertNotEqual(preview['preview_digest'], result()['preview_digest'])

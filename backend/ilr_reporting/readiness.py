@@ -34,8 +34,11 @@ LABELS = {
 }
 
 
-def _issue(field, reason, status='Not passed', section=CHECKS):
-    return {'section': section, 'field': field, 'reason': reason, 'status': status}
+def _issue(field, reason, status='Not passed', section=CHECKS, action=None):
+    result = {'section': section, 'field': field, 'reason': reason, 'status': status}
+    if action:
+        result['action'] = action
+    return result
 
 
 def validation_issues(snapshot, issues):
@@ -100,7 +103,8 @@ def validation_issues(snapshot, issues):
             status = 'Missing'
         else:
             status = 'Invalid'
-        yield _issue(label, item['message'], status, section)
+        yield _issue(label, item['message'], status, section,
+                     action='employment_status' if item['code'] == 'agreement_evidence' else None)
 
 
 def readiness_details(learner_id, year):

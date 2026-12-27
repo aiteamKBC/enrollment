@@ -124,6 +124,7 @@ export interface ReportingBatchPreview {
   blocked: boolean;
   collection_year?: string;
   learner_intent?: 'default' | 'force' | 'exclude';
+  force_collection_year?: string | null;
 }
 
 export function fetchReportingBatchPreview(learnerId: string, year: string) {

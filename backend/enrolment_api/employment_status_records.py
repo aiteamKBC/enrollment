@@ -10,7 +10,7 @@ from django.views.decorators.csrf import csrf_protect
 from .auth import enrolment_login_required
 from .employment_status_history import (
     HISTORY_KEY, SNAPSHOT_KEYS, STATUS_CODES, append_record, display_records,
-    replace_record, validate_staff_record,
+    onboarding_record, replace_record, validate_staff_record,
 )
 from .extended_ilr import KINDS
 from .models import ExtendedIlr
@@ -119,13 +119,18 @@ def employment_status_records(request, kind, learner_id):
             # Lock the learner as well as the draft row: the wizard uses this
             # same learner lock, including before an ExtendedIlr row exists.
             learner = model.objects.select_for_update().get(pk=learner_id)
+            onboarding = read_ilr_details(kind, learner_id) or {}
             row = ExtendedIlr.objects.select_for_update().filter(
                 learner_kind=kind, learner_id=learner_id).first()
             draft = dict(row.wizard_draft or {}) if row else {}
             history = list(draft.get(HISTORY_KEY) or [])
+            initial = onboarding_record(onboarding, employment_first_saved_date(
+                draft.get(EMPLOYMENT_FIRST_SAVED_KEY))) if not history else None
             if not history and onboarding and onboarding.get("employmentStatus"):
-                if request.method == "POST":
+                if request.method == "POST" and initial is None:
                     return JsonResponse({"error": "Set the onboarding status effective date with Edit before adding another record."}, status=400)
+                if request.method == "POST" and applies <= initial["dateStatusApplies"]:
+                    return JsonResponse({"error": "Choose a date after the initial onboarding employment status."}, status=400)
                 if previous_date:
                     return JsonResponse({"error": "The initial status has no effective date yet. Refresh and try again."}, status=409)
             elif request.method == "PATCH" and not previous_date:
@@ -149,6 +154,13 @@ def employment_status_records(request, kind, learner_id):
             if status == "Not known / not provided":
                 details.update(fullTimeEducation=None, stateBenefits="", benefitClaimBasis="")
             try:
+                initial_snapshot = None
+                if request.method == "POST" and initial is not None:
+                    _validate_monitoring(initial)
+                    initial_snapshot = validate_staff_record(initial, learner)
+                    initial_snapshot.update({key: initial[key] for key in SNAPSHOT_KEYS
+                                             if key not in initial_snapshot and initial.get(key) is not None})
+                    initial_snapshot["source"] = "onboarding"
                 _validate_monitoring(details)
                 record = validate_staff_record(details, learner)
                 record.update({key: details[key] for key in SNAPSHOT_KEYS
@@ -168,6 +180,10 @@ def employment_status_records(request, kind, learner_id):
                         key: value for key, value in onboarding.items() if key in SNAPSHOT_KEYS}}]
                     history = append_record(history, record)
                 else:
+                    if initial_snapshot is not None:
+                        history = append_record(history, {**initial_snapshot, "audit": [{
+                            **event, "previousValues": {key: value for key, value in onboarding.items()
+                                                         if key in SNAPSHOT_KEYS}}]})
                     history = append_record(history, {**record, "audit": [{**event, "previousValues": None}]})
             except ValueError as exc:
                 return JsonResponse({"error": str(exc)}, status=400)

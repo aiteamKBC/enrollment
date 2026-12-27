@@ -169,8 +169,8 @@ export function RecordDialog({ administrative = false, group, row, context, init
     className="w-[min(94vw,38rem)] max-h-[90vh] rounded-2xl border border-foreground-200 bg-background-50 p-0 shadow-2xl backdrop:bg-foreground-900/40">
     <form onSubmit={event => void submit(event)} className="flex max-h-[90vh] flex-col">
       <header className="border-b border-foreground-100 px-5 py-4"><h4 className="font-heading text-[17px] font-semibold">{dialogTitle}</h4>
-         <p className="mt-1 text-[12px] text-foreground-600">{administrative ? 'Save the details you know. Missing information can be added before reporting.' : routine ? 'The record will be included in a reviewed reporting revision.'
-           : requireReason ? 'The change will be reviewed before a new reporting revision is sealed.' : 'Record a reason in the correction workspace before saving.'}</p></header>
+         <p className="mt-1 text-[12px] text-foreground-600">{administrative ? 'Save the details you know. Missing information can be added before reporting.' : routine ? 'This record will be saved in the editable ILR draft.'
+           : requireReason ? 'Save this change with a reason for the audit history.' : 'Record a reason in the correction workspace before saving.'}</p></header>
       <div className="grid gap-4 overflow-y-auto p-5 sm:grid-cols-2">{fields.filter(field => field !== 'source').map(field => {
         if (field === 'evidence' && routine && !administrative && !evidenceNeeded) return null;
         if (field === 'type' && fixedType) return null;
@@ -199,8 +199,12 @@ export function RecordDialog({ administrative = false, group, row, context, init
           type={field === 'date' || field === 'date_applies' || field.endsWith('_from') || field.endsWith('_to') || field === 'dateStatusApplies' ? 'date' : field === 'amount' ? 'number' : 'text'}
           min={field === 'amount' ? '0' : undefined} step={field === 'amount' ? '1' : undefined}
           value={text(form[field])} onChange={event => set(field, event.target.value)}
-          required={!administrative && field !== 'date_to' && !(group === 'fam_records' && field === 'date_from'
-            && ['SOF', 'RES', 'EEF'].includes(text(form.type)))} /></label>;
+          required={!administrative && field !== 'agreementIdentifier' && field !== 'date_to'
+            && !(group === 'fam_records' && field === 'date_from'
+            && ['SOF', 'RES', 'EEF'].includes(text(form.type)))} />
+          {field === 'agreementIdentifier' && <span className="mt-1 block text-[11px] text-foreground-600">
+            Optional for a draft. Enter the employer Agreement ID when required for the apprenticeship contract.
+          </span>}</label>;
       })}{requireReason && (!routine || evidenceNeeded) && <label className={`${label} sm:col-span-2`}>Reason for change<textarea required
         className={`${input} mt-1`} rows={2} value={reason} onChange={event => setReason(event.target.value)} /></label>}
         {error && <p role="alert" className="text-red-700 sm:col-span-2">{error}</p>}</div>

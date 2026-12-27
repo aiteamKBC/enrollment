@@ -69,6 +69,7 @@ def _management_profile_reads(year, profiles):
     if not profiles:
         return {}
     profile_ids = [profile.id for profile in profiles.values()]
+    global_decisions = _global_batch_decisions([profile.learner_id for profile in profiles.values()])
     revisions = {}
     latest_id = IlrReportingRevision.objects.filter(profile_id=OuterRef('profile_id')).order_by(
         '-number').values('id')[:1]
@@ -114,8 +115,7 @@ def _management_profile_reads(year, profiles):
     for profile in profiles.values():
         revision = revisions.get(profile.id)
         profile_decisions = decisions.get(profile.id, [])
-        latest_learner_decision = next((row for row in reversed(profile_decisions)
-                                        if row.episode_id is None and row.aim_id is None), None)
+        latest_learner_decision = global_decisions.get(profile.learner_id)
         reads[profile.id] = {'profile': profile, 'revision': revision,
             'validated': validations.get(profile.id),
             'qa': qa_events.get(revision.id) if revision else None,
@@ -131,10 +131,21 @@ def _management_profile_reads(year, profiles):
                 'config_current': revision.provider_config_id == current_config_ids.get(profile.provider_id),
                 'release_fields': release_fields,
                 'batch_intent': _batch_preview_from_rows(profile, revision,
-                    profile_decisions, aims, snapshot=snapshot),
+                    profile_decisions, aims, snapshot=snapshot,
+                    global_decision=latest_learner_decision),
                 'rpl_hours_proposals': rpl_hours.get(profile.learner_id, {}),
             })
     return reads
+
+
+def _global_batch_decisions(learner_ids):
+    """Resolve the latest learner-wide mode across all reporting years in one read."""
+    latest = {}
+    for decision in IlrBatchDecision.objects.filter(
+            profile__learner_id__in=learner_ids, episode__isnull=True,
+            aim__isnull=True).select_related('profile').order_by('recorded_at', 'id'):
+        latest[decision.profile.learner_id] = decision
+    return latest
 
 
 def _management_rpl_hours(profiles, snapshots, source_inputs):
@@ -413,13 +424,16 @@ def _matches_placement(row, filters):
 def _preview_row(row, reads, period):
     intent = (reads or {}).get('batch_intent', {})
     latest = (reads or {}).get('latest_decision')
-    # A more specific aim or episode decision takes precedence over learner intent.
-    excluded = (any(item['decision'] == 'exclude' for item in intent['items'])
-                if intent.get('items') else bool(latest and latest.decision == 'exclude'))
-    blockers = _period_issues(reads['snapshot'], period) if row['ready'] else []
+    # Learner-wide Exclude applies to every new batch; scoped exclusions also apply.
+    excluded = bool(latest and latest.decision == 'exclude') or any(
+        item['decision'] == 'exclude' for item in intent.get('items', []))
+    blockers = list(_period_issues(reads['snapshot'], period)) if row['ready'] else []
+    if (latest and latest.decision == 'force'
+            and latest.collection_year != reads['profile'].collection_year):
+        blockers.append('Force Include is set for another Schema Year.')
     return {**row, 'profile_id': str(reads['profile'].pk) if reads else None,
-            'excluded': excluded, 'forced': (any(item.get('intent') == 'force' for item in intent['items'])
-                                            if intent.get('items') else bool(latest and latest.decision == 'force')),
+            'excluded': excluded, 'forced': bool(latest and latest.decision == 'force'
+                                                and latest.collection_year == reads['profile'].collection_year),
             'blockers': blockers}
 
 
@@ -442,7 +456,8 @@ def _filter_result(matches, reads, provider, setup, year, period, filters):
                             'candidate_sha256': revision.snapshot_sha256})
     return {'learners': matches, 'entries': entries, 'provider_id': str(provider.pk) if provider else None,
             'preview_digest': _digest([year, period, filters, entries]),
-            'counts': {'matching': len(matches), 'eligible': sum(row['ready'] and not row['blockers'] for row in matches),
+            'counts': {'matching': len(matches), 'eligible': sum(row['ready'] and not row['excluded']
+                                                                and not row['blockers'] for row in matches),
                        'not_ready': sum(not row['ready'] for row in matches),
                        'excluded': sum(row['excluded'] for row in matches), 'included': len(entries)},
             'reporting_setup': setup}
@@ -480,6 +495,13 @@ def _selection(provider, year, entries, period, *, lock=False):
             fail('stale_candidate', 'Reload the latest sealed candidate before previewing')
         qa_state(profile.id, reads=data, summary_only=True)
         gate = data['export_gate']
+        if data.get('latest_decision') and data['latest_decision'].decision == 'exclude':
+            gate = {**gate, 'eligible': False,
+                    'blockers': [*gate['blockers'], 'Learner is excluded from all new batches.']}
+        if (data.get('latest_decision') and data['latest_decision'].decision == 'force'
+                and data['latest_decision'].collection_year != year):
+            gate = {**gate, 'eligible': False,
+                    'blockers': [*gate['blockers'], 'Force Include is set for another Schema Year.']}
         snapshot = data['snapshot']
         period_issues = _period_issues(snapshot, period)
         if period_issues:

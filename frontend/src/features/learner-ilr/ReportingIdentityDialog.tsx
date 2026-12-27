@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Pencil, ShieldCheck, UsersRound, X } from 'lucide-react';
+import { Database, Pencil, ShieldCheck, UsersRound, X } from 'lucide-react';
 import { fetchIlrReleases } from '@/features/ilr-reference/api';
 import { fetchReportingBatchPreview, fetchReportingUlnSource } from './reportingAdminApi';
 import styles from './ReportingIdentityDialog.module.css';
@@ -8,15 +8,16 @@ export type IdentityChanges = {
   postcode: string;
   uln: string;
   batchDecision: 'include' | 'force' | 'exclude' | null;
+  batchYear: string;
   inclusionChanged: boolean;
   verification: { verified: boolean; verification_date: string | null; details: string };
   verificationChanged: boolean;
   reason: string;
 };
 
-export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, reference, ukprn, postcode, uln, verification, canEditVerification,
+export function ReportingIdentityDialog({ entryUlnPermission, batchAvailable, learnerId, year, reference, ukprn, postcode, uln, verification, canEditVerification,
   onClose, onSave, busy, error }: {
-  entryUlnPermission?: boolean; learnerId: string; year: string; reference: string; ukprn: number | null;
+  entryUlnPermission?: boolean; batchAvailable: boolean; learnerId: string; year: string; reference: string; ukprn: number | null;
   postcode: string; uln: string; verification: { verified: boolean; verification_date: string | null; details: string };
   canEditVerification: boolean; onClose: () => void;
   onSave: (changes: IdentityChanges) => Promise<void>; busy: boolean; error: string;
@@ -26,6 +27,8 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
   const [editedUln, setEditedUln] = useState(uln);
   const [inclusion, setInclusion] = useState<'default' | 'force' | 'exclude'>('default');
   const [initialInclusion, setInitialInclusion] = useState<'default' | 'force' | 'exclude'>('default');
+  const [selectedYear, setSelectedYear] = useState(year);
+  const [initialYear, setInitialYear] = useState(year);
   const [supportedYears, setSupportedYears] = useState<string[]>([]);
   const [batchReady, setBatchReady] = useState(false);
   const [batchError, setBatchError] = useState('');
@@ -42,9 +45,9 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
     return () => { if (element?.open) element.close(); };
   }, []);
   useEffect(() => {
-    if (entryUlnPermission !== undefined) { setSourceCanEdit(entryUlnPermission); return; }
+    if (entryUlnPermission !== undefined) setSourceCanEdit(entryUlnPermission);
     let live = true;
-    void fetchReportingBatchPreview(learnerId, year).then(preview => {
+    if (batchAvailable) void fetchReportingBatchPreview(learnerId, year).then(preview => {
       if (!live) return;
       const decisions = preview.items.map(item => item.decision);
       if (decisions.some(item => item !== decisions[0]) ||
@@ -55,13 +58,16 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
           (decisions.length > 0 && decisions[0] === 'exclude' ? 'exclude' : 'default');
         setInitialInclusion(intent);
         setInclusion(intent);
+        const forceYear = intent === 'force' ? preview.force_collection_year || year : year;
+        setSelectedYear(forceYear);
+        setInitialYear(forceYear);
         setBatchReady(true);
       }
     }).catch(value => { if (live) setBatchError(value instanceof Error ? value.message : 'Batch inclusion is unavailable.'); });
-    void fetchIlrReleases().then(result => {
+    if (batchAvailable) void fetchIlrReleases().then(result => {
       if (live) setSupportedYears(result.releases.map(release => release.year));
     }).catch(() => { if (live) setBatchError('Supported collection years are unavailable.'); });
-    void fetchReportingUlnSource(learnerId).then(source => {
+    if (entryUlnPermission === undefined) void fetchReportingUlnSource(learnerId).then(source => {
       if (!live) return;
       if (source.draft?.plr?.loadError) setSourceError('The authoritative PLR is unavailable.');
       else if ((source.draft?.plr?.uln || '') !== uln) setSourceError('The source ULN differs from this reporting revision. Review source changes first.');
@@ -69,12 +75,13 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
       else setSourceError('Only an authorized enrolment Admin can edit the ULN.');
     }).catch(() => { if (live) setSourceError('The authoritative ULN source is unavailable.'); });
     return () => { live = false; };
-  }, [learnerId, year, uln, entryUlnPermission]);
+  }, [learnerId, year, uln, entryUlnPermission, batchAvailable]);
 
   const verificationChanged = idVerified !== verification.verified
     || (idVerified ? verificationDate : '') !== (verification.verification_date || '')
     || verificationDetails.trim() !== verification.details;
-  const inclusionChanged = inclusion !== initialInclusion;
+  const inclusionChanged = inclusion !== initialInclusion
+    || (inclusion === 'force' && selectedYear !== initialYear);
   const hasChanges = deliveryPostcode.trim().toUpperCase() !== postcode.trim().toUpperCase()
     || editedUln !== uln || inclusionChanged || verificationChanged;
   function submit(event: FormEvent) {
@@ -82,8 +89,10 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
     if (!hasChanges) { onClose(); return; }
     if (!needsReason) { setNeedsReason(true); return; }
     if (!reason.trim()) return;
+    if (inclusion === 'force' && !supportedYears.includes(selectedYear)) return;
     void onSave({ postcode: deliveryPostcode.trim().toUpperCase(), uln: editedUln,
       batchDecision: inclusionChanged ? (inclusion === 'default' ? 'include' : inclusion) : null,
+      batchYear: inclusion === 'force' ? selectedYear : year,
       inclusionChanged,
       verification: { verified: idVerified, verification_date: idVerified ? verificationDate : null,
         details: verificationDetails.trim() }, verificationChanged, reason: reason.trim() });
@@ -114,35 +123,6 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
                 <input readOnly aria-readonly="true" className={styles.readonly} value={ukprn || ''} /></label>
             </div>
             {sourceError && <p role="status" className={styles.note}>{sourceError}</p>}
-            {entryUlnPermission === undefined && <div className={styles.inclusionGroup}>
-              <fieldset className={styles.inclusionChoices} disabled={!batchReady}>
-                <legend>Batch inclusion</legend>
-                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="default"
-                  checked={inclusion === 'default'}
-                  onChange={() => setInclusion('default')} />
-                  <span><strong>Default</strong><small>Apply normal reporting eligibility.</small></span></label>
-                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="force"
-                  checked={inclusion === 'force'} disabled={!supportedYears.includes(year)}
-                  onChange={() => setInclusion('force')} />
-                  <span><strong>Force Include in Batch</strong><small>Record explicit inclusion for this collection year. Validation and reporting obligations still apply.</small></span></label>
-                <div className={styles.exclusionControl}>
-                  <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="exclude"
-                    checked={inclusion === 'exclude'} disabled={!supportedYears.includes(year)}
-                    onChange={() => setInclusion('exclude')} />
-                    <span><strong>Exclude from Batch</strong><small>Exclude from diagnostic batches for this collection year, subject to reporting obligations.</small></span></label>
-                  <label className={styles.yearLabel}>Collection Year
-                    <select value={inclusion === 'default' ? '' : year} disabled={!batchReady}
-                      onChange={event => setInclusion(event.target.value ? 'exclude' : 'default')}>
-                      <option value="">Default</option>
-                      {supportedYears.map(supported => <option key={supported} value={supported}
-                        disabled={supported !== year}>{supported.replace(/^20(\d{2})-(\d{2})$/, '$1/$2')}</option>)}
-                    </select>
-                  </label>
-                </div>
-              </fieldset>
-              {!supportedYears.includes(year) && <p className={styles.note}>This reporting profile has no supported collection-year schema for a batch decision.</p>}
-            </div>}
-            {batchError && <p role="status" className={styles.note}>{batchError}</p>}
           </div>
         </section>
         <section className={styles.section}>
@@ -160,6 +140,40 @@ export function ReportingIdentityDialog({ entryUlnPermission, learnerId, year, r
               <textarea required={idVerified} disabled={!canEditVerification} value={verificationDetails}
                 onChange={event => setVerificationDetails(event.target.value)} /></label>
             {!canEditVerification && <p className={styles.note}>Only an authorised enrolment administrator can record an ID verification decision.</p>}
+          </div>
+        </section>
+        <section className={styles.section}>
+          <h3><Database size={23} aria-hidden /> ILR Reporting &amp; Batch Settings</h3>
+          <div className={styles.sectionBody}>
+            <div className={styles.inclusionGroup}>
+              <fieldset className={styles.inclusionChoices} disabled={!batchAvailable || !batchReady}>
+                <legend>Batch inclusion</legend>
+                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="default"
+                  checked={inclusion === 'default'}
+                  onChange={() => setInclusion('default')} />
+                  <span><strong>Normal Batch (default)</strong><small>Apply normal reporting eligibility.</small></span></label>
+                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="force"
+                  checked={inclusion === 'force'} disabled={supportedYears.length === 0}
+                  onChange={() => setInclusion('force')} />
+                  <span><strong>Force Include in Batch</strong><small>Record explicit inclusion for this collection year. Validation and reporting obligations still apply.</small></span></label>
+                {inclusion === 'force' && <label className={styles.yearLabel}>Schema Year
+                  <select value={selectedYear} disabled={!batchReady} onChange={event => setSelectedYear(event.target.value)}>
+                    {!supportedYears.includes(selectedYear) && <option value={selectedYear}>{selectedYear.replace('-', '–')}</option>}
+                    {supportedYears.map(supported => <option key={supported} value={supported}>
+                      {supported.replace('-', '–')}</option>)}
+                  </select>
+                </label>}
+                <label className={styles.checkboxRow}><input type="radio" name="batch-inclusion" value="exclude"
+                  checked={inclusion === 'exclude'}
+                  onChange={() => setInclusion('exclude')} />
+                  <span><strong>Exclude from Batch</strong><small>Exclude from every new batch; retain learner records and historical exports.</small></span></label>
+              </fieldset>
+              {inclusion !== 'force' && <p className={styles.currentYear}>Schema Year: <strong>{year.replace('-', '–')}</strong></p>}
+              {inclusion === 'force' && <p className={styles.note}>This choice applies only to the selected reporting year. It does not move an episode or its records; a year without an eligible episode cannot be saved.</p>}
+              {!batchAvailable && <p className={styles.note}>Open an editable ILR draft before changing batch selection.</p>}
+              {batchAvailable && !supportedYears.includes(year) && <p className={styles.note}>This reporting profile has no supported collection-year schema for a batch decision.</p>}
+            </div>
+            {batchError && <p role="status" className={styles.note}>{batchError}</p>}
           </div>
         </section>
         {needsReason && <label className={styles.reason}>Reason and supporting evidence <b>*</b>

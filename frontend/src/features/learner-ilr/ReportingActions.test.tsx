@@ -27,7 +27,7 @@ const diagnostic = { ...state, can_generate: false, diagnostic_xml: null,
   diagnostic_export_blockers: ['Resolve local validation errors.'] } as DiagnosticStatus;
 
 describe('compact reporting actions', () => {
-  it('keeps validation, history, QA and export behind contextual dialogs', () => {
+  it('keeps validation, history and export behind contextual dialogs without optional QA', () => {
     const onResolve = vi.fn();
     render(<ReportingActions profile={profile} state={state} diagnostic={diagnostic} busy={false}
       learnerId="1" year="2026-27" history={<p>Frozen base episode records</p>} onRun={vi.fn()}
@@ -36,6 +36,7 @@ describe('compact reporting actions', () => {
     expect(screen.getByRole('button', { name: 'Run Validation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show History' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export to XML' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Human QA' })).not.toBeInTheDocument();
     expect(screen.queryByText('Frozen base episode records')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View validation findings' }));
     const findings = screen.getByRole('dialog', { name: 'Validation findings' });
@@ -52,16 +53,17 @@ describe('compact reporting actions', () => {
     expect(screen.queryByRole('button', { name: 'Generate XML preview' })).not.toBeInTheDocument();
   });
 
-  it('keeps optional QA secondary and requires a reason before recording a decision', () => {
+  it('retains provider-required QA and requires a reason before recording a decision', () => {
     const onDecision = vi.fn().mockResolvedValue(undefined);
     render(<ReportingActions profile={profile} state={{ ...state, status: 'ready_for_qa', can_review: true,
+      human_qa_required: true,
       validation: { ...state.validation!, counts: { error: 0, warning: 0, review_required: 0 }, ready_for_qa: true,
         issues: [] } }} diagnostic={{ ...diagnostic, can_generate: true }} busy={false}
       learnerId="1" year="2026-27" onRun={vi.fn()} onDecision={onDecision} onGenerate={vi.fn()}
       onResolve={vi.fn()} onContinueDraft={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Human QA' }));
     const qa = screen.getByRole('dialog', { name: 'Human QA' });
-    expect(within(qa).getByText(/Optional for this provider/)).toBeInTheDocument();
+    expect(within(qa).getByText(/Required by this provider/)).toBeInTheDocument();
     const verify = within(qa).getByRole('button', { name: 'Verify candidate' });
     expect(verify).toBeDisabled();
     fireEvent.change(within(qa).getByLabelText('Decision reason and evidence'),

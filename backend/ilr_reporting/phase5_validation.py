@@ -153,6 +153,11 @@ def validate_reporting_snapshot(snapshot: dict, *, ukprn: int | None,
             add('review_required', 'prior_evidence', 'Record evidence for prior attainment.', 'prior_attainment_records', record_id=record.get('id'))
     if not snapshot.get('employment_records'):
         add('error', 'employment_missing', 'Record employment status at apprenticeship start.', 'employment_records')
+    employer_contracted = any(
+        str(aim.get('funding_model')) == '36' and any(
+            fam.get('type') == 'ACT' and str(fam.get('code')) == '1'
+            for fam in aim.get('fam_records') or [])
+        for episode in snapshot.get('episodes', []) for aim in episode.get('aims', []))
     for record in snapshot.get('employment_records', []):
         effective = record.get('dateStatusApplies')
         if effective in employment_dates:
@@ -162,10 +167,11 @@ def validate_reporting_snapshot(snapshot: dict, *, ukprn: int | None,
         if not record.get('employmentStatusCode') or not record.get('dateStatusApplies'):
             add('error', 'employment_status', 'Confirm employment status and effective date.', 'employment_records', record_id=record.get('id'))
         agreement = record.get('agreementIdentifier') or record.get('agreementId')
-        if not agreement:
-            add('review_required', 'agreement_evidence', 'Confirm apprenticeship Agreement ID and employment evidence.',
+        if not agreement and employer_contracted and str(record.get('employmentStatusCode')) == '10':
+            add('review_required', 'agreement_evidence',
+                'Enter the employer Agreement ID for this ACT 1 apprenticeship in the Employment Status editor.',
                 'employment_records', record_id=record.get('id'))
-        elif not re.fullmatch(r'[A-Za-z0-9]{1,7}', str(agreement)):
+        elif agreement and not re.fullmatch(r'[A-Za-z0-9]{1,7}', str(agreement)):
             add('error', 'agreement_id', 'Agreement ID must be 1 to 7 letters or digits.', 'employment_records', record_id=record.get('id'))
         if (str(record.get('employmentStatusCode')) == '10'
                 and str(effective or '') >= '2012-08-01'

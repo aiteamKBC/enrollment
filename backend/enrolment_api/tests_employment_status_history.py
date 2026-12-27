@@ -176,6 +176,17 @@ class EmploymentStatusHistoryTests(SimpleTestCase):
         self.assertEqual(record["agreementIdentifier"], "ORG123")
 
     @patch("enrolment_api.employment_status_history.organisation_for")
+    def test_paid_draft_can_save_without_an_agreement_identifier(self, organisation_for):
+        organisation_for.return_value = SimpleNamespace(
+            pk=7, edrs_ern_number="123456789", apprenticeship_agreement_id="")
+        record = validate_staff_record({
+            "employmentStatus": "In paid employment", "dateStatusApplies": "2026-09-01",
+            "agreementIdentifier": "",
+        }, SimpleNamespace())
+        self.assertEqual(record["agreementIdentifier"], "")
+        self.assertEqual(record["employerIdentifier"], "123456789")
+
+    @patch("enrolment_api.employment_status_history.organisation_for")
     def test_invalid_values_are_rejected(self, organisation_for):
         organisation_for.return_value = SimpleNamespace(pk=7, edrs_ern_number="invalid", apprenticeship_agreement_id="AB12")
         with self.assertRaisesMessage(ValueError, "exactly 9 digits"):

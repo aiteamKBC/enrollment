@@ -23,7 +23,8 @@ def obj(**values):
 
 class ManagementListEquivalenceTests(SimpleTestCase):
     def setUp(self):
-        self.provider = obj(id=uuid.uuid4(), ukprn=12345678, legal_name='Synthetic Provider')
+        provider_id = uuid.uuid4()
+        self.provider = obj(id=provider_id, pk=provider_id, ukprn=12345678, legal_name='Synthetic Provider')
         self.rows = [dict(id=index, username=f'Learner {index}', reference_number=f'REF-{index}',
                           programme='Programme A' if index % 2 else 'Programme B',
                           cohort='Autumn' if index < 6 else 'Spring',
@@ -31,7 +32,10 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                           _aptem_programme_status='Withdrawn' if index == 3 else '')
                      for index in range(1, 11)]
         self.profiles = [obj(id=uuid.uuid4(), learner_id=index,
-                             provider_id=self.provider.id, provider=self.provider) for index in range(1, 9)]
+                             provider_id=self.provider.id, provider=self.provider,
+                             collection_year='2026-27') for index in range(1, 9)]
+        for profile in self.profiles:
+            profile.pk = profile.id
         self.profile_by_id = {row.learner_id: row for row in self.profiles}
         self.statuses = {1: ('qa_verified', {'error': 0, 'review_required': 0}),
                          2: ('blocking_validation_errors', {'error': 2, 'review_required': 0}),
@@ -91,7 +95,7 @@ class ManagementListEquivalenceTests(SimpleTestCase):
                             'cohorts': ['Autumn', 'Spring'],
                             'programme_statuses': ['Active', 'Fresh user', 'Onboarding', 'Withdrawn']}}
 
-    def run_list(self, approved_providers=None, config_available=True, **filters):
+    def run_list(self, approved_providers=None, config_available=True, batch_reads=None, **filters):
         mocks = {name: MagicMock() for name in (
             'IlrProviderIdentity', 'IlrLearnerEpisode', 'EnrolmentUser',
             'IlrLearnerReportingProfile', 'IlrLearnerReference', 'IlrBatch',
@@ -102,7 +106,11 @@ class ManagementListEquivalenceTests(SimpleTestCase):
             stack.enter_context(patch.object(phase7_batch, '_aliases'))
             stack.enter_context(patch.object(phase7_batch, 'with_aptem_status', side_effect=lambda queryset: queryset))
             stack.enter_context(patch.object(phase7_batch, '_management_profile_reads',
-                return_value={profile.id: {} for profile in self.profiles}))
+                return_value=batch_reads if batch_reads is not None else
+                    {profile.id: {} for profile in self.profiles}))
+            if batch_reads is not None:
+                stack.enter_context(patch.object(phase7_batch, '_period_issues', return_value=[]))
+                stack.enter_context(patch.object(phase7_batch, 'batch_identity_issues', return_value=[]))
             state_mock = stack.enter_context(patch.object(phase7_batch, '_profile_state'))
 
             def state(profile, *, reads=None, summary_only=False):
@@ -175,6 +183,32 @@ class ManagementListEquivalenceTests(SimpleTestCase):
         self.assertEqual([row['id'] for row in result['learners']], [1, 2, 3])
         self.assertEqual(full, [1, 2, 3])
 
+    def test_batch_filter_uses_export_year_and_global_mode_for_candidate_entries(self):
+        reads = {}
+        for profile in self.profiles:
+            revision = obj(id=uuid.uuid4(), snapshot_sha256='a' * 64)
+            reads[profile.id] = {'profile': profile, 'revision': revision,
+                'snapshot': {'episodes': [{'aims': [{}]}]},
+                'batch_intent': {'items': [{'decision': 'include'}]},
+                'latest_decision': None}
+        filters = {'programmes': [], 'programme_statuses': [], 'readiness': 'all'}
+        result, _ = self.run_list(batch_reads=reads, batch_filters=filters, period='R01')
+        self.assertEqual({row['profile_id'] for row in result['entries']},
+                         {str(self.profile_by_id[1].id), str(self.profile_by_id[7].id)})
+        first = reads[self.profile_by_id[1].id]
+        first['latest_decision'] = obj(decision='force', collection_year='2025-26')
+        result, _ = self.run_list(batch_reads=reads, batch_filters=filters, period='R01')
+        self.assertEqual({row['profile_id'] for row in result['entries']},
+                         {str(self.profile_by_id[7].id)})
+        first['latest_decision'] = obj(decision='force', collection_year='2026-27')
+        result, _ = self.run_list(batch_reads=reads, batch_filters=filters, period='R01')
+        self.assertEqual({row['profile_id'] for row in result['entries']},
+                         {str(self.profile_by_id[1].id), str(self.profile_by_id[7].id)})
+        first['latest_decision'] = obj(decision='exclude', collection_year='2025-26')
+        result, _ = self.run_list(batch_reads=reads, batch_filters=filters, period='R01')
+        self.assertEqual({row['profile_id'] for row in result['entries']},
+                         {str(self.profile_by_id[7].id)})
+
 
 class QaReadEquivalenceTests(SimpleTestCase):
     def test_batched_hrs4_evaluation_matches_direct_reconciliation_preview(self):
@@ -240,6 +274,8 @@ class QaReadEquivalenceTests(SimpleTestCase):
             stack.enter_context(patch.object(phase7_batch, 'OuterRef', side_effect=lambda value: value))
             stack.enter_context(patch.object(phase7_batch, 'Subquery', side_effect=lambda value: value))
             stack.enter_context(patch.object(phase7_batch, '_management_rpl_hours', return_value={}))
+            stack.enter_context(patch.object(phase7_batch, '_global_batch_decisions',
+                return_value={11: newest_decision}))
             sources = stack.enter_context(patch.object(phase7_batch,
                 '_source_projection_inputs', return_value={11: {}, 22: {}}))
             projection = stack.enter_context(patch.object(phase7_batch,
@@ -313,7 +349,7 @@ class QaReadEquivalenceTests(SimpleTestCase):
         latest = obj(id=uuid.uuid4(), snapshot_sha256='snapshot')
         snapshot = {'episodes': [{'episode_id': str(episode_id), 'aims': [
             {'logical_aim_id': str(aim_id)}]}]}
-        decisions = [obj(id=uuid.uuid4(), episode_id=None, aim_id=None, decision='exclude'),
+        decisions = [obj(id=uuid.uuid4(), episode_id=None, aim_id=None, decision='include'),
                      obj(id=uuid.uuid4(), episode_id=episode_id, aim_id=None, decision='include'),
                      obj(id=uuid.uuid4(), episode_id=episode_id, aim_id=aim_id, decision='exclude')]
         registry = {aim_id: obj(base_aim=obj(previously_reported=True))}
@@ -322,7 +358,7 @@ class QaReadEquivalenceTests(SimpleTestCase):
         self.assertEqual(result['items'][0]['decision_id'], str(decisions[-1].id))
         self.assertTrue(result['items'][0]['blocked'])
         self.assertTrue(result['blocked'])
-        self.assertEqual(result['learner_intent'], 'exclude')
+        self.assertEqual(result['learner_intent'], 'default')
 
     def test_batched_rpl_hours_uses_approved_report_and_existing_rounding(self):
         episode_id, aim_id, report_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
