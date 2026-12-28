@@ -79,4 +79,9 @@ describe('isolated contract HTTP adapter', () => {
     fetcher.mockResolvedValueOnce(new Response('not a PDF', { status: 200 }));
     await expect(contractPdf('/external/pdf/')).rejects.toThrow('The document is not a PDF.');
   });
+
+  it('identifies an expired session when opening an agreement PDF', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+    await expect(contractPdf('/external/pdf/')).rejects.toMatchObject({ code: 'session_expired' });
+  });
 });

@@ -37,7 +37,6 @@ DB = 'enrolment'
 logger = logging.getLogger(__name__)
 COOKIE = 'contract_verified_session'
 MARKER = 'contract-phase7-isolated-v1'
-SESSION_SECONDS = 15 * 60
 
 
 def response(payload, status=200):
@@ -129,7 +128,7 @@ def admin_account(request):
     return account if _accesses_of(account) & {ACCESS_ENROLMENT, ACCESS_SUPER_ADMIN} else None
 
 
-def guarded(*, admin=False):
+def guarded(*, admin=False, renew_session=False):
     def decorate(view):
         @csrf_protect
         @wraps(view)
@@ -143,7 +142,13 @@ def guarded(*, admin=False):
             if admin and not admin_account(request):
                 return error('Not found.', 404)
             try:
-                return view(request, *args, **kwargs)
+                result = view(request, *args, **kwargs)
+                if renew_session and 200 <= result.status_code < 300:
+                    renewal = invitations.renew_direct_session(_external_token(request))
+                    if renewal:
+                        token, max_age = renewal
+                        _set_session_cookie(result, token, max_age=max_age)
+                return result
             except ContractConflict as exc:
                 status = 401 if not admin and str(exc).startswith('Verified contract session') else 409
                 return error(exc, status)
@@ -782,10 +787,14 @@ def _external_token(request):
     return request.COOKIES.get(COOKIE) or ''
 
 
+def _set_session_cookie(result, token, *, max_age=invitations.SESSION_SECONDS):
+    result.set_cookie(COOKIE, token, max_age=max_age,
+        secure=True, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
+
+
 def _session_response(payload, token):
     result = response(payload)
-    result.set_cookie(COOKIE, token, max_age=SESSION_SECONDS,
-        secure=True, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
+    _set_session_cookie(result, token)
     return result
 
 
@@ -841,7 +850,7 @@ def external_otp(request, invitation_id):
     return response(result)
 
 
-@guarded()
+@guarded(renew_session=True)
 def external_draft(request):
     if problem := method(request, 'GET', 'PATCH'):
         return problem
@@ -864,8 +873,7 @@ def external_session(request):
         return problem
     with transaction.atomic(using=DB):
         contract, invitation = invitations._verified_context(_external_token(request), lock=True)
-        payload = invitations.signing.loads(_external_token(request), salt=invitations.SESSION_SALT,
-            max_age=invitations.SESSION_SECONDS)
+        payload = invitations.session_payload(_external_token(request))
         if payload.get('access') == 'link':
             ContractEvent.objects.using(DB).create(contract=contract, event_type='direct_link_session_ended',
                 actor_email=invitation.recipient_email,
@@ -882,7 +890,7 @@ def external_session(request):
     return result
 
 
-@guarded()
+@guarded(renew_session=True)
 def external_confirm(request):
     if problem := method(request, 'POST'):
         return problem
@@ -894,7 +902,7 @@ def external_confirm(request):
     return response(_draft(Contract.objects.using(DB).get(pk=contract.pk), known_template_hash=data.get('knownTemplateHash')))
 
 
-@guarded()
+@guarded(renew_session=True)
 def external_correction(request):
     if problem := method(request, 'POST'):
         return problem

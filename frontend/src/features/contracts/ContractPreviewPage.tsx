@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock3, FilePenLine, LockKeyhole, Mail, Save, ShieldCheck } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, FilePenLine, LockKeyhole, Mail, Save, ShieldCheck } from 'lucide-react';
 import { Panel } from '@/components/ui/Panel';
 import { ExternalSignaturePad } from './ExternalSignaturePad';
 import { HttpContractApi } from './httpClient';
@@ -14,7 +14,7 @@ import type { FormSection } from './formLayout';
 import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, FieldDefinition, FieldSource } from './types';
 import './contract.css';
 
-type Mode = 'opening' | 'access' | 'code' | 'resume' | 'resume-code' | 'ready';
+type Mode = 'opening' | 'access' | 'code' | 'resume' | 'resume-code' | 'session-ended' | 'ready';
 const copy = <T,>(value: T): T => structuredClone(value);
 const emptyProgress = (): ContractProgress => ({ lastSection: 0, maxReached: 0, correctionDrafts: {} });
 const progressOf = (draft: ContractDraft): ContractProgress => draft.progress || emptyProgress();
@@ -184,16 +184,14 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const apiRef = useRef<ContractApi | null>(null);
   if (!apiRef.current) apiRef.current = createApi();
   const api = apiRef.current;
-  const initialLinkToken = useRef(window.location.hash.includes('t='));
-  const tokenRef = useRef<string | null>(new URLSearchParams(window.location.hash.replace(/^#/, '')).get('t') ||
-    (previewEnabled && scenario !== 'consumed' ? 'preview-token' : null));
-  const directOpenPromise = useRef<Promise<ContractDraft> | null>(null);
+  const tokenRef = useRef<string | null>(previewEnabled && scenario !== 'consumed'
+    ? new URLSearchParams(window.location.hash.slice(1)).get('t') || 'preview-token' : null);
+  const accessAttempt = useRef<{ pending: Promise<ContractDraft>; fromLink: boolean } | null>(null);
   const [mode, setMode] = useState<Mode>(live ? 'opening' : previewEnabled && scenario === 'consumed' ? 'resume' : 'access');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [legacyRecovery, setLegacyRecovery] = useState(false);
   const [draft, setDraft] = useState<ContractDraft | null>(null);
   const [storedAnswers, setAnswers] = useState<ContractAnswers>({});
   const [step, setStep] = useState(0);
@@ -231,45 +229,90 @@ export function ContractFormPage({ live, scenario, createApi }: {
     JSON.stringify(storedAnswers) !== JSON.stringify(draft.answers)
     || JSON.stringify(progress) !== JSON.stringify(progressOf(draft))));
 
-  useEffect(() => {
-    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  const showSessionEnded = useCallback(() => {
+    setMode('session-ended');
+    setError('');
+    setNotice('');
+    setCorrectionField(null);
   }, []);
-  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
-  useEffect(() => {
-    if (!live || initialLinkToken.current) return;
-    let active = true;
-    api.loadDraft().then(saved => {
-      if (active) {
-        draftRef.current = saved; answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-        setDraft(saved); setAnswers(answersRef.current); setProgress(progressRef.current); setMode('ready');
-        setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.lastSection, reviewIndexOf(saved)));
-        setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.maxReached, reviewIndexOf(saved)));
-      }
-    }).catch(() => { if (active) { setMode('resume'); setError('This session has ended. Open the private invitation link from your email to continue.'); } });
-    return () => { active = false; };
-  }, [api, live]);
-  useEffect(() => {
-    if (!live || !initialLinkToken.current) return;
-    let active = true;
-    const linkToken = tokenRef.current;
-    const id = window.location.pathname.split('/')[2];
-    if (!linkToken || !api.openLink) return;
-    if (!directOpenPromise.current) directOpenPromise.current = api.openLink(id, linkToken).then(() => {
-      tokenRef.current = null;
-      return api.loadDraft();
-    });
-    directOpenPromise.current.then(saved => {
-      if (!active) return;
-      draftRef.current = saved; answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-      setDraft(saved); setAnswers(answersRef.current); setProgress(progressRef.current); setMode('ready');
+
+  const applySavedDraft = useCallback((saved: ContractDraft, announceReady = false) => {
+    const prior = draftRef.current;
+    const pending = Boolean(prior && !prior.document && (
+      JSON.stringify(answersRef.current) !== JSON.stringify(prior.answers)
+      || JSON.stringify(progressRef.current) !== JSON.stringify(progressOf(prior))));
+    draftRef.current = saved; setDraft(saved); setMode('ready');
+    if (pending && prior && (prior.id !== saved.id || prior.revision !== saved.revision || Boolean(saved.document))) {
+      setRevisionConflict(true); setSaveStatus('unable');
+      setError('This draft changed in another session. Your unsaved changes are still visible here. Load the latest saved draft when you are ready to discard them.');
+      return;
+    }
+    if (!pending || saved.document) {
+      answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
+      setAnswers(answersRef.current); setProgress(progressRef.current);
       setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.lastSection, reviewIndexOf(saved)));
       setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.maxReached, reviewIndexOf(saved)));
-    }).catch(cause => {
-      if (!active) return;
-      setMode('resume'); setError(cause instanceof Error ? cause.message : 'The invitation link is unavailable.');
-    });
-    return () => { active = false; };
-  }, [api, live]);
+      setSaveStatus('saved');
+    } else setSaveStatus('saving');
+    setRevisionConflict(false); setError(''); setNotice(announceReady ? 'Your saved draft is ready.' : '');
+    if (saved.document) { setReviewedPdf(false); setSignTerms(false); setSignAuthority(false); setPdfUrl(''); }
+  }, []);
+
+  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
+  useEffect(() => {
+    let active = true;
+    const removeFragment = () => {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    };
+    if (!live) {
+      if (window.location.hash) removeFragment();
+      return;
+    }
+
+    const receive = (attempt: NonNullable<typeof accessAttempt.current>) => {
+      attempt.pending.then(saved => {
+        if (active && accessAttempt.current === attempt) applySavedDraft(saved);
+      }).catch(cause => {
+        if (!active || accessAttempt.current !== attempt) return;
+        if (cause instanceof ContractAccessError && cause.code === 'session_expired') {
+          showSessionEnded();
+        } else {
+          setMode('resume');
+          setError(attempt.fromLink && cause instanceof Error ? cause.message : 'The agreement could not be loaded.');
+        }
+      });
+    };
+    const openPrivateLink = () => {
+      const hash = window.location.hash;
+      if (!hash) return false;
+      const linkToken = new URLSearchParams(hash.slice(1)).get('t');
+      removeFragment();
+      if (!linkToken) return false;
+      const id = window.location.pathname.split('/')[2];
+      const open = async () => {
+        if (!api.openLink) throw new Error('The invitation link is unavailable.');
+        await api.openLink(id, linkToken);
+        return api.loadDraft();
+      };
+      // A newer link must set its cookie after any earlier access request finishes.
+      const previous = accessAttempt.current;
+      const attempt = { pending: previous ? previous.pending.then(open, open) : open(), fromLink: true };
+      accessAttempt.current = attempt;
+      setMode('opening'); setError(''); setNotice('');
+      receive(attempt);
+      return true;
+    };
+
+    window.addEventListener('hashchange', openPrivateLink);
+    if (!openPrivateLink()) {
+      accessAttempt.current ??= { pending: api.loadDraft(), fromLink: false };
+      receive(accessAttempt.current);
+    }
+    return () => {
+      active = false;
+      window.removeEventListener('hashchange', openPrivateLink);
+    };
+  }, [api, applySavedDraft, live, showSessionEnded]);
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('beforeunload', guard);
@@ -328,6 +371,10 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const invitationId = live ? window.location.pathname.split('/')[2] : previewEnabled ? 'preview-invitation' : '';
 
   const handleError = (cause: unknown) => {
+    if (live && cause instanceof ContractAccessError && cause.code === 'session_expired') {
+      showSessionEnded();
+      return;
+    }
     const problem = cause instanceof Error ? cause.message : 'Something went wrong. Please try again.';
     const fieldProblem=cause instanceof ContractAccessError && cause.code==='invalid' && problem.match(/^([a-z_]+\.[a-z_0-9]+):\s*(.+)$/);
     if (fieldProblem) {
@@ -336,30 +383,8 @@ export function ContractFormPage({ live, scenario, createApi }: {
     }
     setError(problem);
     if (cause instanceof ContractAccessError && cause.code === 'session_expired') {
-      setMode('resume'); setNotice(live ? 'Open the private invitation link from your email to continue. Unsaved changes remain on this device until this tab closes.' : 'Re-verify your email to resume. Unsaved changes remain on this device until this tab closes.');
+      setMode('resume'); setNotice('Re-verify your email to resume. Unsaved changes remain on this device until this tab closes.');
     }
-  };
-  const load = async () => {
-    const saved = await api.loadDraft();
-    const prior = draftRef.current;
-    const pending = Boolean(prior && !prior.document && (
-      JSON.stringify(answersRef.current) !== JSON.stringify(prior.answers)
-      || JSON.stringify(progressRef.current) !== JSON.stringify(progressOf(prior))));
-    draftRef.current = saved; setDraft(saved); setMode('ready');
-    if (pending && (prior?.revision !== saved.revision || Boolean(saved.document))) {
-      setRevisionConflict(true); setSaveStatus('unable');
-      setError('This draft changed in another session. Your unsaved changes are still visible here. Load the latest saved draft when you are ready to discard them.');
-      return;
-    }
-    if (!pending || saved.document) {
-      answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-      setAnswers(answersRef.current); setProgress(progressRef.current);
-      setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.lastSection, reviewIndexOf(saved)));
-      setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.maxReached, reviewIndexOf(saved)));
-      setSaveStatus('saved');
-    } else setSaveStatus('saving');
-    setRevisionConflict(false); setError(''); setNotice('Your saved draft is ready.');
-    if (saved.document) { setReviewedPdf(false); setSignTerms(false); setSignAuthority(false); setPdfUrl(''); }
   };
   const openIssuedPdf = async () => {
     if (!draft?.document || !signingEnabled || revisionConflict) return;
@@ -373,7 +398,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
     } catch (cause) { handleError(cause); } finally { setBusy(false); }
   };
   useEffect(() => {
-    if (!draft?.signedDocument) return;
+    if (mode !== 'ready' || !draft?.signedDocument) return;
     let active = true;
     const expected = draft.signedDocument;
     setSignedStatus(draft.status || 'awaiting_provider_signature');
@@ -383,9 +408,13 @@ export function ContractFormPage({ live, scenario, createApi }: {
         URL.revokeObjectURL(pdf.url); setError('The signed document changed. Refresh the signed PDF.'); return;
       }
       setPdfUrl(pdf.url);
-    }).catch(cause => { if(active) setError(cause instanceof Error ? cause.message : 'Could not open the signed PDF.'); });
+    }).catch(cause => {
+      if (!active) return;
+      if (live && cause instanceof ContractAccessError && cause.code === 'session_expired') showSessionEnded();
+      else setError(cause instanceof Error ? cause.message : 'Could not open the signed PDF.');
+    });
     return () => {active = false;};
-  }, [api, draft?.signedDocument?.sha256]);
+  }, [api, draft?.signedDocument?.sha256, live, mode, showSessionEnded]);
   const refreshSignedPdf = async () => {
     if (busy) return;
     setBusy(true); setError('');
@@ -423,11 +452,12 @@ export function ContractFormPage({ live, scenario, createApi }: {
     } catch (cause) { handleError(cause); throw cause; } finally { signingInFlight.current = false; setBusy(false); }
   };
   const requestCode = async (resume: boolean) => {
+    if (!previewEnabled) return;
     setBusy(true); setError('');
     try {
       if (resume) await api.requestResumeOtp(invitationId);
       else await api.requestOtp(invitationId, tokenRef.current || '');
-      setMode(resume ? 'resume-code' : 'code'); setNotice(live ? 'A verification code has been requested for the designated representative email.' : previewEnabled ? 'A verification code was sent in this local preview.' : '');
+      setMode(resume ? 'resume-code' : 'code'); setNotice('A verification code was sent in this local preview.');
     } catch (cause) {
       if (!resume && cause instanceof ContractAccessError
           && (cause.code === 'consumed' || (cause.code === 'revision_conflict'
@@ -438,11 +468,12 @@ export function ContractFormPage({ live, scenario, createApi }: {
     } finally { setBusy(false); }
   };
   const verify = async () => {
+    if (!previewEnabled) return;
     setBusy(true); setError('');
     try {
       if (mode === 'resume-code') await api.verifyResumeOtp(invitationId, code);
       else await api.verifyOtp(invitationId, tokenRef.current || '', code);
-      tokenRef.current = null; setCode(''); await load();
+      tokenRef.current = null; setCode(''); applySavedDraft(await api.loadDraft(), true);
     } catch (cause) { handleError(cause); } finally { setBusy(false); }
   };
   const setValue = (field: FieldDefinition, value: string | number | boolean) => {
@@ -637,21 +668,30 @@ export function ContractFormPage({ live, scenario, createApi }: {
 
   return <div className="contract-page">
     {previewEnabled ? <div className="contract-preview-banner"><ShieldCheck size={16} /> {fictionalSigning ? 'Fictional signing preview · no backend, email or account changes' : 'Local interactive preview · fictional data · no backend, email or signature'}</div>:null}
-    <header className="contract-header"><div className="contract-brand"><img src="/kbc-logo.png" alt="Kent Business College" width={144} height={56} className="contract-brand-logo" /><span className="contract-brand-divider" aria-hidden="true"/><span>Employer agreement</span></div>
-      <span className="contract-header-secure"><LockKeyhole size={14} /> Private invitation</span></header>
+    <header className="contract-header contract-employer-header">
+      <div className="contract-brand">
+        <img src="/assets/kbc-logo.png" alt="Kent Business College" width={438} height={201} className="contract-brand-logo" />
+        <span className="contract-brand-divider" aria-hidden="true" />
+        <span>Contract of Service</span>
+      </div>
+    </header>
     {mode !== 'ready' ? <main className="contract-access-wrap">
-      <div className="contract-access-intro"><span className="contract-eyebrow">SECURE CONTRACT ACCESS</span><h1>Review your contract with confidence.</h1>
-        <p>{live ? 'Your private invitation link opens only the agreement addressed to you. Keep the link confidential.' : 'Your invitation is protected by a code sent to the designated employer representative. No contract details appear until the email address is verified.'}</p>
-        <div className="contract-access-points"><span><ShieldCheck size={18} /> {live ? 'Private invitation' : 'Email verification'}</span><span><Clock3 size={18} /> Short session</span><span><FilePenLine size={18} /> Save and return</span></div></div>
+      <div className="contract-access-intro"><h1>Review apprenticeship contract of service.</h1>
+        <p>{live ? 'Your employee has provided their details for apprenticeship enrolment. Please review and sign the Contract of Service so we can move their application to the next stage.' : 'Your invitation is protected by a code sent to the designated employer representative. No contract details appear until the email address is verified.'}</p>
+        <div className="contract-access-points"><span><ShieldCheck size={18} /> {live ? 'Private invitation' : 'Email verification'}</span><span><FilePenLine size={18} /> Save and return</span></div></div>
       <Panel className="contract-access-card" padding="lg">
         <div className="contract-access-icon"><Mail size={25} /></div>
-        {live && !legacyRecovery ? <><h2>{mode === 'opening' ? 'Opening your agreement' : 'Invitation link required'}</h2>
-          <p>{mode === 'opening' ? 'Checking your private link…' : 'Open the latest invitation email to return to your agreement. If the link has expired, ask the enrolment team to resend it.'}</p>
+        {live && mode === 'session-ended' ? <>
+          <div role="alert">
+            <h2>{draft ? 'Your session has ended' : 'Reopen your invitation'}</h2>
+            <p>Open the same link from your invitation email to continue. Any changes you saved will still be there.</p>
+          </div>
+          <p>If you can’t find the email or the link still won’t open, ask the enrolment team for a new invitation.</p>
+        </> : live ? <><h2>{mode === 'opening' ? 'Opening your agreement' : 'Invitation link required'}</h2>
+          <p>{mode === 'opening' ? 'Checking your private link…' : 'Open the private link in your latest invitation email. If it still won’t open, ask the enrolment team for a new link.'}</p>
           {error ? <div className="contract-alert error" role="alert"><AlertCircle size={17} /> {error}</div> : null}
           {notice ? <div className="contract-alert info" role="status">{notice}</div> : null}
-          {mode === 'resume' && <button type="button" className="contract-link-button" onClick={() => { setError(''); setLegacyRecovery(true); }}>
-            Recover an older code-verified invitation
-          </button>}</> : <>
+        </> : <>
         <h2>{mode === 'resume' || mode === 'resume-code' ? 'Resume your saved draft' : 'Verify your email'}</h2>
         <p>{mode === 'resume' || mode === 'resume-code' ? 'The original link is already used. Request a fresh code at the same designated email to continue.' : 'Request a one-time code to open this contract draft.'}</p>
         {error ? <div className="contract-alert error" role="alert"><AlertCircle size={17} /> {error}</div> : null}
@@ -664,7 +704,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
         </>}
       </Panel>
     </main> : <main className="contract-main">
-      <div className="contract-heading"><div><h1>Contract of Services</h1><p>{draft?.document ? 'Review your agreement before signing.' : 'Check your details and complete the agreement. Your changes save automatically.'}</p></div>
+      <div className="contract-heading"><div><h1>Contract of Service</h1><p>{draft?.document ? 'Review your agreement before signing.' : 'Check your details and complete the agreement. Your changes save automatically.'}</p></div>
         <div className="contract-heading-controls">
           {!draft?.document ? <div className="contract-save-status" role="status" aria-live="polite">{saveStatus === 'unable' ? 'Unable to save' : dirty || saveStatus === 'saving' ? 'Saving' : 'All changes saved'}
             {saveStatus === 'unable' && !revisionConflict ? <button type="button" className="contract-link-button" onClick={() => void save()}>Retry save</button> : null}</div> : null}
@@ -673,7 +713,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
         <ol>{[...layout.map(section => ({ key: section.key, short: layout[0]?.key === 'agreement' ? section.title : steps[sectionKeys.indexOf(section.key as typeof sectionKeys[number])]?.short || section.title })), { key: 'review', short: 'Review & Sign' }].map((item, index) => <li key={item.key}><button type="button" className={step === index ? 'active' : ''} aria-current={step===index ? 'step' : undefined} aria-label={item.short} disabled={busy || index > maxReached || Boolean(draft?.document && index !== reviewStep) || revisionConflict} onClick={() => void goToSection(index)}><span className="contract-step-number">{index < maxReached && index < reviewStep && draft && validationForStep(index, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout).length === 0 ? <Check size={15} /> : String(index + 1).padStart(2, '0')}</span><span>{item.short}</span></button></li>)}</ol>
         <div className="contract-sidebar-help"><LockKeyhole size={17} /><div><strong>Private draft</strong><span>{live ? 'Keep your invitation link private. It grants access to this agreement.' : 'Only the verified representative can view this invitation.'}</span></div></div>
       </nav><div className="contract-content">
-        <Panel className="contract-section-panel" padding="lg"><div className="contract-section-heading"><div><span className="contract-step-overline">SECTION {String(step + 1).padStart(2, '0')} OF {String(reviewStep + 1).padStart(2, '0')}</span><h2>{step < reviewStep ? layout[step]?.title : steps[5].title}</h2><p>{step === reviewStep && draft?.document ? 'Review and sign the exact issued Contract of Services PDF.' : step < reviewStep ? layout[step]?.description : steps[5].description}</p></div><span className="contract-section-icon"><FilePenLine size={21} /></span></div>
+        <Panel className="contract-section-panel" padding="lg"><div className="contract-section-heading"><div><span className="contract-step-overline">SECTION {String(step + 1).padStart(2, '0')} OF {String(reviewStep + 1).padStart(2, '0')}</span><h2>{step < reviewStep ? layout[step]?.title : steps[5].title}</h2><p>{step === reviewStep && draft?.document ? 'Review and sign the exact issued Contract of Service PDF.' : step < reviewStep ? layout[step]?.description : steps[5].description}</p></div><span className="contract-section-icon"><FilePenLine size={21} /></span></div>
           {notice ? <div className="contract-alert info" role="status"><CheckCircle2 size={17} /> {notice}</div> : null}
           {error ? <div className="contract-alert error" role="alert"><AlertCircle size={17} /> {error}
             {revisionConflict ? <button type="button" onClick={() => void reloadLatest()}>Discard local changes and load latest draft</button> : null}</div> : null}
@@ -735,13 +775,13 @@ export function ContractFormPage({ live, scenario, createApi }: {
             {signedStatus ? <section className="contract-signature-placeholder">
               <div className="contract-alert info" role="status"><CheckCircle2 size={18} />{draft.signedDocument?.kind === 'completed_signed_pdf' ? 'Agreement signed by the employer and KBC.' : 'Employer signature recorded. KBC countersignature is pending.'}</div>
               {draft.signedDocument ? <><a className="contract-button-primary" href={pdfUrl || undefined} aria-disabled={!pdfUrl} target="_blank" rel="noreferrer">Open signed PDF</a><button type="button" className="contract-button-secondary" disabled={busy} onClick={() => void refreshSignedPdf()}>Refresh document</button>
-                {pdfUrl ? <><p><a href={pdfUrl} download="signed-contract-of-services.pdf">Download signed PDF</a></p><iframe title="Signed Contract of Services PDF" src={pdfUrl} className="contract-issued-pdf" /></> : <p role="status">Loading your signed agreement…</p>}</> : null}
+                {pdfUrl ? <><p><a href={pdfUrl} download="signed-contract-of-services.pdf">Download signed PDF</a></p><iframe title="Signed Contract of Service PDF" src={pdfUrl} className="contract-issued-pdf" /></> : <p role="status">Loading your signed agreement…</p>}</> : null}
               </section>
               : signingEnabled && draft?.document && draft.status === 'awaiting_employer_signature' ? <div className="contract-signature-placeholder">
                 <h3>Review your agreement</h3>
                 <p>You may open the issued PDF whenever you choose. By signing, you accept the terms of this issued agreement. Confirm both declarations and provide your signature to submit.</p>
                 <button type="button" className="contract-button-secondary" disabled={busy || revisionConflict} onClick={() => void openIssuedPdf()}>Review issued PDF</button>
-                {pdfUrl ? <><p><a href={pdfUrl} target="_blank" rel="noreferrer">Open PDF in a new tab</a></p><iframe title="Exact issued Contract of Services PDF" src={pdfUrl} className="contract-issued-pdf" />
+                {pdfUrl ? <><p><a href={pdfUrl} target="_blank" rel="noreferrer">Open PDF in a new tab</a></p><iframe title="Exact issued Contract of Service PDF" src={pdfUrl} className="contract-issued-pdf" />
 
                   <label className="contract-section-confirmation"><input type="checkbox" checked={reviewedPdf} disabled={reviewedPdf || busy || revisionConflict} onChange={() => void confirmPdfReview()} /><span>I have reviewed this exact issued PDF.</span></label></> : null}
                 <label className="contract-section-confirmation"><input type="checkbox" checked={signTerms} disabled={busy || revisionConflict} onChange={event => setSignTerms(event.target.checked)} /><span>I accept the Terms and Conditions in the issued PDF.</span></label>

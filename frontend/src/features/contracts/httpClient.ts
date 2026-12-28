@@ -56,7 +56,9 @@ export async function contractPdf(path: string): Promise<{ url: string; sha256: 
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(typeof payload.error === 'string' ? payload.error : 'Could not open the contract PDF.');
+    const message = typeof payload.error === 'string' ? payload.error : 'Could not open the contract PDF.';
+    if (response.status === 401) throw new ContractAccessError('session_expired', message);
+    throw new Error(message);
   }
   const bytes = await response.arrayBuffer();
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {

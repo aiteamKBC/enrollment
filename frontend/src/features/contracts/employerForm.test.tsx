@@ -83,7 +83,7 @@ describe('employer form usability and protection',()=>{
 
   it('uses the real logo and clean presentation, with protected identities and directly editable ordinary fields',async()=>{
     const api=await open();
-    expect(screen.getByRole('img',{name:'Kent Business College'})).toHaveAttribute('src','/kbc-logo.png');
+    expect(screen.getByRole('img',{name:'Kent Business College'})).toHaveAttribute('src','/assets/kbc-logo.png');
     expect(screen.queryByText(/EMPLOYER AGREEMENT|Draft.*Revision|account is not created|From existing records/)).not.toBeInTheDocument();
     expect(screen.queryByText('Prefilled')).not.toBeInTheDocument();
     for(const path of ['organisation.name','representative.email','learner.name','learner.email'])

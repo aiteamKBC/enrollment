@@ -97,7 +97,7 @@ export class FixtureContractApi implements ContractApi {
     this.linkState();
     if (invitationId !== 'preview-invitation' || linkToken !== 'preview-token' || this.spent)
       throw new ContractAccessError('invalid', 'This invitation link is invalid.');
-    this.verifiedUntil = Date.now() + 15 * 60_000;
+    this.verifiedUntil = Date.now() + 60 * 60_000;
   }
 
   async requestOtp(invitationId: string, linkToken: string): Promise<void> {

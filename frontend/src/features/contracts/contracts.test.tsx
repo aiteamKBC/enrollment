@@ -122,6 +122,27 @@ describe('contract wizard preview', () => {
     expect(screen.queryByRole('button', { name: /Send verification code/i })).not.toBeInTheDocument();
     expect(window.location.hash).toBe('');
   });
+  it('recovers an expired browser session by reopening the private link in the same tab', async () => {
+    const api = new FixtureContractApi('approved');
+    await api.openLink('preview-invitation', 'preview-token');
+    api.expireSession();
+    window.history.replaceState(null, '', '/contract-invitation/preview-invitation');
+    render(<ContractFormPage live scenario="approved" createApi={() => api} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Open the same link from your invitation email to continue.');
+    expect(screen.getByRole('heading', { name: 'Reopen your invitation' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /code-verified invitation|verification code/i })).not.toBeInTheDocument();
+
+    window.history.replaceState(null, '', '/contract-invitation/preview-invitation#t=preview-token');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByText('Example Engineering Ltd')).toBeVisible();
+    expect(window.location.hash).toBe('');
+
+    api.expireSession();
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    expect(await screen.findByRole('heading', { name: 'Your session has ended' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Any changes you saved will still be there.');
+  });
   async function openPreview() {
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractPreviewPage />);

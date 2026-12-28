@@ -55,9 +55,9 @@ describe('verified representative automatic issuance',()=>{
     await screen.findByText('Synthetic document read failed.');
     expect(screen.getByText('Open signed PDF',{exact:true})).not.toHaveAttribute('href');
     fireEvent.click(screen.getByRole('button',{name:'Refresh document'}));
-    await screen.findByTitle('Signed Contract of Services PDF');
+    await screen.findByTitle('Signed Contract of Service PDF');
     expect(screen.getByRole('link',{name:/^Open signed PDF$/})).toHaveAttribute('href','blob:synthetic-signed');
-    expect(screen.getByTitle('Signed Contract of Services PDF')).toHaveAttribute('src','blob:synthetic-signed');
+    expect(screen.getByTitle('Signed Contract of Service PDF')).toHaveAttribute('src','blob:synthetic-signed');
     expect(read).toHaveBeenCalledTimes(2);expect(api.signIssuedPdf).not.toHaveBeenCalled();
   });
   it('allows capture immediately and preserves the mark and declarations through exact PDF review',async()=>{
@@ -81,7 +81,7 @@ describe('verified representative automatic issuance',()=>{
     expect(screen.getByRole('button',{name:'Sign & Submit Agreement'})).toBeEnabled();
     expect(screen.queryByRole('button',{name:'Continue to signature'})).not.toBeInTheDocument();
     fireEvent.click(review);
-    await screen.findByTitle('Exact issued Contract of Services PDF');
+    await screen.findByTitle('Exact issued Contract of Service PDF');
     expect(api.prepareForSigning).toHaveBeenCalledTimes(1);
     expect(api.openIssuedPdf).toHaveBeenCalledTimes(1);
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();expect(api.signIssuedPdf).not.toHaveBeenCalled();
@@ -168,7 +168,7 @@ describe('verified representative automatic issuance',()=>{
     api.openIssuedPdf.mockResolvedValue({...document,issueId:'different-issue',url:'blob:wrong'});
     await open(api);fireEvent.click(await screen.findByRole('button',{name:'Review issued PDF'}));
     await screen.findByText('The issued PDF changed. Reopen your invitation.');
-    expect(screen.queryByTitle('Exact issued Contract of Services PDF')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Exact issued Contract of Service PDF')).not.toBeInTheDocument();
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();
   });
 

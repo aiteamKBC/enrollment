@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.core import signing
-from django.test import SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase
 from django.utils import timezone
 from login import invitations as _login_invitations  # Load decorators before atomic is mocked.
 
 from .domain import ContractConflict
-from . import invitation_workflow as flow
+from . import http_api, invitation_workflow as flow
 
 
 class InvitationTests(SimpleTestCase):
@@ -346,11 +346,46 @@ class InvitationTests(SimpleTestCase):
         self.assertEqual(self.invitation.token_hash, original_hash)
         self.assertEqual(event.call_args.args[1], 'direct_link_access')
         self.assertNotIn('secret', str(event.call_args))
+        cookie = http_api._session_response({'opened': True}, session).cookies[http_api.COOKIE]
+        self.assertEqual(int(cookie['max-age']), 3600)
+
+    def test_agreement_activity_renews_the_cookie_up_to_the_original_deadline(self):
+        issued_at = int(self.now.timestamp())
+        payload = {'invitation': 'inv-1', 'contract': 'contract-1', 'generation': self.invitation.token_hash,
+                   'access': 'link', 'session_id': 'session-1', 'started_at': issued_at}
+        with patch('django.core.signing.time.time', return_value=issued_at):
+            session = signing.dumps(payload, salt=flow.SESSION_SALT)
+
+        request = RequestFactory().get('/enrolment_api/contracts/external/draft/')
+        request.COOKIES[http_api.COOKIE] = session
+        with patch('django.core.signing.time.time', return_value=issued_at + 45 * 60), \
+             patch.object(http_api, 'runtime_database', return_value=True), \
+             patch.object(flow, '_verified_context', return_value=(self.contract, self.invitation)), \
+             patch.object(http_api, '_draft', return_value={'id': 'contract-1'}):
+            result = http_api.external_draft(request)
+        self.assertEqual(result.status_code, 200)
+        cookie = result.cookies[http_api.COOKIE]
+        self.assertEqual(int(cookie['max-age']), 3600)
+
+        with patch('django.core.signing.time.time', return_value=issued_at + 61 * 60):
+            self.assertIsNone(flow.renew_direct_session(session))
+            self.assertEqual(flow.session_payload(cookie.value), payload)
+
+        renewed = cookie.value
+        for minutes in range(90, 451, 45):
+            with patch('django.core.signing.time.time', return_value=issued_at + minutes * 60):
+                renewed, max_age = flow.renew_direct_session(renewed)
+        self.assertEqual(max_age, 30 * 60)
+        with patch('django.core.signing.time.time', return_value=issued_at + 8 * 60 * 60):
+            with self.assertRaisesRegex(ContractConflict, 'session is invalid or expired'):
+                flow.session_payload(renewed)
 
     def test_direct_link_session_rechecks_contract_scope_generation_and_revocation(self):
-        session = signing.dumps({'invitation': 'inv-1', 'contract': 'contract-1',
-            'generation': self.invitation.token_hash, 'access': 'link', 'session_id': 'session-1'},
-            salt=flow.SESSION_SALT)
+        issued_at = self.now.timestamp()
+        with patch('django.core.signing.time.time', return_value=issued_at):
+            session = signing.dumps({'invitation': 'inv-1', 'contract': 'contract-1',
+                'generation': self.invitation.token_hash, 'access': 'link', 'session_id': 'session-1'},
+                salt=flow.SESSION_SALT)
         contracts, invitations, scopes, learners = Mock(), Mock(), Mock(), Mock()
         contracts.using.return_value.get.return_value = self.contract
         invitations.using.return_value.get.return_value = self.invitation
@@ -364,7 +399,11 @@ class InvitationTests(SimpleTestCase):
              patch.object(flow, 'has_direct_link_access', return_value=True), \
              patch.object(flow.ContractEvent, 'objects') as events:
             events.using.return_value.filter.return_value.exists.return_value = False
-            self.assertIs(flow._verified_context(session)[0], self.contract)
+            with patch('django.core.signing.time.time', return_value=issued_at + 30 * 60):
+                self.assertIs(flow._verified_context(session)[0], self.contract)
+            with patch('django.core.signing.time.time', return_value=issued_at + 61 * 60):
+                with self.assertRaisesRegex(ContractConflict, 'session is invalid or expired'):
+                    flow._verified_context(session)
             with self.assertRaises(ContractConflict):
                 flow._verified_context(session, contract_id='another-contract')
             self.invitation.revoked_at = timezone.now()

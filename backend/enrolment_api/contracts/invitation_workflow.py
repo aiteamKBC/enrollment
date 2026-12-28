@@ -27,7 +27,8 @@ from .models import Contract, ContractEvent, ContractInvitation, ContractScope
 DB = 'enrolment'
 INVITATION_TTL = timedelta(days=7)
 OTP_TTL = timedelta(minutes=10)
-SESSION_SECONDS = 15 * 60
+SESSION_SECONDS = 60 * 60
+DIRECT_SESSION_MAX_SECONDS = 8 * 60 * 60
 INVITATION_COOLDOWN = timedelta(minutes=1)
 OTP_COOLDOWN = timedelta(minutes=1)
 MAX_INVITATIONS_PER_DAY = 5
@@ -397,7 +398,8 @@ def open_direct_link(invitation_id, *, token):
                      'issue_id': str(contract.current_issue_id) if contract.current_issue_id else None,
                      'contract_revision': contract.revision})
         payload = {'invitation': str(invitation.pk), 'contract': str(contract.pk),
-                   'generation': invitation.token_hash, 'access': 'link', 'session_id': session_id}
+                   'generation': invitation.token_hash, 'access': 'link', 'session_id': session_id,
+                   'started_at': int(time.time())}
     return signing.dumps(payload, salt=SESSION_SALT, compress=True)
 
 
@@ -556,11 +558,34 @@ def _signed_read_allowed(contract, invitation):
             verified_email=normalize_email(invitation.recipient_email)).exists())
 
 
-def _verified_context(session_token, *, contract_id=None, lock=False, read_signed=False):
+def session_payload(session_token):
     try:
         payload = signing.loads(session_token, salt=SESSION_SALT, max_age=SESSION_SECONDS)
-    except (signing.BadSignature, signing.SignatureExpired, TypeError) as exc:
+    except (signing.BadSignature, TypeError) as exc:
         raise ContractConflict('Verified contract session is invalid or expired.') from exc
+    if payload.get('access') == 'link' and 'started_at' in payload:
+        started_at = payload['started_at']
+        if type(started_at) is not int or time.time() >= started_at + DIRECT_SESSION_MAX_SECONDS:
+            raise ContractConflict('Verified contract session is invalid or expired.')
+    return payload
+
+
+def renew_direct_session(session_token):
+    """Refresh an authorised request's idle window while keeping its original session ID and deadline."""
+    try:
+        payload = session_payload(session_token)
+    except ContractConflict:
+        return None
+    if payload.get('access') != 'link' or 'started_at' not in payload:
+        return None
+    remaining = payload['started_at'] + DIRECT_SESSION_MAX_SECONDS - int(time.time())
+    if remaining > 0:
+        return signing.dumps(payload, salt=SESSION_SALT, compress=True), min(SESSION_SECONDS, remaining)
+    return None
+
+
+def _verified_context(session_token, *, contract_id=None, lock=False, read_signed=False):
+    payload = session_payload(session_token)
     if contract_id is not None and str(contract_id) != payload.get('contract'):
         raise ContractConflict('Verified contract session does not cover this contract.')
     query = Contract.objects.using(DB)
