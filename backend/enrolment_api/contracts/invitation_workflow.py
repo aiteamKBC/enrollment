@@ -23,6 +23,7 @@ from login.models import LoginAccount
 from learner_api.models import EnrolmentUser
 from .domain import ContractConflict
 from .models import Contract, ContractEvent, ContractInvitation, ContractScope
+from .contact_edits import PENDING_EMAIL
 
 DB = 'enrolment'
 INVITATION_TTL = timedelta(days=7)
@@ -128,13 +129,18 @@ def _locked_contract(contract_id, learner_id, actor_account_id, *, require_invit
     if (normalize_email(source.get('value')) != email
             or source.get('source_entity') not in {'organisation_contact', 'eligibility_application', 'approved_correction'}
             or (source.get('source_entity') == 'approved_correction' and source.get('correction_status') != 'applied')):
-        raise ContractConflict('Representative email requires a reviewed source or correction.')
+        raise ContractConflict('Representative email must match the linked employer contact.')
     return contract, scope, email
 
 
 def _active(contract, now):
-    return ContractInvitation.objects.using(DB).filter(contract=contract,
+    return current_invitations(contract).filter(
         revoked_at__isnull=True, used_at__isnull=True, expires_at__gt=now).order_by('-created_at').first()
+
+
+def current_invitations(contract):
+    return ContractInvitation.objects.using(DB).filter(contract=contract,
+        recipient_email__iexact=normalize_email(contract.draft_answers.get('representative', {}).get('email')))
 
 
 def _event(contract, event_type, *, actor_account_id=None, actor_email=None, details=None):
@@ -158,8 +164,12 @@ def _issue(contract_id, learner_id, actor_account_id, *, force):
             details__sent=True).exists()
         if recent.filter(occurred_at__gte=now - INVITATION_COOLDOWN).exists() and (not active or prior_sent):
             raise ContractConflict('Please wait before regenerating the invitation.')
-        ContractInvitation.objects.using(DB).filter(contract=contract, revoked_at__isnull=True,
-            used_at__isnull=True).update(revoked_at=now, otp_hash=None, otp_expires_at=None)
+        pending = (contract.draft_source or {}).get(PENDING_EMAIL) or {}
+        prior = ContractInvitation.objects.using(DB).filter(contract=contract, revoked_at__isnull=True,
+            used_at__isnull=True)
+        if pending:
+            prior = prior.exclude(pk=pending['invitationId'])
+        prior.update(revoked_at=now, otp_hash=None, otp_expires_at=None)
         token = secrets.token_urlsafe(32)
         invitation = ContractInvitation.objects.using(DB).create(contract=contract, scope=scope,
             recipient_email=email, token_hash=_token_hash(token), expires_at=now + INVITATION_TTL,
@@ -208,7 +218,7 @@ def status(contract_id, *, learner_id, actor_account_id):
     with transaction.atomic(using=DB):
         contract, _scope, _email = _locked_contract(contract_id, learner_id, actor_account_id,
             require_invitable=False)
-        invitation = ContractInvitation.objects.using(DB).filter(contract=contract).order_by('-created_at').first()
+        invitation = current_invitations(contract).order_by('-created_at').first()
         return {'contract_id': str(contract.pk), 'contract_status': contract.status,
                 'invitation_id': str(invitation.pk) if invitation else None,
                 'invitation_status': invitation_status(invitation) if invitation else 'none'}
@@ -347,7 +357,46 @@ def send(contract_id, *, learner_id, actor_account_id, resend=False, request_id=
             'share_link': link if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False) else None}
 
 
-def _load_invitation_for_token(invitation_id, token, *, lock=False, read_signed=False):
+def stage_handover(contract, invitation, email, contact_id):
+    from learner_api.models import OrganisationContact
+
+    active_email = normalize_email(invitation.recipient_email)
+    pending = contract.draft_source.get(PENDING_EMAIL)
+    now = timezone.now()
+    if email != active_email:
+        _frontend_url()
+        if OrganisationContact.objects.using(DB).filter(organisation_id=contract.organisation_id,
+                contact_email__iexact=email).exclude(pk=contact_id).exists():
+            raise ContractConflict('This email address is already assigned to another contact.')
+        recent = ContractEvent.objects.using(DB).filter(contract=contract, event_type='representative_handover_started',
+            occurred_at__gte=now-timedelta(days=1))
+        if recent.count() >= MAX_INVITATIONS_PER_DAY or recent.filter(occurred_at__gte=now-INVITATION_COOLDOWN).exists():
+            raise ContractConflict('Please wait before sending another representative invitation.')
+    if pending:
+        ContractInvitation.objects.using(DB).filter(contract=contract, pk=pending['invitationId'],
+            revoked_at__isnull=True).update(revoked_at=now)
+        contract.draft_source.pop(PENDING_EMAIL, None)
+    if email == active_email:
+        return
+    target = ContractInvitation.objects.using(DB).create(contract=contract, scope_id=invitation.scope_id,
+        recipient_email=email, token_hash=_token_hash(secrets.token_urlsafe(32)), expires_at=now+INVITATION_TTL,
+        created_by_account_id=invitation.created_by_account_id)
+    contract.draft_source[PENDING_EMAIL] = {'invitationId': str(target.pk), 'contactId': str(contact_id),
+                                           'previousEmail': active_email, 'email': email}
+    _event(contract, 'representative_handover_started', actor_email=active_email,
+           details={'invitation_id': str(target.pk), 'recipient': email})
+
+    def deliver():
+        link = share_link(target.pk, _share_token(target))
+        diagnostics = {}
+        sent = _mail(email, invitation_message(link), diagnostics=diagnostics)
+        _event(contract, 'invitation_delivery', details={'invitation_id': str(target.pk),
+            'sent': sent, 'recipient': email, **diagnostics})
+
+    transaction.on_commit(deliver, using=DB, robust=True)
+
+
+def _load_invitation_for_token(invitation_id, token, *, lock=False, read_signed=False, open_handover=False):
     query = ContractInvitation.objects.using(DB)
     try:
         initial = query.get(pk=invitation_id)
@@ -359,10 +408,13 @@ def _load_invitation_for_token(invitation_id, token, *, lock=False, read_signed=
     except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
         raise ContractConflict('Contract invitation is invalid.') from exc
     signed_read = read_signed and _signed_read_allowed(contract, invitation)
+    pending = (contract.draft_source or {}).get(PENDING_EMAIL) or {}
+    is_handover = open_handover and pending.get('invitationId') == str(invitation.pk)
     if (invitation.revoked_at or (invitation.used_at and not signed_read) or invitation.email_verified_at or invitation.expires_at <= timezone.now()
-            or (not signed_read and contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'})
+            or (not signed_read and contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'})
             or not token or not _valid_link_token(invitation, token)
-            or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
+            or not is_handover and normalize_email(invitation.recipient_email) != normalize_email(
+                contract.draft_answers.get('representative', {}).get('email'))):
         raise ContractConflict('Contract invitation is invalid.')
     try:
         scope = ContractScope.objects.using(DB).get(pk=invitation.scope_id, contract=contract, status='active')
@@ -371,6 +423,15 @@ def _load_invitation_for_token(invitation_id, token, *, lock=False, read_signed=
         raise ContractConflict('Contract invitation is invalid.') from exc
     if learner.organisation_id != contract.organisation_id:
         raise ContractConflict('Contract invitation is invalid.')
+    if is_handover:
+        from .contact_edits import accept_handover
+
+        accept_handover(contract, invitation, pending)
+        ContractInvitation.objects.using(DB).filter(contract=contract, revoked_at__isnull=True,
+            used_at__isnull=True).exclude(pk=invitation.pk).update(revoked_at=timezone.now(), otp_hash=None,
+                                                                  otp_expires_at=None)
+        _event(contract, 'representative_handover_completed', actor_email=invitation.recipient_email,
+               details={'invitation_id': str(invitation.pk), 'previous_email': pending['previousEmail']})
     return contract, invitation
 
 
@@ -385,7 +446,8 @@ def has_direct_link_access(invitation):
 def open_direct_link(invitation_id, *, token):
     """Exchange a fragment-only bearer link for a short, scoped HttpOnly session."""
     with transaction.atomic(using=DB):
-        contract, invitation = _load_invitation_for_token(invitation_id, token, lock=True, read_signed=True)
+        contract, invitation = _load_invitation_for_token(invitation_id, token, lock=True, read_signed=True,
+                                                         open_handover=True)
         recent = ContractEvent.objects.using(DB).filter(
             contract=contract, event_type='direct_link_access',
             details__invitation_id=str(invitation.pk),
@@ -445,7 +507,7 @@ def request_resume_otp(invitation_id):
         previously_verified = ContractEvent.objects.using(DB).filter(contract=contract,
             event_type='otp_verified', details__invitation_id=str(invitation.pk)).exists()
         if (not previously_verified or invitation.revoked_at
-                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}))
+                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}))
                 or invitation.expires_at <= now
                 or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
             raise ContractConflict('Contract invitation is invalid.')
@@ -516,7 +578,7 @@ def verify_resume_otp(invitation_id, *, code):
         if (not ContractEvent.objects.using(DB).filter(contract=contract, event_type='otp_verified',
                     details__invitation_id=str(invitation.pk)).exists()
                 or invitation.revoked_at or invitation.expires_at <= now
-                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'}))
+                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}))
                 or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
             raise ContractConflict('Contract invitation is invalid.')
         try:
@@ -603,7 +665,7 @@ def _verified_context(session_token, *, contract_id=None, lock=False, read_signe
             details__session_id=payload['session_id']).exists())
     else:
         direct = bool(invitation.email_verified_at and invitation.email_verified_at.isoformat() == payload.get('verified_at'))
-    if ((not signed_read and (contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue', 'awaiting_employer_signature'} or invitation.used_at))
+    if ((not signed_read and (contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'} or invitation.used_at))
             or invitation.revoked_at or invitation.expires_at <= timezone.now()
             or not direct
             or invitation.token_hash != payload.get('generation')
@@ -626,13 +688,14 @@ def verified_draft(session_token):
             'answers': contract.draft_answers, 'source': contract.draft_source}
 
 
-def save_verified_draft(session_token, contract_id, patch, *, expected_revision, progress=None, advance_from=None, return_contract=False):
+def save_verified_draft(session_token, contract_id, patch, *, expected_revision, progress=None,
+                        advance_from=None, commit_contacts=False, return_contract=False):
     """Lock and recheck session before any draft write, including revocation."""
     with transaction.atomic(using=DB):
         contract, invitation = _verified_context(session_token, contract_id=contract_id, lock=True)
         from .services import record_terms_acceptance, save_draft, save_representative_progress
-        if contract.current_issue_id or contract.status not in {'draft', 'invited', 'correction_pending', 'ready_to_issue'}:
-            raise ContractConflict('Issued contracts cannot be edited.')
+        if contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}:
+            raise ContractConflict('Signed contracts cannot be edited.')
         if contract.revision != expected_revision:
             raise ContractConflict('Contract draft has changed; reload before saving.')
         if not isinstance(patch, dict):
@@ -644,13 +707,18 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
             raise ValueError('Terms acceptance must be a boolean.')
         if declarations == {}:
             patch.pop('declarations')
-        result = save_draft(contract.pk, patch, expected_revision=expected_revision) if patch else contract
+        result = save_draft(contract.pk, patch, expected_revision=expected_revision,
+                            stage_contacts=True) if patch else contract
         if acceptance is True:
             result = record_terms_acceptance(contract.pk, invitation_id=invitation.pk,
                                              expected_revision=result.revision)
         elif acceptance is False:
             result = save_draft(contract.pk, {'declarations': {'terms_accepted': False}},
                                 expected_revision=result.revision)
+        if commit_contacts or advance_from is not None:
+            from .contact_edits import commit
+
+            result = commit(result, invitation)
         if advance_from is not None:
             from .services import _contract_layout, _missing_section_confirmations
             from .domain import issuance_missing
@@ -660,11 +728,11 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
                 raise ValueError('Provide the current section and next section progress.')
             section = layout[advance_from]
             paths = {item['path'] for item in section['fields']}
-            missing = issuance_missing(result.draft_answers, False, verified_email=True, form_layout=layout)
+            missing = issuance_missing(result.draft_answers, verified_email=True, form_layout=layout)
             if (any(item == f'{path}_missing' for item in missing for path in paths)
                     or f'{section["key"]}_section_confirmation' in _missing_section_confirmations(result)):
                 raise ValueError('Complete and confirm this section before continuing.')
-        if progress is not None:
+        if progress is not None and not result.current_issue_id:
             result = save_representative_progress(contract.pk, progress,
                                                   expected_revision=result.revision)
         _event(contract, 'verified_draft_saved', actor_email=invitation.recipient_email,

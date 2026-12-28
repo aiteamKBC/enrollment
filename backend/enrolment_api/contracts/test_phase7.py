@@ -38,7 +38,7 @@ class Phase7GuardTests(SimpleTestCase):
         cursor = connection.cursor.return_value.__enter__.return_value
         models = (http_api.Contract, http_api.ContractScope, http_api.EmployerMembership,
                   http_api.ManagerAssignment, http_api.ContractInvitation,
-                  http_api.ContractCorrection, http_api.ContractSignature,
+                  http_api.ContractSignature,
                   http_api.ContractRequirement, http_api.ContractEvent,
                   http_api.Organisation, http_api.OrganisationContact,
                   http_api.TemplateDraft, http_api.TemplateDraftRevision, http_api.TemplateVersion)
@@ -233,7 +233,7 @@ class Phase7GuardTests(SimpleTestCase):
                   'visible': True, 'options': []}
         layout[2]['fields'].append(custom)
         from .domain import issuance_missing
-        self.assertIn('custom.' + 'b' * 32 + '_missing', issuance_missing({'custom': {}}, False,
+        self.assertIn('custom.' + 'b' * 32 + '_missing', issuance_missing({'custom': {}},
             form_layout=layout))
 
     def test_original_source_draft_preserves_available_text_and_cannot_publish(self):

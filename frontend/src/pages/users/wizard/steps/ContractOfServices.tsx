@@ -17,7 +17,6 @@ const lifecycleLabels: Record<Lifecycle, string> = {
   not_required: 'Not Required', setup_incomplete: 'Setup Incomplete',
   awaiting_legal_approval: 'Awaiting Legal Approval', ready_to_send: 'Ready to Send',
   awaiting_employer: 'Awaiting Employer', employer_completing: 'Employer Completing',
-  correction_requested: 'Correction Requested',
   awaiting_employer_signature: 'Awaiting Employer Signature',
   employer_signed_awaiting_kbc: 'Employer Signed',
   fully_signed: 'Fully Signed', expired: 'Expired', cancelled: 'Cancelled',
@@ -29,7 +28,6 @@ const explanations: Record<Lifecycle, string> = {
   ready_to_send: 'The agreement is ready for the Employer Representative.',
   awaiting_employer: 'The invitation has been created. The Employer Representative has not started the agreement.',
   employer_completing: 'The Employer Representative is completing the agreement.',
-  correction_requested: 'The enrolment team is reviewing a requested correction.',
   awaiting_employer_signature: 'The agreement is ready for the Employer Representative to sign.',
   employer_signed_awaiting_kbc: 'The employer has signed. Kent Business College has not yet countersigned.',
   fully_signed: 'Both signing steps are complete.',
@@ -43,7 +41,6 @@ const nextSteps: Record<Lifecycle, string> = {
   ready_to_send: 'The enrolment team can send the secure invitation.',
   awaiting_employer: 'The Employer Representative can open the secure invitation.',
   employer_completing: 'The Employer Representative will finish the agreement and sign it.',
-  correction_requested: 'The enrolment team will address the correction before signing continues.',
   awaiting_employer_signature: 'The Employer Representative can sign the agreement.',
   employer_signed_awaiting_kbc: 'Kent Business College will complete its signature.',
   fully_signed: 'The signed agreement is available below.',
@@ -72,7 +69,7 @@ const displayDate = (value: string) => new Date(value).toLocaleString('en-GB', {
 function applicableMissing(status: ContractOnboardingStatus): ReadinessItem[] {
   if (!status.required) return [];
   const employerCompleting = ['awaiting_employer', 'employer_completing',
-    'correction_requested', 'awaiting_employer_signature'].includes(status.lifecycleStatus ?? '') &&
+    'awaiting_employer_signature'].includes(status.lifecycleStatus ?? '') &&
     !['not_issued', 'expired', 'revoked'].includes(status.invitationDelivery?.invitation ?? 'not_issued');
   return (status.readiness ?? []).filter(item => !item.complete &&
     (item.key !== 'declarations' || employerCompleting));

@@ -12,23 +12,15 @@ class ContractConflict(ValueError):
 
 
 TRANSITIONS = {
-    'draft': {'invited', 'correction_pending', 'ready_to_issue', 'cancelled'},
-    'invited': {'draft', 'correction_pending', 'ready_to_issue', 'cancelled'},
-    'correction_pending': {'draft', 'invited', 'cancelled'},
-    'ready_to_issue': {'awaiting_employer_signature', 'correction_pending', 'cancelled'},
+    'draft': {'invited', 'ready_to_issue', 'cancelled'},
+    'invited': {'draft', 'ready_to_issue', 'cancelled'},
+    'ready_to_issue': {'awaiting_employer_signature', 'cancelled'},
     'awaiting_employer_signature': {'awaiting_provider_signature', 'completed', 'cancelled'},
     'awaiting_provider_signature': {'completed', 'cancelled'},
     'completed': {'superseded'},
     'cancelled': set(), 'superseded': set(),
 }
 ANSWER_GROUPS = GROUPS
-SENSITIVE_FIELDS = {
-    ('organisation', 'name'), ('organisation', 'company_registration_number'),
-    ('organisation', 'legal_entity'), ('learner', 'name'), ('learner', 'email'),
-    ('representative', 'name'), ('representative', 'email'), ('programme', 'programme_ref'),
-}
-
-
 def transition(current, target):
     if target not in TRANSITIONS.get(current, set()):
         raise ContractConflict(f'Cannot move contract from {current} to {target}.')
@@ -89,7 +81,7 @@ def merge_answers(current, patch):
     return result
 
 
-def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_layout=None):
+def issuance_missing(answers, *, verified_email=False, form_layout=None):
     answers = validated_answers(answers)
     representative = answers.get('representative', {})
     manager = answers.get('line_manager', {})
@@ -99,7 +91,6 @@ def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_l
     programme = answers.get('programme', {})
     redesign = bool(form_layout and any(row.get('key') == 'agreement' for row in form_layout))
     missing = []
-    if pending_sensitive: missing.append('pending_sensitive_corrections')
     if not verified_email: missing.append('representative_email_verification')
     if not representative.get('name') or not representative.get('email') or not representative.get('authority_declared'):
         missing.append('representative_authority')
@@ -185,9 +176,9 @@ def issuance_missing(answers, pending_sensitive, *, verified_email=False, form_l
 
 
 def completion_valid(*, issue_id, artifact_hash, employer_signature, provider_signature,
-                     provider_required, pending_sensitive, manager_assigned, representative_email,
+                     provider_required, manager_assigned, representative_email,
                      terms_version=None):
-    if not issue_id or not artifact_hash or pending_sensitive or not manager_assigned:
+    if not issue_id or not artifact_hash or not manager_assigned:
         return False
     if (not employer_signature or employer_signature.pdf_sha256 != artifact_hash
             or not employer_signature.authority_declared
@@ -198,7 +189,3 @@ def completion_valid(*, issue_id, artifact_hash, employer_signature, provider_si
                               or not provider_signature.authority_declared):
         return False
     return True
-
-
-def is_sensitive(target_kind, field_key):
-    return (target_kind, field_key) in SENSITIVE_FIELDS

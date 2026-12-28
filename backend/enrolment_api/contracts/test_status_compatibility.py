@@ -37,7 +37,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
         self.assertEqual(status['lifecycleStatus'], 'setup_incomplete')
         self.assertEqual([item['key'] for item in status['readiness']],
                          ['organisation', 'representative', 'learner', 'programme',
-                          'legal', 'corrections', 'declarations'])
+                          'legal', 'declarations'])
         self.assertFalse(status['canInvite'])
         self.assertFalse(status['complete'])
 
@@ -71,39 +71,6 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
             status = phase9_api._status(41)
             create.assert_not_called()
         self.assertIn('representative_missing', status['missingInformation'])
-        self.assertFalse(status['canInvite'])
-
-    def test_existing_unissued_correction_remains_visible_when_master_data_regresses(self):
-        prepared = {'answers': {'organisation': {'name': 'Example Ltd'},
-                                'programme': {'programme_ref': 'PCP_L6'}}}
-        contract = SimpleNamespace(pk='draft', organisation_id=9, current_issue_id=None,
-                                   draft_answers={}, status='correction_pending',
-                                   updated_at=SimpleNamespace(isoformat=lambda: '2026-12-06'),
-                                   provider_signature_required=True)
-        scope = SimpleNamespace(contract=contract, programme_ref='PCP_L6')
-        with patch.object(phase9_api.prerequisite, 'requirement_for', return_value=SimpleNamespace(required=True)), \
-             patch.object(phase9_api.prerequisite, 'check', return_value=(False, 'contract_incomplete', None)), \
-             patch.object(phase9_api.prerequisite, 'assessment_started', return_value=False), \
-             patch.object(phase9_api.prerequisite, 'assessment_completed', return_value=False), \
-             patch.object(phase9_api.EnrolmentUser, 'all_learners') as learners, \
-             patch.object(phase9_api.ContractScope, 'objects') as scopes, \
-             patch.object(phase9_api.Organisation, 'objects') as organisations, \
-             patch.object(phase9_api.ContractInvitation, 'objects') as invitations, \
-             patch.object(phase9_api.ContractCorrection, 'objects') as corrections, \
-             patch.object(phase9_api.ContractEvent, 'objects') as events, \
-             patch.object(phase9_api, 'prepare_prefill', return_value=prepared), \
-             patch.object(phase9_api, '_version', return_value=object()), \
-             patch.object(phase9_api, '_current_contract') as create:
-            learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=9)
-            scopes.using.return_value.filter.return_value.select_related.return_value.order_by.return_value.first.return_value = scope
-            organisations.using.return_value.get.return_value = SimpleNamespace(name='Example Ltd')
-            invitations.using.return_value.filter.return_value.order_by.return_value.first.return_value = None
-            corrections.using.return_value.filter.return_value.exists.return_value = True
-            events.using.return_value.filter.return_value.order_by.return_value.first.return_value = None
-            status = phase9_api._status(41)
-            create.assert_not_called()
-        self.assertEqual(status['lifecycleStatus'], 'correction_requested')
-        self.assertFalse(next(item for item in status['readiness'] if item['key'] == 'corrections')['complete'])
         self.assertFalse(status['canInvite'])
 
     def test_programme_and_cohort_are_distinct(self):
@@ -158,7 +125,7 @@ class ContractStatusCompatibilityTests(SimpleTestCase):
     def test_standard_gate_detects_missing_model_column(self):
         models = (http_api.Contract, http_api.ContractScope, http_api.EmployerMembership,
                   http_api.ManagerAssignment, http_api.ContractInvitation,
-                  http_api.ContractCorrection, http_api.ContractSignature,
+                  http_api.ContractSignature,
                   http_api.ContractRequirement, http_api.ContractEvent,
                   http_api.Organisation, http_api.OrganisationContact,
                   http_api.TemplateDraft, http_api.TemplateDraftRevision, http_api.TemplateVersion)

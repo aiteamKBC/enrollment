@@ -6,7 +6,7 @@ import './contract.css';
 
 type Row = { id: string; status: string; issuedAt: string | null };
 const label = (status: string) => ({ draft: 'Draft', invited: 'Awaiting Employer',
-  correction_pending: 'Correction Pending', ready_to_issue: 'Awaiting Issue',
+ ready_to_issue: 'Awaiting Issue',
   awaiting_employer_signature: 'Awaiting Employer Signature',
   awaiting_provider_signature: 'Awaiting Provider Signature', completed: 'Completed',
   cancelled: 'Cancelled', superseded: 'Superseded' } as Record<string, string>)[status] || status;

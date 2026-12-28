@@ -47,8 +47,6 @@
 .cos-admin-alert.warning p { margin: 4px 0 6px; }
 .cos-admin-alert a { color: #1e704c; font-weight: 750; text-decoration: underline; }
 .cos-admin-empty { padding: 30px 12px; color: #7b8d89; font-size: 13px; text-align: center; }
-.cos-admin-correction { padding: 20px 0; border-top: 1px solid #e4eeea; }
-.cos-admin-correction .cos-admin-card-head h3 { margin: 5px 0 0; }
 .cos-admin-note { display: grid; gap: 7px; margin: 15px 0; color: #38594b; font-size: 12px; font-weight: 700; }
 .cos-admin-note input, .cos-admin-note textarea { width: 100%; border: 1px solid #cdded7; border-radius: 9px; padding: 10px 11px; color: #29443b; background: white; font-size: 13px; font-weight: 400; }
 .cos-admin-check { display: flex; align-items: center; gap: 8px; margin: 18px 0; font-size: 12px; color: #425a51; }
@@ -87,10 +85,6 @@
 .cos-admin-document strong, .cos-admin-document small { display: block; }
 .cos-admin-document small { color: #708580; font-size: 11px; margin-top: 4px; }
 .cos-admin-document a, .cos-admin-pdf-toolbar a { color: #226a4d; font-size: 12px; font-weight: 700; }
-.cos-admin-correction-values { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.cos-admin-correction-values > div { min-width: 0; padding: 12px; border: 1px solid #d8e7dc; border-radius: 9px; background: #f8fbf9; overflow-wrap: anywhere; }
-.cos-admin-correction-values strong { color: #315547; font-size: 12px; }
-.cos-admin-correction-values p { margin: 7px 0 0; font-size: 12px; }
 .cos-admin-builder-grid { grid-template-columns: minmax(230px, .7fr) minmax(360px, 1.3fr) minmax(300px, 1fr); }
 .cos-admin-builder-versions { order: 1; }
 .cos-admin-builder-editor { order: 2; }
@@ -234,7 +228,6 @@
 .cos-builder-preview-funding input[type=radio] { flex: 0 0 13px; width: 13px; height: 13px; margin: 0; accent-color: #4c9b6d; }
 .cos-builder-preview-locked { display: flex; align-items: center; gap: 5px; min-height: 29px; padding: 5px 7px; border-radius: 6px; background: #f1f5f3; color: #415749; }
 .cos-builder-preview-locked span { margin-left: auto; color: #358261; font-size: 8px; }
-.cos-builder-preview-correction { color: #12794f !important; text-decoration: underline; }
 .cos-builder-preview-check { display: flex; align-items: center; gap: 5px; }
 .cos-builder-preview-declaration { margin: 10px 0; border-top: 1px solid #e6e6e6; }
 .cos-builder-form-preview-foot { padding: 8px; background: #f9edf1; color: #9c2745; text-align: center; font-size: 8px; font-weight: 800; }
@@ -304,11 +297,8 @@
 .cos-admin-detail-section:first-of-type { margin-top: 20px; }
 .cos-admin-detail-section h3, .cos-admin-additional h3 { margin: 0 0 12px; font-size: 15px; }
 .cos-admin-count { margin-left: 9px; color: #986c25; font-size: 11px; font-weight: 700; }
-.cos-admin-correction { max-width: 800px; padding: 15px; margin: 12px 0; border: 1px solid #e3e9e4; border-left: 4px solid #e5b65d; border-radius: 10px; background: #fffefb; }
-.cos-admin-correction h4 { margin: 5px 0 0; font-size: 14px; }
-.cos-admin-correction > p { font-size: 13px; line-height: 1.5; }
 .cos-admin-action-block { max-width: 800px; padding: 15px; margin-top: 13px; border-radius: 10px; background: #f5faf6; }
-.cos-admin-action-block > button, .cos-admin-correction > button { border: 1px solid #236d4b; border-radius: 9px; padding: 9px 13px; background: #236d4b; color: white; font-weight: 700; cursor: pointer; }
+.cos-admin-action-block > button { border: 1px solid #236d4b; border-radius: 9px; padding: 9px 13px; background: #236d4b; color: white; font-weight: 700; cursor: pointer; }
 .cos-admin-additional { padding-top: 17px; border-top: 1px solid #e6eeea; }
 .cos-admin-additional details { border-top: 1px solid #e6eeea; font-size: 12px; }
 .cos-admin-additional summary { display: flex; justify-content: space-between; padding: 13px 2px; color: #365549; cursor: pointer; font-weight: 700; }
@@ -376,10 +366,10 @@
 .cos-admin-soft { border-color: var(--cos-border); color: #571d84; }
 .cos-admin-soft:hover { background: #f5edfc; }
 .cos-admin-pagination button, .cos-admin-document button, .cos-admin-pdf-toolbar button { border-color: var(--cos-border); color: #571d84; }
-.cos-admin-facts > div, .cos-admin-correction { border-color: var(--cos-divider); }
+.cos-admin-facts > div { border-color: var(--cos-divider); }
 .cos-admin-facts dt, .cos-admin-facts dd { color: var(--cos-muted); }
-.cos-admin-correction-values > div, .cos-admin-part-editor, .cos-admin-legal-preview, .cos-admin-version-compare { border-color: var(--cos-border); background: #fdfbff; }
-.cos-admin-correction-values strong, .cos-admin-part-editor h4 { color: var(--cos-ink); }
+.cos-admin-part-editor, .cos-admin-legal-preview, .cos-admin-version-compare { border-color: var(--cos-border); background: #fdfbff; }
+.cos-admin-part-editor h4 { color: var(--cos-ink); }
 .cos-admin-note { color: var(--cos-muted); }
 .cos-admin-note input, .cos-admin-note textarea, .cos-admin-setting-input { border-color: #d9c6eb; border-radius: 10px; color: #27104f; background: #fdfbff; font-size: 14px; }
 .cos-admin-format-bar button, .cos-admin-format-bar select { border-color: var(--cos-border); color: #571d84; }

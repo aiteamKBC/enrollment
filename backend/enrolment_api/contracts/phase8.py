@@ -12,7 +12,7 @@ from django.utils import timezone
 from enrolment_api.document_templates.models import IssuedTemplate, RenderHistory, TemplateVersion
 
 from .domain import ContractConflict, issuance_missing
-from .models import Contract, ContractCorrection, ContractEvent, ContractInvitation, ContractScope, ContractSignature
+from .models import Contract, ContractEvent, ContractInvitation, ContractScope, ContractSignature
 from .pdf import render_issued, render_signed
 from .template import approved_terms, build_issue_snapshot
 from . import services
@@ -61,12 +61,9 @@ def issue_contract(contract_id, *, expected_revision, invitation_id, actor_accou
             normalize_email(invitation.recipient_email) == normalize_email(
                 contract.draft_answers.get('representative', {}).get('email')))
         from .form_layout import validate_layout
-        missing = issuance_missing(contract.draft_answers, False, verified_email=verified,
+        missing = issuance_missing(contract.draft_answers, verified_email=verified,
                                    form_layout=validate_layout(version.content.get('formLayout')))
         missing += services._missing_section_confirmations(contract)
-        if ContractCorrection.objects.using(DB).filter(contract=contract,
-                status__in=['pending', 'approved', 'stale']).exists():
-            missing.append('pending_corrections')
         if services._manager_change_required(contract) and not services._manager_change_reviewed(contract):
             missing.append('existing_line_manager_change_requires_review')
         if services._source_identity_review_required(contract) and not services._source_identity_reviewed(contract):

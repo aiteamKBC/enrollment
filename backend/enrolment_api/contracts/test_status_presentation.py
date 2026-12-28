@@ -19,7 +19,6 @@ class ContractPresentationTests(SimpleTestCase):
         cases = [
             (None, 'ready_to_send'), ('draft', 'ready_to_send'),
             ('invited', 'awaiting_employer'), ('ready_to_issue', 'employer_completing'),
-            ('correction_pending', 'correction_requested'),
             ('awaiting_employer_signature', 'awaiting_employer_signature'),
             ('awaiting_provider_signature', 'employer_signed_awaiting_kbc'),
             ('completed', 'fully_signed'), ('cancelled', 'cancelled'),
@@ -88,7 +87,7 @@ class ContractPresentationTests(SimpleTestCase):
                    'learner': {'name': 'Example Learner'}, 'programme': {'programme_ref': 'PCP_L6'}}
         items = presentation.readiness(answers, ['representative_missing'],
             organisation_assigned=True, legal_available=False)
-        self.assertEqual(len(items), 7)
+        self.assertEqual(len(items), 6)
         self.assertEqual(items[1]['source'], 'Organisation primary contact')
         self.assertEqual(items[-1]['owner'], 'employer')
         self.assertFalse(items[-1]['complete'])

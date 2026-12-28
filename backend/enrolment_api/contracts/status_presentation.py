@@ -3,7 +3,7 @@
 These labels are derived from existing evidence; they are not persisted states.
 """
 def readiness(answers, missing, *, organisation_assigned, legal_available,
-              corrections_pending=False, issued=False):
+              issued=False):
     organisation = answers.get('organisation') or {}
     representative = answers.get('representative') or {}
     learner = answers.get('learner') or {}
@@ -54,9 +54,6 @@ def readiness(answers, missing, *, organisation_assigned, legal_available,
              'KBC must approve and publish the complete legal terms.' if not legal_available and not issued
              else 'Approved legal terms are available for this contract.',
              'KBC legal template', '/users/contracts'),
-        item('corrections', not corrections_pending,
-             'The enrolment team must review outstanding corrections.' if corrections_pending
-             else 'No outstanding corrections.', 'Contract correction requests', '/users/contracts'),
         item('declarations', declarations_complete,
              'Employer Representative must complete the required declarations and accept the terms.'
              if not declarations_complete else 'Required declarations are complete.',
@@ -66,7 +63,7 @@ def readiness(answers, missing, *, organisation_assigned, legal_available,
 
 def dimensions(*, required, missing, contract=None, invitation=None, delivery=None,
                delivery_attempt=None,
-               opened=False, corrections_pending=False, assessment_allowed=False,
+               opened=False, assessment_allowed=False,
                assessment_reason=None, assessment_completed=False, employer_signed=False,
                provider_signed=False):
     """Map persisted workflow evidence to independent display dimensions."""
@@ -96,8 +93,6 @@ def dimensions(*, required, missing, contract=None, invitation=None, delivery=No
         lifecycle = 'employer_signed_awaiting_kbc'
     elif status == 'awaiting_employer_signature':
         lifecycle = 'awaiting_employer_signature'
-    elif corrections_pending or status == 'correction_pending':
-        lifecycle = 'correction_requested'
     elif status == 'ready_to_issue':
         lifecycle = 'employer_completing'
     elif invitation_state == 'expired' and status in {'draft', 'invited'}:

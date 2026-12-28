@@ -43,7 +43,7 @@ class ContractRedesignTests(SimpleTestCase):
         self.assertTrue(field_applies(by_path['funding.transfer_subsidy'], {'funding': {'option': 'levy_transfer'}}))
         self.assertFalse(field_applies(by_path['functional_skills.english'], {'functional_skills': {'opt_in': False}}))
         self.assertTrue(field_applies(by_path['functional_skills.english'], {'functional_skills': {'opt_in': True}}))
-        missing = issuance_missing({}, False, verified_email=True, form_layout=self.layout)
+        missing = issuance_missing({}, verified_email=True, form_layout=self.layout)
         self.assertIn('functional_skills_choice', missing)
         self.assertIn('funding_arrangement_missing', missing)
         self.assertIn('programme_modules_missing', missing)

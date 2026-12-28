@@ -10,7 +10,7 @@ from learner_api.models import EnrolmentUser, OrganisationContact
 from . import invitation_workflow
 
 DB = 'enrolment'
-STATUSES = ('draft', 'invited', 'correction_pending', 'ready_to_issue',
+STATUSES = ('draft', 'invited', 'ready_to_issue',
             'awaiting_employer_signature', 'awaiting_provider_signature', 'completed')
 
 # All data is restricted by the authenticated learner. Only scalar programme
@@ -62,8 +62,6 @@ SELECT u.id AS learner_id, u."Organisation_id" AS organisation_id,
         FROM jsonb_each(COALESCE(c.draft_source->'fields','{}')) f
         WHERE f.key NOT LIKE 'programme.%%' AND f.key NOT LIKE 'line_manager.%%') AS source_fields,
        inv.payload AS invitation, delivery.payload AS delivery, attempted.payload AS attempted,
-       EXISTS(SELECT 1 FROM enrolment."Contract_corrections" x WHERE x.contract_id=c.id
-              AND x.status IN ('pending','approved','stale')) AS corrections_pending,
        EXISTS(SELECT 1 FROM enrolment."Contract_events" x WHERE x.contract_id=c.id
               AND x.event_type IN ('direct_link_access','otp_requested','document_opened')
               AND x.details->>'invitation_id'=inv.id::text) AS opened,
@@ -113,7 +111,9 @@ LEFT JOIN enrolment."Contract_of_services" c ON c.id=sc.contract_id
 LEFT JOIN LATERAL (
  SELECT i.id,jsonb_build_object('pk',i.id,'expires_at',i.expires_at,'revoked_at',i.revoked_at,
     'used_at',i.used_at,'email_verified_at',i.email_verified_at) AS payload
- FROM enrolment."Contract_invitations" i WHERE i.contract_id=c.id ORDER BY i.created_at DESC LIMIT 1
+ FROM enrolment."Contract_invitations" i WHERE i.contract_id=c.id
+   AND lower(i.recipient_email) = lower(c.draft_answers #>> '{representative,email}')
+ ORDER BY i.created_at DESC LIMIT 1
 ) inv ON true
 LEFT JOIN LATERAL (
  SELECT jsonb_build_object('occurred_at',e.occurred_at,'details',
@@ -206,7 +206,7 @@ def render(data, *, allow_changed=False):
                'learner': {key: data.get('learner_'+key) for key in ('name','email','phone')},
                'programme': draft.get('programme') or {}}
     answers['organisation']['name'] = data['organisation_name']
-    # A source change must use the established correction/refresh path. A read
+    # A source change must use the draft refresh workflow. A read
     # does not silently overwrite employer answers or resurrect revoked links.
     for group in ('organisation','representative','learner'):
         for key, value in answers[group].items():
@@ -227,8 +227,8 @@ def render(data, *, allow_changed=False):
     result = {'required': bool(data['required']), 'contractId': str(data['contract_id']),
         'state': next((key for key in ('programme_missing','legal_unavailable','representative_missing',
             'cohort_incomplete','organisation_incomplete','learner_incomplete') if key in missing),
-            api._state(contract,invitation,data['corrections_pending'])),
-        'canInvite': not missing and not data['corrections_pending'] and data['status'] in {'draft','invited'},
+            api._state(contract,invitation)),
+        'canInvite': not missing and data['status'] in {'draft','invited'},
         'missingInformation': missing,'message':' '.join(api._missing_messages(missing,answers)),
         'legalAvailable':data['legal_available'],'complete':False,'onboardingRequirementSatisfied':False,
         'fullyExecuted':False,'prerequisiteSatisfied':False,
@@ -241,12 +241,12 @@ def render(data, *, allow_changed=False):
         'invitationId':str(invitation.pk) if invitation else None,
         'invitationExpiresAt':invitation.expires_at.isoformat() if invitation else None,
         'deliveryStatus':invitation_workflow.delivery_state(delivery,attempted) if invitation else None,
-        'correctionPending':data['corrections_pending'],'providerApprovalPending':False,
+        'providerApprovalPending':False,
         'employerSignedPdfAvailable':False,'completedPdfAvailable':False,'updatedAt':data['updated_at'].isoformat()}
     result['canCopyInvitation'] = bool(result['canInvite'] and (not invitation or
         invitation_workflow.invitation_status(invitation) not in {'verified','used'}))
     result = api._present_status(result,answers=answers,contract=contract,invitation=invitation,
-        delivery=delivery,delivery_attempt=attempted,corrections_pending=data['corrections_pending'],
+        delivery=delivery,delivery_attempt=attempted,
         opened=data['opened'],assessment_completed=data['assessment_completed'] if result['assessmentAccess'] else False)
     return with_job(result, data)
 

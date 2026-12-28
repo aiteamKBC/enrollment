@@ -45,10 +45,10 @@ class ExternalIssuanceTests(TestCase):
     def test_genuine_requirements_are_reported_and_a_partial_transition_rolls_back(self):
         def fail(*args,**kwargs):
             Contract.objects.using('enrolment').filter(pk=self.contract.pk).update(status='ready_to_issue')
-            raise ContractConflict('Contract is not ready: pending_corrections, verified_part_acceptance_missing')
+            raise ContractConflict('Contract is not ready: representative_email_confirmation_pending, verified_part_acceptance_missing')
         self.issue.side_effect=fail
         response=self.request();self.assertEqual(response.status_code,409)
-        self.assertEqual(json.loads(response.content)['blockers'],['pending_corrections','verified_part_acceptance_missing'])
+        self.assertEqual(json.loads(response.content)['blockers'],['representative_email_confirmation_pending','verified_part_acceptance_missing'])
         self.contract.refresh_from_db();self.assertEqual(self.contract.status,'invited');self.assertIsNone(self.contract.current_issue_id)
 
     def test_stale_revision_and_invalid_request_body_cannot_issue(self):

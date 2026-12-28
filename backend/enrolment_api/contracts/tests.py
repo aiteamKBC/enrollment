@@ -27,18 +27,17 @@ class ContractDomainTests(SimpleTestCase):
                    'functional_skills': {'opt_in': False},
                    'line_manager': {'same_as_representative': True, 'confirmed': True},
                    'declarations': {'employer': True, 'terms_accepted': True, 'terms_version': 'v1'}}
-        self.assertEqual(issuance_missing(answers, False, verified_email=True), [])
-        self.assertIn('pending_sensitive_corrections', issuance_missing(answers, True, verified_email=True))
+        self.assertEqual(issuance_missing(answers, verified_email=True), [])
         employer = SimpleNamespace(pdf_sha256='hash', authority_declared=True,
                                    verified_email='rep@example.test', employer_id=None, account_id=None)
         self.assertFalse(completion_valid(issue_id='issue', artifact_hash='hash', employer_signature=employer,
-            provider_signature=None, provider_required=True, pending_sensitive=False, manager_assigned=True,
+            provider_signature=None, provider_required=True, manager_assigned=True,
             representative_email='rep@example.test'))
         self.assertTrue(completion_valid(issue_id='issue', artifact_hash='hash', employer_signature=employer,
-            provider_signature=None, provider_required=False, pending_sensitive=False, manager_assigned=True,
+            provider_signature=None, provider_required=False, manager_assigned=True,
             representative_email='rep@example.test'))
         self.assertFalse(completion_valid(issue_id='issue', artifact_hash='hash', employer_signature=employer,
-            provider_signature=None, provider_required=False, pending_sensitive=False, manager_assigned=True,
+            provider_signature=None, provider_required=False, manager_assigned=True,
             representative_email='other@example.test'))
 
     def test_transitions_reject_shortcuts(self):
@@ -71,24 +70,6 @@ class ContractDomainTests(SimpleTestCase):
                 database.execute('INSERT INTO assignments VALUES (?,?,NULL)', ('b', 3))
         finally:
             database.close()
-
-    def test_correction_detects_stale_master_without_writing_it(self):
-        correction = SimpleNamespace(pk='correction', contract_id='contract', scope_id=None,
-            target_kind='organisation', field_key='name', status='pending', original_value='Old', proposed_value='New',
-            decided_by_account_id=None, decided_at=None, decision_reason=None, save=Mock())
-        manager = Mock()
-        manager.using.return_value.select_for_update.return_value.get.return_value = correction
-        accounts = Mock()
-        accounts.using.return_value.filter.return_value.exists.return_value = True
-        with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(services.ContractCorrection, 'objects', manager), \
-             patch.object(services.LoginAccount, 'objects', accounts), \
-             patch.object(services.ContractEvent, 'objects'), \
-             patch.object(services, '_current_master_value', return_value='Changed') as current:
-            result = services.decide_correction('correction', approver_account_id=1, approve=True, reason='Reviewed')
-        self.assertEqual(result.status, 'stale')
-        current.assert_called_once_with(correction)
-        correction.save.assert_called_once()
 
     def test_account_conflict_never_reuses_other_subject(self):
         person = SimpleNamespace(pk=5)

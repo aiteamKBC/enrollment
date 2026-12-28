@@ -1,5 +1,5 @@
 import { ContractAccessError } from './types';
-import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, Correction } from './types';
+import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress } from './types';
 
 const root = '/enrolment_api/contracts';
 
@@ -132,16 +132,15 @@ export class HttpContractApi implements ContractApi {
     await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'resume-verify', code }) });
   }
   async loadDraft(): Promise<ContractDraft> { return this.remember(await contractRequest('/external/draft/')); }
-  async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number): Promise<ContractDraft> {
-    return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
+  async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts = false): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(commitContacts ? { commitContacts } : {}), ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
   async confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
     return this.remember(await contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision, ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
-  requestCorrection(field: string, proposed: string, reason: string): Promise<Correction> {
-    return contractRequest('/external/draft/corrections/', { method: 'POST', body: json({ field, proposed, reason }) });
-  }
-  requestCorrections(corrections: {field: string; proposed: string; reason: string}[], revision: number): Promise<ContractDraft> {
-    return contractRequest('/external/draft/corrections/', {method:'POST',body:json({corrections,revision})});
+  async updateHandover(resend: boolean, revision: number): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/email-handover/', {
+      method: 'POST', body: json({ resend, revision }),
+    }));
   }
 }

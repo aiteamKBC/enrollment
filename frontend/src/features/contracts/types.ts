@@ -1,12 +1,11 @@
 export type ContractAnswers = Record<string, Record<string, string | number | boolean | Record<string, unknown> | null>>;
 
-export type ContractProgress = { lastSection: number; maxReached: number;
-  correctionDrafts: Record<string, { proposed: string; reason: string }> };
+export type ContractProgress = { lastSection: number; maxReached: number };
 
 export type FieldDefinition = {
   section: string;
   key: string;
-  mode: 'system' | 'editable' | 'confirm' | 'correction';
+  mode: 'system' | 'editable' | 'confirm' | 'master' | 'locked';
   kind: 'text' | 'email' | 'phone' | 'integer' | 'date' | 'bool' | 'object' | 'select' | 'radio' | 'headline' | 'description' | 'divider';
   required: boolean;
   when: string;
@@ -27,18 +26,7 @@ export type FieldSource = {
   prefilled_at: string;
   requirement: string;
   confirmation_status: 'pending' | 'confirmed' | 'not_applicable';
-  correction_required: boolean;
   initial_value?: unknown;
-};
-
-export type Correction = {
-  id: string;
-  field: string;
-  original: unknown;
-  proposed: string | number;
-  reason: string;
-  status: 'pending' | 'approved' | 'rejected' | 'stale' | 'applied';
-  source?: Pick<FieldSource, 'source_entity' | 'source_field' | 'source_record_id'>;
 };
 
 export type LegalTemplate = {
@@ -57,7 +45,7 @@ export type LegalTemplate = {
 export type ContractDraft = {
   id: string;
   revision: number;
-  fieldRules?: { levyStatuses: string[]; inlineCorrections: string[] };
+  fieldRules?: { levyStatuses: string[] };
   status?: string;
   outstanding?: string[];
   signedDocument?: { issueId: string; sha256: string; termsVersion: string; kind: 'employer_signed_pdf' | 'completed_signed_pdf' };
@@ -66,7 +54,7 @@ export type ContractDraft = {
   fields: Record<string, FieldSource>;
   conflicts: { field: string; action: string }[];
   existingManager: { id: string; source: string } | null;
-  corrections: Correction[];
+  representativeHandover?: { email: string; delivery: string };
   sectionConfirmations: Record<string, boolean>;
   progress?: ContractProgress;
   legal: LegalTemplate;
@@ -91,8 +79,7 @@ export interface ContractApi {
   requestResumeOtp(invitationId: string): Promise<void>;
   verifyResumeOtp(invitationId: string, code: string): Promise<void>;
   loadDraft(): Promise<ContractDraft>;
-  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number): Promise<ContractDraft>;
+  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts?: boolean): Promise<ContractDraft>;
   confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft>;
-  requestCorrection(field: string, proposed: string, reason: string): Promise<Correction>;
-  requestCorrections?(changes: { field: string; proposed: string; reason: string }[], expectedRevision: number): Promise<ContractDraft>;
+  updateHandover?(resend: boolean, revision: number): Promise<ContractDraft>;
 }

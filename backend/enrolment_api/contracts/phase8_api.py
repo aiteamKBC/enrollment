@@ -305,7 +305,7 @@ def admin_documents(request, contract_id):
                     'termsVersion': issue.template_snapshot.get('termsVersion'),
                     'issuedAt': issue.issued_at.isoformat(),
                     'current': str(issue.pk) == str(contract.current_issue_id)})
-    if not documents and not contract.current_issue_id and contract.template_version_id:
+    if not contract.current_issue_id and contract.template_version_id and contract.status in {'draft', 'invited', 'ready_to_issue'}:
         documents.append({'kind': 'draft', 'issueId': None, 'version': None,
                           'termsVersion': None, 'issuedAt': None, 'current': True})
     return base.response({'documents': documents})

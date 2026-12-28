@@ -24,7 +24,7 @@ export function LearnerContractOfServices({ userId, status, loading, busy, sendi
   const employerSigned = status?.signatureProgress?.employer === 'signed';
   const completed = lifecycle === 'fully_signed';
   const notRequired = status?.required === false;
-  const preparing = !status || ['setup_incomplete', 'awaiting_legal_approval', 'correction_requested', 'cancelled'].includes(lifecycle ?? '') || !status.contractId && !notRequired;
+  const preparing = !status || ['setup_incomplete', 'awaiting_legal_approval', 'cancelled'].includes(lifecycle ?? '') || !status.contractId && !notRequired;
   const sent = invitation?.delivery === 'sent';
   const queued = invitation?.delivery === 'queued';
   const unconfirmed = invitation?.delivery === 'unconfirmed';

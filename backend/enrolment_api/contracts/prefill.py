@@ -139,13 +139,12 @@ def build_prefill(*, learner, organisation, eligibility=None, contact=None, mana
         fields[path] = {'field_key': path, 'value': deepcopy(value), 'source_entity': entity,
                         'source_field': source_field, 'source_record_id': str(record_id),
                         'prefilled_at': at, 'requirement': field.mode,
-                        'confirmation_status': 'not_applicable',
-                        'correction_required': False}
+                        'confirmation_status': 'not_applicable'}
         if len(candidates) > 1 and any(str(other[0]).strip().casefold() != str(value).strip().casefold()
                                        for other in candidates[1:]):
             conflicts.append({'field': path, 'chosen_source': f'{entity}.{source_field}',
                               'other_sources': [f'{c[1]}.{c[2]}' for c in candidates[1:] if str(c[0]).strip().casefold() != str(value).strip().casefold()],
-                              'action': 'confirm_or_request_correction'})
+                              'action': 'confirm_source_details'})
 
     def c(value, entity, field, record_id):
         return (value, entity, field, record_id)

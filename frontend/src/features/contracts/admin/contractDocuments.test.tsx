@@ -56,9 +56,32 @@ it('shows a local error and Retry without creating or publishing a template', as
   mocks.request.mockRejectedValueOnce(new Error('Synthetic template read failure'));
   render(<ContractAdminPage templateOnly />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic template read failure');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry contract template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Saved synthetic contract')).toBeVisible();
   expect(mocks.request.mock.calls.every(call => !call[1]?.method)).toBe(true);
+});
+
+it('updates only the contract results while a search is pending', async () => {
+  window.history.replaceState(null, '', '/users/contracts');
+  let completeSearch: (result: { results: [] }) => void = () => {};
+  const pending = new Promise<{ results: [] }>(resolve => { completeSearch = resolve; });
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path === '/admin/templates/') return overview;
+    if (path.includes('q=Example')) return pending;
+    if (path.startsWith('/admin/?')) return { results: [] };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
+  await screen.findByText('No contracts match the search.');
+  const input = screen.getByRole('textbox', { name: 'Search contracts' });
+  input.focus();
+  fireEvent.change(input, { target: { value: 'Example' } });
+  await screen.findByText('Loading contracts…');
+  expect(input).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Create draft' })).toBeVisible();
+  expect(mocks.request.mock.calls.filter(([path]) => path === '/admin/templates/')).toHaveLength(1);
+  completeSearch({ results: [] });
+  await screen.findByText('No contracts match the search.');
 });
 
 it('opens a selected contract when its document list fails and retries on the next click', async () => {
@@ -83,17 +106,17 @@ it('opens a selected contract when its document list fails and retries on the ne
   });
 
   render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
-  const contract = await screen.findByRole('button', { name: /Test Learner/ });
-  fireEvent.click(contract);
+  fireEvent.click(await screen.findByRole('button', { name: /Test Learner/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByRole('heading', { name: 'Contract Overview' })).toBeVisible();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load contract documents. Failed to fetch');
-  expect(mocks.request.mock.calls.map(([path]) => path)).toEqual([
-    '/admin/?page=1&pageSize=25', '/admin/templates/', detailPath, documentsPath,
-  ]);
+  expect(mocks.request.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
+    '/admin/?page=1&pageSize=25&groupByLearner=true', '/admin/templates/', detailPath, documentsPath,
+  ]));
 
   documentsAvailable = true;
-  fireEvent.click(contract);
+  fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByText('Employer Signed Copy')).toBeVisible();
   expect(screen.queryByRole('alert')).toBeNull();

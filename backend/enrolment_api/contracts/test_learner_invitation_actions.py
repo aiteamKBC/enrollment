@@ -36,8 +36,6 @@ class LearnerInvitationActionTests(SimpleTestCase):
         self.contract = SimpleNamespace(pk='fictional-contract', current_issue_id=None, status='draft')
         self.scope = SimpleNamespace(learner_id=41)
         self.current = self.enterContext(patch.object(api, '_current_contract', return_value=(self.contract, self.scope)))
-        self.corrections = self.enterContext(patch.object(api.ContractCorrection, 'objects'))
-        self.corrections.using.return_value.filter.return_value.exists.return_value = False
         self.enterContext(patch.object(api.transaction, 'atomic', return_value=nullcontext()))
         self.link = 'https://enrolment.example.test/contract-invitation/fictional#t=fictional-secret'
         self.status = self.enterContext(patch.object(api, '_status', side_effect=lambda _id, share_link=None: {
@@ -129,9 +127,6 @@ class LearnerInvitationActionTests(SimpleTestCase):
             self.version.return_value = object()
             self.contract.current_issue_id = 'immutable-issued-pdf'
             self.assertEqual(self.request('send').status_code, 409)
-            self.contract.current_issue_id = None
-            self.corrections.using.return_value.filter.return_value.exists.return_value = True
-            self.assertEqual(self.request('copy').status_code, 409)
         send.assert_not_called(); self.mail.assert_not_called()
 
     def test_missing_size_and_levy_allow_both_invitation_actions_but_not_pdf_issuance(self):
@@ -146,7 +141,7 @@ class LearnerInvitationActionTests(SimpleTestCase):
         items = readiness(answers, [], organisation_assigned=True, legal_available=True)
         self.assertTrue(next(row for row in items if row['key'] == 'organisation')['complete'])
         for layout in (None, redesign_layout(refined=True)):
-            missing = issuance_missing(answers, False, verified_email=True, form_layout=layout)
+            missing = issuance_missing(answers, verified_email=True, form_layout=layout)
             self.assertIn('size_missing', missing); self.assertIn('levy_status_missing', missing)
         for size in (0, -1, True, '12', 1.5):
             with self.subTest(size=size), self.assertRaises(ValueError):

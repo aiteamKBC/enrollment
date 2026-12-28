@@ -3,11 +3,6 @@ import re
 from learner_api.constants import LEVY_STATUS_CHOICES
 from .catalogue import BY_PATH
 
-INLINE_CORRECTIONS = frozenset({
-    'organisation.address_1','organisation.address_2','organisation.city','organisation.county',
-    'organisation.postcode','organisation.size','organisation.levy_status',
-    'representative.phone','representative.position','learner.phone',
-})
 PHONE_FIELDS = frozenset({'representative.phone','learner.phone','line_manager.phone'})
 
 
@@ -47,4 +42,4 @@ def validate_patch(patch):
 
 
 def presentation_rules():
-    return {'levyStatuses':list(LEVY_STATUS_CHOICES),'inlineCorrections':sorted(INLINE_CORRECTIONS)}
+    return {'levyStatuses':list(LEVY_STATUS_CHOICES)}

@@ -15,7 +15,7 @@ describe('isolated contract HTTP adapter', () => {
       .mockResolvedValueOnce({ok:true,json:async()=>({id:'fixture',revision:3,legalBinding:'other-hash',answers:{}})});
     vi.stubGlobal('fetch',fetcher);
     const api=new HttpContractApi(); await api.loadDraft();
-    const saved=await api.saveDraft({organisation:{size:24}},1,{lastSection:1,maxReached:1,correctionDrafts:{}},0);
+    const saved=await api.saveDraft({organisation:{size:24}},1,{lastSection:1,maxReached:1},0);
     expect(saved.legal).toEqual(legal); expect(saved.answers.organisation.size).toBe(24);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({knownTemplateHash:'hash-a',advanceFrom:0});
@@ -34,8 +34,8 @@ describe('isolated contract HTTP adapter', () => {
 
   it('retains structured issuance blockers for actionable representative messages',async()=>{
     document.cookie='enrollment_csrftoken=test-csrf; path=/';
-    vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,status:409,json:async()=>({error:'Complete outstanding requirements.',blockers:['pending_corrections']})}));
-    await expect(new HttpContractApi().prepareForSigning(55)).rejects.toMatchObject({code:'revision_conflict',blockers:['pending_corrections']});
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,status:409,json:async()=>({error:'Complete outstanding requirements.',blockers:['representative_email_confirmation_pending']})}));
+    await expect(new HttpContractApi().prepareForSigning(55)).rejects.toMatchObject({code:'revision_conflict',blockers:['representative_email_confirmation_pending']});
   });
 
   it('uses CSRF and same-origin cookies without storing invitation secrets', async () => {

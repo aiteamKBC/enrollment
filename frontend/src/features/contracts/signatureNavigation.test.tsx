@@ -23,7 +23,7 @@ function completeDraft() {
     }
   draft.sectionConfirmations = { agreement: true, programme: true };
   draft.answers.declarations.terms_version = draft.legal.version;
-  draft.progress = { lastSection: 3, maxReached: 6, correctionDrafts: {} };
+  draft.progress = { lastSection: 3, maxReached: 6 };
   return api;
 }
 async function open(api: ReturnType<typeof employerFixture>) {

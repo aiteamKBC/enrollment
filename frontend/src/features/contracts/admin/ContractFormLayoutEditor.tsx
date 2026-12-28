@@ -7,7 +7,7 @@ import type { FormField, FormSection } from '../formLayout';
 const catalogue = new Map(definitions.map(row => [`${row.section}.${row.key}`, row]));
 const protectedPath = (field: FormField) => {
   const source = catalogue.get(field.path);
-  return Boolean(source && (source.required || source.mode === 'correction' || source.mode === 'system' ||
+  return Boolean(source && (source.required || ['master', 'locked'].includes(source.mode) || source.mode === 'system' ||
     ['functional_skills.opt_in', 'line_manager.same_as_representative', 'funding.option',
       'programme.delivery_model', 'declarations.data_processing_consent',
       'declarations.employer', 'declarations.terms_accepted', 'declarations.marketing_consent',
@@ -111,7 +111,7 @@ export function ContractFormLayoutEditor({ layout, onChange }: {
             <button type="button" className="cos-builder-drag" draggable aria-label={`Drag ${field.label} to reorder`}
               onDragStart={() => setDragged({ section: section.key, path: field.path })} onDragEnd={() => setDragged(null)}><GripVertical size={15} /></button>
             <div className="cos-builder-field-content"><div className="cos-builder-field-head"><strong>{field.label}</strong>
-              <span>{custom ? 'Custom question' : source.mode === 'correction' ? 'Prefilled · correction only' : source.mode === 'system' ? 'System generated' : 'Form field'}</span><span>{field.kind}</span></div>
+              <span>{custom ? 'Custom question' : source.mode === 'locked' ? 'Maintained by enrolment staff' : source.mode === 'master' ? 'Prefilled and editable' : source.mode === 'system' ? 'System generated' : 'Form field'}</span><span>{field.kind}</span></div>
               {source?.sources.length ? <small>Prefill: {source.sources.join(' → ')}</small> : null}
               {field.description ? <p>{field.description}</p> : null}
               <button type="button" className="cos-builder-text-action" onClick={() => setEditing(editing === field.path ? '' : field.path)}>{editing === field.path ? 'Close settings' : 'Edit field'}</button>

@@ -337,7 +337,7 @@ class InvitationTests(SimpleTestCase):
              patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)) as loaded, \
              patch.object(flow.ContractEvent, 'objects', events), patch.object(flow, '_event') as event:
             session = flow.open_direct_link('inv-1', token='secret')
-        loaded.assert_called_once_with('inv-1', 'secret', lock=True, read_signed=True)
+        loaded.assert_called_once_with('inv-1', 'secret', lock=True, read_signed=True, open_handover=True)
         payload = signing.loads(session, salt=flow.SESSION_SALT)
         self.assertEqual((payload['contract'], payload['invitation'], payload['generation']),
                          ('contract-1', 'inv-1', original_hash))
@@ -361,6 +361,7 @@ class InvitationTests(SimpleTestCase):
         with patch('django.core.signing.time.time', return_value=issued_at + 45 * 60), \
              patch.object(http_api, 'runtime_database', return_value=True), \
              patch.object(flow, '_verified_context', return_value=(self.contract, self.invitation)), \
+             patch.object(http_api.services, 'refresh_learner_identity', return_value=self.contract), \
              patch.object(http_api, '_draft', return_value={'id': 'contract-1'}):
             result = http_api.external_draft(request)
         self.assertEqual(result.status_code, 200)

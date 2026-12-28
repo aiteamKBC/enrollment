@@ -25,7 +25,7 @@ def projection():
         **{f'learner_{key}':answers['learner'].get(key) for key in ('name','email','phone')},
         'status':'draft','revision':1,'updated_at':timezone.now(),'legal_available':True,
         'schedule_ready':True,'provider_signature_required':True,
-        'invitation':None,'delivery':None,'attempted':None,'opened':False,'corrections_pending':False,
+        'invitation':None,'delivery':None,'attempted':None,'opened':False,
         'assessment_started':False,'assessment_completed':False}
 
 
@@ -78,8 +78,7 @@ class ContractPerformanceTests(SimpleTestCase):
 
     def test_missing_readiness_is_explicit_and_never_enables_invitations(self):
         for change, expected in (({'legal_available':False},'legal_unavailable'),
-                                 ({'schedule_ready':False},'cohort_incomplete'),
-                                 ({'corrections_pending':True},'correction_pending')):
+                                 ({'schedule_ready':False},'cohort_incomplete')):
             result = overview.render({**projection(),**change})
             self.assertFalse(result['canInvite'])
             self.assertEqual(result['state'],expected)

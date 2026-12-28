@@ -6,7 +6,7 @@ from dataclasses import dataclass
 class Field:
     section: str
     key: str
-    mode: str  # system, editable, correction (populated master values are correction-only)
+    mode: str  # system, editable, master, locked
     kind: str = 'text'
     required: bool = False
     when: str = ''
@@ -18,28 +18,28 @@ class Field:
 
 
 FIELDS = (
-    Field('representative', 'name', 'correction', required=True, sources=('organisation_contact.contact_name',)),
-    Field('representative', 'email', 'correction', 'email', True, sources=('organisation_contact.contact_email',)),
-    Field('representative', 'phone', 'correction', sources=('organisation_contact.contact_phone',)),
-    Field('representative', 'position', 'correction', sources=('organisation_contact.contact_role',)),
+    Field('representative', 'name', 'master', required=True, sources=('organisation_contact.contact_name',)),
+    Field('representative', 'email', 'master', 'email', True, sources=('organisation_contact.contact_email',)),
+    Field('representative', 'phone', 'master', sources=('organisation_contact.contact_phone',)),
+    Field('representative', 'position', 'master', sources=('organisation_contact.contact_role',)),
     Field('representative', 'authority_declared', 'editable', 'bool', True),
-    Field('organisation', 'name', 'correction', required=True, sources=('organisation.name',)),
-    Field('organisation', 'address_1', 'correction', required=True, sources=('organisation.address_1',)),
-    Field('organisation', 'address_2', 'correction', sources=('organisation.address_2',)),
-    Field('organisation', 'city', 'correction', required=True, sources=('organisation.city_town',)),
-    Field('organisation', 'county', 'correction', sources=('organisation.county',)),
-    Field('organisation', 'postcode', 'correction', required=True, sources=('organisation.post_code',)),
-    Field('organisation', 'company_registration_number', 'correction', sources=()),
-    Field('organisation', 'size', 'correction', 'integer', True, sources=('organisation.approx_no_of_employees',)),
-    Field('organisation', 'levy_status', 'correction', required=True, sources=('organisation.levy_status',)),
+    Field('organisation', 'name', 'master', required=True, sources=('organisation.name',)),
+    Field('organisation', 'address_1', 'master', required=True, sources=('organisation.address_1',)),
+    Field('organisation', 'address_2', 'master', sources=('organisation.address_2',)),
+    Field('organisation', 'city', 'master', required=True, sources=('organisation.city_town',)),
+    Field('organisation', 'county', 'master', sources=('organisation.county',)),
+    Field('organisation', 'postcode', 'master', required=True, sources=('organisation.post_code',)),
+    Field('organisation', 'company_registration_number', 'editable', sources=()),
+    Field('organisation', 'size', 'master', 'integer', True, sources=('organisation.approx_no_of_employees',)),
+    Field('organisation', 'levy_status', 'master', required=True, sources=('organisation.levy_status',)),
     Field('organisation', 'agreement_type', 'editable', required=True),
     Field('organisation', 'agreement_expires_at', 'editable', 'date', True, 'agreement_type_requires_expiry'),
     # Version 2 uses a choice rather than overloading the historical date answer.
     Field('organisation', 'agreement_expiry_rule', 'editable', 'select', True),
-    Field('learner', 'name', 'correction', required=True, sources=('learner.username',)),
-    Field('learner', 'email', 'correction', 'email', True, sources=('learner.email',)),
-    Field('learner', 'phone', 'correction', required=True, sources=('learner.phone_number',)),
-    Field('programme', 'programme_ref', 'correction', required=True, sources=('assessment.selected_programme_confirmed', 'learner.target_programme', 'learner.programme')),
+    Field('learner', 'name', 'locked', required=True, sources=('learner.username',)),
+    Field('learner', 'email', 'locked', 'email', True, sources=('learner.email',)),
+    Field('learner', 'phone', 'locked', required=True, sources=('learner.phone_number',)),
+    Field('programme', 'programme_ref', 'locked', required=True, sources=('assessment.selected_programme_confirmed', 'learner.target_programme', 'learner.programme')),
     Field('programme', 'title', 'system', sources=('published_structure.programme.title',)),
     Field('programme', 'schedule', 'system', 'object', sources=('your_modules.modules', 'published_structure.programme')),
     Field('programme', 'schedule_version', 'system', 'integer', sources=('published_layout.version',)),

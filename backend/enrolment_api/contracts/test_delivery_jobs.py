@@ -34,7 +34,6 @@ class DeliveryJobTests(TestCase):
         self.enterContext(patch.object(api.TemplateVersion,'objects'))
         self.enterContext(patch.object(template,'approved_terms',return_value={}))
         self.enterContext(patch.object(services,'refresh_unissued_draft',return_value=self.contract))
-        self.enterContext(patch.object(jobs.ContractCorrection,'objects')).using.return_value.filter.return_value.exists.return_value=False
         self.send = self.enterContext(patch.object(flow,'send',return_value={'delivery':'sent'}))
         self.job = ContractEvent.objects.using('enrolment').create(contract=self.contract,event_type=jobs.REQUESTED,
             actor_account_id=101,details={'learner_id':41,'resend':False})

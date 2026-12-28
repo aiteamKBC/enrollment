@@ -434,9 +434,9 @@ def validate_layout(raw):
                 raise ContractConflict('A required question cannot be hidden.')
             if path in BY_PATH:
                 field = BY_PATH[path]
-                if condition and (field.required or field.mode in {'correction', 'system'} or path.startswith(('declarations.', 'funding.'))):
+                if condition and (field.required or field.mode in {'master', 'locked', 'system'} or path.startswith(('declarations.', 'funding.'))):
                     raise ContractConflict('Protected contract fields cannot be conditional.')
-                if item.get('includeInPdf') is False and (field.required or field.mode in {'correction', 'system'}
+                if item.get('includeInPdf') is False and (field.required or field.mode in {'master', 'locked', 'system'}
                         or path.startswith(('declarations.', 'funding.'))):
                     raise ContractConflict('Protected contract fields must appear in the PDF.')
                 if item['kind'] != field.kind:
@@ -445,7 +445,7 @@ def validate_layout(raw):
                     raise ContractConflict('Existing contract fields cannot move between workflow sections.')
                 if field.required and not item['required']:
                     raise ContractConflict('Mandatory contract fields cannot become optional.')
-                if field.mode in {'system', 'correction'} and path not in DERIVED_PROGRAMME_PATHS and item['required'] != field.required:
+                if field.mode in {'system', 'master', 'locked'} and path not in DERIVED_PROGRAMME_PATHS and item['required'] != field.required:
                     raise ContractConflict('System and prefilled field requirements are fixed.')
                 if path in {'declarations.logo_consent', 'declarations.data_processing_consent',
                             'line_manager.same_as_representative'} and item['required']:
@@ -458,7 +458,7 @@ def validate_layout(raw):
                     raise ContractConflict('Programme presentation fields are fixed for this template version.')
                 if path in DERIVED_PROGRAMME_PATHS | {'funding.option'} and item['required'] != baseline_field['required']:
                     raise ContractConflict('Programme and funding requirements are fixed for this template version.')
-                if (path not in {'declarations.terms_version', 'declarations.data_processing_consent', 'programme.programme_ref'} and (field.required or field.mode == 'correction' or path in {
+                if (path not in {'declarations.terms_version', 'declarations.data_processing_consent', 'programme.programme_ref'} and (field.required or field.mode in {'master', 'locked'} or path in {
                     'functional_skills.opt_in', 'line_manager.same_as_representative',
                     'declarations.employer', 'declarations.terms_accepted',
                     'representative.authority_declared'})) and not item['visible']:

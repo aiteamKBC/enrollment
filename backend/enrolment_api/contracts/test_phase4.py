@@ -77,7 +77,6 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual(source['fields']['learner.email']['source_record_id'], '10')
         self.assertTrue(source['fields']['learner.email']['prefilled_at'])
         self.assertEqual(source['fields']['representative.phone']['confirmation_status'], 'not_applicable')
-        self.assertFalse(source['fields']['representative.phone']['correction_required'])
         self.assertFalse(any(row['field'] == 'learner.email' for row in source['conflicts']))
         self.assertNotIn('_learner', str(result))
         self.assertNotIn('date_of_birth', str(result))
@@ -144,8 +143,8 @@ class Phase4Tests(SimpleTestCase):
         self.assertEqual([option['value'] for option in funding['options']],
                          ['levy', 'non_levy', 'levy_transfer'])
         self.assertTrue(all(option['description'] for option in funding['options']))
-        self.assertIn('funding.option_missing', issuance_missing({}, False, form_layout=layout))
-        self.assertNotIn('funding.option_missing', issuance_missing({}, False, form_layout=legacy_layout()))
+        self.assertIn('funding.option_missing', issuance_missing({}, form_layout=layout))
+        self.assertNotIn('funding.option_missing', issuance_missing({}, form_layout=legacy_layout()))
 
     def test_assigned_cohort_id_resolves_dates_and_missing_end_from_catalogue(self):
         learner, organisation, eligibility, published = self.records()
@@ -252,12 +251,12 @@ class Phase4Tests(SimpleTestCase):
             'functional_skills': {'opt_in': False},
             'line_manager': {'same_as_representative': True, 'confirmed': True},
             'declarations': {'employer': True, 'terms_accepted': True, 'terms_version': 'approved-v1'}}
-        self.assertEqual(issuance_missing(complete, False, verified_email=True), [])
+        self.assertEqual(issuance_missing(complete, verified_email=True), [])
         complete['representative']['email'] = 'learner@example.test'
-        self.assertIn('learner_cannot_be_line_manager', issuance_missing(complete, False, verified_email=True))
+        self.assertIn('learner_cannot_be_line_manager', issuance_missing(complete, verified_email=True))
 
     def test_catalogue_classifies_sensitive_and_conditional_fields(self):
-        self.assertEqual(BY_PATH['organisation.name'].mode, 'correction')
+        self.assertEqual(BY_PATH['organisation.name'].mode, 'master')
         self.assertEqual(BY_PATH['programme.schedule'].mode, 'system')
         self.assertEqual(BY_PATH['line_manager.first_name'].when, 'not_same_as_representative')
         self.assertEqual(len(catalogue()), len(BY_PATH))
@@ -302,21 +301,15 @@ class Phase4Tests(SimpleTestCase):
         with self.assertRaises(ContractConflict):
             approved_terms(unstructured)
 
-    def test_draft_persistence_locks_all_sourced_master_values_but_accepts_missing_fields(self):
+    def test_draft_persistence_locks_learner_fields_and_accepts_employer_fields(self):
         learner, organisation, _, _ = self.records()
         prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
-        contract = SimpleNamespace(status='draft', revision=1, draft_answers=prepared['answers'],
+        contract = SimpleNamespace(status='draft', revision=1, current_issue_id=None, draft_answers=prepared['answers'],
             draft_source=prepared['source'], save=Mock())
         manager = Mock()
         manager.using.return_value.select_for_update.return_value.get.return_value = contract
         with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
              patch.object(services.Contract, 'objects', manager):
-            with self.assertRaises(ContractConflict):
-                services.save_draft('id', {'organisation': {'name': 'Changed Ltd'}}, expected_revision=1)
-            with self.assertRaises(ContractConflict):
-                services.save_draft('id', {'organisation': {'address_1': 'Changed Street'}}, expected_revision=1)
-            with self.assertRaises(ContractConflict):
-                services.save_draft('id', {'representative': {'phone': '201'}}, expected_revision=1)
             with self.assertRaises(ContractConflict):
                 services.save_draft('id', {'learner': {'phone': '101'}}, expected_revision=1)
             with self.assertRaises(ContractConflict):
@@ -327,7 +320,7 @@ class Phase4Tests(SimpleTestCase):
         self.assertNotIn('organisation.address_2', result.draft_source['fields'])
         self.assertEqual(organisation.contact.contact_phone, '200')
 
-    def test_missing_organisation_size_and_levy_are_draft_only_until_staff_correction(self):
+    def test_organisation_size_and_levy_do_not_set_funding_choice(self):
         learner, organisation, _, _ = self.records()
         organisation.approx_no_of_employees = None
         organisation.levy_status = None
@@ -345,15 +338,11 @@ class Phase4Tests(SimpleTestCase):
             self.assertNotIn('option', saved.draft_answers.get('funding', {}))
             self.assertIsNone(organisation.approx_no_of_employees)
             self.assertIsNone(organisation.levy_status)
-            # A later verified master value is still protected by the correction workflow.
-            contract.draft_source['fields']['organisation.size'] = {'value': 20, 'source_entity': 'organisation'}
-            with self.assertRaises(ContractConflict):
-                services.save_draft('fictional', {'organisation': {'size': 22}}, expected_revision=2)
 
     def test_section_confirmation_is_single_revisioned_action(self):
         learner, organisation, _, _ = self.records()
         prepared = build_prefill(learner=learner, organisation=organisation, contact=organisation.contact)
-        contract = SimpleNamespace(status='draft', revision=1, draft_answers=prepared['answers'],
+        contract = SimpleNamespace(status='draft', revision=1, current_issue_id=None, draft_answers=prepared['answers'],
             draft_source=prepared['source'], save=Mock())
         manager = Mock()
         manager.using.return_value.select_for_update.return_value.get.return_value = contract
@@ -377,21 +366,6 @@ class Phase4Tests(SimpleTestCase):
         contract.draft_source['section_confirmations'] = {'employer': {'confirmed_at': 'fixture'},
             'learner': {'confirmed_at': 'fixture'}, 'programme': {'confirmed_at': 'fixture'}}
         self.assertEqual(services._missing_section_confirmations(contract), [])
-
-    def test_correction_resolver_rechecks_original_source_reference(self):
-        original = {'value': '1 Example Street', 'source_entity': 'organisation',
-            'source_field': 'address_1', 'source_record_id': '20'}
-        contract = SimpleNamespace(draft_source={'fields': {'organisation.address_1': original}})
-        correction = SimpleNamespace(target_kind='organisation', field_key='address_1',
-            contract_id='contract', scope_id='scope')
-        contracts, scopes = Mock(), Mock()
-        contracts.using.return_value.get.return_value = contract
-        scopes.using.return_value.get.return_value = SimpleNamespace(learner_id=10)
-        with patch.object(services.Contract, 'objects', contracts), \
-             patch.object(services.ContractScope, 'objects', scopes), \
-             patch('enrolment_api.contracts.prefill.prepare_prefill', return_value={'source': {'fields': {
-                 'organisation.address_1': dict(original)}}}):
-            self.assertEqual(services._current_master_value(correction), '1 Example Street')
 
     def test_manager_change_review_invalidates_on_revision(self):
         contract = SimpleNamespace(pk='contract', revision=3,
@@ -420,66 +394,6 @@ class Phase4Tests(SimpleTestCase):
                 template_version_id='template', provider_signature_required=True), ('contract', 'scope'))
         account.assert_not_called()
         self.assertEqual(create.call_args.kwargs['organisation_id'], 20)
-
-    def test_approved_company_registration_correction_stays_on_contract(self):
-        correction = SimpleNamespace(pk='correction', status='approved', target_kind='organisation',
-            target_id='20', field_key='company_registration_number', contract_id='contract', scope_id=None,
-            original_value=None, proposed_value='12345678', applied_at=None, save=Mock())
-        contract = SimpleNamespace(status='correction_pending', draft_answers={'organisation': {'name': 'Example Ltd'}},
-            draft_source={'fields': {}}, revision=1, save=Mock())
-        corrections, contracts, accounts = Mock(), Mock(), Mock()
-        corrections.using.return_value.select_for_update.return_value.get.return_value = correction
-        contracts.using.return_value.select_for_update.return_value.get.return_value = contract
-        accounts.using.return_value.filter.return_value.exists.return_value = True
-        with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(services.ContractCorrection, 'objects', corrections), \
-             patch.object(services.Contract, 'objects', contracts), \
-             patch.object(services.LoginAccount, 'objects', accounts), \
-             patch.object(services.ContractEvent, 'objects'), \
-             patch.object(services, '_current_master_value', return_value=None) as master:
-            result = services.confirm_correction_applied('correction', approver_account_id=1)
-        self.assertEqual(result.status, 'applied')
-        self.assertEqual(contract.draft_answers['organisation']['company_registration_number'], '12345678')
-        self.assertEqual(contract.draft_source['fields']['organisation.company_registration_number']['initial_value'], None)
-        self.assertEqual(contract.revision, 2)
-        master.assert_called_once_with(correction)
-        contract.save.assert_called_once()
-
-    def test_applied_source_correction_retains_original_provenance_and_reopens_section(self):
-        correction = SimpleNamespace(pk='correction', status='approved', target_kind='organisation',
-            target_id='20', field_key='address_1', contract_id='contract', scope_id=None,
-            original_value='Old Street', proposed_value='New Street', applied_at=None, save=Mock())
-        contract = SimpleNamespace(status='draft', draft_answers={'organisation': {'address_1': 'Old Street'}},
-            draft_source={'fields': {'organisation.address_1': {'value': 'Old Street',
-                'source_entity': 'organisation', 'source_field': 'address_1', 'source_record_id': '20'}},
-                'section_confirmations': {'employer': {'confirmed_at': 'fixture'}}}, revision=1, save=Mock())
-        corrections, contracts, accounts = Mock(), Mock(), Mock()
-        corrections.using.return_value.select_for_update.return_value.get.return_value = correction
-        contracts.using.return_value.select_for_update.return_value.get.return_value = contract
-        accounts.using.return_value.filter.return_value.exists.return_value = True
-        with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(services.ContractCorrection, 'objects', corrections), \
-             patch.object(services.Contract, 'objects', contracts), \
-             patch.object(services.LoginAccount, 'objects', accounts), \
-             patch.object(services.ContractEvent, 'objects'), \
-             patch.object(services, '_current_master_value', return_value='New Street'):
-            services.confirm_correction_applied('correction', approver_account_id=1)
-        source = contract.draft_source['fields']['organisation.address_1']
-        self.assertEqual(source['original_source'], {'source_entity': 'organisation',
-            'source_field': 'address_1', 'source_record_id': '20'})
-        self.assertEqual(source['initial_value'], 'Old Street')
-        self.assertEqual(source['value'], 'New Street')
-        self.assertNotIn('employer', contract.draft_source['section_confirmations'])
-
-    def test_scoped_programme_change_requires_replacement_draft(self):
-        correction = SimpleNamespace(status='approved', target_kind='programme', field_key='programme_ref')
-        corrections = Mock()
-        corrections.using.return_value.select_for_update.return_value.get.return_value = correction
-        with patch.object(services.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(services.ContractCorrection, 'objects', corrections):
-            with self.assertRaisesRegex(ContractConflict, 'replacement draft'):
-                services.confirm_correction_applied('correction', approver_account_id=1)
-
 
 class ProgrammeCatalogueLookupTests(SimpleTestCase):
     def test_every_supported_programme_resolves_from_stable_structure_identity(self):
