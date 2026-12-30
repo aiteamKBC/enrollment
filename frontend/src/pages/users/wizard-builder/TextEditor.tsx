@@ -2,7 +2,9 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { inputClass } from '../components/ui';
 import { RichText } from '../wizard/layout/RichText';
+import { recolorSelection, type TextColor } from '../wizard/layout/richTextColor';
 import { MAX_TEXT_LENGTH, type TextSlot } from '../wizard/layout/texts';
+import { FontColorPicker } from './FontColorPicker';
 import { EMPTY_HISTORY, record, redo, undo, type ChangeKind } from './textHistory';
 
 type Wrap = { before: string; after: string; placeholder: string };
@@ -104,11 +106,22 @@ export function TextEditor({
       next = value.slice(0, start) + tool.before + selected + tool.after + value.slice(end);
       caret = [start + tool.before.length, start + tool.before.length + selected.length];
     }
+    changeSelection(el, next, ...caret);
+  };
+
+  const changeSelection = (el: HTMLTextAreaElement, next: string, start: number, end: number) => {
     set(next, 'action');
     requestAnimationFrame(() => {
       el.focus();
-      el.setSelectionRange(caret[0], caret[1]);
+      el.setSelectionRange(start, end);
     });
+  };
+
+  const applyColor = (color?: TextColor) => {
+    const el = ref.current;
+    if (!el) return;
+    const next = recolorSelection(value, el.selectionStart, el.selectionEnd, color);
+    changeSelection(el, next.value, next.start, next.end);
   };
 
   return (
@@ -170,6 +183,7 @@ export function TextEditor({
                   <AppIcon className={tool.icon} />
                 </button>
               ))}
+              <FontColorPicker onChoose={applyColor} />
             </div>
           )}
           <textarea

@@ -237,10 +237,18 @@ describe('builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Edit ### \*\*Representative information\*\*/ }));
     const editor = screen.getByRole('textbox', { name: 'Description / instructions' }) as HTMLTextAreaElement;
     expect(editor).toHaveValue(body);
+    expect(screen.getByRole('button', { name: 'Heading' }).querySelector('svg.lucide-heading')).toBeInTheDocument();
     const start = editor.value.indexOf('accurate');
     editor.setSelectionRange(start, start + 'accurate'.length);
     fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
     expect(editor.value).toContain('**accurate**');
+
+    const selectedStart = editor.value.indexOf('accurate');
+    editor.setSelectionRange(selectedStart, selectedStart + 'accurate'.length);
+    fireEvent.click(screen.getByRole('button', { name: 'Font colour' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Blue' }));
+    expect(editor.value).toContain('**{{color:blue}}accurate{{/color}}**');
+    expect(screen.getByText('accurate', { selector: 'span' })).toHaveStyle({ color: '#1d4ed8' });
   });
 
   it('opens an earlier version without saving, discards it, then saves and archives an explicit draft', async () => {
