@@ -15,28 +15,23 @@ describe('isolated contract admin preview', () => {
     expect(screen.getByRole('row', { name: /Jordan Ellis/ })).toBeTruthy();
     expect(screen.queryByRole('row', { name: /Avery Morgan/ })).toBeNull();
     fireEvent.change(screen.getByLabelText('Search contracts'), { target: { value: '' } });
-    expect((screen.getByRole('button', { name: /^Approve$/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send Invitation' })).toBeDisabled();
   });
 
-  it('shows correction evidence and the incomplete legal gate', () => {
+  it('shows dated learner versions and the incomplete legal gate', () => {
     window.history.replaceState(null, '', '/contract-admin-preview');
     render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
-    expect(screen.getByText('Our registered office moved.')).toBeTruthy();
-    expect(screen.getByText('Before')).toBeTruthy();
-    expect(screen.getByText('After')).toBeTruthy();
-    expect(screen.getByText('14 Market Street')).toBeTruthy();
-    expect(screen.getByText('16 Market Street')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Contract Status' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Contract versions for Avery Morgan' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Version 1/ })).toBeTruthy();
+    expect(screen.queryByText('Correction Review')).toBeNull();
     expect(screen.getByText('Outstanding Requirements').closest('details')?.open).toBe(false);
-    expect(screen.getByText('Previous Correction Requests').closest('details')?.open).toBe(false);
-    expect(screen.getByText('Audit History').closest('details')?.open).toBe(false);
-    expect(screen.getByText(/Postal correction\./).closest('details')?.open).toBe(false);
-    expect(screen.getByText(/Incorrect number\./).closest('details')?.open).toBe(false);
     fireEvent.click(screen.getByRole('tab', { name: 'Contract Builder' }));
     expect(screen.getByText('Templates & Versions')).toBeTruthy();
-    expect(screen.getByText('Live PDF Preview')).toBeTruthy();
-    expect(screen.getByText(/Legal approval is required. Original clauses are incomplete/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
+    expect(screen.queryByText('Live PDF Preview')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add question' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Publish Version' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Contract wording' }));
+    expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review & Publish' })).toBeDisabled();
   });
 });

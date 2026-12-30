@@ -2,7 +2,7 @@ import catalogue from './catalogue.generated.json';
 import type { ContractAnswers, FieldDefinition, FieldSource } from './types';
 import { configuredFields, defaultFormLayout, displayKinds, fieldApplies } from './formLayout';
 import type { FormSection } from './formLayout';
-import { fieldError, inlineCorrection, populatedSource } from './employerFields';
+import { fieldError } from './employerFields';
 
 export const definitions = catalogue as FieldDefinition[];
 export const steps = [
@@ -75,9 +75,8 @@ export function valueOf(answers: ContractAnswers, field: FieldDefinition): Contr
   return answers[field.section]?.[field.key] ?? null;
 }
 
-export function isReadOnlyField(field: FieldDefinition, source?: FieldSource): boolean {
-  if (field.mode === 'system') return true;
-  return ['representative', 'organisation', 'learner', 'programme'].includes(field.section) && populatedSource(source) && !inlineCorrection(field,source);
+export function isReadOnlyField(field: FieldDefinition, _source?: FieldSource): boolean {
+  return field.mode === 'system' || field.mode === 'locked';
 }
 
 export function displayValue(value: unknown): string {

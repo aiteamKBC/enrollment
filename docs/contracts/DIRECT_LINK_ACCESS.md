@@ -3,9 +3,11 @@
 New employer invitations use a private HTTPS link. The bearer secret is placed
 in the URL fragment, so it is not sent in the page request or referrer. The
 browser removes the fragment immediately and exchanges the secret with the
-Contract API for a short-lived, HttpOnly, Secure, SameSite=Strict cookie. The
-exchange and every subsequent read or write recheck the invitation, recipient,
-learner, organisation, contract scope, token generation, expiry and revocation.
+Contract API for an HttpOnly, Secure, SameSite=Strict session cookie. Successful
+agreement requests refresh the one-hour inactivity window. A session expires
+eight hours after it originally opened. The exchange and every subsequent read
+or write recheck the invitation, recipient, learner, organisation, contract
+scope, token generation, expiry and revocation.
 Signing still requires the exact issued document, version, artifact hash,
 declarations and consent. Provider countersigning and immutable issued and
 signed PDF records remain separate.

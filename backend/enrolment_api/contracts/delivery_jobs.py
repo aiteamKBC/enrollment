@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from . import invitation_workflow as flow
 from .domain import ContractConflict
-from .models import Contract, ContractEvent, ContractScope, ContractCorrection
+from .models import Contract, ContractEvent, ContractScope
 from .request_reads import scope as read_scope
 
 DB = 'enrolment'
@@ -158,9 +158,7 @@ def process(job_id):
             approved_terms(TemplateVersion.objects.using(DB).get(pk=contract.template_version_id))
             reason = 'contract_no_longer_invitable'
             contract = services.refresh_unissued_draft(contract.pk, prepared)
-            if (contract.current_issue_id or contract.status not in {'draft','invited'} or
-                    ContractCorrection.objects.using(DB).filter(contract=contract,
-                        status__in=['pending','approved','stale']).exists()):
+            if contract.current_issue_id or contract.status not in {'draft', 'invited'}:
                 raise ContractConflict('The contract is not ready for an invitation.')
             timing('readiness_ms')
             stage = 'delivery'

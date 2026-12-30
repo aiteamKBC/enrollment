@@ -12,7 +12,7 @@ from learner_api.models import EnrolmentUser, Organisation
 
 from . import http_api as base, invitation_workflow, phase8, phase8_api, prerequisite, services
 from .domain import ContractConflict
-from .models import Contract, ContractCorrection, ContractEvent, ContractInvitation, ContractScope, ContractSignature
+from .models import Contract, ContractEvent, ContractInvitation, ContractScope, ContractSignature
 from .status_presentation import dimensions, readiness
 from .template import approved_terms
 from .prefill import prepare_prefill
@@ -74,7 +74,7 @@ def _current_contract(learner_id):
     scopes = ContractScope.objects.using(DB).filter(
         learner_id=learner_id, status='active', programme_ref=programme,
         contract__organisation_id=learner.organisation_id,
-        contract__status__in=['draft', 'invited', 'correction_pending', 'ready_to_issue',
+        contract__status__in=['draft', 'invited', 'ready_to_issue',
             'awaiting_employer_signature', 'awaiting_provider_signature', 'completed'],
     ).select_related('contract').order_by('-created_at')
     scope = scopes.first()
@@ -85,11 +85,9 @@ def _current_contract(learner_id):
         provider_signature_required=version.content['signatureRequirements']['provider'])
 
 
-def _state(contract, invitation, pending):
+def _state(contract, invitation):
     if not contract:
         return 'not_sent'
-    if pending or contract.status == 'correction_pending':
-        return 'correction_pending'
     mapping = {
         'draft': 'not_sent',
         'invited': 'awaiting_employer',
@@ -174,7 +172,7 @@ def _missing_messages(missing, answers):
 
 
 def _present_status(result, *, answers=None, organisation_assigned=True, contract=None,
-                    invitation=None, delivery=None, delivery_attempt=None, corrections_pending=False,
+                    invitation=None, delivery=None, delivery_attempt=None,
                     opened=False, employer_signed=False, provider_signed=False,
                     assessment_completed=False):
     missing = result.get('missingInformation') or []
@@ -182,11 +180,10 @@ def _present_status(result, *, answers=None, organisation_assigned=True, contrac
     result['readiness'] = readiness(
         answers or {}, missing, organisation_assigned=organisation_assigned,
         legal_available=result.get('legalAvailable', False),
-        corrections_pending=corrections_pending, issued=issued)
+        issued=issued)
     result.update(dimensions(
         required=result['required'], missing=missing, contract=contract,
         invitation=invitation, delivery=delivery, delivery_attempt=delivery_attempt, opened=opened,
-        corrections_pending=corrections_pending,
         assessment_allowed=result.get('assessmentLaunchAllowed', False),
         assessment_reason=result.get('prerequisiteReason'),
         assessment_completed=assessment_completed,
@@ -242,7 +239,7 @@ def _status(learner_id, *, share_link=None):
         scope = (ContractScope.objects.using(DB).filter(
             learner_id=learner_id, status='active', programme_ref=programme_ref,
             contract__organisation_id=learner.organisation_id,
-            contract__status__in=['draft', 'invited', 'correction_pending', 'ready_to_issue',
+            contract__status__in=['draft', 'invited', 'ready_to_issue',
                 'awaiting_employer_signature', 'awaiting_provider_signature', 'completed'])
             .select_related('contract').order_by('-created_at').first()) if programme_ref else None
         contract = scope.contract if scope else None
@@ -260,9 +257,7 @@ def _status(learner_id, *, share_link=None):
                 assessment_completed=assessment_completed)
     answers = contract.draft_answers or {}
     org = Organisation.objects.using(DB).get(pk=contract.organisation_id)
-    invitation = ContractInvitation.objects.using(DB).filter(contract=contract).order_by('-created_at').first()
-    pending = ContractCorrection.objects.using(DB).filter(
-        contract=contract, status__in=['pending', 'approved', 'stale']).exists()
+    invitation = invitation_workflow.current_invitations(contract).order_by('-created_at').first()
     delivery = ContractEvent.objects.using(DB).filter(
         contract=contract, event_type='invitation_delivery',
         details__invitation_id=str(invitation.pk) if invitation else '').order_by('-occurred_at').first()
@@ -294,8 +289,8 @@ def _status(learner_id, *, share_link=None):
                 pass
     result = {
         'required': True, 'contractId': str(contract.pk),
-        'state': state if missing and contract.current_issue_id is None else _state(contract, invitation, pending),
-        'canInvite': not missing and contract.current_issue_id is None and not pending
+        'state': state if missing and contract.current_issue_id is None else _state(contract, invitation),
+        'canInvite': not missing and contract.current_issue_id is None
                      and contract.status in {'draft', 'invited'},
         'missingInformation': missing, 'message': ' '.join(messages),
         'legalAvailable': legal_available,
@@ -312,7 +307,6 @@ def _status(learner_id, *, share_link=None):
         'invitationId': str(invitation.pk) if invitation else None,
         'invitationExpiresAt': invitation.expires_at.isoformat() if invitation else None,
         'deliveryStatus': invitation_workflow.delivery_state(delivery, delivery_attempt) if invitation else None,
-        'correctionPending': pending,
         'providerApprovalPending': contract.status == 'awaiting_provider_signature',
         'employerSignedPdfAvailable': employer_pdf_available,
         'completedPdfAvailable': final_pdf_available,
@@ -338,7 +332,7 @@ def _status(learner_id, *, share_link=None):
     return _present_status(result, answers=answers if contract.current_issue_id else prefill_answers,
                            contract=contract, invitation=invitation, delivery=delivery,
                            delivery_attempt=delivery_attempt,
-                           corrections_pending=pending, opened=opened,
+                           opened=opened,
                            employer_signed='employer_representative' in signatures,
                            provider_signed='provider' in signatures,
                            assessment_completed=assessment_completed)
@@ -417,8 +411,7 @@ def learner_invitation(request, kind, learner_id):
         contract, scope = _current_contract(learner_id)
         if not contract or not scope:
             raise ContractConflict('Approved complete terms are required before invitation.')
-        if (contract.current_issue_id is not None or contract.status not in {'draft', 'invited'} or
-                ContractCorrection.objects.using(DB).filter(contract=contract, status__in=['pending', 'approved', 'stale']).exists()):
+        if contract.current_issue_id is not None or contract.status not in {'draft', 'invited'}:
             raise ContractConflict('The contract is not ready for an invitation.')
         if action == 'copy':
             issued = invitation_workflow.create_or_retrieve(

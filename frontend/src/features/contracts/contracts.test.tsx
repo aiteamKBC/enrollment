@@ -35,24 +35,14 @@ describe('contract field catalogue and fixture service', () => {
     expect(resumed.answers.line_manager.phone).toBe('07000 000099');
   });
 
-  it('locks sourced master values, allows missing draft entry and preserves correction provenance', async () => {
-    const api = new FixtureContractApi();
+  it('accepts employer edits and keeps empty learner fields locked', async () => {
+    const api = new FixtureContractApi('missing');
     await api.requestOtp('preview-invitation', 'preview-token');
     await api.verifyOtp('preview-invitation', 'preview-token', '123456');
     const draft = await api.loadDraft();
-    await expect(api.saveDraft({ organisation: { name: 'Changed Ltd' } }, draft.revision)).rejects.toBeInstanceOf(ContractAccessError);
-    await expect(api.saveDraft({ organisation: { size: 65 } }, draft.revision)).rejects.toBeInstanceOf(ContractAccessError);
-    const correction = await api.requestCorrection('organisation.name', 'Changed Ltd', 'Legal name has changed');
-    expect(correction.status).toBe('pending');
-    expect(correction.source).toMatchObject({ source_entity: 'organisation', source_record_id: '201' });
-    expect(correction.original).toBe('Example Engineering Ltd');
-    expect((await api.loadDraft()).answers.organisation.name).toBe('Example Engineering Ltd');
-    const missing = new FixtureContractApi('missing');
-    await missing.requestOtp('preview-invitation', 'preview-token');
-    await missing.verifyOtp('preview-invitation', 'preview-token', '123456');
-    const open = await missing.loadDraft();
-    expect(isReadOnlyField(definitions.find(field => field.section === 'learner' && field.key === 'phone')!, open.fields['learner.phone'])).toBe(false);
-    expect((await missing.saveDraft({ learner: { phone: '07000 000123' } }, open.revision)).answers.learner.phone).toBe('07000 000123');
+    await expect(api.saveDraft({ learner: { phone: '07000 000123' } }, draft.revision)).rejects.toBeInstanceOf(ContractAccessError);
+    const saved = await api.saveDraft({ organisation: { name: 'Changed Ltd' } }, draft.revision);
+    expect(saved.answers.organisation.name).toBe('Changed Ltd');
   });
 
   it('validates required fields, self nomination and legal approval', async () => {
@@ -69,7 +59,7 @@ describe('contract field catalogue and fixture service', () => {
     expect(validationForStep(3, draft.answers, draft.sectionConfirmations, false)).toContain('The learner cannot be their own Line Manager');
   });
 
-  it('allows missing organisation answers in the employer draft while preserving sourced-value corrections', async () => {
+  it('allows missing organisation answers in the employer draft and updates populated organisation fields', async () => {
     const api = new FixtureContractApi('missing-organisation');
     await api.requestOtp('preview-invitation', 'preview-token');
     await api.verifyOtp('preview-invitation', 'preview-token', '123456');
@@ -82,7 +72,7 @@ describe('contract field catalogue and fixture service', () => {
     const saved = await api.saveDraft({ organisation: { size: 12, levy_status: 'Non Levy' } }, draft.revision);
     expect((await api.loadDraft()).answers.organisation).toMatchObject({ size: 12, levy_status: 'Non Levy' });
     expect(saved.answers.funding.option).toBe(draft.answers.funding.option);
-    await expect(api.saveDraft({ organisation: { name: 'Changed Ltd' } }, saved.revision)).rejects.toBeInstanceOf(ContractAccessError);
+    expect((await api.saveDraft({ organisation: { name: 'Changed Ltd' } }, saved.revision)).answers.organisation.name).toBe('Changed Ltd');
   });
 
   it('formats programme dates and cost while preserving the full saved dates', async () => {
@@ -116,11 +106,32 @@ describe('contract wizard preview', () => {
     const openLink = vi.spyOn(api, 'openLink');
     window.history.replaceState(null, '', '/contract-invitation/preview-invitation#t=preview-token');
     render(<ContractFormPage live scenario="approved" createApi={() => api} />);
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     expect(openLink).toHaveBeenCalledWith('preview-invitation', 'preview-token');
     expect(screen.queryByLabelText('Six-digit verification code')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Send verification code/i })).not.toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+  it('recovers an expired browser session by reopening the private link in the same tab', async () => {
+    const api = new FixtureContractApi('approved');
+    await api.openLink('preview-invitation', 'preview-token');
+    api.expireSession();
+    window.history.replaceState(null, '', '/contract-invitation/preview-invitation');
+    render(<ContractFormPage live scenario="approved" createApi={() => api} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Open the same link from your invitation email to continue.');
+    expect(screen.getByRole('heading', { name: 'Reopen your invitation' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /code-verified invitation|verification code/i })).not.toBeInTheDocument();
+
+    window.history.replaceState(null, '', '/contract-invitation/preview-invitation#t=preview-token');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByDisplayValue('Example Engineering Ltd')).toBeVisible();
+    expect(window.location.hash).toBe('');
+
+    api.expireSession();
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    expect(await screen.findByRole('heading', { name: 'Your session has ended' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Any changes you saved will still be there.');
   });
   async function openPreview() {
     window.history.replaceState(null, '', '/contract-preview');
@@ -128,7 +139,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
   }
   async function reachSection(target: number) {
     const headings = ['Learner details', 'Programme & Funding', 'Line Manager & preferences', 'Declarations & terms'];
@@ -156,7 +167,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     await reachSection(2);
     expect(screen.getByText('For this fictional contract only.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Fictional training rhythm'), { target: { value: 'One day a week' } });
@@ -176,7 +187,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     for (const heading of ['Learner details', 'Fictional workplace section']) {
       fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
       await screen.findByText('Section information confirmed in local preview memory.');
@@ -195,7 +206,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     await reachSection(2);
     expect(screen.getByText('February 2027')).toBeInTheDocument();
     expect(screen.getByText('June 2028')).toBeInTheDocument();
@@ -215,11 +226,10 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await waitFor(() => expect(screen.getByText('Example Engineering Ltd')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByDisplayValue('Example Engineering Ltd')).toBeInTheDocument());
     const organisation = document.querySelector('[data-field="organisation.name"]') as HTMLElement;
     expect(within(organisation).queryByText('Prefilled')).not.toBeInTheDocument();
-    expect(within(organisation).getByLabelText('Read only')).toBeInTheDocument();
-    expect(within(organisation).getByRole('textbox')).toHaveAttribute('aria-readonly','true');
+    expect(within(organisation).getByRole('textbox')).toBeEnabled();
     expect(screen.queryByText('Correction required')).not.toBeInTheDocument();
     expect(screen.queryByText(/Source:/)).not.toBeInTheDocument();
     await reachTerms();
@@ -229,59 +239,19 @@ describe('contract wizard preview', () => {
     expect(screen.getByRole('button', { name: /Preview final PDF/i })).toBeDisabled();
   });
 
-  it('records a correction request and shows it as pending', async () => {
-    window.history.replaceState(null, '', '/contract-preview');
-    render(<ContractPreviewPage />);
-    fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
-    fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
-    const organisation = document.querySelector('[data-field="organisation.name"]')!;
-    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('Proposed value'), { target: { value: 'Example Holdings Ltd' } });
-    fireEvent.change(within(dialog).getByLabelText('Reason for change'), { target: { value: 'Registered name updated' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Submit request/i }));
-    await waitFor(() => expect(screen.getByText(/Registered name updated/)).toBeInTheDocument());
-    expect(screen.getAllByText('Example Engineering Ltd').length).toBeGreaterThan(0);
-  });
-
-  it('allows a missing learner value to be entered without changing a prefilled source', async () => {
-    window.history.replaceState(null, '', '/contract-preview?scenario=missing');
-    render(<ContractPreviewPage />);
-    fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
-    fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
-    fireEvent.click(screen.getByLabelText(/I confirm the displayed employer and organisation information/));
-    await screen.findByText('Section information confirmed in local preview memory.');
-    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    await screen.findByRole('heading', { name: 'Learner details' });
-    const phone = screen.getByLabelText(/Phone/);
-    expect(phone).toHaveValue('');
-    expect(phone).not.toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    expect(phone).toHaveAttribute('aria-invalid','true');
-    fireEvent.change(phone, { target: { value: '07000 000123' } });
-    fireEvent.click(screen.getByLabelText(/I confirm the displayed learner information/));
-    await screen.findByText('Section information confirmed in local preview memory.');
-    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
-    await screen.findByRole('heading', { name: 'Programme & Funding' });
-  });
-
   it('reverifies after simulated session expiry and reloads the saved draft', async () => {
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractPreviewPage />);
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     fireEvent.click(screen.getByRole('button', { name: /Simulate session expiry/i }));
     expect(screen.queryByText('Example Engineering Ltd')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
   });
 
   it('warns about incomplete terms and keeps mandatory acceptance separate', async () => {
@@ -290,7 +260,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     await reachTerms();
     expect(screen.getByText('Terms unavailable for acceptance')).toBeInTheDocument();
     const mandatory = document.querySelector('[data-field="declarations.terms_accepted"] input') as HTMLInputElement;
@@ -306,7 +276,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     await reachTerms();
     expect(document.querySelectorAll('.contract-terms-part')).toHaveLength(5);
     expect(screen.getByText(/Agreement terms/)).toBeInTheDocument();
@@ -328,7 +298,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     await reachTerms();
     expect(screen.getAllByText(/FICTIONAL UI PREVIEW ONLY/).length).toBeGreaterThan(0);
     expect(document.querySelectorAll('.contract-terms-part')).toHaveLength(5);
@@ -355,7 +325,7 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     expect(screen.getByRole('button', { name: /Manager$/i })).toBeDisabled();
     await reachSection(3);
     expect(screen.getByText(/An existing Line Manager is on record/)).toBeInTheDocument();
@@ -383,14 +353,14 @@ describe('contract wizard preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     fireEvent.change(screen.getByLabelText(/Company Registration Number/), { target: { value: '01234567' } });
     fireEvent.click(screen.getByRole('button', { name: /Save & Exit/i }));
     await screen.findByText('Resume your saved draft');
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     expect(screen.getByLabelText(/Company Registration Number/)).toHaveValue('01234567');
   });
 
@@ -409,25 +379,6 @@ describe('contract wizard preview', () => {
     const savedDeparture = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(savedDeparture);
     expect(savedDeparture.defaultPrevented).toBe(false);
-  });
-
-  it('auto-saves unfinished correction text and restores it after re-verification', async () => {
-    await openPreview();
-    const organisation = document.querySelector('[data-field="organisation.name"]') as HTMLElement;
-    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Proposed value'), { target: { value: 'Updated Example Ltd' } });
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Reason for change'), { target: { value: 'Registered name changed' } });
-    await waitFor(() => expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'), { timeout: 2500 });
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save & Exit/i }));
-    await screen.findByText('Resume your saved draft');
-    fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
-    fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
-    await screen.findByText('Example Engineering Ltd');
-    fireEvent.click(screen.getByRole('button', { name: 'Request correction for Organisation name (Employer)' }));
-    expect(within(screen.getByRole('dialog')).getByLabelText('Proposed value')).toHaveValue('Updated Example Ltd');
-    expect(within(screen.getByRole('dialog')).getByLabelText('Reason for change')).toHaveValue('Registered name changed');
   });
 
   it('resumes at the last visited section after Save & Exit', async () => {

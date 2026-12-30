@@ -92,8 +92,8 @@ class SignedReviewTests(SimpleTestCase):
         from .form_layout import redesign_layout
         layout = redesign_layout(refined=True)
         answers = {'organisation': {'agreement_type':'fixed', 'agreement_expiry_rule':'full_programme'}}
-        self.assertNotIn('agreement_expires_at_missing', issuance_missing(answers, False, verified_email=True, form_layout=layout))
-        self.assertIn('size_missing', issuance_missing(answers, False, verified_email=True, form_layout=layout))
+        self.assertNotIn('agreement_expires_at_missing', issuance_missing(answers, verified_email=True, form_layout=layout))
+        self.assertIn('size_missing', issuance_missing(answers, verified_email=True, form_layout=layout))
 
     def test_consumed_invitation_can_only_read_signed_document_in_same_verified_scope(self):
         now=datetime.now(timezone.utc)

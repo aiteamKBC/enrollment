@@ -46,17 +46,16 @@ class EmployerOptionalPdfTests(SimpleTestCase):
         now=timezone.now()
         self.invitation=SimpleNamespace(pk='invitation',revoked_at=None,used_at=None,expires_at=now+timedelta(days=1),
             email_verified_at=now,recipient_email='rep@example.test',save=Mock())
-        learner=SimpleNamespace(pk=41,organisation_id=20,email='learner@example.test',line_manager_contact_id=None,save=Mock())
+        learner=SimpleNamespace(pk=41,organisation_id=20,email=answers['learner']['email'], username=answers['learner']['name'], phone_number=answers['learner']['phone'],line_manager_contact_id=None,save=Mock())
         self.enterContext(patch.object(services,'assert_single_database'))
         self.enterContext(patch.object(services.transaction,'atomic',return_value=nullcontext()))
         self.enterContext(patch.object(services,'_contract_layout',return_value=content['formLayout']))
         models={}
-        for name in ('Contract','ContractInvitation','ContractScope','ContractCorrection','ContractSignature','ManagerAssignment','ContractEvent'):
+        for name in ('Contract','ContractInvitation','ContractScope','ContractSignature','ManagerAssignment','ContractEvent'):
             models[name]=self.enterContext(patch.object(getattr(services,name),'objects'))
         models['Contract'].using.return_value.select_for_update.return_value.get.return_value=self.contract
         models['ContractInvitation'].using.return_value.select_for_update.return_value.get.return_value=self.invitation
         models['ContractScope'].using.return_value.select_for_update.return_value.get.return_value=SimpleNamespace(pk='scope',learner_id=41)
-        models['ContractCorrection'].using.return_value.filter.return_value.exists.return_value=False
         models['ContractSignature'].using.return_value.filter.return_value.first.return_value=None
         models['ManagerAssignment'].using.return_value.select_for_update.return_value.filter.return_value.first.return_value=None
         self.events=models['ContractEvent'].using.return_value.create

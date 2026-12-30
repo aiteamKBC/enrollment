@@ -357,7 +357,7 @@ def create_draft_from_version(version_id, *, actor):
     with transaction.atomic(using=DB):
         _template_lock()
         if TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY).exists():
-            raise ContractConflict('Save or publish the existing draft before starting another version.')
+            raise ContractConflict('Publish or discard the working draft before starting another version.')
         source = TemplateVersion.objects.using(DB).get(pk=version_id, template_id=KEY, document_key=KEY)
         current = current_version()
         content = deepcopy(source.content)
@@ -372,6 +372,28 @@ def create_draft_from_version(version_id, *, actor):
             base_version=base, revision=1, content=content, updated_by=actor,
             head_revision=snapshot)
         return {**_draft_payload(row), 'createdFromVersion': str(source.pk)}
+
+
+def discard_draft(*, revision, snapshot_id, content_hash):
+    """Remove only the matching working draft and retain its saved revision history."""
+    with transaction.atomic(using=DB):
+        _template_lock()
+        draft = TemplateDraft.objects.using(DB).select_for_update().filter(pk=KEY, document_key=KEY).first()
+        if not draft:
+            return
+        head = _head(draft) if draft.head_revision_id else None
+        if (type(revision) is not int or revision != draft.revision
+                or snapshot_id != (str(head.pk) if head else None)
+                or content_hash != (head.content_hash if head else digest(draft.content))):
+            raise ContractConflict('The working draft changed. Reload it before discarding.')
+        if connections[DB].vendor == 'postgresql':
+            with connections[DB].cursor() as cursor:
+                cursor.execute("SELECT set_config('enrolment.contract_draft_discard_head', %s, true)",
+                               [str(head.pk) if head else 'legacy'])
+        draft.delete(using=DB)
+        if connections[DB].vendor == 'postgresql':
+            with connections[DB].cursor() as cursor:
+                cursor.execute("SELECT set_config('enrolment.contract_draft_discard_head', '', true)")
 
 
 def fork_working_revision(*, revision, content_hash, actor):

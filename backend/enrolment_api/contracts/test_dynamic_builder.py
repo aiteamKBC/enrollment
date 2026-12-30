@@ -30,22 +30,21 @@ class DynamicBuilderTests(SimpleTestCase):
         levy = {'organisation': {'levy_status': 'yes'}, 'funding': {'option': 'non_levy'}}
         non_levy = {'organisation': {'levy_status': 'no'}, 'funding': {'option': 'levy'}}
         transfer = {'organisation': {'levy_status': 'no'}, 'funding': {'option': 'levy_transfer'}}
-        self.assertIn('funding_route_conflicts_with_levy_status', issuance_missing(levy, False))
-        self.assertIn('funding_route_conflicts_with_levy_status', issuance_missing(non_levy, False))
-        self.assertNotIn('funding_route_conflicts_with_levy_status', issuance_missing(transfer, False))
+        self.assertIn('funding_route_conflicts_with_levy_status', issuance_missing(levy))
+        self.assertIn('funding_route_conflicts_with_levy_status', issuance_missing(non_levy))
+        self.assertNotIn('funding_route_conflicts_with_levy_status', issuance_missing(transfer))
 
     def test_custom_section_condition_and_required_answer(self):
         layout = validate_layout(layout_with_custom())
         self.assertEqual(layout[2]['key'], SECTION)
         answers = {'line_manager': {'same_as_representative': False}}
         self.assertTrue(field_applies(layout[2]['fields'][0], answers))
-        self.assertIn(f'{FIELD}_missing', issuance_missing(answers, False, form_layout=layout))
+        self.assertIn(f'{FIELD}_missing', issuance_missing(answers, form_layout=layout))
         answers['custom'] = {FIELD.split('.')[1]: 'Fictional site'}
-        self.assertNotIn(f'{FIELD}_missing', issuance_missing(answers, False, form_layout=layout))
+        self.assertNotIn(f'{FIELD}_missing', issuance_missing(answers, form_layout=layout))
         answers['line_manager']['same_as_representative'] = True
         self.assertFalse(field_applies(layout[2]['fields'][0], answers))
-        self.assertNotIn(f'{FIELD}_missing', issuance_missing({'line_manager': {'same_as_representative': True}},
-            False, form_layout=layout))
+        self.assertNotIn(f'{FIELD}_missing', issuance_missing({'line_manager': {'same_as_representative': True}}, form_layout=layout))
 
     def test_system_mappings_and_funding_codes_remain_protected(self):
         layout = layout_with_custom()

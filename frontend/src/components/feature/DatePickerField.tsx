@@ -12,6 +12,8 @@ interface DatePickerFieldProps {
   min?: string;
   max?: string;
   error?: string;
+  /** Keep the calendar closed when form validation returns focus to an invalid input. */
+  keepCalendarClosedOnError?: boolean;
   helper?: string;
   /** Non-blocking notice — shown in place of `helper` without disabling the picked date. */
   warning?: string;
@@ -43,6 +45,7 @@ export function DatePickerField({
   min,
   max,
   error,
+  keepCalendarClosedOnError = false,
   helper,
   warning,
   hideLabel = false,
@@ -62,6 +65,8 @@ export function DatePickerField({
   const [focusedDate, setFocusedDate] = useState<Date>(() => dateFromInput(value) || new Date());
   const [gridFocusActive, setGridFocusActive] = useState(false);
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
+  const shownError = typedError || error;
+  const canAutoOpen = !keepCalendarClosedOnError || !shownError;
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fieldRef = useRef<HTMLDivElement | null>(null);
@@ -88,6 +93,10 @@ export function DatePickerField({
     setViewDate(startOfMonth(selected));
     setFocusedDate(selected);
   }, [value]);
+
+  useEffect(() => {
+    if (keepCalendarClosedOnError && error) setOpen(false);
+  }, [keepCalendarClosedOnError, error]);
 
   useEffect(() => {
     if (!open) return;
@@ -229,7 +238,7 @@ export function DatePickerField({
       const nextCaret = Math.min(formatTypedDate(raw.slice(0, caret)).length, next.length);
       window.requestAnimationFrame(() => inputRef.current?.setSelectionRange(nextCaret, nextCaret));
     }
-    if (!open) setOpen(true);
+    if (!open && canAutoOpen) setOpen(true);
     setView('days');
     setGridFocusActive(false);
     if (!parsed || error) return;
@@ -512,7 +521,6 @@ export function DatePickerField({
     document.body,
   ) : null;
 
-  const shownError = typedError || error;
   const descriptionIds = [describedBy, shownError ? `${resolvedId}-error` : undefined].filter(Boolean).join(' ') || undefined;
 
   return (
@@ -545,7 +553,8 @@ export function DatePickerField({
               suppressOpenRef.current = false;
               return;
             }
-            openPanel();
+            if (canAutoOpen) openPanel();
+            else closePanel();
           }}
           onClick={openPanel}
           onBlur={() => commitText(text)}

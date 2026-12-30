@@ -7,13 +7,15 @@ import hashlib
 import json
 import logging
 import os
+from copy import deepcopy
 from functools import wraps
+from uuid import UUID
 
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import DatabaseError, connections, transaction
-from django.db.models import Case, CharField, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models import Case, CharField, IntegerField, Max, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Cast
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -26,7 +28,8 @@ from enrolment_api.document_templates.models import TemplateDraft, TemplateDraft
 from enrolment_api.document_templates.registry import PROGRAMMES
 from . import invitation_workflow as invitations, services, template_management as templates
 from .domain import ContractConflict, issuance_missing
-from .models import (Contract, ContractCorrection, ContractEvent, ContractInvitation,
+from .contact_edits import PENDING_EMAIL, STAGED
+from .models import (Contract, ContractEvent, ContractInvitation,
                      ContractScope, ContractSignature, ContractRequirement,
                      EmployerMembership, ManagerAssignment)
 from .template import approved_terms, require_provider_terms
@@ -37,7 +40,6 @@ DB = 'enrolment'
 logger = logging.getLogger(__name__)
 COOKIE = 'contract_verified_session'
 MARKER = 'contract-phase7-isolated-v1'
-SESSION_SECONDS = 15 * 60
 
 
 def response(payload, status=200):
@@ -94,7 +96,7 @@ def standard_database():
     if connections[DB].settings_dict.get('ENGINE') != 'django.db.backends.postgresql':
         return False
     models = (Contract, ContractScope, EmployerMembership, ManagerAssignment,
-              ContractInvitation, ContractCorrection, ContractSignature,
+              ContractInvitation, ContractSignature,
               ContractRequirement, ContractEvent, Organisation, OrganisationContact,
               TemplateDraft, TemplateDraftRevision, TemplateVersion)
     table_names = [model._meta.db_table.rsplit('"', 1)[-1] for model in models]
@@ -129,7 +131,7 @@ def admin_account(request):
     return account if _accesses_of(account) & {ACCESS_ENROLMENT, ACCESS_SUPER_ADMIN} else None
 
 
-def guarded(*, admin=False):
+def guarded(*, admin=False, renew_session=False):
     def decorate(view):
         @csrf_protect
         @wraps(view)
@@ -143,7 +145,13 @@ def guarded(*, admin=False):
             if admin and not admin_account(request):
                 return error('Not found.', 404)
             try:
-                return view(request, *args, **kwargs)
+                result = view(request, *args, **kwargs)
+                if renew_session and 200 <= result.status_code < 300:
+                    renewal = invitations.renew_direct_session(_external_token(request))
+                    if renewal:
+                        token, max_age = renewal
+                        _set_session_cookie(result, token, max_age=max_age)
+                return result
             except ContractConflict as exc:
                 status = 401 if not admin and str(exc).startswith('Verified contract session') else 409
                 return error(exc, status)
@@ -179,10 +187,7 @@ def _scope(contract):
         raise ContractConflict('Contract scope is unavailable.')
     learner = EnrolmentUser.all_learners.using(DB).only('id', 'organisation_id', 'username', 'email').get(pk=scope.learner_id)
     if learner.organisation_id != contract.organisation_id and contract.status not in {'cancelled', 'superseded', 'completed'}:
-        reviewed_change = ContractCorrection.objects.using(DB).filter(contract=contract,
-            target_kind='organisation', field_key='legal_entity', status='approved').exists()
-        if not reviewed_change:
-            raise ContractConflict('Learner organisation no longer matches the contract.')
+        raise ContractConflict('Learner organisation no longer matches the contract.')
     return scope, learner
 
 
@@ -190,25 +195,6 @@ def _contract(contract_id):
     contract = Contract.objects.using(DB).get(pk=contract_id)
     _scope(contract)
     return contract
-
-
-def _correction(row, contract):
-    path = f'{row.target_kind}.{row.field_key}'
-    source = ((contract.draft_source or {}).get('fields') or {}).get(path) or {}
-    if path == 'organisation.legal_entity':
-        source = {'source_entity': 'learner', 'source_field': 'Organisation_id',
-                  'source_record_id': str(row.target_id)}
-    return {'id': str(row.pk), 'field': path, 'targetKind': row.target_kind,
-            'targetId': row.target_id, 'original': row.original_value,
-            'proposed': row.proposed_value, 'reason': row.reason,
-            'status': row.status, 'sensitive': row.sensitive,
-            'requestedAt': row.requested_at.isoformat(),
-            'requestedBy': row.requested_by_email,
-            'decisionNote': row.decision_reason,
-            'decidedAt': row.decided_at.isoformat() if row.decided_at else None,
-            'appliedAt': row.applied_at.isoformat() if row.applied_at else None,
-            'source': source.get('original_source') or {key: source.get(key) for key in
-                ('source_entity', 'source_field', 'source_record_id')}}
 
 
 def _legal(contract):
@@ -252,36 +238,45 @@ def _legal(contract):
 def _draft(contract, *, admin=False, known_template_hash=None):
     scope, learner = _scope(contract)
     source = contract.draft_source or {}
-    corrections = [_correction(row, contract) for row in ContractCorrection.objects.using(DB).filter(contract=contract).order_by('requested_at')]
-    verified = ContractInvitation.objects.using(DB).filter(contract=contract,
+    verified = invitations.current_invitations(contract).filter(
         email_verified_at__isnull=False, revoked_at__isnull=True, used_at__isnull=True,
         expires_at__gt=timezone.now()).exists()
     if not verified:
         verified = any(invitations.has_direct_link_access(invitation) for invitation in
-            ContractInvitation.objects.using(DB).filter(contract=contract,
+            invitations.current_invitations(contract).filter(
                 revoked_at__isnull=True, used_at__isnull=True, expires_at__gt=timezone.now()))
     legal = _legal(contract)
-    outstanding = issuance_missing(contract.draft_answers, False, verified_email=verified,
+    outstanding = issuance_missing(contract.draft_answers, verified_email=verified,
                                    form_layout=legal.get('formLayout'))
     if services._programme_source_mismatch(contract):
         outstanding.append('programme_source_mismatch_requires_review')
     outstanding += services._missing_section_confirmations(contract)
-    if any(row['status'] in {'pending', 'approved', 'stale'} for row in corrections):
-        outstanding.append('pending_corrections')
-    if any(row['field'] == 'organisation.legal_entity' and row['status'] == 'approved' for row in corrections):
-        outstanding.append('legal_employer_replacement_required')
+    pending_email = source.get(PENDING_EMAIL)
+    staged = source.get(STAGED) or {}
+    if pending_email:
+        outstanding.append('representative_email_confirmation_pending')
+    if staged:
+        outstanding.append('employer_contact_edits_not_committed')
     if legal['status'] != 'approved':
         outstanding.append('approved_template_missing')
     from .input_rules import presentation_rules
+    answers = deepcopy(contract.draft_answers)
+    if 'representative.email' in staged:
+        answers.setdefault('representative', {})['email'] = staged['representative.email']
     result = {'id': str(contract.pk), 'revision': contract.revision, 'status': contract.status,
               'fieldRules': presentation_rules(),
-              'answers': contract.draft_answers, 'fields': source.get('fields') or {},
+              'answers': answers, 'fields': source.get('fields') or {},
               'conflicts': source.get('conflicts') or [],
               'sectionConfirmations': {key: True for key in (source.get('section_confirmations') or {})},
               'existingManager': source.get('existing_manager'),
-              'corrections': corrections, 'legal': legal,
-              'progress': source.get('representative_progress') or {'lastSection': 0, 'maxReached': 0, 'correctionDrafts': {}},
+              'legal': legal,
+              'progress': {key: (source.get('representative_progress') or {}).get(key, 0) for key in ('lastSection', 'maxReached')},
               'outstanding': list(dict.fromkeys(outstanding))}
+    if pending_email:
+        delivery = ContractEvent.objects.using(DB).filter(contract=contract, event_type='invitation_delivery',
+            details__invitation_id=pending_email['invitationId']).order_by('-occurred_at').first()
+        result['representativeHandover'] = {'email': pending_email['email'],
+            'delivery': invitations.delivery_state(delivery, None)}
     if contract.current_issue_id:
         from enrolment_api.document_templates.models import IssuedTemplate
         issue = IssuedTemplate.objects.using(DB).get(pk=contract.current_issue_id)
@@ -311,12 +306,16 @@ def _draft(contract, *, admin=False, known_template_hash=None):
             key = event.details.get('invitation_id')
             delivery_by_invitation.setdefault(key, []).append(event)
         eligible, eligibility_reason, _eligible_scope = prerequisite.check(scope.learner_id)
-        result.update(onboarding={'bksbEligible': eligible, 'reason': eligibility_reason,
+        result.update(canDiscard=services.can_discard_draft(contract),
+                      currentRepresentativeEmail=(contract.draft_answers.get('representative') or {}).get('email'),
+                      onboarding={'bksbEligible': eligible, 'reason': eligibility_reason,
                                   'fullyExecuted': contract.status == 'completed',
                                   'assessmentStarted': prerequisite.assessment_started(scope.learner_id, learner)},
-                      learner={'id': scope.learner_id, 'name': learner.username,
-                               'email': learner.email},
-                      organisation={'id': organisation.pk, 'name': organisation.name},
+                      learner={'id': scope.learner_id,
+                               'name': (answers.get('learner') or {}).get('name') or learner.username,
+                               'email': (answers.get('learner') or {}).get('email') or learner.email},
+                      organisation={'id': organisation.pk,
+                                    'name': (answers.get('organisation') or {}).get('name') or organisation.name},
                        programme={'ref': scope.programme_ref,
                                   'name': (scope.programme_snapshot or {}).get('title')
                                       or PROGRAMMES.get(scope.programme_ref) or scope.programme_ref,
@@ -371,22 +370,22 @@ def admin_contracts(request):
     if page < 1 or page > 1000000 or page_size < 1 or page_size > 100:
         raise ValueError('Invalid page or page size.')
     needs_review = request.GET.get('needsReview', 'false') == 'true'
+    group_by_learner = request.GET.get('groupByLearner') == 'true'
     if status and status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature',
-                                 'awaiting_provider_signature', 'correction_pending', 'completed',
+                                 'awaiting_provider_signature', 'completed',
                                  'cancelled', 'superseded'}:
         raise ValueError('Invalid contract status.')
-    unresolved = ContractCorrection.objects.using(DB).filter(contract_id=OuterRef('pk'),
-        status__in=['pending', 'approved', 'stale'])
-    all_contracts = Contract.objects.using(DB).annotate(has_pending_correction=Exists(unresolved))
-    review_statuses = ['correction_pending', 'awaiting_provider_signature']
+    records = Contract.objects.using(DB)
+    all_contracts = records.exclude(draft_source__has_key='discarded')
+    review_statuses = ['awaiting_provider_signature']
     summary = {'total': all_contracts.count(),
-               'needsReview': all_contracts.filter(Q(status__in=review_statuses) | Q(has_pending_correction=True)).count(),
+               'needsReview': all_contracts.filter(status__in=review_statuses).count(),
                'completed': all_contracts.filter(status='completed').count()}
     scopes = (ContractScope.objects.using(DB).filter(contract_id=OuterRef('pk'))
               .annotate(priority=Case(When(status='active', then=Value(0)),
                                       default=Value(1), output_field=IntegerField()))
               .order_by('priority', '-created_at'))
-    query = all_contracts.annotate(
+    query = records.annotate(
         learner_id_value=Subquery(scopes.values('learner_id')[:1]),
         programme_ref_value=Subquery(scopes.values('programme_ref')[:1]),
         programme_title_value=Subquery(scopes.values('programme_snapshot__title')[:1]),
@@ -397,31 +396,69 @@ def admin_contracts(request):
     query = query.annotate(learner_name=Subquery(learners.values('username')[:1]),
                            learner_email=Subquery(learners.values('email')[:1]),
                            organisation_name=Subquery(organisations.values('name')[:1]))
+    learner_contracts = query.filter(learner_id_value__isnull=False)
+    query = learner_contracts.exclude(draft_source__has_key='discarded')
     if status:
         query = query.filter(status=status)
     if needs_review:
-        query = query.filter(Q(status__in=review_statuses) | Q(has_pending_correction=True))
+        query = query.filter(status__in=review_statuses)
     if learner_filter:
         query = query.filter(learner_id_value=int(learner_filter))
     if search:
         matching_programmes = [ref for ref, name in PROGRAMMES.items() if search.casefold() in name.casefold()]
-        query = query.filter(Q(contract_id_text__icontains=search) | Q(learner_name__icontains=search)
-                             | Q(learner_email__icontains=search) | Q(organisation_name__icontains=search)
-                             | Q(programme_ref_value__icontains=search) | Q(programme_title_value__icontains=search)
-                             | Q(programme_ref_value__in=matching_programmes))
+        matches = (Q(contract_id_text__icontains=search) | Q(learner_name__icontains=search)
+                   | Q(learner_email__icontains=search) | Q(organisation_name__icontains=search)
+                   | Q(draft_answers__learner__name__icontains=search)
+                   | Q(draft_answers__organisation__name__icontains=search)
+                   | Q(programme_ref_value__icontains=search) | Q(programme_title_value__icontains=search)
+                   | Q(programme_ref_value__in=matching_programmes))
+        try:
+            matches |= Q(pk=UUID(search))
+        except ValueError:
+            pass
+        query = query.filter(matches)
     query = query.filter(learner_id_value__isnull=False)
-    total_filtered = query.count()
-    rows = [{'id': str(row.pk), 'status': row.status, 'revision': row.revision,
-             'learner': {'id': row.learner_id_value, 'name': row.learner_name or 'Unnamed learner'},
-             'organisation': {'id': row.organisation_id, 'name': row.organisation_name or 'Unknown organisation'},
-             'programmeRef': row.programme_ref_value,
-             'programmeName': row.programme_title_value or PROGRAMMES.get(row.programme_ref_value) or row.programme_ref_value,
-             'updatedAt': row.updated_at.isoformat()}
-            for row in query.order_by('-updated_at', '-created_at')[(page - 1) * page_size:page * page_size]]
+    start = (page - 1) * page_size
+    end = page * page_size
+    if group_by_learner:
+        groups = query.values('learner_id_value').annotate(last_updated=Max('updated_at')).order_by(
+            '-last_updated', 'learner_id_value')
+        total_filtered = groups.count()
+        learner_ids = [item['learner_id_value'] for item in groups[start:end]]
+        versions = {learner_id: [] for learner_id in learner_ids}
+        version_numbers = dict.fromkeys(learner_ids, 0)
+        for item in learner_contracts.filter(learner_id_value__in=learner_ids).order_by('created_at', 'pk'):
+            learner_id = item.learner_id_value
+            version_numbers[learner_id] += 1
+            if not (item.draft_source or {}).get('discarded'):
+                versions[learner_id].append({**_admin_contract_summary(item),
+                                             'versionNumber': version_numbers[learner_id]})
+        rows = [{**versions[learner_id][-1], 'versions': versions[learner_id][::-1],
+                 'learner': {'id': learner_id, 'name': versions[learner_id][-1]['learner']['currentName']},
+                 'updatedAt': max(item['updatedAt'] for item in versions[learner_id])}
+                for learner_id in learner_ids if versions[learner_id]]
+    else:
+        total_filtered = query.count()
+        rows = [_admin_contract_summary(row)
+                for row in query.order_by('-updated_at', '-created_at', '-pk')[start:end]]
     return response({'results': rows, 'summary': summary, 'count': total_filtered,
                      'page': page, 'pageSize': page_size,
                      'pages': (total_filtered + page_size - 1) // page_size,
                      'statuses': list(all_contracts.order_by().values_list('status', flat=True).distinct())})
+
+
+def _admin_contract_summary(row):
+    learner_name = row.learner_name or 'Unnamed learner'
+    organisation_name = row.organisation_name or 'Unknown organisation'
+    answers = row.draft_answers or {}
+    return {'id': str(row.pk), 'status': row.status, 'revision': row.revision,
+            'learner': {'id': row.learner_id_value, 'name': (answers.get('learner') or {}).get('name') or learner_name,
+                        'currentName': learner_name},
+            'organisation': {'id': row.organisation_id,
+                             'name': (answers.get('organisation') or {}).get('name') or organisation_name},
+            'programmeRef': row.programme_ref_value,
+            'programmeName': row.programme_title_value or PROGRAMMES.get(row.programme_ref_value) or row.programme_ref_value,
+            'createdAt': row.created_at.isoformat(), 'updatedAt': row.updated_at.isoformat()}
 
 
 @guarded(admin=True)
@@ -473,9 +510,13 @@ def admin_learner_review(request, learner_id):
 
 @guarded(admin=True)
 def admin_contract(request, contract_id):
-    if problem := method(request, 'GET'):
+    if problem := method(request, 'GET', 'DELETE'):
         return problem
-    return response(_draft(_contract(contract_id), admin=True))
+    if request.method == 'DELETE':
+        services.discard_draft(contract_id, actor_account_id=admin_account(request).pk)
+        return response({'discarded': True})
+    contract = _contract(contract_id)
+    return response(_draft(services.refresh_learner_identity(contract), admin=True))
 
 
 @guarded(admin=True)
@@ -491,8 +532,8 @@ def admin_amendment(request, contract_id):
         scope, _learner = _scope(original)
         if original.status != 'completed' or not original.current_issue_id:
             raise ContractConflict('Only a completed issued contract can start an amendment.')
-        if original.superseded_by_id:
-            replacement = Contract.objects.using(DB).get(pk=original.superseded_by_id)
+        if original.superseded_by_id and (replacement := Contract.objects.using(DB).filter(
+                pk=original.superseded_by_id).exclude(draft_source__has_key='discarded').first()):
             return response({'amendmentContractId': str(replacement.pk), 'existing': True})
         replacement, replacement_scope = services.create_prefilled_draft(
             learner_id=scope.learner_id, template_version_id=original.template_version_id,
@@ -536,95 +577,6 @@ def admin_invitation(request, contract_id):
 
 
 @guarded(admin=True)
-def admin_corrections(request, contract_id):
-    if problem := method(request, 'GET'):
-        return problem
-    contract = _contract(contract_id)
-    return response({'results': [_correction(row, contract) for row in
-        ContractCorrection.objects.using(DB).filter(contract=contract).order_by('-requested_at')]})
-
-
-@guarded(admin=True)
-def admin_correction(request, contract_id, correction_id):
-    if problem := method(request, 'POST'):
-        return problem
-    contract = Contract.objects.using(DB).get(pk=contract_id)
-    row = ContractCorrection.objects.using(DB).get(pk=correction_id, contract=contract)
-    data = body(request)
-    action = data.get('action')
-    note = data.get('note', '')
-    actor = admin_account(request)
-    if action in {'approve-and-send', 'edit-and-resend', 'apply-and-send'}:
-        with transaction.atomic(using=DB):
-            if action == 'edit-and-resend':
-                services.edit_correction_proposal(row.pk, approver_account_id=actor.pk,
-                    proposed_value=data['proposed'], reason=note)
-            if action != 'apply-and-send':
-                updated = services.decide_correction(row.pk, approver_account_id=actor.pk,
-                    approve=True, reason=note)
-            else:
-                updated = ContractCorrection.objects.using(DB).get(pk=row.pk)
-            if updated.status != 'approved':
-                return response({'status': updated.status, 'delivery': 'not_sent',
-                                 'message': 'The source changed; this request needs fresh review.'})
-            try:
-                updated = services.confirm_correction_applied(row.pk, approver_account_id=actor.pk)
-            except ContractConflict as exc:
-                return response({'status': 'approved_pending_source_update', 'delivery': 'not_sent',
-                                 'message': str(exc), 'correction': _correction(updated, contract)})
-            current = Contract.objects.using(DB).get(pk=contract.pk)
-            if current.status == 'correction_pending' and not ContractCorrection.objects.using(DB).filter(
-                    contract=current, sensitive=True, status__in=['pending', 'approved', 'stale']).exists():
-                services.resume_after_corrections(current.pk)
-            ContractEvent.objects.using(DB).create(contract_id=contract.pk, event_type='correction_revision_ready',
-                actor_account_id=actor.pk, details={'correction_id': str(row.pk),
-                    'revision': Contract.objects.using(DB).get(pk=contract.pk).revision})
-        current = Contract.objects.using(DB).get(pk=contract.pk)
-        if current.status == 'correction_pending':
-            return response({'status': 'awaiting_other_corrections', 'delivery': 'not_sent',
-                             'message': 'Other blocking corrections still need review.'})
-        result = invitations.send(current.pk, learner_id=_scope(current)[0].learner_id,
-                                  actor_account_id=actor.pk, resend=True)
-        current.refresh_from_db(using=DB)
-        return response({**result, 'status': current.status, 'revision': current.revision})
-    if action in {'approve', 'reject'}:
-        updated = services.decide_correction(row.pk, approver_account_id=actor.pk,
-            approve=action == 'approve', reason=note)
-        if action == 'reject' and contract.status == 'correction_pending' and not ContractCorrection.objects.using(DB).filter(
-                contract=contract, sensitive=True, status__in=['pending', 'approved', 'stale']).exists():
-            services.resume_after_corrections(contract.pk)
-    elif action == 'apply':
-        updated = services.confirm_correction_applied(row.pk, approver_account_id=actor.pk)
-    elif action == 'close-stale':
-        updated = services.close_stale_correction(row.pk, approver_account_id=actor.pk, reason=note)
-    elif action == 'replace-legal-employer':
-        replacement = services.replace_after_legal_employer_change(row.pk,
-            approver_account_id=actor.pk, reason=note)
-        return response({'replacementContractId': str(replacement.pk), 'oldContractId': str(contract.pk)})
-    else:
-        raise ValueError('Unknown correction action.')
-    if action in {'apply', 'close-stale'} and contract.status == 'correction_pending' and not ContractCorrection.objects.using(DB).filter(
-            contract=contract, sensitive=True, status__in=['pending', 'approved', 'stale']).exists():
-        services.resume_after_corrections(contract.pk)
-    return response(_correction(updated, Contract.objects.using(DB).get(pk=contract.pk)))
-
-
-@guarded(admin=True)
-def admin_resume(request, contract_id):
-    if problem := method(request, 'POST'):
-        return problem
-    contract = _contract(contract_id)
-    note = str(body(request).get('note') or '').strip()
-    if not note:
-        raise ValueError('A written review note is required.')
-    with transaction.atomic(using=DB):
-        resumed = services.resume_after_corrections(contract.pk)
-        ContractEvent.objects.using(DB).create(contract=resumed, event_type='correction_review_resumed',
-            actor_account_id=admin_account(request).pk, details={'note': note})
-    return response(_draft(resumed, admin=True))
-
-
-@guarded(admin=True)
 def admin_manager_review(request, contract_id):
     if problem := method(request, 'POST'):
         return problem
@@ -648,7 +600,7 @@ def admin_source_review(request, contract_id):
 
 @guarded(admin=True)
 def admin_templates(request):
-    if problem := method(request, 'GET', 'POST', 'PUT'):
+    if problem := method(request, 'GET', 'POST', 'PUT', 'DELETE'):
         return problem
     actor = admin_account(request)
     if request.method == 'GET':
@@ -657,6 +609,11 @@ def admin_templates(request):
         return problem
     if request.method == 'POST':
         return response({'draft': templates.create_draft(actor=actor.email)}, 201)
+    if request.method == 'DELETE':
+        data = body(request)
+        templates.discard_draft(revision=data['revision'], snapshot_id=data['snapshotId'],
+                                content_hash=data['contentHash'])
+        return response({'discarded': True})
     data = body(request, max_bytes=524288)
     return response({'draft': templates.save_draft(data['content'], revision=data['revision'],
         base_version=data['baseVersion'], content_hash=data.get('contentHash'), actor=actor.email)})
@@ -782,10 +739,14 @@ def _external_token(request):
     return request.COOKIES.get(COOKIE) or ''
 
 
+def _set_session_cookie(result, token, *, max_age=invitations.SESSION_SECONDS):
+    result.set_cookie(COOKIE, token, max_age=max_age,
+        secure=True, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
+
+
 def _session_response(payload, token):
     result = response(payload)
-    result.set_cookie(COOKIE, token, max_age=SESSION_SECONDS,
-        secure=True, httponly=True, samesite='Strict', path='/enrolment_api/contracts/external/')
+    _set_session_cookie(result, token)
     return result
 
 
@@ -841,20 +802,24 @@ def external_otp(request, invitation_id):
     return response(result)
 
 
-@guarded()
+@guarded(renew_session=True)
 def external_draft(request):
     if problem := method(request, 'GET', 'PATCH'):
         return problem
     token = _external_token(request)
     if request.method == 'PATCH':
         data = body(request)
+        if type(data.get('commitContacts', False)) is not bool:
+            raise ValueError('Provide a valid contact save option.')
         # The transactional service authenticates and rechecks the scoped session
         # under the contract/invitation locks. Do not load the same context three times.
         contract = invitations.save_verified_draft(token, None, data.get('answers'),
             expected_revision=data.get('revision'), progress=data.get('progress'),
-            advance_from=data.get('advanceFrom'), return_contract=True)
+            advance_from=data.get('advanceFrom'), commit_contacts=data.get('commitContacts', False),
+            return_contract=True)
     else:
         contract, _invitation = invitations._verified_context(token, read_signed=True)
+        contract = services.refresh_learner_identity(contract, session_token=token)
     return response(_draft(contract, known_template_hash=data.get('knownTemplateHash') if request.method == 'PATCH' else None))
 
 
@@ -864,8 +829,7 @@ def external_session(request):
         return problem
     with transaction.atomic(using=DB):
         contract, invitation = invitations._verified_context(_external_token(request), lock=True)
-        payload = invitations.signing.loads(_external_token(request), salt=invitations.SESSION_SALT,
-            max_age=invitations.SESSION_SECONDS)
+        payload = invitations.session_payload(_external_token(request))
         if payload.get('access') == 'link':
             ContractEvent.objects.using(DB).create(contract=contract, event_type='direct_link_session_ended',
                 actor_email=invitation.recipient_email,
@@ -882,7 +846,7 @@ def external_session(request):
     return result
 
 
-@guarded()
+@guarded(renew_session=True)
 def external_confirm(request):
     if problem := method(request, 'POST'):
         return problem
@@ -894,82 +858,23 @@ def external_confirm(request):
     return response(_draft(Contract.objects.using(DB).get(pk=contract.pk), known_template_hash=data.get('knownTemplateHash')))
 
 
-@guarded()
-def external_correction(request):
+@guarded(renew_session=True)
+def external_handover(request):
     if problem := method(request, 'POST'):
         return problem
-    token = _external_token(request)
     data = body(request)
+    if type(data.get('resend')) is not bool or type(data.get('revision')) is not int:
+        raise ValueError('Provide the current contract revision and email choice.')
     with transaction.atomic(using=DB):
-        contract, invitation = invitations._verified_context(token, lock=True)
-        scope, _learner = _scope(contract)
-        if 'corrections' in data:
-            from .input_rules import INLINE_CORRECTIONS
-            changes = data['corrections']
-            if (set(data) != {'corrections','revision'} or not isinstance(changes,list) or
-                    not 1 <= len(changes) <= len(INLINE_CORRECTIONS) or
-                    any(not isinstance(item,dict) or set(item) != {'field','proposed','reason'}
-                        or not isinstance(item['field'],str) or item['field'] not in INLINE_CORRECTIONS
-                        or not isinstance(item['proposed'],str) or len(item['proposed'])>2000
-                        or not isinstance(item['reason'],str) or len(item['reason'])>2000 for item in changes) or
-                    len({item['field'] for item in changes}) != len(changes)):
-                raise ValueError('Choose valid fields for this change request.')
-            if contract.current_issue_id or contract.revision != data['revision']:
-                raise ContractConflict('Contract draft changed; reload before requesting changes.')
-            visible = {item['path'] for section in services._contract_layout(contract)
-                       if section.get('visible',True) for item in section['fields'] if item['visible']}
-            for item in changes:
-                if item['field'] not in visible:
-                    raise ContractConflict('This field is not available in the contract version.')
-                definition = services.BY_PATH[item['field']]
-                if definition.required and item['proposed'] in (None,''):
-                    raise ValueError('Required information cannot be left blank.')
-                _request_external_correction(contract,scope,invitation,item)
-            contract = Contract.objects.using(DB).get(pk=contract.pk)
-            return response(_draft(contract),201)
-        row = _request_external_correction(contract,scope,invitation,data)
-    return response(_correction(row, contract), 201)
-
-
-def _request_external_correction(contract, scope, invitation, data):
-    """Shared single/batched correction path; provenance and approvals are unchanged."""
-    field = str(data.get('field') or '')
-    if '.' not in field:
-        raise ValueError('Choose a prefilled field.')
-    target_kind, field_key = field.split('.', 1)
-    if target_kind not in {'organisation', 'learner', 'representative', 'programme'}:
-        raise ValueError('Choose a prefilled field.')
-    # The caller holds the contract lock, serialising both single and batch
-    # submissions. Approved-but-unapplied/stale requests still need resolution.
-    if ContractCorrection.objects.using(DB).filter(contract=contract,
-            target_kind=target_kind,field_key=field_key,
-            status__in=['pending','approved','stale']).exists():
-        raise ContractConflict('Changes to this information are already being reviewed.')
-    source = ((contract.draft_source or {}).get('fields') or {}).get(field)
-    if field == 'organisation.legal_entity':
-        proposal = str(data.get('proposed') or '').strip()
-        if not proposal or len(proposal) > 200:
-            raise ValueError('Provide the proposed legal employer name.')
-        target_id = str(scope.learner_id)
-        original_value = contract.organisation_id
-    elif not source:
-        raise ContractConflict('The field has no prefilled source to correct.')
-    elif target_kind == 'organisation':
-        target_id = str(contract.organisation_id)
-    elif target_kind in {'learner', 'programme'}:
-        target_id = str(scope.learner_id)
-    else:
-        provenance = services.source_provenance(source)
-        entity = provenance.get('source_entity')
-        if entity == 'eligibility_application':
-            target_id = f'application:{provenance.get("source_record_id")}'
-        elif entity == 'organisation_contact':
-            target_id = f'contact:{provenance.get("source_record_id")}'
-        elif entity == 'organisation':
-            target_id = f'organisation:{contract.organisation_id}'
-        else:
-            raise ContractConflict('Representative source needs staff review.')
-    return services.request_correction(contract.pk, scope.pk, target_kind=target_kind,
-        target_id=target_id, field_key=field_key, original_value=original_value if field == 'organisation.legal_entity' else source.get('value'),
-        proposed_value=data.get('proposed'), reason=str(data.get('reason') or ''),
-        requester_email=invitation.recipient_email)
+        contract, invitation = invitations._verified_context(_external_token(request), lock=True)
+        pending = contract.draft_source.get(PENDING_EMAIL)
+        if not pending or contract.revision != data['revision']:
+            raise ContractConflict('Contract draft has changed; reload before saving.')
+        email = pending['email'] if data['resend'] else invitation.recipient_email
+        invitations.stage_handover(contract, invitation, email, pending['contactId'])
+        contract.draft_source.get(STAGED, {}).pop('representative.email', None)
+        if not contract.draft_source.get(STAGED):
+            contract.draft_source.pop(STAGED, None)
+        contract.revision += 1
+        contract.save(using=DB, update_fields=['draft_source', 'revision', 'updated_at'])
+    return response(_draft(contract))

@@ -1,11 +1,11 @@
 import catalogue from './catalogue.generated.json';
-import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, Correction, FieldDefinition, FieldSource } from './types';
+import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, FieldDefinition, FieldSource } from './types';
 import { ContractAccessError } from './types';
 import type { FormSection } from './formLayout';
 import { fictionalDeclarations, fictionalSections, fictionalTemplateContent } from './fictionalLegal';
 import originalTerms from './originalTerms.generated.json';
 import phase8Fixture from './phase8Fixture.generated.json';
-import { fieldError, levyStatuses, ordinaryFields } from './employerFields';
+import { fieldError, levyStatuses } from './employerFields';
 
 const fields = catalogue as FieldDefinition[];
 const clone = <T,>(value: T): T => structuredClone(value);
@@ -34,15 +34,14 @@ function initialDraft(scenario: string): ContractDraft {
       field_key: `${definition.section}.${definition.key}`, value: clone(value), source_entity: entity,
       source_field: definition.sources[0], source_record_id: id, prefilled_at: prefilledAt,
       requirement: definition.mode, confirmation_status: 'not_applicable',
-      correction_required: false,
     };
   }
   const original = scenario === 'original';
   return {
     id: 'preview-contract-101', revision: 1, answers, fields: source, conflicts: [],
-    fieldRules: {levyStatuses,inlineCorrections:[...ordinaryFields]},
-    existingManager: { id: '301', source: 'active_manager_assignment' }, corrections: [], sectionConfirmations: {},
-    progress: { lastSection: 0, maxReached: 0, correctionDrafts: {} },
+    fieldRules: {levyStatuses},
+    existingManager: { id: '301', source: 'active_manager_assignment' }, sectionConfirmations: {},
+    progress: { lastSection: 0, maxReached: 0 },
     legal: original ? {
       status: 'incomplete', version: originalTerms.termsVersion,
       sections: originalTerms.termsParts,
@@ -97,7 +96,7 @@ export class FixtureContractApi implements ContractApi {
     this.linkState();
     if (invitationId !== 'preview-invitation' || linkToken !== 'preview-token' || this.spent)
       throw new ContractAccessError('invalid', 'This invitation link is invalid.');
-    this.verifiedUntil = Date.now() + 15 * 60_000;
+    this.verifiedUntil = Date.now() + 60 * 60_000;
   }
 
   async requestOtp(invitationId: string, linkToken: string): Promise<void> {
@@ -176,7 +175,7 @@ export class FixtureContractApi implements ContractApi {
   async saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress): Promise<ContractDraft> {
     this.session();
     if (expectedRevision !== this.draft.revision) throw new ContractAccessError('revision_conflict', 'A newer draft was saved. Reload before continuing.');
-    if (this.draft.document) throw new ContractAccessError('revision_conflict', 'The issued document cannot be edited.');
+    if (this.draft.signedDocument || ['awaiting_provider_signature', 'completed'].includes(this.draft.status || '')) throw new ContractAccessError('revision_conflict', 'The signed document cannot be edited.');
     const merged = clone(this.draft.answers);
     for (const [section, values] of Object.entries(answers)) {
       for (const [key,value] of Object.entries(values)) {
@@ -189,7 +188,7 @@ export class FixtureContractApi implements ContractApi {
       const previous = this.draft.answers[definition.section]?.[definition.key];
       const next = merged[definition.section]?.[definition.key];
       const changed = JSON.stringify(previous) !== JSON.stringify(next);
-      if (definition.mode === 'system' && changed) {
+      if (['system', 'locked'].includes(definition.mode) && changed) {
         throw new ContractAccessError('invalid', `${definition.section}.${definition.key} is system controlled.`);
       }
       if (changed && definition.section === 'declarations' && definition.key === 'data_processing_consent') {
@@ -198,10 +197,6 @@ export class FixtureContractApi implements ContractApi {
       if (changed && definition.section === 'declarations' && ['employer', 'terms_accepted'].includes(definition.key)
           && next === true && this.draft.legal.status !== 'approved') {
         throw new ContractAccessError('invalid', 'Approved Terms and Conditions are required for contractual acceptance.');
-      }
-      if (['representative', 'organisation', 'learner', 'programme'].includes(definition.section)
-          && this.draft.fields[`${definition.section}.${definition.key}`] && changed) {
-        throw new ContractAccessError('invalid', `${definition.section}.${definition.key} needs a controlled correction.`);
       }
       if (changed) {
         const section = this.draft.legal.formLayout?.find(row=>row.fields.some(field=>field.path===`${definition.section}.${definition.key}`))?.key ||
@@ -217,6 +212,12 @@ export class FixtureContractApi implements ContractApi {
     if (merged.line_manager?.first_name && merged.line_manager?.surname) {
       merged.line_manager.name = `${merged.line_manager.first_name} ${merged.line_manager.surname}`;
     }
+    if (JSON.stringify(this.draft.answers) !== JSON.stringify(merged) && this.draft.document) {
+      delete this.draft.document;
+      this.draft.status = 'invited';
+      this.openedPdf = false;
+      this.reviewedPdf = false;
+    }
     this.draft.answers = merged;
     if (progress) this.draft.progress = clone(progress);
     this.draft.revision += 1;
@@ -229,45 +230,6 @@ export class FixtureContractApi implements ContractApi {
     this.draft.sectionConfirmations[section] = true;
     this.draft.revision += 1;
     return clone(this.draft);
-  }
-
-  async requestCorrection(field: string, proposed: string, reason: string): Promise<Correction> {
-    this.session();
-    if(this.draft.corrections.some(item=>item.field===field && ['pending','approved','stale'].includes(item.status)))
-      throw new ContractAccessError('revision_conflict','Changes to this information are already being reviewed.');
-    if (!fields.some(item => `${item.section}.${item.key}` === field && ['representative', 'organisation', 'learner', 'programme'].includes(item.section))
-        || !this.draft.fields[field] || (!proposed.trim() && fields.find(item=>`${item.section}.${item.key}`===field)?.required) || !reason.trim()) {
-      throw new ContractAccessError('invalid', 'Provide a proposed value and a reason.');
-    }
-    const [section, key] = field.split('.');
-    const correction: Correction = { id: `preview-correction-${this.draft.corrections.length + 1}`, field,
-      original: this.draft.answers[section]?.[key] ?? '', proposed: proposed.trim(), reason: reason.trim(), status: 'pending',
-      source: { source_entity: this.draft.fields[field].source_entity, source_field: this.draft.fields[field].source_field,
-        source_record_id: this.draft.fields[field].source_record_id } };
-    this.draft.corrections.push(correction);
-    delete this.draft.progress?.correctionDrafts[field];
-    const confirmation=this.draft.legal.formLayout?.find(row=>row.fields.some(item=>item.path===field))?.key ||
-      (section === 'organisation' || section === 'representative' ? 'employer' : section);
-    delete this.draft.sectionConfirmations[confirmation];
-    this.draft.revision += 1;
-    return clone(correction);
-  }
-
-  async requestCorrections(changes: {field:string;proposed:string;reason:string}[], expectedRevision:number): Promise<ContractDraft> {
-    this.session();
-    if (this.draft.document || expectedRevision!==this.draft.revision) throw new ContractAccessError('revision_conflict','The agreement has changed. Reload before sending changes.');
-    const before=clone(this.draft);
-    try {
-      if (!changes.length || changes.length>ordinaryFields.size || new Set(changes.map(item=>item.field)).size!==changes.length) throw new Error('Choose valid changes.');
-      for (const change of changes) {
-        const field=fields.find(item=>`${item.section}.${item.key}`===change.field);
-        const proposed=change.field==='organisation.size' ? Number(change.proposed) : change.proposed;
-        if (!ordinaryFields.has(change.field) || !field || fieldError(field,proposed,field.required) || !change.reason.trim()) throw new Error('Check your updated details.');
-        if (this.draft.corrections.some(item=>item.field===change.field && ['pending','approved','stale'].includes(item.status))) throw new Error('These changes are already being reviewed.');
-        await this.requestCorrection(change.field,change.proposed,change.reason);
-      }
-      return clone(this.draft);
-    } catch(error) {this.draft=before;throw error;}
   }
 
   expireSession(): void { this.verifiedUntil = 0; }

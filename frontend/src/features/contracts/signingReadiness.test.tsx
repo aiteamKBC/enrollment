@@ -27,7 +27,7 @@ function readyApi(){
     }
   draft.answers.declarations.terms_version=draft.legal.version;
   draft.sectionConfirmations={agreement:true,programme:true};
-  draft.progress={lastSection:6,maxReached:6,correctionDrafts:{}};draft.outstanding=[];
+  draft.progress={lastSection:6,maxReached:6};draft.outstanding=[];
   const document={issueId:'synthetic-issue',sha256:'a'.repeat(64),issuedAt:'2026-12-15T10:00:00Z',termsVersion:draft.legal.version!};
   const prepareForSigning=vi.fn(async(_revision:number)=>{
     draft.document=document;draft.status='awaiting_employer_signature';return structuredClone(draft);
@@ -55,9 +55,9 @@ describe('verified representative automatic issuance',()=>{
     await screen.findByText('Synthetic document read failed.');
     expect(screen.getByText('Open signed PDF',{exact:true})).not.toHaveAttribute('href');
     fireEvent.click(screen.getByRole('button',{name:'Refresh document'}));
-    await screen.findByTitle('Signed Contract of Services PDF');
+    await screen.findByTitle('Signed Contract of Service PDF');
     expect(screen.getByRole('link',{name:/^Open signed PDF$/})).toHaveAttribute('href','blob:synthetic-signed');
-    expect(screen.getByTitle('Signed Contract of Services PDF')).toHaveAttribute('src','blob:synthetic-signed');
+    expect(screen.getByTitle('Signed Contract of Service PDF')).toHaveAttribute('src','blob:synthetic-signed');
     expect(read).toHaveBeenCalledTimes(2);expect(api.signIssuedPdf).not.toHaveBeenCalled();
   });
   it('allows capture immediately and preserves the mark and declarations through exact PDF review',async()=>{
@@ -81,7 +81,7 @@ describe('verified representative automatic issuance',()=>{
     expect(screen.getByRole('button',{name:'Sign & Submit Agreement'})).toBeEnabled();
     expect(screen.queryByRole('button',{name:'Continue to signature'})).not.toBeInTheDocument();
     fireEvent.click(review);
-    await screen.findByTitle('Exact issued Contract of Services PDF');
+    await screen.findByTitle('Exact issued Contract of Service PDF');
     expect(api.prepareForSigning).toHaveBeenCalledTimes(1);
     expect(api.openIssuedPdf).toHaveBeenCalledTimes(1);
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();expect(api.signIssuedPdf).not.toHaveBeenCalled();
@@ -131,19 +131,31 @@ describe('verified representative automatic issuance',()=>{
     expect(screen.queryByRole('button',{name:'Continue to signature'})).not.toBeInTheDocument();
   });
 
+  it('revises an unsigned PDF only when returning to review after edits', async () => {
+    const { api, draft, document } = readyApi();
+    draft.document = document;
+    draft.status = 'awaiting_employer_signature';
+    await open(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Agreement & Parties' }));
+    await screen.findByRole('heading', { name: 'Agreement & Parties' });
+    fireEvent.change(documentField('organisation.address_1'), { target: { value: '22 Example Road' } });
+    fireEvent.change(documentField('organisation.city'), { target: { value: 'Canterbury' } });
+    await waitFor(() => expect(draft.answers.organisation.city).toBe('Canterbury'), { timeout: 2500 });
+    expect(api.prepareForSigning).not.toHaveBeenCalled();
+    expect(draft.document).toBeUndefined();
+    fireEvent.click(screen.getByRole('checkbox', { name: /confirm the displayed/i }));
+    await waitFor(() => expect(draft.sectionConfirmations.agreement).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Review & Sign' }));
+    await screen.findByRole('heading', { name: 'Your signature' });
+    expect(api.prepareForSigning).toHaveBeenCalledTimes(1);
+  });
+
   it('shows genuine persisted requirements and does not attempt issuance until they are complete',async()=>{
     const {api,draft}=readyApi();draft.outstanding=['existing_line_manager_change_requires_review'];
     await open(api);
     expect(screen.getByText('The enrolment team must review the proposed Line Manager change.')).toBeInTheDocument();
     expect(api.prepareForSigning).not.toHaveBeenCalled();
     expect(screen.queryByText(/complete legal template must be approved/)).not.toBeInTheDocument();
-  });
-
-  it('does not freeze unfinished correction proposals',async()=>{
-    const {api,draft}=readyApi();draft.progress!.correctionDrafts={'organisation.name':{proposed:'Proposed name',reason:'Unfinished'}};
-    await open(api);
-    expect(screen.getByText(/Return to your unfinished corrections/)).toBeInTheDocument();
-    expect(api.prepareForSigning).not.toHaveBeenCalled();
   });
 
   it('shows backend-only blockers without a refetch or retry loop',async()=>{
@@ -168,7 +180,7 @@ describe('verified representative automatic issuance',()=>{
     api.openIssuedPdf.mockResolvedValue({...document,issueId:'different-issue',url:'blob:wrong'});
     await open(api);fireEvent.click(await screen.findByRole('button',{name:'Review issued PDF'}));
     await screen.findByText('The issued PDF changed. Reopen your invitation.');
-    expect(screen.queryByTitle('Exact issued Contract of Services PDF')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Exact issued Contract of Service PDF')).not.toBeInTheDocument();
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();
   });
 
@@ -178,3 +190,7 @@ describe('verified representative automatic issuance',()=>{
     expect(explainSigningBlocker('unknown_internal_code')).not.toMatch(/unknown_internal_code/);
   });
 });
+
+function documentField(path: string) {
+  return document.getElementById(`field-${path}`) as HTMLInputElement;
+}

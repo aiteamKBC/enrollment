@@ -2,7 +2,7 @@
   {
     "section": "representative",
     "key": "name",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -13,7 +13,7 @@
   {
     "section": "representative",
     "key": "email",
-    "mode": "correction",
+    "mode": "master",
     "kind": "email",
     "required": true,
     "when": "",
@@ -24,7 +24,7 @@
   {
     "section": "representative",
     "key": "phone",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": false,
     "when": "",
@@ -35,7 +35,7 @@
   {
     "section": "representative",
     "key": "position",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": false,
     "when": "",
@@ -55,7 +55,7 @@
   {
     "section": "organisation",
     "key": "name",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -66,7 +66,7 @@
   {
     "section": "organisation",
     "key": "address_1",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -77,7 +77,7 @@
   {
     "section": "organisation",
     "key": "address_2",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": false,
     "when": "",
@@ -88,7 +88,7 @@
   {
     "section": "organisation",
     "key": "city",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -99,7 +99,7 @@
   {
     "section": "organisation",
     "key": "county",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": false,
     "when": "",
@@ -110,7 +110,7 @@
   {
     "section": "organisation",
     "key": "postcode",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -121,7 +121,7 @@
   {
     "section": "organisation",
     "key": "company_registration_number",
-    "mode": "correction",
+    "mode": "editable",
     "kind": "text",
     "required": false,
     "when": "",
@@ -130,7 +130,7 @@
   {
     "section": "organisation",
     "key": "size",
-    "mode": "correction",
+    "mode": "master",
     "kind": "integer",
     "required": true,
     "when": "",
@@ -141,7 +141,7 @@
   {
     "section": "organisation",
     "key": "levy_status",
-    "mode": "correction",
+    "mode": "master",
     "kind": "text",
     "required": true,
     "when": "",
@@ -179,7 +179,7 @@
   {
     "section": "learner",
     "key": "name",
-    "mode": "correction",
+    "mode": "locked",
     "kind": "text",
     "required": true,
     "when": "",
@@ -190,7 +190,7 @@
   {
     "section": "learner",
     "key": "email",
-    "mode": "correction",
+    "mode": "locked",
     "kind": "email",
     "required": true,
     "when": "",
@@ -201,7 +201,7 @@
   {
     "section": "learner",
     "key": "phone",
-    "mode": "correction",
+    "mode": "locked",
     "kind": "text",
     "required": true,
     "when": "",
@@ -212,7 +212,7 @@
   {
     "section": "programme",
     "key": "programme_ref",
-    "mode": "correction",
+    "mode": "locked",
     "kind": "text",
     "required": true,
     "when": "",

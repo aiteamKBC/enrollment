@@ -1,15 +1,8 @@
-import type { ContractAnswers, ContractDraft, ContractProgress, FieldDefinition, FieldSource } from './types';
+import { INVALID_POSTCODE, isUkPostcode } from '@/lib/ukPostcode';
+import type { FieldDefinition } from './types';
 
-// Runtime input behaviour only; published formLayout, wording and hashes are immutable.
-export const ordinaryFields = new Set(['organisation.address_1','organisation.address_2','organisation.city',
-  'organisation.county','organisation.postcode','organisation.size','organisation.levy_status',
-  'representative.phone','representative.position','learner.phone']);
 export const phoneFields = new Set(['representative.phone','learner.phone','line_manager.phone']);
 export const levyStatuses = ['Levy','Non levy'];
-export const populatedSource = (source?: FieldSource) => Boolean(source && source.value !== null && source.value !== undefined && source.value !== '');
-export const inlineCorrection = (field: FieldDefinition, source?: FieldSource) =>
-  ordinaryFields.has(`${field.section}.${field.key}`) && populatedSource(source);
-
 export function levyChoice(value: unknown): string {
   const status=String(value ?? '').trim().toLowerCase();
   if (['levy','yes','true','levy paying','levy payer'].includes(status)) return 'Levy';
@@ -17,23 +10,11 @@ export function levyChoice(value: unknown): string {
   return String(value ?? '');
 }
 
-export function proposedAnswers(draft: ContractDraft | null, answers: ContractAnswers, progress: ContractProgress): ContractAnswers {
-  const next=structuredClone(answers);
-  if (!draft) return next;
-  for (const path of ordinaryFields) {
-    const pending=draft.corrections.find(item=>item.field===path && ['pending','approved','stale'].includes(item.status));
-    const proposed=progress.correctionDrafts[path]?.proposed ?? pending?.proposed;
-    if (proposed===undefined) continue;
-    const [group,key]=path.split('.');
-    (next[group] ||= {})[key]=path==='organisation.size' && proposed!=='' ? Number(proposed) : proposed;
-  }
-  return next;
-}
-
 export function fieldError(field: FieldDefinition, value: unknown, required=false): string | undefined {
   const path=`${field.section}.${field.key}`;
   if (value===null || value===undefined || typeof value==='string' && !value.trim())
     return required ? 'Please complete this field.' : undefined;
+  if (path === 'organisation.postcode' && !isUkPostcode(String(value))) return INVALID_POSTCODE;
   if (field.kind==='bool' && required && value!==true && path!=='functional_skills.opt_in') return 'Please confirm this statement.';
   if (path==='functional_skills.opt_in' && typeof value!=='boolean') return 'Choose Yes or No.';
   if (field.kind==='integer' && (!Number.isInteger(value) || Number(value)<(path==='organisation.size'?1:0)))

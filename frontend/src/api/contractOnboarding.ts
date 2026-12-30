@@ -4,7 +4,7 @@ import { createCachedResource, onCachedResourceScopeChange } from './cachedReque
 export type ContractOnboardingState = 'not_required' | 'organisation_missing' | 'organisation_incomplete'
   | 'representative_missing' | 'learner_incomplete' | 'programme_missing' | 'cohort_incomplete'
   | 'legal_unavailable' | 'not_sent' | 'awaiting_employer'
-  | 'employer_completing' | 'correction_pending' | 'awaiting_employer_signature'
+  | 'employer_completing' | 'awaiting_employer_signature'
   | 'awaiting_provider_signature' | 'completed' | 'invitation_expired';
 
 export interface ContractOnboardingStatus {
@@ -32,7 +32,6 @@ export interface ContractOnboardingStatus {
   invitationExpiresAt?: string | null;
   deliveryStatus?: string | null;
   deliveryJob?: { id: string; state: 'queued' | 'running' | 'sent' | 'not_sent' | 'unconfirmed'; updatedAt: string };
-  correctionPending?: boolean;
   providerApprovalPending?: boolean;
   employerSignedPdfAvailable?: boolean;
   completedPdfAvailable?: boolean;
@@ -40,7 +39,7 @@ export interface ContractOnboardingStatus {
   shareLink?: string;
   message?: string;
   lifecycleStatus?: 'not_required' | 'setup_incomplete' | 'awaiting_legal_approval' | 'ready_to_send'
-    | 'awaiting_employer' | 'employer_completing' | 'correction_requested'
+    | 'awaiting_employer' | 'employer_completing'
     | 'awaiting_employer_signature' | 'employer_signed_awaiting_kbc' | 'fully_signed'
     | 'expired' | 'cancelled';
   readiness?: { key: string; complete: boolean; detail: string; source: string;

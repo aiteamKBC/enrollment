@@ -11,112 +11,24 @@ async function open(api=employerFixture()) {
   fireEvent.click(screen.getByRole('button',{name:/Send verification code/}));
   fireEvent.change(await screen.findByLabelText('Six-digit verification code'),{target:{value:'123456'}});
   fireEvent.click(screen.getByRole('button',{name:/Verify and open draft/}));
-  await screen.findByText('Example Engineering Ltd');return api;
+  await screen.findByDisplayValue('Example Engineering Ltd');return api;
 }
 const input=(path:string)=>document.getElementById(`field-${path}`) as HTMLInputElement;
 
 describe('employer form usability and protection',()=>{
-  it('opens the existing modal directly for each protected identity, with no global link or field selector',async()=>{
-    const api=await open();
-    expect(screen.queryByRole('button',{name:'Request an identity correction'})).not.toBeInTheDocument();
-    const saved=await api.loadDraft();
-    for(const path of ['organisation.name','representative.name','representative.email','learner.name','learner.email']) {
-      const field=within(document.querySelector(`[data-field="${path}"]`) as HTMLElement);
-      const action=field.getByRole('button',{name:/Request correction/});
-      fireEvent.click(action);
-      const dialog=within(screen.getByRole('dialog'));
-      expect(dialog.queryByRole('combobox')).not.toBeInTheDocument();
-      const [group,key]=path.split('.');
-      expect(dialog.getByText(String(saved.answers[group][key]),{exact:true})).toBeInTheDocument();
-      expect(dialog.getByText('Field',{exact:true})).toBeInTheDocument();
-      expect(dialog.getByRole('button',{name:'Submit request'})).toBeDisabled();
-      fireEvent.change(dialog.getByLabelText('Proposed value'),{target:{value:'Proposed update'}});
-      expect(dialog.getByRole('button',{name:'Submit request'})).toBeDisabled();
-      fireEvent.change(dialog.getByLabelText('Reason for change'),{target:{value:'The details need review'}});
-      expect(dialog.getByRole('button',{name:'Submit request'})).toBeEnabled();
-      fireEvent.click(dialog.getByRole('button',{name:'Cancel'}));
-    }
-    for(const path of ['organisation.address_1','organisation.size','representative.phone','learner.phone'])
-      expect(within(document.querySelector(`[data-field="${path}"]`) as HTMLElement).queryByRole('button',{name:/Request correction/})).not.toBeInTheDocument();
-  });
-
-  it('shows a field-level pending status after one request and preserves that status after resuming',async()=>{
-    const api=employerFixture(),request=vi.spyOn(api,'requestCorrection');
-    await open(api);
-    const field=()=>within(document.querySelector('[data-field="organisation.name"]') as HTMLElement);
-    fireEvent.click(field().getByRole('button',{name:/Request correction/}));
-    const dialog=within(screen.getByRole('dialog'));
-    expect(dialog.getByText('Organisation name',{exact:true})).toBeInTheDocument();
-    fireEvent.change(dialog.getByLabelText('Proposed value'),{target:{value:'Example Holdings Ltd'}});
-    fireEvent.change(dialog.getByLabelText('Reason for change'),{target:{value:'Registered name changed'}});
-    fireEvent.click(dialog.getByRole('button',{name:'Submit request'}));
-    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith('organisation.name','Example Holdings Ltd','Registered name changed');
-    expect(field().getByRole('status')).toHaveTextContent('Pending review');
-    expect(field().queryByRole('button',{name:/Request correction/})).not.toBeInTheDocument();
-    expect((await api.loadDraft()).answers.organisation.name).toBe('Example Engineering Ltd');
-    await expect(api.requestCorrection('organisation.name','Other Ltd','Duplicate')).rejects.toThrow(/already being reviewed/);
-    expect((await api.loadDraft()).corrections).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button',{name:/Save & Exit/}));
-    await screen.findByText('Resume your saved draft');
-    fireEvent.click(screen.getByRole('button',{name:/Send verification code/}));
-    fireEvent.change(await screen.findByLabelText('Six-digit verification code'),{target:{value:'123456'}});
-    fireEvent.click(screen.getByRole('button',{name:/Verify and open draft/}));
-    await screen.findByText('Example Engineering Ltd');
-    expect(field().getByRole('status')).toHaveTextContent('Pending review');
-  });
-
-  it('offers the same field-specific action for protected programme values and module schedule',async()=>{
-    await open();
-    fireEvent.click(document.querySelector<HTMLInputElement>('#contract-section-confirmation input')!);
-    await waitFor(()=>expect(document.querySelector('#contract-section-confirmation input')).toBeChecked());
-    fireEvent.click(screen.getByRole('button',{name:/^Continue/}));
-    await screen.findByRole('heading',{name:'Apprenticeship Programme & Modules'});
-    for(const path of ['programme.title','programme.schedule','programme.planned_start_date','programme.total_cost']) {
-      const field=within(document.querySelector(`[data-field="${path}"]`) as HTMLElement);
-      fireEvent.click(field.getByRole('button',{name:/Request correction/}));
-      expect(within(screen.getByRole('dialog')).queryByRole('combobox')).not.toBeInTheDocument();
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Cancel'}));
-    }
-  });
-
   it('uses the real logo and clean presentation, with protected identities and directly editable ordinary fields',async()=>{
     const api=await open();
-    expect(screen.getByRole('img',{name:'Kent Business College'})).toHaveAttribute('src','/kbc-logo.png');
+    expect(screen.getByRole('img',{name:'Kent Business College'})).toHaveAttribute('src','/assets/kbc-logo.png');
     expect(screen.queryByText(/EMPLOYER AGREEMENT|Draft.*Revision|account is not created|From existing records/)).not.toBeInTheDocument();
     expect(screen.queryByText('Prefilled')).not.toBeInTheDocument();
-    for(const path of ['organisation.name','representative.email','learner.name','learner.email'])
+    for(const path of ['learner.name','learner.email','learner.phone'])
       expect(input(path)).toHaveAttribute('aria-readonly','true');
-    for(const path of ['organisation.address_1','organisation.size','representative.phone','learner.phone']) expect(input(path)).toBeEnabled();
-    expect(input('learner.phone')).toHaveAttribute('type','tel');
+    for(const path of ['organisation.name','organisation.address_1','organisation.size','representative.email','representative.phone']) expect(input(path)).toBeEnabled();
     const levy=screen.getByRole('combobox',{name:/Levy status/});
     expect(within(levy).getAllByRole('option').map(option=>option.textContent)).toEqual(['Select levy status','Levy','Non levy']);
     expect(levy).toHaveValue('Non levy');
     expect((await api.loadDraft()).answers.organisation.levy_status).toBe('Non Levy');
     expect(screen.getByRole('navigation',{name:'Contract sections'}).querySelectorAll('li')).toHaveLength(7);
-  });
-
-  it('autosaves ordinary proposed edits, submits one consolidated review, and leaves source records untouched',async()=>{
-    const api=employerFixture(),batch=vi.spyOn(api,'requestCorrections');
-    await open(api);
-    fireEvent.change(input('organisation.address_1'),{target:{value:'22 New Example Road'}});
-    fireEvent.change(input('organisation.size'),{target:{value:'72'}});
-    fireEvent.change(screen.getByLabelText('Why do these details need updating?'),{target:{value:'The office and headcount changed'}});
-    await waitFor(()=>expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'),{timeout:2500});
-    let saved=await api.loadDraft();
-    expect(saved.answers.organisation.address_1).toBe('10 Sample Road');
-    expect(saved.progress?.correctionDrafts['organisation.address_1'].proposed).toBe('22 New Example Road');
-    fireEvent.click(screen.getByRole('button',{name:'Send changes for review'}));
-    await screen.findByText('Your changes have been sent for review. Your existing records are unchanged.');
-    expect(batch).toHaveBeenCalledTimes(1);
-    saved=await api.loadDraft();
-    expect(saved.corrections).toHaveLength(2);
-    expect(saved.corrections.every(row=>row.status==='pending')).toBe(true);
-    expect(saved.answers.organisation.size).toBe(48);
-    expect(saved.fields['organisation.address_1'].value).toBe('10 Sample Road');
-    expect(input('organisation.address_1')).toHaveValue('22 New Example Road');
-    expect(input('organisation.address_1')).toBeDisabled();
   });
 
   it('shows inline validation and focuses the first invalid field on Continue',async()=>{
@@ -129,39 +41,52 @@ describe('employer form usability and protection',()=>{
     expect(screen.getByRole('heading',{name:/Parties|Agreement/i,level:2})).toBeInTheDocument();
   });
 
-  it('saves missing organisation values directly without a correction or a master-record update',async()=>{
-    const api=await open(employerFixture({missingOrganisation:true})),batch=vi.spyOn(api,'requestCorrections');
+  it('requires a UK-format organisation postcode before continuing', async () => {
+    await open();
+    const postcode = input('organisation.postcode');
+    const continueButton = screen.getByRole('button', { name: /^Continue/ });
+    const error = () => document.getElementById('error-organisation.postcode');
+
+    fireEvent.change(postcode, { target: { value: '10001' } });
+    expect(error()).toHaveTextContent('Enter a valid UK postcode.');
+    expect(postcode).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(postcode).toHaveFocus());
+
+    fireEvent.change(postcode, { target: { value: '' } });
+    fireEvent.click(continueButton);
+    expect(error()).toHaveTextContent('Please complete this field.');
+
+    fireEvent.change(postcode, { target: { value: 'sw1a1aa' } });
+    expect(error()).not.toBeInTheDocument();
+    const confirmation = document.querySelector<HTMLInputElement>('#contract-section-confirmation input')!;
+    fireEvent.click(confirmation);
+    await waitFor(() => expect(confirmation).toBeChecked());
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(postcode).not.toBeInTheDocument());
+  });
+
+  it('saves missing organisation values in the draft',async()=>{
+    const api=await open(employerFixture({missingOrganisation:true}));
     fireEvent.change(input('organisation.size'),{target:{value:'24'}});
     fireEvent.change(screen.getByRole('combobox',{name:/Levy status/}),{target:{value:'Levy'}});
     await waitFor(()=>expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'),{timeout:2500});
     const saved=await api.loadDraft();
     expect(saved.answers.organisation.size).toBe(24);expect(saved.answers.organisation.levy_status).toBe('Levy');
-    expect(saved.fields['organisation.size']).toBeUndefined();expect(saved.corrections).toHaveLength(0);
-    expect(batch).not.toHaveBeenCalled();
+    expect(saved.fields['organisation.size']).toBeUndefined();
   });
 
-  it('permits clearing an optional source phone through the existing review workflow',async()=>{
+  it('saves organisation edits on exit and restores them after verification',async()=>{
     const api=await open();
-    fireEvent.change(input('representative.phone'),{target:{value:''}});
-    fireEvent.change(screen.getByLabelText('Why do these details need updating?'),{target:{value:'The old line is no longer used'}});
-    fireEvent.click(screen.getByRole('button',{name:'Send changes for review'}));
-    await screen.findByText('Your changes have been sent for review. Your existing records are unchanged.');
-    const saved=await api.loadDraft();
-    expect(saved.corrections[0].proposed).toBe('');expect(saved.answers.representative.phone).toBe('020 7000 0200');
-  });
-
-  it('saves unfinished proposed edits on exit and restores them after verification without submitting or changing identity',async()=>{
-    const api=await open(),batch=vi.spyOn(api,'requestCorrections');
     fireEvent.change(input('organisation.address_1'),{target:{value:'Unfinished proposed office'}});
     fireEvent.click(screen.getByRole('button',{name:/Save & Exit/}));
     await screen.findByText('Resume your saved draft');
     fireEvent.click(screen.getByRole('button',{name:/Send verification code/}));
     fireEvent.change(await screen.findByLabelText('Six-digit verification code'),{target:{value:'123456'}});
     fireEvent.click(screen.getByRole('button',{name:/Verify and open draft/}));
-    await screen.findByText('Example Engineering Ltd');
+    await screen.findByDisplayValue('Example Engineering Ltd');
     expect(input('organisation.address_1')).toHaveValue('Unfinished proposed office');
-    expect((await api.loadDraft()).answers.organisation.address_1).toBe('10 Sample Road');
-    expect(batch).not.toHaveBeenCalled();
+    expect((await api.loadDraft()).answers.organisation.address_1).toBe('Unfinished proposed office');
   });
 
   it('preserves all seven sections and their required choices through review, without signing or provisioning',async()=>{

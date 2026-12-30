@@ -36,12 +36,12 @@ class ContractRefinementTests(SimpleTestCase):
                      *[f'declarations.terms_part_{n}_accepted' for n in range(1, 6)]]:
             self.assertTrue(by_path[path]['required'])
             self.assertTrue(by_path[path]['visible'])
-        missing = issuance_missing({}, False, verified_email=True, form_layout=layout)
+        missing = issuance_missing({}, verified_email=True, form_layout=layout)
         for path in ['programme.standard_sequence_shared',
                      *[f'declarations.terms_part_{n}_accepted' for n in range(1, 6)]]:
             self.assertIn(f'{path}_missing', missing)
         self.assertNotIn('programme.standard_sequence_shared_missing',
-                         issuance_missing({}, False, verified_email=True,
+                         issuance_missing({}, verified_email=True,
                                           form_layout=self.previous['formLayout']))
 
     def test_funding_conditions_and_seven_criteria_remain(self):

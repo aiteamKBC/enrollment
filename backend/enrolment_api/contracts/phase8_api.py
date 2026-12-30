@@ -85,7 +85,7 @@ def admin_issue(request, contract_id):
         'issuedAt': issue.issued_at.isoformat(), 'status': 'awaiting_employer_signature'}, 201)
 
 
-@base.guarded()
+@base.guarded(renew_session=True)
 @phase8_only
 def external_issue(request):
     """Prepare one immutable PDF for the verified representative, without signing."""
@@ -116,7 +116,7 @@ def external_issue(request):
         raise
 
 
-@base.guarded()
+@base.guarded(renew_session=True)
 @phase8_only
 def external_pdf(request):
     if problem := base.method(request, 'GET'):
@@ -131,7 +131,7 @@ def external_pdf(request):
                          binary_transport=request.headers.get('Accept') == 'application/octet-stream')
 
 
-@base.guarded()
+@base.guarded(renew_session=True)
 @phase8_only
 def external_signed_pdf(request):
     if problem := base.method(request, 'GET'):
@@ -145,7 +145,7 @@ def external_signed_pdf(request):
         binary_transport=request.headers.get('Accept') == 'application/octet-stream')
 
 
-@base.guarded()
+@base.guarded(renew_session=True)
 @phase8_only
 def external_review(request):
     if problem := base.method(request, 'POST'):
@@ -157,7 +157,7 @@ def external_review(request):
     return base.response({'reviewed': True, 'issueId': str(issue.pk)})
 
 
-@base.guarded()
+@base.guarded(renew_session=True)
 @phase8_only
 def external_sign(request):
     if problem := base.method(request, 'POST'):
@@ -305,7 +305,7 @@ def admin_documents(request, contract_id):
                     'termsVersion': issue.template_snapshot.get('termsVersion'),
                     'issuedAt': issue.issued_at.isoformat(),
                     'current': str(issue.pk) == str(contract.current_issue_id)})
-    if not documents and not contract.current_issue_id and contract.template_version_id:
+    if not contract.current_issue_id and contract.template_version_id and contract.status in {'draft', 'invited', 'ready_to_issue'}:
         documents.append({'kind': 'draft', 'issueId': None, 'version': None,
                           'termsVersion': None, 'issuedAt': None, 'current': True})
     return base.response({'documents': documents})

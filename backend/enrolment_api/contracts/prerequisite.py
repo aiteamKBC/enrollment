@@ -11,7 +11,7 @@ from login.models import LoginAccount
 
 from . import phase8, services
 from .domain import ContractConflict, completion_valid, issuance_missing
-from .models import (ContractCorrection, ContractRequirement, ContractScope,
+from .models import (ContractRequirement, ContractScope,
                      ContractSignature, ManagerAssignment)
 from .prefill import prepare_prefill
 from .template import approved_terms, issued_binding_matches
@@ -115,10 +115,7 @@ def _onboarding_scope(learner, programme_ref):
     ).select_related('contract').order_by('-created_at')
     for scope in scopes:
         contract = scope.contract
-        if ContractCorrection.objects.using(DB).filter(
-                contract=contract, status__in=['pending', 'approved', 'stale']).exists():
-            continue
-        if issuance_missing(contract.draft_answers, False, verified_email=True, form_layout=services._contract_layout(contract)):
+        if issuance_missing(contract.draft_answers, verified_email=True, form_layout=services._contract_layout(contract)):
             continue
         if services._missing_section_confirmations(contract):
             continue
@@ -154,7 +151,7 @@ def _onboarding_scope(learner, programme_ref):
                 issue_id=issue.pk, artifact_hash=digest,
                 employer_signature=signatures.get('employer_representative'),
                 provider_signature=None, provider_required=False,
-                pending_sensitive=False, manager_assigned=account_ready,
+                manager_assigned=account_ready,
                 representative_email=contract.draft_answers.get('representative', {}).get('email'),
                 terms_version=approved['terms_version']):
             return scope

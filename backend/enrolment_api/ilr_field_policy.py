@@ -32,6 +32,7 @@ MODEL_PATHS = {
 }
 SIGNATURE_KEYS = frozenset({'signature', 'signatureDate', 'signatureDeclaration'})
 DERIVED_PERSONAL = frozenset({'age', 'address', 'sex'})
+CONTRACT_IDENTITY = frozenset(f'personalDetails.{key}' for key in ('firstName', 'lastName', 'email', 'phone'))
 
 
 class PolicyError(ValueError):
@@ -161,7 +162,9 @@ def resolve(learner, saved, prefill=None, details=None, custom_keys=()):
         source = previous.get('source')
         supplied = get(application, path)
         eligibility_value = bool(source_id and present(supplied))
-        if not present(value) and not eligibility_value:
+        if path in CONTRACT_IDENTITY:
+            source = source if source in {'administrator', 'staff'} else 'staff'
+        elif not present(value) and not eligibility_value:
             # A blank field cannot remain locked by stale provenance. The
             # signed snapshot is checked separately when accepting a write.
             source = 'learner'

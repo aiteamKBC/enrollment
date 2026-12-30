@@ -1,19 +1,17 @@
 """Runtime input policy, separate from immutable published contractual content."""
 import re
+from enrolment_api import postcode_lookup
 from learner_api.constants import LEVY_STATUS_CHOICES
 from .catalogue import BY_PATH
 
-INLINE_CORRECTIONS = frozenset({
-    'organisation.address_1','organisation.address_2','organisation.city','organisation.county',
-    'organisation.postcode','organisation.size','organisation.levy_status',
-    'representative.phone','representative.position','learner.phone',
-})
 PHONE_FIELDS = frozenset({'representative.phone','learner.phone','line_manager.phone'})
 
 
 def input_error(path, value):
     if value is None or value == '':
         return None  # Incomplete drafts remain saveable; issuance enforces required answers.
+    if path == 'organisation.postcode' and not postcode_lookup.is_valid(value):
+        return postcode_lookup.INVALID_POSTCODE
     if path == 'organisation.size' and (type(value) is not int or value < 1):
         return 'Enter a whole number greater than zero.'
     if path == 'organisation.levy_status' and str(value).strip().casefold() not in {
@@ -47,4 +45,4 @@ def validate_patch(patch):
 
 
 def presentation_rules():
-    return {'levyStatuses':list(LEVY_STATUS_CHOICES),'inlineCorrections':sorted(INLINE_CORRECTIONS)}
+    return {'levyStatuses':list(LEVY_STATUS_CHOICES)}

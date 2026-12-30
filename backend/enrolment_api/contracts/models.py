@@ -76,31 +76,6 @@ class ManagerAssignment(models.Model):
         db_table = 'enrolment"."Learner_line_manager_assignments'
 
 
-class ContractCorrection(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    contract = models.ForeignKey(Contract, on_delete=models.DO_NOTHING)
-    scope = models.ForeignKey(ContractScope, null=True, on_delete=models.DO_NOTHING)
-    target_kind = models.TextField()
-    target_id = models.TextField()
-    field_key = models.TextField()
-    original_value = models.JSONField(null=True)
-    proposed_value = models.JSONField()
-    reason = models.TextField()
-    sensitive = models.BooleanField()
-    status = models.TextField(default='pending')
-    requested_by_email = models.TextField()
-    requested_at = models.DateTimeField(auto_now_add=True)
-    decided_by_account_id = models.BigIntegerField(null=True)
-    decided_at = models.DateTimeField(null=True)
-    decision_reason = models.TextField(null=True)
-    applied_at = models.DateTimeField(null=True)
-
-    class Meta:
-        app_label = 'enrolment_api'
-        managed = False
-        db_table = 'enrolment"."Contract_corrections'
-
-
 class ContractInvitation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     contract = models.ForeignKey(Contract, on_delete=models.DO_NOTHING)

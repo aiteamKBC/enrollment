@@ -1,9 +1,9 @@
 import { definitions, labels, pathOf } from './fields';
 
 const messages:Record<string,string>={
+  representative_email_confirmation_pending: 'The new representative must open their invitation before signing can continue.',
+  employer_contact_edits_not_committed: 'Save the changes to the employer details before signing.',
   approved_template_missing:'The enrolment team needs to check the approved agreement terms.',
-  pending_corrections:'The enrolment team must resolve the requested corrections before you can sign.',
-  pending_sensitive_corrections:'The enrolment team must resolve the requested identity corrections before you can sign.',
   representative_email_verification:'Verify the Employer Representative email again using your existing invitation.',
   representative_authority:'Confirm that you are authorised to sign for the employer in Terms, Privacy & Declarations.',
   declarations_and_terms:'Complete the employer declaration and accept the Terms and Conditions.',
@@ -14,7 +14,6 @@ const messages:Record<string,string>={
   existing_line_manager_change_requires_review:'The enrolment team must review the proposed Line Manager change.',
   source_identity_conflict_requires_review:'The enrolment team must resolve the conflicting employer or learner identity details.',
   programme_source_mismatch_requires_review:'The enrolment team must check the programme and modules against the learner record.',
-  legal_employer_replacement_required:'The enrolment team must complete the approved legal-employer correction.',
   provider_signature_rule_mismatch:'The enrolment team must check the agreement signing requirements.',
   multiple_programme_contract_needs_business_design:'A multiple-programme agreement needs enrolment-team review.',
   agreement_type_invalid:'Choose an available agreement type in Agreement & Parties.',

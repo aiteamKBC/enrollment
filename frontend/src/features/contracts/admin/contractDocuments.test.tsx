@@ -8,6 +8,7 @@ vi.mock('./ContractBuilderWorkspace', () => ({ ContractBuilderWorkspace: ({ temp
   <section aria-label="Existing Contract Builder"><p>{content?.title}</p>
     <button onClick={() => onChange({ ...content, title: 'Edited synthetic contract' })}>Edit synthetic contract</button>
     <button onClick={() => onAction('/admin/templates/', { content, revision: templates.draft.revision, baseVersion: templates.draft.baseVersion }, 'Template draft saved.', 'PUT')}>Save synthetic contract</button>
+    {templates.draft && <button onClick={() => onAction('/admin/templates/', { revision: templates.draft.revision }, 'Template draft discarded.', 'DELETE')}>Discard synthetic contract</button>}
   </section> }));
 import ContractAdminPage, { type TemplateOverview } from './ContractAdminPage';
 
@@ -19,6 +20,10 @@ beforeEach(() => {
     content: { documentKey: 'contract-of-services', title: 'Saved synthetic contract', legalStatus: 'draft' } } };
   mocks.request.mockImplementation(async (path: string, options?: RequestInit) => {
     if (path !== '/admin/templates/') throw new Error('Unexpected learner/contract-list request');
+    if (options?.method === 'DELETE') {
+      overview = { ...overview, draft: null };
+      return { discarded: true };
+    }
     if (options?.method === 'PUT') {
       const saved = JSON.parse(String(options.body));
       overview = { ...overview, draft: { ...overview.draft!, revision: 2, content: saved.content } };
@@ -56,9 +61,45 @@ it('shows a local error and Retry without creating or publishing a template', as
   mocks.request.mockRejectedValueOnce(new Error('Synthetic template read failure'));
   render(<ContractAdminPage templateOnly />);
   expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic template read failure');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry contract template' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Saved synthetic contract')).toBeVisible();
   expect(mocks.request.mock.calls.every(call => !call[1]?.method)).toBe(true);
+});
+
+it('clears the draft editor and dirty state after a successful discard', async () => {
+  const dirty = vi.fn();
+  render(<ContractAdminPage templateOnly onDirtyChange={dirty} />);
+  await screen.findByText('Saved synthetic contract');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit synthetic contract' }));
+  await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Discard synthetic contract' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Template draft discarded.');
+  await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByText('Edited synthetic contract')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Discard synthetic contract' })).not.toBeInTheDocument();
+});
+
+it('updates only the contract results while a search is pending', async () => {
+  window.history.replaceState(null, '', '/users/contracts');
+  let completeSearch: (result: { results: [] }) => void = () => {};
+  const pending = new Promise<{ results: [] }>(resolve => { completeSearch = resolve; });
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path === '/admin/templates/') return overview;
+    if (path.includes('q=Example')) return pending;
+    if (path.startsWith('/admin/?')) return { results: [] };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
+  await screen.findByText('No contracts match the search.');
+  const input = screen.getByRole('textbox', { name: 'Search contracts' });
+  input.focus();
+  fireEvent.change(input, { target: { value: 'Example' } });
+  await screen.findByText('Loading contracts…');
+  expect(input).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Create draft' })).toBeVisible();
+  expect(mocks.request.mock.calls.filter(([path]) => path === '/admin/templates/')).toHaveLength(1);
+  completeSearch({ results: [] });
+  await screen.findByText('No contracts match the search.');
 });
 
 it('opens a selected contract when its document list fails and retries on the next click', async () => {
@@ -83,19 +124,21 @@ it('opens a selected contract when its document list fails and retries on the ne
   });
 
   render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
-  const contract = await screen.findByRole('button', { name: /Test Learner/ });
-  fireEvent.click(contract);
+  fireEvent.click(await screen.findByRole('button', { name: /Test Learner/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByRole('heading', { name: 'Contract Overview' })).toBeVisible();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load contract documents. Failed to fetch');
-  expect(mocks.request.mock.calls.map(([path]) => path)).toEqual([
-    '/admin/?page=1&pageSize=25', '/admin/templates/', detailPath, documentsPath,
-  ]);
+  expect(mocks.request.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
+    '/admin/?page=1&pageSize=25&groupByLearner=true', '/admin/templates/', detailPath, documentsPath,
+  ]));
 
   documentsAvailable = true;
-  fireEvent.click(contract);
+  fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByText('Employer Signed Copy')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download');
+  expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

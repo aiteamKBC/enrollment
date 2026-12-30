@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS enrolment."Contract_of_services" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  organisation_id integer NOT NULL REFERENCES enrolment."Organisations"(id) ON DELETE RESTRICT,
- status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','invited','correction_pending','ready_to_issue','awaiting_employer_signature','awaiting_provider_signature','completed','cancelled','superseded')),
+ status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','invited','ready_to_issue','awaiting_employer_signature','awaiting_provider_signature','completed','cancelled','superseded')),
  revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
  draft_answers jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(draft_answers)='object'),
  draft_source jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(draft_source)='object'),
@@ -77,22 +77,6 @@ CREATE TABLE IF NOT EXISTS enrolment."Contract_invitations" (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cos_invitation_contract_idx ON enrolment."Contract_invitations"(contract_id, expires_at DESC);
-
-CREATE TABLE IF NOT EXISTS enrolment."Contract_corrections" (
- id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
- contract_id uuid NOT NULL REFERENCES enrolment."Contract_of_services"(id) ON DELETE RESTRICT,
- scope_id uuid REFERENCES enrolment."Contract_scopes"(id) ON DELETE RESTRICT,
- target_kind text NOT NULL CHECK (target_kind IN ('organisation','learner','representative','programme')),
- target_id text NOT NULL, field_key text NOT NULL,
- original_value jsonb, proposed_value jsonb NOT NULL,
- reason text NOT NULL CHECK (length(btrim(reason)) > 0), sensitive boolean NOT NULL,
- status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','stale','applied')),
- requested_by_email text NOT NULL, requested_at timestamptz NOT NULL DEFAULT now(),
- decided_by_account_id bigint REFERENCES login."Login_accounts"(id) ON DELETE RESTRICT,
- decided_at timestamptz, decision_reason text, applied_at timestamptz,
- CHECK (status = 'pending' OR decided_at IS NOT NULL)
-);
-CREATE INDEX IF NOT EXISTS cos_pending_correction_idx ON enrolment."Contract_corrections"(contract_id, sensitive) WHERE status='pending';
 
 CREATE TABLE IF NOT EXISTS enrolment."Contract_signatures" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -170,6 +154,13 @@ BEGIN
      OR NEW.provider_signature_required IS DISTINCT FROM OLD.provider_signature_required
      OR NEW.template_version_id IS DISTINCT FROM OLD.template_version_id
      OR NEW.current_issue_id IS DISTINCT FROM OLD.current_issue_id) THEN
+   IF OLD.status = 'awaiting_employer_signature' AND NEW.status = 'invited'
+      AND NEW.current_issue_id IS NULL
+      AND NEW.template_version_id IS NOT DISTINCT FROM OLD.template_version_id
+      AND NEW.provider_signature_required = OLD.provider_signature_required
+      AND NOT EXISTS (SELECT 1 FROM enrolment."Contract_signatures" WHERE issue_id = OLD.current_issue_id) THEN
+     RETURN NEW;
+   END IF;
    RAISE EXCEPTION 'Issued contract content is immutable';
  END IF;
  RETURN NEW;

@@ -215,7 +215,7 @@ class Phase8Tests(SimpleTestCase):
             'line_manager': {'same_as_representative': True, 'confirmed': True},
             'functional_skills': {'opt_in': False},
             'declarations': {'employer': True, 'terms_accepted': True, 'terms_version': 'fictional'}}
-        missing = issuance_missing(answers, False, verified_email=True)
+        missing = issuance_missing(answers, verified_email=True)
         self.assertIn('learner_cannot_be_employer_signatory', missing)
         self.assertIn('learner_cannot_be_line_manager', missing)
 
@@ -225,5 +225,5 @@ class Phase8Tests(SimpleTestCase):
         provider = SimpleNamespace(pdf_sha256='hash', authority_declared=False)
         self.assertFalse(completion_valid(issue_id='issue', artifact_hash='hash',
             employer_signature=employer, provider_signature=provider, provider_required=True,
-            pending_sensitive=False, manager_assigned=True, representative_email='rep@example.test',
+            manager_assigned=True, representative_email='rep@example.test',
             terms_version='v1'))

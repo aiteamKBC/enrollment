@@ -1,5 +1,5 @@
 import { ContractAccessError } from './types';
-import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, Correction } from './types';
+import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress } from './types';
 
 const root = '/enrolment_api/contracts';
 
@@ -56,7 +56,9 @@ export async function contractPdf(path: string): Promise<{ url: string; sha256: 
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(typeof payload.error === 'string' ? payload.error : 'Could not open the contract PDF.');
+    const message = typeof payload.error === 'string' ? payload.error : 'Could not open the contract PDF.';
+    if (response.status === 401) throw new ContractAccessError('session_expired', message);
+    throw new Error(message);
   }
   const bytes = await response.arrayBuffer();
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
@@ -66,26 +68,6 @@ export async function contractPdf(path: string): Promise<{ url: string; sha256: 
   return { url: URL.createObjectURL(blob), sha256: response.headers.get('X-Contract-PDF-SHA256') || '',
     issueId: response.headers.get('X-Contract-Issue-ID') || '',
     termsVersion: response.headers.get('X-Contract-Terms-Version') || '' };
-}
-
-export async function contractTemplatePdfPreview(content: Record<string, unknown>): Promise<{ url: string; pages: number }> {
-  if (!csrfToken()) {
-    const ready = await fetch(`${root}/external/csrf/`, { credentials: 'same-origin', cache: 'no-store' });
-    if (!ready.ok) throw new Error('The contract service is unavailable.');
-  }
-  const response = await fetch(`${root}/admin/templates/preview/pdf/`, {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-CSRFToken': csrfToken(), 'Content-Type': 'application/json', Accept: 'application/octet-stream' },
-    body: JSON.stringify({ content }),
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(typeof payload.error === 'string' ? payload.error : 'Could not render the template preview.');
-  }
-  const bytes = await response.arrayBuffer();
-  if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new Error('The preview is not a PDF.');
-  return { url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })),
-    pages: Math.max(1, Number(response.headers.get('X-Contract-Preview-Pages') || 1)) };
 }
 
 export class HttpContractApi implements ContractApi {
@@ -130,16 +112,15 @@ export class HttpContractApi implements ContractApi {
     await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'resume-verify', code }) });
   }
   async loadDraft(): Promise<ContractDraft> { return this.remember(await contractRequest('/external/draft/')); }
-  async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number): Promise<ContractDraft> {
-    return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
+  async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts = false): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(commitContacts ? { commitContacts } : {}), ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
   async confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
     return this.remember(await contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision, ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
-  requestCorrection(field: string, proposed: string, reason: string): Promise<Correction> {
-    return contractRequest('/external/draft/corrections/', { method: 'POST', body: json({ field, proposed, reason }) });
-  }
-  requestCorrections(corrections: {field: string; proposed: string; reason: string}[], revision: number): Promise<ContractDraft> {
-    return contractRequest('/external/draft/corrections/', {method:'POST',body:json({corrections,revision})});
+  async updateHandover(resend: boolean, revision: number): Promise<ContractDraft> {
+    return this.remember(await contractRequest('/external/draft/email-handover/', {
+      method: 'POST', body: json({ resend, revision }),
+    }));
   }
 }
