@@ -10,7 +10,7 @@ const builderHeadings: Record<string, string> = {
   funding: 'Payment & Funding', employment: 'Employment Details',
   signatures: 'Signatures & Execution', appendices: 'Appendices',
 };
-type BuilderSection = { key: string; heading: string; body: string };
+type BuilderSection = { key: string; heading: string; body: string; clauses?: { id: string; body: string }[] };
 const builderKeys = Object.keys(builderHeadings);
 const placeholderKeys = ['learner.name', 'learner.email', 'organisation.name', 'organisation.company_registration_number', 'representative.name', 'representative.email', 'programme.title', 'programme.programme_ref', 'programme.start_date', 'line_manager.name', 'contract.reference', 'contract.date'];
 
@@ -70,17 +70,22 @@ export function LegalPartsEditor({ content, onChange }: {
     })}
   </div>;
 }
-export function LegalTemplatePreview({ content, label }: { content: Record<string, unknown>; label: string }) {
+export function LegalTemplateContents({ content }: { content: Record<string, unknown> }) {
   const parts = partsOf(content);
   const missing = missingOf(content);
   const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
   const sourceStatements = content.sourceStatements && typeof content.sourceStatements === 'object'
     ? content.sourceStatements as Record<string, string> : {};
   const decision = content.legalReviewDecision as LegalReviewDecision | undefined;
-  return <div className="cos-admin-legal-preview">
-    <h3>{label}</h3>
+  return <div className="cos-builder-template-contents">
     <p>Document version: {String(content.termsVersion || 'Not assigned')}</p>
-    {Array.isArray(content.builderSections) && (content.builderSections as BuilderSection[]).filter(row => row.body.trim()).map(row => <details key={row.key} className="cos-admin-preview-part"><summary>{row.heading}</summary><VerbatimLegalText text={row.body} className="cos-admin-preview-body" /></details>)}
+    {Array.isArray(content.builderSections) && (content.builderSections as BuilderSection[]).map(row => {
+      const clauses = row.clauses?.length ? row.clauses : [{ id: 'original', body: row.body }];
+      if (!clauses.some(clause => clause.body?.trim())) return null;
+      return <details key={row.key}><summary>{row.heading}</summary>
+        {clauses.map(clause => <VerbatimLegalText key={clause.id} text={clause.body} className="cos-admin-preview-body" />)}
+      </details>;
+    })}
     {decision ? <LegalReviewSummary findings={decision.findings} decision={decision} /> : missing.length ? <p><strong>Unapproved and incomplete:</strong> {missing.join('; ')}</p> : null}
     {numbers.map(number => {
       const part = parts.find(item => item.number === number);

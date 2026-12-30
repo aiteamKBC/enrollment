@@ -28,10 +28,10 @@ describe('isolated contract admin preview', () => {
     expect(screen.getByText('Outstanding Requirements').closest('details')?.open).toBe(false);
     fireEvent.click(screen.getByRole('tab', { name: 'Contract Builder' }));
     expect(screen.getByText('Templates & Versions')).toBeTruthy();
-    expect(screen.getByText('Live PDF Preview')).toBeTruthy();
-    expect(screen.getByText(/Legal approval is required. Original clauses are incomplete/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
+    expect(screen.queryByText('Live PDF Preview')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add question' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Publish Version' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Contract wording' }));
+    expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review & Publish' })).toBeDisabled();
   });
 });

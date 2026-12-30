@@ -600,7 +600,7 @@ def admin_source_review(request, contract_id):
 
 @guarded(admin=True)
 def admin_templates(request):
-    if problem := method(request, 'GET', 'POST', 'PUT'):
+    if problem := method(request, 'GET', 'POST', 'PUT', 'DELETE'):
         return problem
     actor = admin_account(request)
     if request.method == 'GET':
@@ -609,6 +609,11 @@ def admin_templates(request):
         return problem
     if request.method == 'POST':
         return response({'draft': templates.create_draft(actor=actor.email)}, 201)
+    if request.method == 'DELETE':
+        data = body(request)
+        templates.discard_draft(revision=data['revision'], snapshot_id=data['snapshotId'],
+                                content_hash=data['contentHash'])
+        return response({'discarded': True})
     data = body(request, max_bytes=524288)
     return response({'draft': templates.save_draft(data['content'], revision=data['revision'],
         base_version=data['baseVersion'], content_hash=data.get('contentHash'), actor=actor.email)})

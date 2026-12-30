@@ -72,7 +72,7 @@
 .contract-field { min-width: 0; }
 .contract-field-top { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-bottom: 7px; }
 .contract-field-top label { font-size: 12px; font-weight: 700; color: #4e465d; }
-.contract-field em,.contract-check em { color: #a44e7e; font-style: normal; }
+.contract-required-mark { color: #b42318; }
 .contract-tag { display: inline-flex; align-items: center; gap: 4px; flex: none; border-radius: 99px; background: #f1edf8; color: #8267a4; padding: 3px 7px; font-size: 9px; font-weight: 800; white-space: nowrap; }
 .contract-tag-amber { background: #fff6e9; color: #986e22; }
 .contract-field input,.contract-field select,.contract-modal-field input,.contract-modal-field textarea { width: 100%; min-height: 41px; border: 1px solid #dcd5e5; border-radius: 8px; background: white; padding: 9px 11px; color: #302b3c; font-size: 13px; outline: none; }

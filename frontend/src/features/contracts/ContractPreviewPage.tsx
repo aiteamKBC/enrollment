@@ -62,6 +62,9 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
   if (field.kind === 'headline') return <h3 className="contract-subheading">{label}</h3>;
   if (field.kind === 'description') return <p className="contract-field-hint">{label}{field.description ? ` ${field.description}` : ''}</p>;
   if (field.kind === 'divider') return <hr className="contract-form-divider" />;
+  const requiredMark = field.required || path === 'functional_skills.opt_in'
+    ? <span className="contract-required-mark" aria-label="required"> *</span>
+    : null;
   const locked = isReadOnlyField(field, source);
   const controlId=`field-${path}`,hintId=`hint-${path}`,errorId=`error-${path}`;
   const feedback=error ? <p className="contract-field-error" id={errorId}>{error}</p> : null;
@@ -69,7 +72,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
   const aria={ 'aria-invalid':error ? true : undefined,'aria-describedby':described };
   if (path === 'funding.option') {
     return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
-      <legend>{label}{field.required ? ' *' : ''}</legend>
+      <legend>{label}{requiredMark}</legend>
       {field.options?.map(option => <label className={`contract-funding-card ${value === option.value ? 'selected' : ''}`} key={option.value}>
         <input type="radio" name="contract-funding-option" value={option.value} checked={value === option.value}
           onChange={() => onChange(option.value)} />
@@ -85,7 +88,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
         : <p className="contract-field-hint">Assigned modules need staff review before this agreement can be issued.</p>}</div>;
   }
   if (path === 'functional_skills.opt_in') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
-    <legend>{label} *</legend><p className="contract-field-hint">{field.description}</p>
+    <legend>{label}{requiredMark}</legend><p className="contract-field-hint">{field.description}</p>
     {([{ choice: true, title: 'Yes', detail: 'Additional fully funded English and/or Maths, with two extra hours of classes per week, subject to funding rules.' },
        { choice: false, title: 'No', detail: 'I do not wish to opt in for Functional Skills for this learner.' }] as const).map(option =>
       <label className={`contract-funding-card ${value === option.choice ? 'selected' : ''}`} key={option.title}><input type="radio" name="functional-skills-opt-in" checked={value === option.choice} onChange={() => onChange(option.choice)} /><span><strong>{option.title}</strong><small>{option.detail}</small></span></label>)}{feedback}</fieldset>;
@@ -94,18 +97,18 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
       <label className="contract-check">
         <input type="checkbox" name={path} {...aria} checked={value === true} disabled={editingDisabled || locked || (!legalApproved && ['declarations.employer', 'declarations.terms_accepted', 'declarations.logo_consent', 'representative.authority_declared'].includes(path))}
           onChange={event => onChange(event.target.checked)} />
-        <span>{label}{field.required ? <em aria-label="required"> *</em> : null}</span>
+        <span>{label}{requiredMark}</span>
       </label>
 
       {feedback}
     </div>;
   }
   if (field.kind === 'radio') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
-    <legend>{label}{field.required ? ' *' : ''}</legend>{field.options?.map(option => <label className="contract-funding-card" key={option.value}>
+    <legend>{label}{requiredMark}</legend>{field.options?.map(option => <label className="contract-funding-card" key={option.value}>
       <input type="radio" name={path} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
       <span><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span></label>)}{feedback}</fieldset>;
   return <div className="contract-field" data-field={path}>
-    <div className="contract-field-top"><label id={`label-${path}`} htmlFor={controlId}>{label}{field.required ? <em aria-label="required"> *</em> : null}</label>
+    <div className="contract-field-top"><label id={`label-${path}`} htmlFor={controlId}>{label}{requiredMark}</label>
       {locked ? <span className="contract-field-actions"><LockKeyhole size={13} aria-label="Read only" /></span> : null}</div>
     {field.description ? <p className="contract-field-hint" id={hintId}>{field.description}</p> : null}
     {locked || field.kind === 'object' ? <div id={controlId} className="contract-readonly" role="textbox" aria-readonly="true" aria-labelledby={`label-${path}`} tabIndex={0} {...aria}>{field.section === 'programme' ? programmeDisplayValue(path, value) : displayValue(value)}</div>

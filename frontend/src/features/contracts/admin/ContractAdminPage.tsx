@@ -41,10 +41,6 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
   const [documentResult, setDocumentResult] = useState<{ contractId: string; documents: ContractDocument[] | null; error: string } | null>(null);
   const [detailError, setDetailError] = useState('');
   const [selectionRefresh, setSelectionRefresh] = useState(0);
-  const [pdfUrl, setPdfUrl] = useState('');
-  const [pdfLabel, setPdfLabel] = useState('');
-  const [pdfPage, setPdfPage] = useState(1);
-  const [pdfZoom, setPdfZoom] = useState(100);
   const [rows, setRows] = useState<LearnerContracts[]>([]);
   const [openLearner, setOpenLearner] = useState<LearnerContracts | null>(null);
   const [detail, setDetail] = useState<Detail | null>(previewData?.detail ?? null);
@@ -82,7 +78,10 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     setTemplateError('');
     try {
       const result = await contractRequest<TemplateOverview>('/admin/templates/', { signal });
-      if (!signal.aborted) setTemplates(result);
+      if (!signal.aborted) {
+        setTemplates(result);
+        return result;
+      }
     } catch (cause) {
       if (!signal.aborted) setTemplateError(cause instanceof Error ? cause.message : 'Could not load the contract template.');
     } finally {
@@ -179,7 +178,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
     setListRefresh(value => value + 1);
   };
   const choose = (id: string) => {
-    setSelectedId(id); setLink(''); setNotice(''); setPdfUrl('');
+    setSelectedId(id); setLink(''); setNotice('');
     const showDetail = () => window.requestAnimationFrame(() => document.getElementById('cos-contract-detail')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
     if (previewData) { const row = previewData.rows.find(item => item.id === id); setDetail(id === previewData.detail.id || !row ? previewData.detail : { ...previewData.detail, id, status: row.status, revision: row.revision, learner: { ...row.learner, email: previewData.detail.learner.email }, organisation: row.organisation, programme: { ref: row.programmeRef }, audit: previewData.detail.audit.slice(1), outstanding: [] }); showDetail(); return; }
     setDetailError('');
@@ -195,9 +194,17 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       if (typeof result.share_link === 'string') setLink(result.share_link);
       if (typeof result.replacementContractId === 'string') { setSelectedId(result.replacementContractId); setDetail(null); setTab('contracts'); }
       if (typeof result.amendmentContractId === 'string') { setOpenLearner(null); setSelectedId(result.amendmentContractId); setDetail(null); setTab('contracts'); }
-      setSelectionRefresh(value => value + 1);
-      if (path.startsWith('/admin/templates/')) await reloadTemplates();
-      else setListRefresh(value => value + 1);
+      if (path.startsWith('/admin/templates/')) {
+        if (path === '/admin/templates/' && method === 'DELETE' && result.discarded === true) {
+          setContent(null);
+          setTemplates(current => current ? { ...current, draft: null } : current);
+        }
+        await reloadTemplates();
+      }
+      else {
+        setSelectionRefresh(value => value + 1);
+        setListRefresh(value => value + 1);
+      }
     } catch (cause) {
       if (rethrow) throw cause;
       setError(cause instanceof Error ? cause.message : 'Action failed.');
@@ -246,7 +253,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
           {listLoading && <p className="cos-admin-muted" role="status">Loading contracts…</p>}
           {filtered.length ? <div className="cos-admin-list"><table className="cos-admin-table"><thead><tr><th>Learner</th><th>Organisation</th><th>Programme</th><th>Last Updated</th></tr></thead><tbody>
             {filtered.map(row => <tr key={row.learner.id} className={learnerContracts?.learner.id === row.learner.id ? 'selected' : ''}>
-              <td><button type="button" onClick={() => { setOpenLearner(row); setSelectedId(null); setDetailError(''); setNotice(''); setPdfUrl(''); window.requestAnimationFrame(() => document.getElementById('cos-contract-detail')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })); }}><strong>{row.learner.name}</strong></button></td>
+              <td><button type="button" onClick={() => { setOpenLearner(row); setSelectedId(null); setDetailError(''); setNotice(''); window.requestAnimationFrame(() => document.getElementById('cos-contract-detail')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })); }}><strong>{row.learner.name}</strong></button></td>
               <td>{row.organisation.name}</td><td>{row.programmeName || row.programmeRef || 'Programme pending'}</td><td>{fmt(row.updatedAt)}</td>
             </tr>)}
           </tbody></table></div> : !listLoading && !listError && <p className="cos-admin-empty">No contracts match the search.</p>}
@@ -267,16 +274,14 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
         </section>}
         {selected ? <ContractDetailPanel detail={selected} documents={selectedDocuments?.documents ?? null} documentsError={selectedDocuments?.error} preview={preview} link={link} onAction={action}
           onDiscard={() => discard(selected.id)}
-          onAmend={note => action(`/admin/${selected.id}/amendment/`, { note }, 'Amendment draft created.', 'POST', true)}
-          onPreview={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} />
+          onAmend={note => action(`/admin/${selected.id}/amendment/`, { note }, 'Amendment draft created.', 'POST', true)} />
           : detailError ? <div className="cos-admin-alert error" role="alert">Could not load contract details. {detailError}</div>
           : selectedId ? <p role="status">Loading contract details…</p>
           : <div className="cos-admin-empty">{learnerContracts ? 'Select a version to view its details and documents.' : 'Select a learner to view their contract versions.'}</div>}
       </section>
     </div> : null}
     {createDraftOpen ? <ContractCreateDraft preview={preview} enabled={Boolean(templates?.current)} onCreate={createContract} onClose={() => setCreateDraftOpen(false)} returnFocusRef={createDraftButton} /> : null}
-    {tab === 'builder' && (templates || !templateLoading && !templateError) ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={(path, payload, success, method) => action(path, payload, success, method, true)} onReload={reloadTemplates} onOpenPdf={(url, label) => { setPdfUrl(url); setPdfLabel(label); setPdfPage(1); setPdfZoom(100); }} /> : null}
-    {pdfUrl ? <div className="cos-admin-pdf-overlay" role="dialog" aria-modal="true" aria-label={`${pdfLabel} preview`}><div className="cos-admin-pdf-viewer" id="cos-admin-pdf-viewer"><div className="cos-admin-pdf-toolbar"><strong>{pdfLabel}</strong><button type="button" onClick={() => setPdfPage(value => Math.max(1, value - 1))}>Previous page</button><span>Page {pdfPage}</span><button type="button" onClick={() => setPdfPage(value => value + 1)}>Next page</button><button type="button" onClick={() => setPdfZoom(value => Math.max(50, value - 25))}>−</button><span>{pdfZoom}%</span><button type="button" onClick={() => setPdfZoom(value => Math.min(200, value + 25))}>+</button><button type="button" onClick={() => void document.getElementById('cos-admin-pdf-viewer')?.requestFullscreen()}>Full screen</button><a href={pdfUrl} download="contract.pdf">Download</a><button type="button" onClick={() => setPdfUrl('')}>Close</button></div><iframe title={pdfLabel} src={`${pdfUrl}#page=${pdfPage}&zoom=${pdfZoom}`} /></div></div> : null}
+    {tab === 'builder' && (templates || !templateLoading && !templateError) ? <ContractBuilderWorkspace templates={templates} content={content} onChange={setContent} preview={preview} onAction={(path, payload, success, method) => action(path, payload, success, method, true)} onReload={reloadTemplates} /> : null}
   </div>;
   return preview || templateOnly ? frame : <AdminPage title="Contracts" subtitle="Contract of Services" icon="ri-file-text-line" heroTitle="Contract management" heroBlurb="Manage learner contracts and approved templates." compact>{frame}</AdminPage>;
 }

@@ -9,6 +9,10 @@ development database; this Git commit does not apply it elsewhere.
 - `backend/enrolment_api/contracts/draft_revision_schema.sql` is additive DDL.
   It requires the four existing document-template tables from
   `backend/enrolment_api/document_templates/schema.sql`.
+- Apply `backend/enrolment_api/contracts/schema_template_draft_discard.sql`
+  after the revision schema and before enabling the application’s Discard draft
+  action. It allows the confirmed working draft to be removed while retaining
+  its immutable revisions.
 - `Document_Template_Draft_Revisions` stores every saved contract draft state.
   `(draft_series_id, revision)` is unique, and database triggers reject changes
   or deletion of snapshots and reject an active draft that does not match its

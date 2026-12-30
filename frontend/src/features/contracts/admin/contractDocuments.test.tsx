@@ -8,6 +8,7 @@ vi.mock('./ContractBuilderWorkspace', () => ({ ContractBuilderWorkspace: ({ temp
   <section aria-label="Existing Contract Builder"><p>{content?.title}</p>
     <button onClick={() => onChange({ ...content, title: 'Edited synthetic contract' })}>Edit synthetic contract</button>
     <button onClick={() => onAction('/admin/templates/', { content, revision: templates.draft.revision, baseVersion: templates.draft.baseVersion }, 'Template draft saved.', 'PUT')}>Save synthetic contract</button>
+    {templates.draft && <button onClick={() => onAction('/admin/templates/', { revision: templates.draft.revision }, 'Template draft discarded.', 'DELETE')}>Discard synthetic contract</button>}
   </section> }));
 import ContractAdminPage, { type TemplateOverview } from './ContractAdminPage';
 
@@ -19,6 +20,10 @@ beforeEach(() => {
     content: { documentKey: 'contract-of-services', title: 'Saved synthetic contract', legalStatus: 'draft' } } };
   mocks.request.mockImplementation(async (path: string, options?: RequestInit) => {
     if (path !== '/admin/templates/') throw new Error('Unexpected learner/contract-list request');
+    if (options?.method === 'DELETE') {
+      overview = { ...overview, draft: null };
+      return { discarded: true };
+    }
     if (options?.method === 'PUT') {
       const saved = JSON.parse(String(options.body));
       overview = { ...overview, draft: { ...overview.draft!, revision: 2, content: saved.content } };
@@ -59,6 +64,19 @@ it('shows a local error and Retry without creating or publishing a template', as
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Saved synthetic contract')).toBeVisible();
   expect(mocks.request.mock.calls.every(call => !call[1]?.method)).toBe(true);
+});
+
+it('clears the draft editor and dirty state after a successful discard', async () => {
+  const dirty = vi.fn();
+  render(<ContractAdminPage templateOnly onDirtyChange={dirty} />);
+  await screen.findByText('Saved synthetic contract');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit synthetic contract' }));
+  await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Discard synthetic contract' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Template draft discarded.');
+  await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false));
+  expect(screen.queryByText('Edited synthetic contract')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Discard synthetic contract' })).not.toBeInTheDocument();
 });
 
 it('updates only the contract results while a search is pending', async () => {
@@ -119,6 +137,8 @@ it('opens a selected contract when its document list fails and retries on the ne
   fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByText('Employer Signed Copy')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download');
+  expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 

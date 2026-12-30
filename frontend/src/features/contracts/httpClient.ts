@@ -70,26 +70,6 @@ export async function contractPdf(path: string): Promise<{ url: string; sha256: 
     termsVersion: response.headers.get('X-Contract-Terms-Version') || '' };
 }
 
-export async function contractTemplatePdfPreview(content: Record<string, unknown>): Promise<{ url: string; pages: number }> {
-  if (!csrfToken()) {
-    const ready = await fetch(`${root}/external/csrf/`, { credentials: 'same-origin', cache: 'no-store' });
-    if (!ready.ok) throw new Error('The contract service is unavailable.');
-  }
-  const response = await fetch(`${root}/admin/templates/preview/pdf/`, {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-CSRFToken': csrfToken(), 'Content-Type': 'application/json', Accept: 'application/octet-stream' },
-    body: JSON.stringify({ content }),
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(typeof payload.error === 'string' ? payload.error : 'Could not render the template preview.');
-  }
-  const bytes = await response.arrayBuffer();
-  if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new Error('The preview is not a PDF.');
-  return { url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })),
-    pages: Math.max(1, Number(response.headers.get('X-Contract-Preview-Pages') || 1)) };
-}
-
 export class HttpContractApi implements ContractApi {
   async openLink(invitationId: string, linkToken: string): Promise<void> {
     await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/access/`,

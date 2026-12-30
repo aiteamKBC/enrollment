@@ -102,6 +102,49 @@ class ContractDraftRevisionTests(TestCase):
         self.assertFalse(TemplateDraft.objects.using('enrolment').filter(pk=templates.KEY).exists())
         self.assertEqual(TemplateDraftRevision.objects.using('enrolment').count(), 2)
 
+    def test_discard_preserves_publication_and_rejects_retry_against_a_replacement_draft(self):
+        baseline = templates.capture_baseline(expected_hash=digest(self.original))
+        saved = templates.save_draft(fictional_content(), revision=1, base_version='new',
+                                     content_hash=baseline['contentHash'], actor='Synthetic editor')
+        published = templates.publish_draft(revision=saved['revision'], content_hash=saved['contentHash'],
+            approval_note='Synthetic approval', actor='Synthetic reviewer')
+        draft = templates.create_draft_from_version(published['id'], actor='Synthetic editor')
+        expected = {'revision': draft['revision'], 'snapshot_id': draft['snapshotId'],
+                    'content_hash': draft['contentHash']}
+        templates.discard_draft(**expected)
+        templates.discard_draft(**expected)
+        self.assertIsNone(templates.overview()['draft'])
+        self.assertEqual(templates.overview()['current']['id'], published['id'])
+        self.assertEqual(templates.revision_detail(draft['snapshotId'])['content'], draft['content'])
+
+        replacement = templates.create_draft_from_version(published['id'], actor='Synthetic editor')
+        self.assertEqual(replacement['revision'], draft['revision'])
+        self.assertEqual(replacement['contentHash'], draft['contentHash'])
+        with self.assertRaises(ContractConflict):
+            templates.discard_draft(**expected)
+        self.assertEqual(templates.overview()['draft']['snapshotId'], replacement['snapshotId'])
+
+    def test_discard_api_requires_csrf_and_admin_access(self):
+        baseline = templates.capture_baseline(expected_hash=digest(self.original))
+        data = json.dumps({'revision': 1, 'snapshotId': baseline['id'], 'contentHash': baseline['contentHash']})
+        factory = RequestFactory()
+        path = '/enrolment_api/contracts/admin/templates/'
+        token = _get_new_csrf_string()
+        allowed = factory.delete(path, data=data, content_type='application/json', HTTP_X_CSRFTOKEN=token)
+        allowed.COOKIES[settings.CSRF_COOKIE_NAME] = token
+        with patch.dict(http_api.os.environ, {'CONTRACT_BUILDER_HISTORY_WRITES_ENABLED': '1'}), \
+             patch.object(http_api, 'runtime_database', return_value=True), \
+             patch.object(http_api, 'admin_account', return_value=None) as account:
+            self.assertEqual(http_api.admin_templates(allowed).status_code, 404)
+            account.return_value = SimpleNamespace(email='synthetic-admin@example.test')
+            denied = factory.delete(path, data=data, content_type='application/json')
+            self.assertEqual(http_api.admin_templates(denied).status_code, 403)
+            self.assertIsNotNone(templates.overview()['draft'])
+            response = http_api.admin_templates(allowed)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertTrue(json.loads(response.content)['discarded'])
+            self.assertIsNone(templates.overview()['draft'])
+
     def test_failed_active_advance_rolls_back_new_snapshot(self):
         before = digest(self.original)
         templates.capture_baseline(expected_hash=before)
