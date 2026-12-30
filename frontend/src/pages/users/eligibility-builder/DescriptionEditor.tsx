@@ -1,6 +1,8 @@
 import { useRef } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { RichText } from '../wizard/layout/RichText';
+import { recolorSelection, type TextColor } from '../wizard/layout/richTextColor';
+import { FontColorPicker } from '../wizard-builder/FontColorPicker';
 import { inputClass } from '../components/ui';
 
 const tools = [
@@ -43,12 +45,23 @@ export function DescriptionEditor({ id, value, onChange, invalid }: {
       selectionEnd = selectionStart + selected.length;
     }
 
+    changeSelection(input, next, selectionStart, selectionEnd);
+  };
+
+  const changeSelection = (input: HTMLTextAreaElement, next: string, start: number, end: number) => {
     if (next.length > 20_000) return;
     onChange(next);
     requestAnimationFrame(() => {
       input.focus();
-      input.setSelectionRange(selectionStart, selectionEnd);
+      input.setSelectionRange(start, end);
     });
+  };
+
+  const applyColor = (color?: TextColor) => {
+    const input = ref.current;
+    if (!input) return;
+    const next = recolorSelection(value, input.selectionStart, input.selectionEnd, color);
+    changeSelection(input, next.value, next.start, next.end);
   };
 
   return (
@@ -61,6 +74,7 @@ export function DescriptionEditor({ id, value, onChange, invalid }: {
             <AppIcon className={tool.icon} />
           </button>
         ))}
+        <FontColorPicker onChoose={applyColor} />
       </div>
       <textarea id={id} ref={ref} rows={6} maxLength={20_000} className={inputClass}
         value={value} onChange={e => onChange(e.target.value)} aria-invalid={invalid || undefined}

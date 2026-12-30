@@ -695,6 +695,7 @@ describe('the builder page', () => {
   it('formats rich text from the toolbar', async () => {
     renderBuilder();
     await openStep('Welcome');
+    expect(screen.getByRole('button', { name: 'Make heading' }).querySelector('svg.lucide-heading')).toBeInTheDocument();
     const body = screen.getByLabelText('Page text') as HTMLTextAreaElement;
     await userEvent.clear(body);
     await userEvent.type(body, 'Hello');
@@ -702,6 +703,14 @@ describe('the builder page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Bold' }));
     expect(body.value).toBe('**Hello**');
     expect(screen.getByText('Hello', { selector: 'strong' })).toBeInTheDocument();
+
+    body.setSelectionRange(2, 7);
+    await userEvent.click(screen.getByRole('button', { name: 'Font colour' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Red' }));
+    expect(body.value).toBe('**{{color:red}}Hello{{/color}}**');
+    expect(screen.getByText('Hello')).toHaveStyle({ color: '#b42318' });
+    await userEvent.click(screen.getByRole('button', { name: 'Undo change to Page text' }));
+    expect(body.value).toBe('**Hello**');
   });
 
   it('warns before removing a question printed on the ILR document, and keeps it restorable', async () => {

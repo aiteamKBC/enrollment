@@ -32,6 +32,7 @@ import { WizardProvider } from '../WizardContext';
 import { WizardShell } from '../WizardShell';
 import { defaultLayout, resolveLayout } from '../layout/resolve';
 import { parseRich, plainText } from '../layout/richFormat';
+import { recolorSelection } from '../layout/richTextColor';
 import { RichText } from '../layout/RichText';
 import { TEXT_SLOTS, textFor } from '../layout/texts';
 import { buildRows } from '../steps/ilrDocument';
@@ -68,7 +69,27 @@ describe('the formatting language', () => {
   });
 
   it('flattens to plain text for the PDF', () => {
-    expect(plainText('**Note:** read [this](https://x.org)\n\n- a\n- b')).toBe('Note: read this\n\n• a\n• b');
+    expect(plainText('**{{color:red}}Note:{{/color}}** read [this](https://x.org)\n\n- a\n- b')).toBe('Note: read this\n\n• a\n• b');
+  });
+
+  it('colours headings and lists without changing their formatting and can clear part of a selection', () => {
+    const source = '## Heading\n- List item';
+    const colored = recolorSelection(source, 0, source.length, 'red');
+    expect(colored.value).toBe('## {{color:red}}Heading{{/color}}\n- {{color:red}}List item{{/color}}');
+    const itemIndex = colored.value.indexOf('item');
+    const cleared = recolorSelection(colored.value, itemIndex, itemIndex + 'item'.length);
+    expect(parseRich(cleared.value).map(block => block.type)).toEqual(['heading', 'list']);
+    expect(cleared.value).toBe('## {{color:red}}Heading{{/color}}\n- {{color:red}}List {{/color}}item');
+    expect(cleared.value.slice(cleared.start, cleared.end)).toBe('item');
+  });
+
+  it('keeps existing bold formatting when a colour selection crosses its boundary', () => {
+    const source = 'Please **check this** today.';
+    const colored = recolorSelection(source, 0, 'Please **check'.length, 'blue');
+    const { container } = render(<RichText source={colored.value} />);
+    expect(container.querySelector('strong')).toHaveTextContent('check this');
+    expect(screen.getByText('check')).toHaveStyle({ color: '#1d4ed8' });
+    expect(plainText(colored.value)).toBe('Please check this today.');
   });
 });
 

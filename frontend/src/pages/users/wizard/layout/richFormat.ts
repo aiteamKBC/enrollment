@@ -1,3 +1,5 @@
+import { COLOR_SPAN, type TextColor } from './richTextColor';
+
 /**
  * The small formatting language of the wizard's editable text — a Markdown
  * subset, chosen so the builder's toolbar can write it and a person can still
@@ -17,6 +19,7 @@ export type RichInline =
   | { type: 'break' }
   | { type: 'bold'; children: RichInline[] }
   | { type: 'italic'; children: RichInline[] }
+  | { type: 'color'; color: TextColor; children: RichInline[] }
   | { type: 'link'; href: string; children: RichInline[] };
 
 export type RichBlock =
@@ -26,35 +29,72 @@ export type RichBlock =
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)[^\s]+$/i;
 
-const PATTERNS: { re: RegExp; make: (m: RegExpExecArray) => RichInline }[] = [
+type ParseChildren = (text: string, offset: number) => RichInline[];
+
+const PATTERNS: { re: RegExp; make: (m: RegExpExecArray, parse: ParseChildren, start: number) => RichInline }[] = [
   {
     re: /\[([^\]]+)\]\(([^)\s]+)\)/,
-    make: (m) => (SAFE_HREF.test(m[2])
-      ? { type: 'link', href: m[2], children: parseInline(m[1]) }
+    make: (m, parse, start) => (SAFE_HREF.test(m[2])
+      ? { type: 'link', href: m[2], children: parse(m[1], start + 1) }
       : { type: 'text', text: m[1] }),
   },
-  { re: /\*\*([^*]+(?:\*(?!\*)[^*]*)*)\*\*/, make: (m) => ({ type: 'bold', children: parseInline(m[1]) }) },
-  { re: /\*([^*\s][^*]*?)\*/, make: (m) => ({ type: 'italic', children: parseInline(m[1]) }) },
+  { re: /\*\*([^*]+(?:\*(?!\*)[^*]*)*)\*\*/, make: (m, parse, start) => ({ type: 'bold', children: parse(m[1], start + 2) }) },
+  { re: /\*([^*\s][^*]*?)\*/, make: (m, parse, start) => ({ type: 'italic', children: parse(m[1], start + 1) }) },
 ];
 
-export function parseInline(text: string): RichInline[] {
-  const out: RichInline[] = [];
-  let rest = text;
-  while (rest) {
-    let best: { index: number; length: number; node: RichInline } | null = null;
-    for (const { re, make } of PATTERNS) {
-      const m = re.exec(rest);
-      if (m && (best === null || m.index < best.index)) best = { index: m.index, length: m[0].length, node: make(m) };
-    }
-    if (!best) {
-      out.push(...textWithBreaks(rest));
-      break;
-    }
-    if (best.index > 0) out.push(...textWithBreaks(rest.slice(0, best.index)));
-    out.push(best.node);
-    rest = rest.slice(best.index + best.length);
+export function parseInline(source: string): RichInline[] {
+  // Colours can start or end inside another format. Remove the colour markers
+  // before reading Markdown and apply their ranges only when emitting text.
+  const colors: { start: number; end: number; color: TextColor }[] = [];
+  let text = '';
+  let previousEnd = 0;
+  for (const span of source.matchAll(new RegExp(COLOR_SPAN, 'g'))) {
+    text += source.slice(previousEnd, span.index);
+    const start = text.length;
+    text += span[2];
+    colors.push({ start, end: text.length, color: span[1] as TextColor });
+    previousEnd = span.index + span[0].length;
   }
-  return out;
+  text += source.slice(previousEnd);
+
+  const plainNodes = (start: number, end: number): RichInline[] => {
+    const nodes: RichInline[] = [];
+    for (const range of colors) {
+      if (range.end <= start) continue;
+      if (range.start >= end) break;
+      const from = Math.max(start, range.start);
+      const to = Math.min(end, range.end);
+      nodes.push(...textWithBreaks(text.slice(start, from)));
+      nodes.push({ type: 'color', color: range.color, children: textWithBreaks(text.slice(from, to)) });
+      start = to;
+    }
+    nodes.push(...textWithBreaks(text.slice(start, end)));
+    return nodes;
+  };
+
+  const parse: ParseChildren = (rest, offset) => {
+    const nodes: RichInline[] = [];
+    while (rest) {
+      let best: { match: RegExpExecArray; make: (typeof PATTERNS)[number]['make'] } | undefined;
+      for (const { re, make } of PATTERNS) {
+        const match = re.exec(rest);
+        if (match && (!best || match.index < best.match.index)) best = { match, make };
+      }
+      if (!best) {
+        nodes.push(...plainNodes(offset, offset + rest.length));
+        break;
+      }
+      const { match, make } = best;
+      const start = offset + match.index;
+      if (offset < start) nodes.push(...plainNodes(offset, start));
+      nodes.push(make(match, parse, start));
+      const length = match.index + match[0].length;
+      rest = rest.slice(length);
+      offset += length;
+    }
+    return nodes;
+  };
+  return parse(text, 0);
 }
 
 function textWithBreaks(text: string): RichInline[] {

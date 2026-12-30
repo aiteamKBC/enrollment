@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { parseRich, type RichBlock, type RichInline } from './richFormat';
+import { TEXT_COLORS } from './richTextColor';
 
 /**
  * Renders the wizard's formatted text (see richFormat.ts for the format) as
@@ -37,6 +38,8 @@ function Inline({ nodes, linkClass }: { nodes: RichInline[]; linkClass: string }
             return <strong key={i} className="font-semibold text-foreground-800"><Inline nodes={n.children} linkClass={linkClass} /></strong>;
           case 'italic':
             return <em key={i}><Inline nodes={n.children} linkClass={linkClass} /></em>;
+          case 'color':
+            return <span key={i} style={{ color: TEXT_COLORS[n.color].value }}><Inline nodes={n.children} linkClass={linkClass} /></span>;
           case 'link': {
             const external = /^https?:/i.test(n.href);
             return (

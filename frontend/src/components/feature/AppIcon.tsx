@@ -64,6 +64,7 @@ import {
   GraduationCap,
   HandHeart,
   Headphones,
+  Heading,
   Heart,
   HeartPulse,
   Highlighter,
@@ -214,6 +215,7 @@ function resolveIcon(name: string): LucideIcon {
   // the bare Circle fallback -- a whole toolbar of identical unlabelled dots.
   if (/undo/.test(key)) return Undo2;
   if (/redo|go-forward/.test(key)) return Redo2;
+  if (key === 'heading') return Heading;
   if (/^bold$/.test(key)) return Bold;
   if (/^italic$/.test(key)) return Italic;
   if (/underline/.test(key)) return Underline;
@@ -363,7 +365,7 @@ export function AppIcon({ name, className = '', size = '1em', style, ...props }:
       className={visualClassName ? `app-icon ${visualClassName}` : 'app-icon'}
       width={size}
       height={size}
-      strokeWidth={2.2}
+      strokeWidth={Icon === Heading ? 3 : 2.2}
       fill={isFilled ? 'currentColor' : 'none'}
       style={{ verticalAlign: 'middle', ...style }}
     />
