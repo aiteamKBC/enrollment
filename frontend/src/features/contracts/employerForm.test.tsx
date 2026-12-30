@@ -41,6 +41,31 @@ describe('employer form usability and protection',()=>{
     expect(screen.getByRole('heading',{name:/Parties|Agreement/i,level:2})).toBeInTheDocument();
   });
 
+  it('requires a UK-format organisation postcode before continuing', async () => {
+    await open();
+    const postcode = input('organisation.postcode');
+    const continueButton = screen.getByRole('button', { name: /^Continue/ });
+    const error = () => document.getElementById('error-organisation.postcode');
+
+    fireEvent.change(postcode, { target: { value: '10001' } });
+    expect(error()).toHaveTextContent('Enter a valid UK postcode.');
+    expect(postcode).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(postcode).toHaveFocus());
+
+    fireEvent.change(postcode, { target: { value: '' } });
+    fireEvent.click(continueButton);
+    expect(error()).toHaveTextContent('Please complete this field.');
+
+    fireEvent.change(postcode, { target: { value: 'sw1a1aa' } });
+    expect(error()).not.toBeInTheDocument();
+    const confirmation = document.querySelector<HTMLInputElement>('#contract-section-confirmation input')!;
+    fireEvent.click(confirmation);
+    await waitFor(() => expect(confirmation).toBeChecked());
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(postcode).not.toBeInTheDocument());
+  });
+
   it('saves missing organisation values in the draft',async()=>{
     const api=await open(employerFixture({missingOrganisation:true}));
     fireEvent.change(input('organisation.size'),{target:{value:'24'}});

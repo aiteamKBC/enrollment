@@ -1,3 +1,4 @@
+import { INVALID_POSTCODE, isUkPostcode } from '@/lib/ukPostcode';
 import type { FieldDefinition } from './types';
 
 export const phoneFields = new Set(['representative.phone','learner.phone','line_manager.phone']);
@@ -13,6 +14,7 @@ export function fieldError(field: FieldDefinition, value: unknown, required=fals
   const path=`${field.section}.${field.key}`;
   if (value===null || value===undefined || typeof value==='string' && !value.trim())
     return required ? 'Please complete this field.' : undefined;
+  if (path === 'organisation.postcode' && !isUkPostcode(String(value))) return INVALID_POSTCODE;
   if (field.kind==='bool' && required && value!==true && path!=='functional_skills.opt_in') return 'Please confirm this statement.';
   if (path==='functional_skills.opt_in' && typeof value!=='boolean') return 'Choose Yes or No.';
   if (field.kind==='integer' && (!Number.isInteger(value) || Number(value)<(path==='organisation.size'?1:0)))

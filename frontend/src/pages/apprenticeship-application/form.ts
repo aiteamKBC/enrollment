@@ -9,6 +9,7 @@ import {
 } from '@/api/apprenticeshipApplication';
 import { SYSTEM_TIME_ZONE } from '@/lib/format';
 import { phoneError } from '@/lib/phoneValidation';
+import { INVALID_POSTCODE } from '@/lib/ukPostcode';
 import { ADDRESS_GROUPS, REQUIRED_ADDRESS_FIELDS, STRUCTURED_ADDRESS_FIELDS, APPLICATION_FIELDS, BUILTIN_ITEMS, CUSTOM_SECTION_ICON, WORKPLACE_FIELDS, builtinSection, isBuiltinQuestion, textFor } from './layout/registry';
 import { builtinOptions, isLocked, sectionDescription } from './layout/resolve';
 import type { EligibilityCondition, EligibilityItem, EligibilityLayout } from './layout/types';
@@ -60,7 +61,7 @@ const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 export const REQUIRED = 'This field is required.';
 export const PAID_EMPLOYMENT_STATUS = 'In paid employment';
 export const EMPLOYMENT_RESTRICTION_ERROR = 'You cannot continue with this application at this stage.';
-export const INVALID_POSTCODE = 'Enter a valid UK postcode.';
+export { INVALID_POSTCODE } from '@/lib/ukPostcode';
 export const UNKNOWN_POSTCODE = 'We could not find this postcode. Check it and try again.';
 export const EMPLOYER_POSTCODE_UNAVAILABLE = "We could not verify your employer's postcode just now. Please try again.";
 export const WORKPLACE_POSTCODE_UNAVAILABLE = 'We could not verify your main workplace postcode just now. Please try again.';
@@ -280,9 +281,9 @@ export function validateSection(section: Section, answers: Answers, today = busi
     } else if (question.kind === 'number' && !NUMBER.test(text)) {
       errors[question.key] = 'Enter a number.';
     }
-    if (question.key === 'postcode' && isPostcodeQuestion(question)
-      && ['', 'United Kingdom'].includes(String(answers.countryOfResidence ?? ''))
-      && !isUkPostcode(text)) errors[question.key] = INVALID_POSTCODE;
+    const ukPostcode = question.key === 'employerPostcode' || (question.key === 'postcode'
+      && isPostcodeQuestion(question) && ['', 'United Kingdom'].includes(String(answers.countryOfResidence ?? '')));
+    if (ukPostcode && !isUkPostcode(text)) errors[question.key] = INVALID_POSTCODE;
   }
   const visible = new Set(section.items.filter(isQuestion).filter(question => isShown(question, answers)).map(question => question.key));
   const birthAsked = !sections || sections.some(part => part.items.some(question => isQuestion(question) && question.key === 'dateOfBirth' && isShown(question, answers)));

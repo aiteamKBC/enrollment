@@ -17,6 +17,14 @@ from .models import Contract, ContractScope, ContractInvitation, ContractEvent
 
 
 class EmployerInputRulesTests(SimpleTestCase):
+    def test_organisation_postcode_uses_uk_format(self):
+        for value in ('CT1 1AA', 'sw1a1aa', 'BT1 5GS'):
+            with self.subTest(value=value):
+                self.assertIsNone(input_error('organisation.postcode', value))
+        for value in ('10001', 'K1A 0B1', 'bla bla'):
+            with self.subTest(value=value):
+                self.assertEqual(input_error('organisation.postcode', value), 'Enter a valid UK postcode.')
+
     def test_ordinary_input_formats_and_optional_company_number(self):
         for value in (None,'','12345678','SC123456','RS12345C'):
             self.assertIsNone(input_error('organisation.company_registration_number',value))

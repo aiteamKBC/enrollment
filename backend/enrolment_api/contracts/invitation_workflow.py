@@ -728,6 +728,13 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
                 raise ValueError('Provide the current section and next section progress.')
             section = layout[advance_from]
             paths = {item['path'] for item in section['fields']}
+            if 'organisation.postcode' in paths:
+                from .input_rules import validate_input
+
+                postcode = result.draft_answers.get('organisation', {}).get('postcode')
+                if postcode in (None, ''):
+                    raise ValueError('organisation.postcode: Please complete this field.')
+                validate_input('organisation.postcode', postcode)
             missing = issuance_missing(result.draft_answers, verified_email=True, form_layout=layout)
             if (any(item == f'{path}_missing' for item in missing for path in paths)
                     or f'{section["key"]}_section_confirmation' in _missing_section_confirmations(result)):

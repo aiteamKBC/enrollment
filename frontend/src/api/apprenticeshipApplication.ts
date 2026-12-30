@@ -188,12 +188,7 @@ export async function fetchEligibilityForm(): Promise<EligibilityLayoutResponse>
 
 // ── postcode check ──────────────────────────────────────────────────────────
 
-/** A UK postcode with or without its space, e.g. "CT1 1AA", "ct11aa". */
-const UK_POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
-
-/** The postcode upper-cased with its spaces removed: the key a check is remembered by. */
-export const compactPostcode = (value: string) => value.replace(/\s+/g, '').toUpperCase();
-export const isUkPostcode = (value: string) => UK_POSTCODE.test(compactPostcode(value));
+export { compactPostcode, isUkPostcode } from '@/lib/ukPostcode';
 
 export type PostcodeCheck =
   | { status: 'found'; postcode: string; country: string; region: string; district: string; inEngland: boolean }

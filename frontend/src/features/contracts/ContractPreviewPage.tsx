@@ -421,7 +421,13 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const setValue = (field: FieldDefinition, value: string | number | boolean) => {
     if (signedStatus || revisionConflict) return;
     const path=pathOf(field);
-    setFieldErrors(previous=>{const next={...previous};delete next[path];return next;});
+    setFieldErrors(previous => {
+      const next = { ...previous };
+      const problem = path === 'organisation.postcode' ? fieldError(field, value) : undefined;
+      if (problem) next[path] = problem;
+      else delete next[path];
+      return next;
+    });
     const next = copy(answersRef.current);
     (next[field.section] ||= {})[field.key] = value;
     if (field.section === 'line_manager' && ['first_name', 'surname'].includes(field.key)) {
@@ -522,6 +528,11 @@ export function ContractFormPage({ live, scenario, createApi }: {
   };
   const goToSection = async (target: number) => {
     if (!draftRef.current || signedStatus || target === step || busy || navigationInFlight.current) return;
+    const postcodeError = target > step ? currentFieldErrors()['organisation.postcode'] : undefined;
+    if (postcodeError) {
+      showValidation(['Check the highlighted fields before continuing.'], { 'organisation.postcode': postcodeError });
+      return;
+    }
     navigationInFlight.current = true; setBusy(true);
     try {
     const saved = await save({ ...progressRef.current, lastSection: target,

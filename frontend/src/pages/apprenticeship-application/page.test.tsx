@@ -641,14 +641,17 @@ it.each([
   expect(submitApprenticeshipApplication).not.toHaveBeenCalled();
 });
 
-it.each([['', 'This field is required.'], ['ss', INVALID_POSTCODE]])('blocks Continue for employer postcode "%s" before lookup', async (postcode, message) => {
+it.each([['', 'This field is required.'], ['ss', INVALID_POSTCODE], ['10001', INVALID_POSTCODE]])('blocks Continue for employer postcode "%s" before lookup', async (postcode, message) => {
   await reachEmployment();
   type(/Employer Postcode/, postcode);
+  if (postcode) expect(screen.getByText(INVALID_POSTCODE)).toBeInTheDocument();
   next();
   expect(await screen.findByText(message)).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Employment' })).toBeInTheDocument();
   expect(screen.getByLabelText(/Employer Postcode/)).toHaveAttribute('aria-invalid', 'true');
   expect(lookupPostcode).not.toHaveBeenCalled();
+  type(/Employer Postcode/, 'EX1 2MP');
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
 });
 
 it('checks required fields before starting Continue verification', async () => {
@@ -947,11 +950,19 @@ it('does not restore lengthy DOB instructions from an older published layout', a
 it('blocks employment before birth inline and permits a valid planned employment date', async () => {
   await open(); fillPersonalDetails(); next(); await heading('Employment'); fillEmployment();
   type(/Start Date with Employer/, '01/01/1990'); next();
-  expect(await screen.findByText('Enter a date after your date of birth.')).toBeInTheDocument();
-  expect(screen.getByLabelText(/Start Date with Employer/)).toHaveAttribute('aria-invalid', 'true');
-  expect(screen.getByLabelText(/Start Date with Employer/)).toHaveFocus();
+  expect(await screen.findByText('Enter a date after your date of birth.')).toBeVisible();
+  const startDate = screen.getByRole('combobox', { name: /Start Date with Employer/ });
+  expect(startDate).toHaveAttribute('aria-invalid', 'true');
+  expect(startDate).toHaveFocus();
+  expect(startDate).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.keyDown(startDate, { key: 'ArrowDown' });
+  expect(startDate).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.keyDown(startDate, { key: 'Escape' });
+  expect(startDate).toHaveAttribute('aria-expanded', 'false');
+
   type(/Start Date with Employer/, '01/01/2027');
-  expect(screen.getByLabelText(/Start Date with Employer/)).not.toHaveAttribute('max');
+  expect(startDate).not.toHaveAttribute('max');
   expect(screen.getByText(/Admissions must confirm the planned employment arrangements/)).toBeInTheDocument();
   next(); await heading('Residency');
 });

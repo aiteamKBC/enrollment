@@ -214,6 +214,9 @@ export default function ApprenticeshipApplicationPage() {
     setErrors((current) => {
       const next = { ...current };
       delete next[key];
+      if (key === 'employerPostcode' && typeof value === 'string' && value.trim() && !isUkPostcode(value)) {
+        next[key] = INVALID_POSTCODE;
+      }
       if (key === 'countryOfResidence') delete next.postcode;
       if (key === 'workplaceArrangement' || key === 'employmentStatus') delete next.mainWorkplacePostcode;
       return next;
@@ -318,7 +321,7 @@ export default function ApprenticeshipApplicationPage() {
     for (const postcode of postcodes) {
       const value = String(answers[postcode.key] ?? '');
       if (!value.trim()) continue;
-      if (!isUkPostcode(value)) {
+      if (postcode.key === 'mainWorkplacePostcode' && !isUkPostcode(value)) {
         setErrors({ [postcode.key]: INVALID_POSTCODE });
         setFocusErrors(count => count + 1);
         return;
@@ -647,6 +650,7 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
             onChange={onChange}
             required={question.required}
             error={error}
+            keepCalendarClosedOnError
             min={minimumDate}
             max={!question.allowFuture ? today : undefined}
             autoComplete={'autoComplete' in question ? question.autoComplete : undefined}
