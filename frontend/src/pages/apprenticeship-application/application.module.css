@@ -166,12 +166,17 @@
 .optionsInvalid .option:not(.optionSelected) { border-color: var(--app-danger-border); }
 
 .error { margin: 0; color: var(--app-danger); font-size: 0.78125rem; }
+.fieldWarning { margin: 0; color: var(--app-warning); font-size: 0.78125rem; }
 .note { margin: 14px 0; padding: 16px 20px; border: 1px solid var(--app-border); border-radius: 14px; background: var(--app-surface-soft); color: var(--app-text); font-size: 0.84375rem; line-height: 1.65; white-space: pre-line; }
 .employmentNotice { border-color: var(--app-border-strong); background: var(--app-brand-soft); }
 .noticeTitle { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--app-text); }
 .noticeTitle svg { width: 18px; height: 18px; flex: none; color: var(--app-brand); }
 .employmentNotice p { margin: 8px 0 0; }
 .employmentNotice a { color: var(--app-brand); font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
+.informationCard { color: #241638; white-space: normal; overflow-wrap: anywhere; }
+.informationCard .noticeTitle, .informationCard strong { color: inherit; }
+.informationCard .noticeTitle svg, .informationCard a { color: var(--information-accent); }
+.informationCard a { text-underline-offset: 2px; }
 .alert { margin: 8px 0 0; padding: 12px 16px; border: 1px solid var(--app-danger-border); border-radius: 12px; background: var(--app-danger-soft); color: var(--app-danger); font-size: 0.8125rem; }
 
 .footer { margin-top: 4px; }

@@ -274,6 +274,27 @@ describe('builder page', () => {
     expect(screen.getByText('accurate', { selector: 'span' })).toHaveStyle({ color: '#1d4ed8' });
   });
 
+  it('previews and publishes an information card with a chosen theme', async () => {
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add question' }));
+    const editor = within(screen.getByRole('group', { name: 'New question' }));
+    fireEvent.change(editor.getByLabelText('Field type'), { target: { value: 'information' } });
+    expect(editor.queryByRole('checkbox', { name: /Mandatory/ })).not.toBeInTheDocument();
+    fireEvent.change(editor.getByLabelText('Card title'), { target: { value: 'Before applying' } });
+    fireEvent.change(editor.getByLabelText('Information text'), { target: { value: 'Have your **details** ready.' } });
+    const preview = editor.getByRole('note', { name: 'Before applying' });
+    expect(preview).toHaveAttribute('data-information-theme', 'lavender');
+    fireEvent.click(editor.getByRole('radio', { name: 'Mint' }));
+    expect(preview).toHaveAttribute('data-information-theme', 'mint');
+    expect(within(preview).getByText('details', { selector: 'strong' })).toBeVisible();
+    fireEvent.click(editor.getByRole('button', { name: 'Add content' }));
+    await publish();
+    const saved = sectionItems(publishedLayout(), 'personal-details').find(entry => entry.label === 'Before applying');
+    expect(saved).toMatchObject({ type: 'information', body: 'Have your **details** ready.', theme: 'mint', required: false });
+    expect(saved).not.toHaveProperty('column');
+  });
+
   it('opens an earlier version without saving, discards it, then saves and archives an explicit draft', async () => {
     const live = defaultLayout();
     const earlier = defaultLayout();
@@ -551,6 +572,24 @@ describe('builder page', () => {
     await user.type(box, 'Family name');
     await publish();
     expect(publishedLayout().texts).toEqual({ 'surname.label': 'Family name' });
+  });
+
+  it('publishes blank help text to hide it and can reset it to the standard wording', async () => {
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Work Email Address' }));
+    const help = screen.getByRole('textbox', { name: 'Help text' });
+    expect(help).toHaveValue('Please enter your email address within your organisation domain');
+    fireEvent.change(help, { target: { value: '' } });
+    expect(help).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText(/Empty wording falls back/)).not.toBeInTheDocument();
+    await publish();
+    expect(resolveLayout(publishedLayout()).texts).toEqual({ 'workEmail.hint': '' });
+    if (!screen.queryByRole('textbox', { name: 'Help text' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Work Email Address' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to standard wording' }));
+    expect(screen.getByRole('textbox', { name: 'Help text' })).toHaveValue('Please enter your email address within your organisation domain');
   });
 
   it('adds a question asked only for one answer to another', async () => {

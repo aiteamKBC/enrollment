@@ -19,7 +19,7 @@ A layout is a list of sections, each a list of items:
   * custom questions added in the builder -- text, number, date, yes/no or
     dropdown -- optionally shown only for certain answers to another question;
     required yes/no and dropdown questions can carry a versioned screening rule;
-  * content-only heading and description blocks, stored in the layout without
+  * content-only heading, description and information blocks, stored in the layout without
     creating answer columns.
 
 Built-in wording (labels, hints, the note, the page heading) is edited as text
@@ -30,7 +30,7 @@ checked here.
 Each custom question keeps a stable custom_* answer key in the application's
 answers JSONB object. Publishing never adds a per-question SQL column. Removing
 a question hides it from later forms without deleting historical answers.
-Heading and description blocks are stored in layout JSON and collect no answer.
+Heading, description and information blocks are stored in layout JSON and collect no answer.
 
 Publishing is for staff with enrolment access (auth.py). The public form reads
 the layout in force through the public endpoint, which carries no names.
@@ -135,7 +135,9 @@ HOME_SECTION.update(employerAddress="employment", fullAddress="residency")
 MOVED_TO_RESIDENCY = ("fullAddress", *form.ADDRESS_GROUPS["fullAddress"], "postcode", "attendedFundedTraining", "fundedTrainingCompletedOn")
 
 LOCKED_LABELS = {"firstName": "First Name", "surname": "Surname", "workEmail": "Work Email Address"}
-TYPE_NAMES = {"text": "text", "number": "number", "date": "date", "yesno": "yes/no", "dropdown": "dropdown", "heading": "heading", "description": "description"}
+TYPE_NAMES = {"text": "text", "number": "number", "date": "date", "yesno": "yes/no", "dropdown": "dropdown", "heading": "heading", "description": "description", "information": "information"}
+CONTENT_TYPES = frozenset({"heading", "description", "information"})
+INFORMATION_THEMES = frozenset({"lavender", "sky", "mint", "peach", "rose"})
 
 CUSTOM_KEY_RE = re.compile(r"^cf_[a-z0-9_]{1,50}$")
 #: Any item key a condition may name, including the temporary key the builder
@@ -554,12 +556,13 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
     key = raw_item.get("key")
     prior = prev_custom[key][0] if isinstance(key, str) and key in prev_custom else None
     question_type = raw_item.get("type")
-    if question_type not in (*form.CUSTOM_SQL_TYPES, "heading", "description"):
+    if question_type not in (*form.CUSTOM_SQL_TYPES, *CONTENT_TYPES):
         raise LayoutError("A custom item needs a supported field type.")
-    content_only = question_type in {"heading", "description"}
+    content_only = question_type in CONTENT_TYPES
     label = _clean_text(
         raw_item.get("label"),
-        "A heading" if question_type == "heading" else "A description" if question_type == "description" else f"The label of a question in '{section_title}'",
+        {"heading": "A heading", "description": "A description", "information": "A card title"}
+        .get(question_type, f"The label of a question in '{section_title}'"),
         20_000 if question_type == "description" else 300,
     )
 
@@ -602,6 +605,12 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
     if content_only:
         if raw_item.get("screeningRule") is not None:
             raise LayoutError(f"'{label}' cannot affect eligibility because it does not collect an answer.")
+        if question_type == "information":
+            theme = raw_item.get("theme", "lavender")
+            if not isinstance(theme, str) or theme not in INFORMATION_THEMES:
+                raise LayoutError(f"Choose a theme for '{label}'.")
+            item["theme"] = theme
+            item["body"] = _clean_text(raw_item.get("body"), "Information text", 20_000)
         condition = _clean_condition(raw_item.get("condition"))
         if condition:
             item["condition"] = condition
@@ -900,7 +909,7 @@ def normalize_layout(raw, previous, historical=None):
         raise LayoutError(f"The form can have at most {MAX_CUSTOM_QUESTIONS} custom questions, removed ones included.")
 
     layout = {"sections": sections}
-    texts = _clean_texts(raw.get("texts"))
+    texts = _clean_texts(raw.get("texts"), allow_empty_keys={f"{key}.hint" for key in form.FIELD_BY_KEY})
     for retired in ("title", "residencyStatus"):
         texts.pop(f"{retired}.label", None)
         texts.pop(f"{retired}.hint", None)

@@ -22,7 +22,7 @@ import {
   textFor,
 } from '@/pages/apprenticeship-application/layout/registry';
 import { builtinOptions, isLocked, isRemovalProtected, itemLabel, resolveLayout, sectionDescription } from '@/pages/apprenticeship-application/layout/resolve';
-import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
+import { QUESTION_TYPES, isContentType, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
 import { conditionRules, ruleValues } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
@@ -619,7 +619,7 @@ function ItemRow({
   const def = item.builtin ? BUILTIN_ITEMS[item.key] : undefined;
   const question = isBuiltinQuestion(def) ? def : undefined;
   const note = def?.kind === 'note';
-  const contentOnly = !item.builtin && (item.type === 'heading' || item.type === 'description');
+  const contentOnly = !item.builtin && isContentType(item.type);
   const label = itemLabel(layout, item);
   const descriptionSummary = contentOnly && item.type === 'description'
     ? plainText(label).replace(/\s+/g, ' ').trim()

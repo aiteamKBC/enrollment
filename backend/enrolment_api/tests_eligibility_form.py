@@ -435,6 +435,13 @@ class SubmitApplicationTests(SimpleTestCase):
         with patch.object(ef, "connections", connections):
             return ef.submit_application(request), cursor
 
+    def test_rejects_the_applicants_email_as_the_representative_email_before_lookup(self):
+        response, cursor = self.post(application(representativeEmail=" SAM@EMPLOYER.EXAMPLE "))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(json.loads(response.content)["fields"], {"representativeEmail": ef.REPRESENTATIVE_EMAIL_CONFLICT})
+        self.assertEqual(cursor.executed, [])
+        self.lookup.assert_not_called()
+
     def test_inserts_one_row_and_echoes_nothing_stored(self):
         response, cursor = self.post(application(id=7, submitted_at="2000-01-01", Password="x", postcode="ex12mp"))
         self.assertEqual(response.status_code, 201)

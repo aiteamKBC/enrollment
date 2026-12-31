@@ -6,12 +6,14 @@
 import { BUILTIN_ITEMS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
 import { answersOf, isLocked, itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
 import { conditionRules, ruleValues, validConditionRule } from '@/pages/apprenticeship-application/layout/conditions';
-import type {
-  EligibilityCondition,
-  EligibilityItem,
-  EligibilityLayout,
-  EligibilityQuestionType,
-  EligibilitySection,
+import { resolveInformationTheme, type InformationTheme } from '@/pages/apprenticeship-application/informationThemes';
+import {
+  isContentType,
+  type EligibilityCondition,
+  type EligibilityItem,
+  type EligibilityLayout,
+  type EligibilityQuestionType,
+  type EligibilitySection,
 } from '@/pages/apprenticeship-application/layout/types';
 
 const mapSections = (layout: EligibilityLayout, fn: (s: EligibilitySection) => EligibilitySection): EligibilityLayout => ({
@@ -83,6 +85,8 @@ export interface QuestionDraft {
   options: string[];
   optionLabels: { Yes: string; No: string };
   helpText: string;
+  body?: string;
+  theme?: InformationTheme;
   required: boolean;
   condition: EligibilityCondition | null;
   screeningRule?: { eligibleAnswers: string[] } | null;
@@ -95,6 +99,8 @@ export function questionDraftFrom(item?: EligibilityItem): QuestionDraft {
     options: item?.options ?? [],
     optionLabels: { Yes: item?.optionLabels?.Yes ?? 'Yes', No: item?.optionLabels?.No ?? 'No' },
     helpText: item?.helpText ?? '',
+    body: item?.body ?? '',
+    theme: resolveInformationTheme(item?.theme),
     required: item?.required ?? false,
     condition: item?.condition ?? null,
     screeningRule: item?.screeningRule ?? null,
@@ -108,13 +114,15 @@ export function saveCustomQuestion(
   key: string | null,
   draft: QuestionDraft,
 ): { layout: EligibilityLayout; key: string } {
-  const contentOnly = draft.type === 'heading' || draft.type === 'description';
+  const contentOnly = isContentType(draft.type);
   const fields: Partial<EligibilityItem> = {
     label: draft.label,
     type: draft.type,
     options: !contentOnly && draft.type === 'dropdown' ? draft.options : undefined,
     optionLabels: draft.type === 'yesno' ? draft.optionLabels : undefined,
     helpText: !contentOnly ? draft.helpText || undefined : undefined,
+    body: draft.type === 'information' ? draft.body?.trim() : undefined,
+    theme: draft.type === 'information' ? resolveInformationTheme(draft.theme) : undefined,
     required: contentOnly ? false : draft.required,
     condition: draft.condition,
     screeningRule: !contentOnly ? draft.screeningRule : null,
@@ -201,7 +209,7 @@ export function conditionSources(layout: EligibilityLayout, exceptKey?: string, 
 /** What publishing would add to enrolment.eligibility_form: one column per new question. */
 export function pendingColumns(layout: EligibilityLayout): { label: string; type: EligibilityQuestionType }[] {
   return allItems(layout)
-    .filter((it) => !it.builtin && !it.column && it.type !== 'heading' && it.type !== 'description')
+    .filter((it) => !it.builtin && !it.column && !isContentType(it.type))
     .map((it) => ({ label: itemLabel(layout, it), type: it.type ?? 'text' }));
 }
 
@@ -231,6 +239,7 @@ export function problems(layout: EligibilityLayout): string[] {
         }
       }
       if (!item.builtin && !item.label?.trim()) out.add('Every question needs a label.');
+      if (item.type === 'information' && !item.body?.trim()) out.add(`“${label}” needs information text.`);
       if (!item.builtin && item.type === 'yesno' && item.optionLabels) {
         const yes = item.optionLabels.Yes?.trim();
         const no = item.optionLabels.No?.trim();

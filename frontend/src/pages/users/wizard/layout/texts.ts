@@ -27,6 +27,8 @@ export interface TextSlot {
   label: string;
   kind: TextKind;
   default: string;
+  /** An empty saved value hides optional wording. */
+  allowEmpty?: boolean;
   /** Builder hint shown under the editor. */
   hint?: string;
 }

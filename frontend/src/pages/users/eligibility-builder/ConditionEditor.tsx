@@ -16,7 +16,7 @@ export function ConditionEditor({ layout, sources, value, onChange, subject = 'q
   sources: Source[];
   value: EligibilityCondition;
   onChange: (condition: EligibilityCondition) => void;
-  subject?: 'question' | 'description' | 'heading';
+  subject?: 'question' | 'description' | 'heading' | 'information card';
 }) {
   const current = conditionRules(value);
   const [search, setSearch] = useState<Record<number, string>>({});

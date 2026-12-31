@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
-import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type EligibilityQuestionType } from '@/pages/apprenticeship-application/layout/types';
+import { QUESTION_TYPES, isContentType, type EligibilityItem, type EligibilityLayout, type EligibilityQuestionType } from '@/pages/apprenticeship-application/layout/types';
+import { INFORMATION_THEMES, resolveInformationTheme, type InformationTheme } from '@/pages/apprenticeship-application/informationThemes';
+import { InformationCard } from '@/pages/apprenticeship-application/InformationCard';
 import { btnPrimary, btnSecondary, inputClass } from '../components/ui';
 import { conditionSources, questionDraftFrom, type QuestionDraft } from './builderOps';
 import { OptionsEditor } from './OptionsEditor';
@@ -41,12 +43,17 @@ export function QuestionEditor({
 
   const sources = useMemo(() => conditionSources(layout, item?.key, sectionSlug), [layout, item?.key, sectionSlug]);
   const isDropdown = draft.type === 'dropdown';
-  const isContent = draft.type === 'heading' || draft.type === 'description';
+  const isContent = isContentType(draft.type);
+  const isInformation = draft.type === 'information';
+  const theme = resolveInformationTheme(draft.theme);
+  const body = draft.body ?? '';
+  const subject = isContentType(draft.type) ? (draft.type === 'information' ? 'information card' : draft.type) : 'question';
   const options = draft.options.map((o) => o.trim()).filter(Boolean);
   const screeningAnswers = draft.type === 'yesno' ? ['Yes', 'No'] : options;
 
   const errors: string[] = [];
-  if (!draft.label.trim()) errors.push(isContent ? 'Enter the content.' : 'Enter the question.');
+  if (!draft.label.trim()) errors.push(isInformation ? 'Enter a card title.' : isContent ? 'Enter the content.' : 'Enter the question.');
+  if (isInformation && !body.trim()) errors.push('Enter the information text.');
   if (isDropdown && options.length === 0) errors.push('Add at least one answer to the dropdown.');
   if (isDropdown && new Set(options).size !== options.length) errors.push('Each answer must be different.');
   if (draft.type === 'yesno') {
@@ -100,7 +107,7 @@ export function QuestionEditor({
           </div>
         ) : (
           <label className="block text-[12px] font-medium text-foreground-600 sm:col-span-2" htmlFor={`${idPrefix}-label`}>
-            {draft.type === 'heading' ? 'Heading text' : 'Question'}
+            {isInformation ? 'Card title' : draft.type === 'heading' ? 'Heading text' : 'Question'}
             <input
               id={`${idPrefix}-label`}
               maxLength={300}
@@ -108,7 +115,7 @@ export function QuestionEditor({
               value={draft.label}
               onChange={(e) => set({ label: e.target.value })}
               aria-invalid={tried && !draft.label.trim() ? true : undefined}
-              placeholder={draft.type === 'heading' ? 'e.g. GCSEs' : 'e.g. How many hours a week do you work?'}
+              placeholder={isInformation ? undefined : draft.type === 'heading' ? 'e.g. GCSEs' : 'e.g. How many hours a week do you work?'}
             />
           </label>
         )}
@@ -125,6 +132,31 @@ export function QuestionEditor({
           </select>
           {published && <span className="mt-1 block text-[11px] font-normal text-foreground-400">Published questions keep their type — remove it and add a new question to change it.</span>}
         </label>
+        {isInformation && (
+          <div className="space-y-3 sm:col-span-2">
+            <fieldset>
+              <legend className="mb-1.5 text-[12px] font-medium text-foreground-600">Card theme</legend>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(INFORMATION_THEMES) as InformationTheme[]).map(key => {
+                  const palette = INFORMATION_THEMES[key];
+                  return (
+                    <label key={key} className="flex cursor-pointer items-center gap-2 rounded-lg border border-foreground-100 bg-background-50 px-2.5 py-1.5 text-[12px] text-foreground-700">
+                      <input type="radio" name={`${idPrefix}-theme`} className="accent-primary-500" checked={theme === key}
+                        onChange={() => set({ theme: key })} />
+                      <span aria-hidden="true" className="h-4 w-4 rounded border" style={{ backgroundColor: palette.background, borderColor: palette.border }} />
+                      {palette.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div>
+              <label className="text-[12px] font-medium text-foreground-600" htmlFor={`${idPrefix}-body`}>Information text</label>
+              <DescriptionEditor id={`${idPrefix}-body`} value={body} onChange={body => set({ body })}
+                invalid={tried && !body.trim()} preview={<InformationCard title={draft.label.trim() || 'Information'} text={body} theme={theme} />} />
+            </div>
+          </div>
+        )}
         {!isContent && <label className="flex items-center gap-2 self-end pb-2 text-[12px] font-medium text-foreground-700">
           <input type="checkbox" className="accent-primary-500" checked={draft.required} disabled={Boolean(draft.screeningRule)} onChange={(e) => set({ required: e.target.checked })} />
           Mandatory — applicants must answer before moving on
@@ -206,10 +238,10 @@ export function QuestionEditor({
               disabled={sources.length === 0 || Boolean(draft.screeningRule)}
               onChange={(e) => set({ condition: e.target.checked ? newCondition() : null })}
             />
-            {isContent ? `Only show this ${draft.type} when display rules match` : 'Only ask this question when display rules match'}
+            {isContent ? `Only show this ${subject} when display rules match` : 'Only ask this question when display rules match'}
           </label>
           {sources.length === 0 && <p className="mt-1 text-[11px] text-foreground-400">Add an earlier choice, number or date question first.</p>}
-          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} subject={draft.type === 'heading' || draft.type === 'description' ? draft.type : 'question'} />}
+          {draft.condition && <ConditionEditor layout={layout} sources={sources} value={draft.condition} onChange={condition => set({ condition })} subject={subject} />}
         </div>
       </div>
 

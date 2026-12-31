@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { APPLICATION_AGE_NOTICE, dateNotice, formSections, isValidDate, meetsApplicationAge, validateSection, type Answers } from './form';
+import { APPLICATION_AGE_NOTICE, REPRESENTATIVE_EMAIL_CONFLICT, dateNotice, formSections, isValidDate, meetsApplicationAge, validateSection, type Answers } from './form';
 import { defaultLayout, resolveLayout } from './layout/resolve';
 
 const today = '2026-11-03';
@@ -7,6 +7,14 @@ const sections = formSections(defaultLayout(true));
 const validate = (slug: string, changes: Answers) => validateSection(sections.find(section => section.slug === slug)!, {
   dateOfBirth: '1995-04-03', employmentStatus: 'In paid employment', residentPrev3Years: true, ...changes,
 }, today, sections);
+
+it('reports a duplicate address on the second email section after sections are reordered', () => {
+  const personal = sections.find(section => section.slug === 'personal-details')!;
+  const employment = sections.find(section => section.slug === 'employment')!;
+  const answers = { employmentStatus: 'In paid employment', workEmail: ' SAM@EMPLOYER.EXAMPLE ', representativeEmail: 'sam@employer.example' };
+  expect(validateSection(employment, answers, today, [employment, personal])).not.toHaveProperty('representativeEmail');
+  expect(validateSection(personal, answers, today, [employment, personal]).workEmail).toBe(REPRESENTATIVE_EMAIL_CONFLICT);
+});
 
 it.each(['2026-02-29', '2026-04-31', '2026-13-01', '2026-00-01', '2026-01-00', '20261101', '2026-W44-7', '2026-2-01', 'bad', '1899-12-31'])(
   'rejects malformed or impossible DOB %s', value => {

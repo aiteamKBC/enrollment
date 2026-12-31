@@ -258,7 +258,7 @@ export const ITEM_TEXT_SLOTS: Record<string, TextSlot[]> = Object.fromEntries(
       ? [slot(`${item.key}.text`, item.key, 'Information shown to applicants', 'paragraph', item.text)]
       : [
           slot(`${item.key}.label`, item.key, 'Question', 'line', item.label),
-          slot(`${item.key}.hint`, item.key, 'Help text', 'line', item.hint ?? ''),
+          { ...slot(`${item.key}.hint`, item.key, 'Help text', 'line', item.hint ?? ''), allowEmpty: true },
         ],
   ]),
 );
@@ -270,6 +270,7 @@ export const TEXT_SLOTS: Record<string, TextSlot> = Object.fromEntries(
 /** The wording for `key`: the published edit, else the standard wording. */
 export function textFor(texts: Record<string, string> | undefined, key: string): string {
   const edited = texts?.[key];
+  const textSlot = TEXT_SLOTS[key];
   // Older layouts may have stored the former default address labels explicitly.
   // Treat those as defaults after correcting the visible line-to-key mapping.
   const oldAddressLabels: Record<string, string[]> = {
@@ -280,7 +281,10 @@ export function textFor(texts: Record<string, string> | undefined, key: string):
     'residentialTownCity.label': ['Residential Town or City', 'Residential County'],
     'residentialCounty.label': ['Residential County', 'Residential Address Line 4'],
   };
-  if (edited !== undefined && oldAddressLabels[key]?.includes(edited)) return TEXT_SLOTS[key]?.default ?? '';
-  if (typeof edited === 'string' && edited.trim() !== '') return edited;
-  return TEXT_SLOTS[key]?.default ?? '';
+  if (edited !== undefined && oldAddressLabels[key]?.includes(edited)) return textSlot?.default ?? '';
+  if (typeof edited === 'string') {
+    if (edited.trim()) return edited;
+    if (textSlot?.allowEmpty) return '';
+  }
+  return textSlot?.default ?? '';
 }

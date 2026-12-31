@@ -13,7 +13,7 @@ import { isRecordedPath } from '@/lib/activityTrail';
 import routes from '@/router/config';
 import { defaultLayout, itemLabel, resolveLayout } from './layout/resolve';
 import type { EligibilityLayout } from './layout/types';
-import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYMENT_RESTRICTION_ERROR, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, UNKNOWN_POSTCODE } from './form';
+import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYMENT_RESTRICTION_ERROR, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, REPRESENTATIVE_EMAIL_CONFLICT, UNKNOWN_POSTCODE } from './form';
 import { formSections, toPayload } from './form';
 import { WORKPLACE_LABELS } from '@/api/apprenticeshipApplication';
 
@@ -66,6 +66,24 @@ it('renders Markdown in a published description block without showing formatting
   expect(details.closest('strong')).toBeInTheDocument();
   expect(details).toHaveStyle({ color: '#1d4ed8' });
   expect(screen.queryByText(/### \*\*|\{\{color:/)).not.toBeInTheDocument();
+});
+
+it('renders a themed information card only when its display condition matches', async () => {
+  const layout = defaultLayout();
+  layout.sections[0].items.push({
+    key: 'cf_programme_information', builtin: false, hidden: false, type: 'information', label: 'Programme information',
+    body: 'Read the **programme details**.', theme: 'sky', condition: { field: 'programme', values: ['Marketing Manager Level 6'] },
+  });
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  expect(screen.queryByRole('note', { name: 'Programme information' })).not.toBeInTheDocument();
+  type(/Choose Your Applying Programme/, 'Marketing Manager Level 6');
+  const card = screen.getByRole('note', { name: 'Programme information' });
+  expect(card).toHaveAttribute('data-information-theme', 'sky');
+  expect(within(card).getByText('programme details', { selector: 'strong' })).toBeVisible();
+  expect(within(card).queryByRole('textbox')).not.toBeInTheDocument();
+  type(/Choose Your Applying Programme/, 'Associate Project Manager Level 4');
+  expect(card).not.toBeInTheDocument();
 });
 
 it('shows a conditional description only for its configured employment answers', async () => {
@@ -959,6 +977,50 @@ it('does not restore lengthy DOB instructions from an older published layout', a
   await open();
   expect(screen.getByText('Enter your date of birth.')).toBeInTheDocument();
   expect(screen.queryByText(/Our application-stage screening policy/)).not.toBeInTheDocument();
+});
+
+it('hides cleared built-in help text while keeping the question labels', async () => {
+  const layout = defaultLayout();
+  layout.texts = { 'workEmail.hint': '', 'dateOfBirth.hint': '  ', 'workEmail.label': '' };
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  expect(screen.getByLabelText(/Work Email Address/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Date of Birth/)).toBeInTheDocument();
+  expect(screen.queryByText(/Please enter your email address within your organisation domain|Enter your date of birth\./)).not.toBeInTheDocument();
+});
+
+it('blocks a representative email matching the work email and accepts a different address at the same domain', async () => {
+  await open(); fillPersonalDetails(); next();
+  await heading('Employment'); fillEmployment();
+  const representative = screen.getByLabelText(/Employer Representative Email/);
+  type(/Employer Representative Email/, 'SAM@EMPLOYER.EXAMPLE');
+  expect(representative).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText(REPRESENTATIVE_EMAIL_CONFLICT)).toBeVisible();
+  next();
+  expect(representative).toHaveFocus();
+  expect(screen.getByRole('heading', { name: 'Employment' })).toBeInTheDocument();
+  type(/Employer Representative Email/, 'alex@employer.example');
+  expect(screen.queryByText(REPRESENTATIVE_EMAIL_CONFLICT)).not.toBeInTheDocument();
+  next(); await heading('Residency');
+});
+
+it('suggests fixes for likely email-domain typos without changing or blocking the entered addresses', async () => {
+  vi.mocked(submitApprenticeshipApplication).mockResolvedValue(ELIGIBLE);
+  await open(); fillPersonalDetails();
+  type(/Work Email Address/, 'sam@OUTLOK.COM');
+  expect(screen.getByText('outlook.com')).toBeVisible();
+  expect(screen.getByLabelText(/Work Email Address/)).toHaveAccessibleDescription(/Did you mean outlook\.com/);
+  expect(screen.getByLabelText(/Work Email Address/)).toHaveAttribute('aria-invalid', 'false');
+  next(); await heading('Employment'); fillEmployment();
+  type(/Employer Representative Email/, 'alex@gmial.com');
+  expect(screen.getByText('gmail.com')).toBeVisible();
+  expect(screen.getByLabelText(/Employer Representative Email/)).toHaveAttribute('aria-invalid', 'false');
+  next(); await heading('Residency'); fillResidency();
+  fireEvent.click(screen.getByRole('button', { name: 'Submit application' }));
+  await heading('You Are Eligible to Proceed!');
+  expect(submitApprenticeshipApplication).toHaveBeenCalledWith(expect.objectContaining({
+    workEmail: 'sam@OUTLOK.COM', representativeEmail: 'alex@gmial.com',
+  }));
 });
 
 it('blocks employment before birth inline and permits a valid planned employment date', async () => {

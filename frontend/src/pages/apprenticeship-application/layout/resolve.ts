@@ -46,8 +46,9 @@ function cleanTexts(raw: unknown): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const slot = TEXT_SLOTS[key];
-    if (!slot || typeof value !== 'string' || value.trim() === '' || value === slot.default) continue;
-    out[key] = value;
+    if (!slot || typeof value !== 'string') continue;
+    const wording = value.trim() ? value : '';
+    if ((wording || slot.allowEmpty) && wording !== slot.default) out[key] = wording;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -254,7 +255,8 @@ export function isRemovalProtected(item: EligibilityItem): boolean {
 
 /** What the builder calls an item. */
 export function itemLabel(layout: EligibilityLayout, item: EligibilityItem): string {
-  if (!item.builtin) return item.label?.trim() || (item.type === 'heading' ? 'Untitled heading' : item.type === 'description' ? 'Untitled description' : 'Untitled question');
+  if (!item.builtin) return item.label?.trim() || (item.type === 'heading' ? 'Untitled heading' : item.type === 'description' ? 'Untitled description'
+    : item.type === 'information' ? 'Untitled information card' : 'Untitled question');
   const def = BUILTIN_ITEMS[item.key];
   if (!def) return item.key;
   if (def.kind === 'note') return item.key === 'note.employmentRequirements'

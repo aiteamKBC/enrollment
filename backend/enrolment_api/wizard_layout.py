@@ -527,10 +527,8 @@ def normalize_layout(raw, previous):
     return with_suitability_step(layout), plan
 
 
-def _clean_texts(raw):
-    """The builder's edited wording, by text slot. Blank edits are dropped (the
-    standard wording applies); which slots exist is the frontend registry's
-    business, so only the shape is checked here."""
+def _clean_texts(raw, *, allow_empty_keys=()):
+    """Validate edited wording and preserve explicit blanks for optional slots."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -547,6 +545,8 @@ def _clean_texts(raw):
             raise LayoutError(f"Edited wording must be {MAX_TEXT_LENGTH:,} characters or fewer.")
         if value.strip():
             out[key] = value
+        elif key in allow_empty_keys:
+            out[key] = ""
     return out
 
 

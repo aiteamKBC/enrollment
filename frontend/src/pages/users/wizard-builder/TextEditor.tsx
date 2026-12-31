@@ -49,7 +49,7 @@ export function TextEditor({
   // retyped instead of snapping back to the standard wording. (The eligibility
   // form builder uses this editor too, for slots of its own registry.)
   const value = edited ? texts![slot.key] : slot.default;
-  const empty = edited && value.trim() === '';
+  const empty = edited && !slot.allowEmpty && value.trim() === '';
   const tooLong = value.length > MAX_TEXT_LENGTH;
 
   const [history, setHistory] = useState(EMPTY_HISTORY);

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { AppIcon } from '@/components/feature/AppIcon';
 import { RichText } from '../wizard/layout/RichText';
 import { recolorSelection, type TextColor } from '../wizard/layout/richTextColor';
@@ -13,11 +13,12 @@ const tools = [
   { label: 'Link', icon: 'ri-link', before: '[', after: '](https://)', placeholder: 'link text' },
 ] as const;
 
-export function DescriptionEditor({ id, value, onChange, invalid }: {
+export function DescriptionEditor({ id, value, onChange, invalid, preview }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   invalid: boolean;
+  preview?: ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -66,7 +67,7 @@ export function DescriptionEditor({ id, value, onChange, invalid }: {
 
   return (
     <div className="mt-1 space-y-2">
-      <div role="toolbar" aria-label="Format description" aria-controls={id} className="flex flex-wrap gap-1">
+      <div role="toolbar" aria-label={preview === undefined ? 'Format description' : 'Format information text'} aria-controls={id} className="flex flex-wrap gap-1">
         {tools.map(tool => (
           <button key={tool.label} type="button" aria-label={tool.label} title={tool.label}
             className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-foreground-200 text-foreground-600 hover:bg-background-100"
@@ -80,10 +81,10 @@ export function DescriptionEditor({ id, value, onChange, invalid }: {
         value={value} onChange={e => onChange(e.target.value)} aria-invalid={invalid || undefined}
         placeholder="Enter information or instructions for applicants" />
       <p className="text-[11px] text-foreground-500">## heading · **bold** · *italic* · - bullet · [link text](https://example.com). Use a blank line between paragraphs.</p>
-      <details className="rounded-lg border border-foreground-200 bg-background-50 px-3 py-2">
+      <details open={preview === undefined ? undefined : true} className="rounded-lg border border-foreground-200 bg-background-50 px-3 py-2">
         <summary className="cursor-pointer text-[12px] font-medium text-foreground-700">Preview as applicants see it</summary>
         <div className="mt-2 border-t border-foreground-100 pt-2">
-          <RichText source={value} classes={{ container: 'space-y-3 text-[13px] leading-relaxed text-foreground-700' }} />
+          {preview ?? <RichText source={value} classes={{ container: 'space-y-3 text-[13px] leading-relaxed text-foreground-700' }} />}
         </div>
       </details>
     </div>

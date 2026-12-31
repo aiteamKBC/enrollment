@@ -549,6 +549,26 @@ class NormalizeLayoutTests(SimpleTestCase):
         republished, _ = el.normalize_layout(saved, saved)
         self.assertEqual(item(republished, "cf_employment_guidance")["condition"], condition)
 
+    def test_information_card_publishes_its_theme_and_content_without_answer_storage(self):
+        condition = {"field": "employmentStatus", "values": ["Self employment"]}
+        raw = with_items(standard_layout(), "employment", custom(
+            "Before applying", "information", key="new_information", body="Have your **details** ready.",
+            theme="mint", required=True, condition=condition,
+        ))
+        saved, columns = el.normalize_layout(raw, None)
+        key = "cf_before_applying"
+        card = item(el.public_layout(saved), key)
+        self.assertEqual(card["body"], "Have your **details** ready.")
+        self.assertEqual(card["theme"], "mint")
+        self.assertEqual(card["condition"], condition)
+        self.assertFalse(card["required"])
+        self.assertNotIn("column", card)
+        self.assertEqual(columns, {})
+        self.assertNotIn(key, {question["key"] for question in ef.asked_questions(saved)[1]})
+        item(saved, key)["theme"] = "invalid"
+        with self.assertRaisesMessage(LayoutError, "Choose a theme"):
+            el.normalize_layout(saved, saved)
+
     def test_heading_keeps_a_display_rule_without_answer_storage(self):
         condition = {"mode": "all", "rules": [
             {"field": "employmentStatus", "operator": "is", "value": "Self employment"}
@@ -602,11 +622,11 @@ class NormalizeLayoutTests(SimpleTestCase):
         with self.assertRaisesMessage(LayoutError, "A section name is required"):
             el.normalize_layout(raw, None)
 
-    def test_edited_wording_is_kept_and_blank_edits_dropped(self):
+    def test_edited_wording_preserves_blank_optional_help_but_drops_blank_labels(self):
         raw = standard_layout()
-        raw["texts"] = {"firstName.label": "Given name", "firstName.hint": "  "}
+        raw["texts"] = {"firstName.label": "Given name", "firstName.hint": "  ", "workEmail.label": ""}
         layout, _ = el.normalize_layout(raw, None)
-        self.assertEqual(layout["texts"], {"firstName.label": "Given name"})
+        self.assertEqual(el.public_layout(layout)["texts"], {"firstName.label": "Given name", "firstName.hint": ""})
 
 
 class PublishedVersionHistoryTests(SimpleTestCase):

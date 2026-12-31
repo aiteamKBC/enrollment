@@ -78,7 +78,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from login.security import client_ip, user_agent
+from login.security import client_ip, normalize_email, user_agent
 
 from . import eligibility_invitation, postcode_lookup
 
@@ -597,6 +597,7 @@ CUSTOM_COLUMN_RE = re.compile(r"^custom_[a-z0-9_]{1,60}$")
 MAX_CUSTOM_TEXT = 500
 
 REQUIRED = "This field is required."
+REPRESENTATIVE_EMAIL_CONFLICT = "The applicant and employer representative must use different email addresses."
 FORM_CHANGED = (
     "This form was updated while you were filling it in. Your answers have been kept: "
     "please check each section and submit again."
@@ -893,6 +894,10 @@ def clean_application(payload, today=None, layout=None):
         if value is None and question["required"]:
             errors[key] = REQUIRED
         row[column] = value
+
+    applicant_email = normalize_email(row.get("work_email"))
+    if applicant_email and applicant_email == normalize_email(row.get("representative_email")):
+        errors["representativeEmail"] = REPRESENTATIVE_EMAIL_CONFLICT
 
     # Data chronology only: employment start is not apprenticeship start, and
     # these checks do not establish age, immigration or funding eligibility.

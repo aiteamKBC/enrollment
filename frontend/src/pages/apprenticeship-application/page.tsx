@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, Info, Loader2, MapPin, RotateCcw, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { RichText } from '@/pages/users/wizard/layout/RichText';
+import { InformationCard } from './InformationCard';
 import {
   ApplicationSubmitError,
   compactPostcode,
@@ -15,13 +16,16 @@ import {
 import {
   answerFor,
   businessToday,
+  conflictingEmailField,
   dateNotice,
+  emailDomainSuggestion,
   formPage,
   formSections,
   EMPLOYMENT_RESTRICTION_ERROR,
   EMPLOYER_POSTCODE_UNAVAILABLE,
   WORKPLACE_POSTCODE_UNAVAILABLE,
   INVALID_POSTCODE,
+  REPRESENTATIVE_EMAIL_CONFLICT,
   UNKNOWN_POSTCODE,
   isEmploymentRestricted,
   isNoteShown,
@@ -214,6 +218,8 @@ export default function ApprenticeshipApplicationPage() {
     setErrors((current) => {
       const next = { ...current };
       delete next[key];
+      if (key === 'workEmail' && next.representativeEmail === REPRESENTATIVE_EMAIL_CONFLICT) delete next.representativeEmail;
+      if (key === 'representativeEmail' && next.workEmail === REPRESENTATIVE_EMAIL_CONFLICT) delete next.workEmail;
       if (key === 'employerPostcode' && typeof value === 'string' && value.trim() && !isUkPostcode(value)) {
         next[key] = INVALID_POSTCODE;
       }
@@ -244,6 +250,7 @@ export default function ApprenticeshipApplicationPage() {
 
   const index = Math.min(step, sections.length - 1);
   const section = sections[index];
+  const emailConflict = conflictingEmailField(sections, answers);
   const last = index === sections.length - 1;
   const employmentRestricted = index >= employmentStep && isEmploymentRestricted(answers.employmentStatus);
   const employmentNoticeVisible = section.items.some(item =>
@@ -413,6 +420,10 @@ export default function ApprenticeshipApplicationPage() {
 
           <div className={styles.questions}>
             {section.items.map(item => {
+              if (item.kind === 'information') {
+                return isShown(item, answers)
+                  ? <InformationCard key={item.key} title={item.title} text={item.text} theme={item.theme} /> : null;
+              }
               if (item.kind === 'heading') {
                 if (!isShown(item, answers)) return null;
                 return <h3 key={item.key} className="border-b border-foreground-200 pb-1.5 pt-4 text-[16px] font-semibold text-foreground-900">{item.text}</h3>;
@@ -476,7 +487,7 @@ export default function ApprenticeshipApplicationPage() {
                     : [item.hint, dateNotice(item.key, answers, today)].filter(Boolean).join(' ') || undefined }}
                   number={number}
                   value={value}
-                  error={errors[item.key]}
+                  error={errors[item.key] ?? (item.key === emailConflict ? REPRESENTATIVE_EMAIL_CONFLICT : undefined)}
                   today={today}
                   minimumDate={minimumDate(item, answers)}
                   onChange={next => setAnswer(item.key, next)}
@@ -567,8 +578,11 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
   const labelId = `${id}-label`;
   const hintId = question.hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
+  const suggestedDomain = !error && question.kind === 'email' && (question.key === 'workEmail' || question.key === 'representativeEmail')
+    ? emailDomainSuggestion(value) : undefined;
+  const warningId = suggestedDomain ? `${id}-warning` : undefined;
   const locationId = isPostcodeQuestion(question) ? `${id}-location` : undefined;
-  const describedBy = [hintId, errorId, locationId].filter(Boolean).join(' ') || undefined;
+  const describedBy = [hintId, errorId, warningId, locationId].filter(Boolean).join(' ') || undefined;
   const invalid = Boolean(error);
 
   const prompt = (
@@ -671,6 +685,7 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
           />
         )}
         {question.kind !== 'date' && message}
+        {suggestedDomain && <p id={warningId} className={styles.fieldWarning} role="status">Did you mean <strong>{suggestedDomain}</strong>?</p>}
         {onRetry && <button type="button" className={styles.secondary} onClick={onRetry}>Retry postcode verification</button>}
         {locationId && (
           <div id={locationId} aria-live="polite">
