@@ -131,6 +131,34 @@ def application(**overrides):
 
 
 class CleanApplicationTests(SimpleTestCase):
+    def test_phone_accepts_uk_mobile_and_landline_formats_with_optional_trunk_prefix(self):
+        for value, expected in (
+            ("07700 900982", "07700 900982"),
+            ("7700 900982", "07700900982"),
+            ("+44 7700 900982", "+44 7700 900982"),
+            ("+44 (0)7700 900982", "+447700900982"),
+            ("0044 20 7946 0123", "0044 20 7946 0123"),
+            ("(020) 7946-0123", "(020) 7946-0123"),
+            ("20 7946 0123", "02079460123"),
+            ("016977 2345", "016977 2345"),
+            ("+33 1 23 45 67 89", "+33 1 23 45 67 89"),
+        ):
+            with self.subTest(value=value):
+                row, errors = ef.clean_application(application(phoneNumber=value), today=TODAY)
+                self.assertEqual(errors, {})
+                self.assertEqual(row["phone_number"], expected)
+
+    def test_phone_reports_incomplete_numbers_and_invalid_uk_formats(self):
+        for value, message in (
+            ("77445778", "looks incomplete"),
+            ("020 7946 123", "looks incomplete"),
+            ("+44 99999 999999", "Enter a full UK phone number"),
+            ("0770a 900982", "Use digits"),
+        ):
+            with self.subTest(value=value):
+                _, errors = ef.clean_application(application(phoneNumber=value), today=TODAY)
+                self.assertIn(message, errors["phoneNumber"])
+
     def test_ignores_retired_residency_answer_in_an_old_layout(self):
         layout = layout_with(extra=[question("cf_old_follow_up", "text", required=True,
                                            condition={"field": "residencyStatus", "values": ["Other"]})])

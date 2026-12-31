@@ -51,6 +51,7 @@ beforeAll(() => {
 beforeEach(() => {
   fetchEligibilityLayout.mockResolvedValue({ layout: null, version: null, updatedAt: '', updatedBy: '' });
   publishEligibilityLayout.mockImplementation(async (layout: EligibilityLayout) => ({ layout, version: 1, updatedAt: '2026-10-15T10:00:00Z', updatedBy: 'Admin' }));
+  saveEligibilityDraft.mockImplementation(async (layout: EligibilityLayout) => ({ draft: { id: 10, layout, updatedAt: '', updatedBy: '' } }));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -168,7 +169,7 @@ async function publish() {
   fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: /^Publish$/ }));
-  await waitFor(() => expect(success).toHaveBeenCalled());
+  await waitFor(() => expect(success).toHaveBeenCalledWith('Eligibility form published', expect.any(String)));
 }
 
 function selectCopiedVersion(version: number) {
@@ -177,6 +178,41 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('saves and discards wording within each question without saving or resetting the others', async () => {
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit First Name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surname' }));
+    const firstName = within(screen.getByRole('button', { name: 'Edit First Name' }).closest('li')!);
+    const surname = within(screen.getByRole('button', { name: 'Edit Surname' }).closest('li')!);
+    const firstLabel = firstName.getByRole('textbox', { name: 'Question' });
+    const surnameLabel = surname.getByRole('textbox', { name: 'Question' });
+
+    fireEvent.change(firstLabel, { target: { value: 'Given name' } });
+    fireEvent.change(surnameLabel, { target: { value: 'Family name' } });
+    fireEvent.click(firstName.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('button', { name: 'Archive draft & return to published' })).toBeEnabled();
+    const initialDraft = saveEligibilityDraft.mock.calls[0][0] as EligibilityLayout;
+    expect(initialDraft.texts).toEqual({ 'firstName.label': 'Given name' });
+    expect(surnameLabel).toHaveValue('Family name');
+    expect(publishEligibilityLayout).not.toHaveBeenCalled();
+
+    fireEvent.change(firstLabel, { target: { value: 'Unsaved first name' } });
+    fireEvent.click(firstName.getByRole('button', { name: 'Discard' }));
+    expect(firstLabel).toHaveValue('Given name');
+    expect(surnameLabel).toHaveValue('Family name');
+    fireEvent.click(surname.getByRole('button', { name: 'Discard' }));
+    expect(surnameLabel).toHaveValue('Surname');
+    expect(saveEligibilityDraft).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(surnameLabel, { target: { value: 'Family name' } });
+    fireEvent.click(surname.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(surname.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument());
+    expect(saveEligibilityDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      texts: { 'firstName.label': 'Given name', 'surname.label': 'Family name' },
+    }), null, 10);
+  });
+
   it('only offers the title and introduction when editing the form heading', async () => {
     const layout = defaultLayout();
     layout.texts = { 'page.eyebrow': 'Previous small heading', 'page.intro': 'A custom introduction' };
@@ -215,7 +251,8 @@ describe('builder page', () => {
     }
     fireEvent.change(sample, { target: { value: 'Not in paid employment, looking for work and available to start work' } });
     expect(screen.getByText('With these answers: Hidden')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Edit Employment guidance' })).not.toBeInTheDocument());
     await publish();
     const saved = publishedLayout().sections.flatMap(section => section.items)
       .find(entry => entry.key === 'cf_employment_guidance');
@@ -238,7 +275,8 @@ describe('builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
     fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Edit Self-employment details' })).not.toBeInTheDocument());
     await publish();
     const saved = publishedLayout().sections.flatMap(section => section.items)
       .find(entry => entry.key === 'cf_employment_heading');
@@ -288,7 +326,8 @@ describe('builder page', () => {
     fireEvent.click(editor.getByRole('radio', { name: 'Mint' }));
     expect(preview).toHaveAttribute('data-information-theme', 'mint');
     expect(within(preview).getByText('details', { selector: 'strong' })).toBeVisible();
-    fireEvent.click(editor.getByRole('button', { name: 'Add content' }));
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Edit Before applying' });
     await publish();
     const saved = sectionItems(publishedLayout(), 'personal-details').find(entry => entry.label === 'Before applying');
     expect(saved).toMatchObject({ type: 'information', body: 'Have your **details** ready.', theme: 'mint', required: false });
@@ -308,9 +347,9 @@ describe('builder page', () => {
     archiveEligibilityDraft.mockResolvedValue({ draft: null });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderBuilder();
-    const selector = await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
-    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled();
+    await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
@@ -318,16 +357,16 @@ describe('builder page', () => {
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     expect(publishEligibilityLayout).not.toHaveBeenCalled();
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Earlier Personal Details' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard copy' }));
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
     expect(archiveEligibilityDraft).not.toHaveBeenCalled();
 
     selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
     await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v21/)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep copy' }));
     await waitFor(() => expect(saveEligibilityDraft).toHaveBeenCalledWith(expect.objectContaining({ copiedFromVersion: 21 }), 9, null));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive draft & return to published' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive draft & return to published' }));
     await waitFor(() => expect(archiveEligibilityDraft).toHaveBeenCalledWith(9, 10));
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
   });
@@ -610,7 +649,7 @@ describe('builder page', () => {
     await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
     await user.click(within(editor).getByRole('button', { name: 'Are you a UK/EEA National?' }));
     await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'No');
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
 
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Asked when “Are you a UK/EEA National?” is No' })).toBeInTheDocument();
@@ -651,7 +690,7 @@ describe('builder page', () => {
     expect(within(editor).getByRole('checkbox', { name: /Mandatory/ })).toBeChecked();
     expect(within(editor).getByRole('checkbox', { name: /Mandatory/ })).toBeDisabled();
     await user.click(within(editor).getByRole('checkbox', { name: 'Yes passes' }));
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Eligibility rule — Yes pass')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Can you attend?' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
@@ -676,7 +715,7 @@ describe('builder page', () => {
     await user.type(within(editor).getByRole('textbox', { name: 'Yes label' }), 'Yes, I will complete it');
     await user.click(within(editor).getByRole('checkbox', { name: 'Use this question to determine eligibility' }));
     await user.click(within(editor).getByRole('checkbox', { name: 'Yes, I will complete it passes' }));
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
     await waitFor(() => expect(success).toHaveBeenCalled());

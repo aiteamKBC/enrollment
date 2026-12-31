@@ -22,15 +22,17 @@ export function QuestionEditor({
   layout,
   sectionSlug,
   item,
+  hasPendingChanges,
   onSave,
-  onCancel,
+  onDiscard,
 }: {
   layout: EligibilityLayout;
   sectionSlug: string;
   /** The question being edited; absent when adding. */
   item?: EligibilityItem;
+  hasPendingChanges?: boolean;
   onSave: (draft: QuestionDraft) => void;
-  onCancel: () => void;
+  onDiscard: () => void;
 }) {
   const [draft, setDraft] = useState<QuestionDraft>(() => {
     const initial = questionDraftFrom(item);
@@ -38,6 +40,7 @@ export function QuestionEditor({
   });
   const [tried, setTried] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
+  const changed = !item || hasPendingChanges || JSON.stringify(draft) !== JSON.stringify(questionDraftFrom(item));
   const published = Boolean(item?.column || (item && /^cf_/.test(item.key)));
   const set = (patch: Partial<QuestionDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -251,10 +254,8 @@ export function QuestionEditor({
         </ul>
       )}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button type="button" className={btnSecondary} onClick={onCancel}>Cancel</button>
-        <button type="button" className={btnPrimary} onClick={submit}>
-          <AppIcon className="ri-check-line" />{item ? (isContent ? 'Update content' : 'Update question') : (isContent ? 'Add content' : 'Add question')}
-        </button>
+        <button type="button" className={btnSecondary} onClick={onDiscard}>Discard</button>
+        <button type="button" className={btnPrimary} disabled={!changed} onClick={submit}>Save</button>
       </div>
     </div>
   );

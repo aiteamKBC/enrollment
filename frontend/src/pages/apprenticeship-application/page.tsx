@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, Info, Loader2, MapPin, RotateCcw, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { RichText } from '@/pages/users/wizard/layout/RichText';
+import { eligibilityPhoneError } from '@/lib/phoneValidation';
 import { InformationCard } from './InformationCard';
 import {
   ApplicationSubmitError,
@@ -491,7 +492,10 @@ export default function ApprenticeshipApplicationPage() {
                   today={today}
                   minimumDate={minimumDate(item, answers)}
                   onChange={next => setAnswer(item.key, next)}
-                  onBlur={postcode ? () => void checkPostcode(String(value ?? '')) : undefined}
+                  onBlur={postcode ? () => void checkPostcode(String(value ?? '')) : item.kind === 'tel' ? () => {
+                    const error = eligibilityPhoneError(String(value ?? ''));
+                    if (error) setErrors(current => ({ ...current, [item.key]: error }));
+                  } : undefined}
                   check={postcode && isUkPostcode(String(value ?? '')) ? checks[compactPostcode(String(value))] : undefined}
                   onRetry={['employerPostcode', 'mainWorkplacePostcode'].includes(item.key) && [EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE].includes(errors[item.key]) ? () => void handleContinue() : undefined}
                 />
@@ -657,6 +661,7 @@ function QuestionRow({ question, number, value, error, today, minimumDate, onCha
         ) : question.kind === 'date' ? (
           <DatePickerField
             label={question.label}
+            controlClassName={styles.dateInput}
             hideLabel
             inputId={id}
             describedBy={hintId}

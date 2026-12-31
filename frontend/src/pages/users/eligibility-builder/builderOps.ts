@@ -3,7 +3,7 @@
  * layout and never mutates its input, so the builder can compare against what
  * was loaded to know whether anything is unpublished.
  */
-import { BUILTIN_ITEMS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
+import { BUILTIN_ITEMS, ITEM_TEXT_SLOTS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
 import { answersOf, isLocked, itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
 import { conditionRules, ruleValues, validConditionRule } from '@/pages/apprenticeship-application/layout/conditions';
 import { resolveInformationTheme, type InformationTheme } from '@/pages/apprenticeship-application/informationThemes';
@@ -68,6 +68,39 @@ export function moveItem(layout: EligibilityLayout, slug: string, key: string, d
 
 export function updateItem(layout: EligibilityLayout, key: string, patch: Partial<EligibilityItem>): EligibilityLayout {
   return mapSections(layout, (s) => ({ ...s, items: s.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }));
+}
+
+export function copyItemEdits(target: EligibilityLayout, source: EligibilityLayout, key: string): EligibilityLayout {
+  const item = findItem(source, key);
+  if (!item) return target;
+
+  const existing = findItem(target, key);
+  if (existing) {
+    const withSettings = mapSections(target, (section) => ({
+      ...section,
+      items: section.items.map((candidate) => candidate.key === key ? { ...item, hidden: candidate.hidden } : candidate),
+    }));
+    return (ITEM_TEXT_SLOTS[key] ?? []).reduce(
+      (layout, slot) => setText(layout, slot.key, source.texts?.[slot.key]), withSettings,
+    );
+  }
+
+  // Adding a field to a new section also needs that section, without its other items.
+  const section = source.sections.find((candidate) => candidate.items.some((entry) => entry.key === key))!;
+  if (!target.sections.some((candidate) => candidate.slug === section.slug)) {
+    return { ...target, sections: [...target.sections, { ...section, items: [item] }] };
+  }
+  return mapSections(target, (candidate) => candidate.slug === section.slug
+    ? { ...candidate, items: [...candidate.items, item] }
+    : candidate);
+}
+
+export function itemHasEdits(layout: EligibilityLayout, baseline: EligibilityLayout, item: EligibilityItem): boolean {
+  const saved = findItem(baseline, item.key);
+  if (!saved) return true;
+  return item.required !== saved.required
+    || JSON.stringify(item.options) !== JSON.stringify(saved.options)
+    || (ITEM_TEXT_SLOTS[item.key] ?? []).some(({ key }) => layout.texts?.[key] !== baseline.texts?.[key]);
 }
 
 /** Put an item at the end of another section. Answers are stored by question, so any item may move. */

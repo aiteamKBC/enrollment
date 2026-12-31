@@ -8,7 +8,7 @@ import {
   type CustomAnswer,
 } from '@/api/apprenticeshipApplication';
 import { SYSTEM_TIME_ZONE } from '@/lib/format';
-import { phoneError } from '@/lib/phoneValidation';
+import { eligibilityPhoneError } from '@/lib/phoneValidation';
 import { INVALID_POSTCODE } from '@/lib/ukPostcode';
 import { ADDRESS_GROUPS, REQUIRED_ADDRESS_FIELDS, STRUCTURED_ADDRESS_FIELDS, APPLICATION_FIELDS, BUILTIN_ITEMS, CUSTOM_SECTION_ICON, WORKPLACE_FIELDS, builtinSection, isBuiltinQuestion, textFor } from './layout/registry';
 import { builtinOptions, isLocked, sectionDescription } from './layout/resolve';
@@ -306,8 +306,9 @@ export function validateSection(section: Section, answers: Answers, today = busi
       continue;
     }
     const text = String(value).trim();
-    if (question.kind === 'tel' && phoneError(text)) {
-      errors[question.key] = phoneError(text);
+    if (question.kind === 'tel') {
+      const error = eligibilityPhoneError(text);
+      if (error) errors[question.key] = error;
     } else if (question.kind === 'email' && !EMAIL.test(text)) {
       errors[question.key] = 'Enter a valid email address.';
     } else if (question.kind === 'date') {

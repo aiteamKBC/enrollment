@@ -1023,6 +1023,19 @@ it('suggests fixes for likely email-domain typos without changing or blocking th
   }));
 });
 
+it('reports an incomplete phone number and allows a complete UK mobile without the leading zero', async () => {
+  await open(); fillPersonalDetails();
+  const phone = screen.getByLabelText(/Phone Number/);
+  type(/Phone Number/, '77445778');
+  fireEvent.blur(phone);
+  expect(screen.getByText(/This number looks incomplete/)).toBeVisible();
+  next();
+  expect(phone).toHaveFocus();
+  expect(phone).toHaveAttribute('aria-invalid', 'true');
+  type(/Phone Number/, '7700 900982');
+  next(); await heading('Employment');
+});
+
 it('blocks employment before birth inline and permits a valid planned employment date', async () => {
   await open(); fillPersonalDetails(); next(); await heading('Employment'); fillEmployment();
   type(/Start Date with Employer/, '01/01/1990'); next();

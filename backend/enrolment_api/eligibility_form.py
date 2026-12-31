@@ -720,9 +720,8 @@ def _clean_field(kind, value, limit, today):
         return value
     cleaned = _clean_text(value, limit)
     if kind == "tel" and cleaned is not None:
-        from .phone_validation import valid_phone
-        if not valid_phone(cleaned):
-            raise ValueError("Enter a valid phone number (10–15 digits).")
+        from .phone_validation import clean_eligibility_phone
+        return clean_eligibility_phone(cleaned)
     if kind == "email" and cleaned is not None:
         try:
             validate_email(cleaned)
