@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { AppIcon } from '@/components/feature/AppIcon';
 import type { IlrLearnerDetails as Details, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
-import { missingForStep, maxReachableStep } from '../validation';
+import { ilrDetailsMissing, missingForStep, maxReachableStep } from '../validation';
 import { DEFAULT_LAYOUT } from '../layout/resolve';
 import { signatureDeclaration } from '../signatureDeclaration';
 import { HEALTH_CONDITIONS } from '../ilrHealthOptions';
@@ -427,15 +427,31 @@ describe('Apprenticeship ILR health and hours', () => {
     expect(support.closest('div')?.querySelector('.text-red-500')).toBeNull();
   });
 
-  it('shows all 22 coded conditions for Yes and filters them by search', async () => {
+  it('shows the coded conditions and ADHD for Yes and filters them by search', async () => {
     await show({ longTermDisability: true });
     const list = document.querySelector('[aria-label="Health condition options"]') as HTMLElement;
-    expect(HEALTH_CONDITIONS).toHaveLength(22);
-    expect(within(list).getAllByRole('checkbox')).toHaveLength(22);
+    expect(HEALTH_CONDITIONS).toHaveLength(23);
+    expect(within(list).getAllByRole('checkbox')).toHaveLength(23);
     expect(within(list).getByRole('checkbox', { name: /Asperger’s syndrome/ })).toBeInTheDocument();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search health conditions' }), 'dys');
     expect(within(list).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(list).getByRole('checkbox', { name: 'Dyslexia' })).toBeInTheDocument();
+  });
+
+  it('records ADHD separately from the primary reporting category', async () => {
+    await show({ longTermDisability: true });
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search health conditions' }), 'adhd');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'ADHD' }));
+    expect(wizard.setSection).toHaveBeenLastCalledWith('ilrDetails', expect.objectContaining({ healthConditionCodes: ['ADHD'] }));
+
+    const adhdOnly = { ...ANSWERED, longTermDisability: true, healthConditionCodes: ['ADHD'] };
+    expect(ilrDetailsMissing({ ilrDetails: adhdOnly, personalDetails: {} } as WizardDraft)).toContain('Health conditions');
+    cleanup();
+    await show({ ...adhdOnly, healthConditionCodes: ['ADHD', '8'], primaryHealthConditionCode: '8' });
+    expect(screen.getByRole('checkbox', { name: 'ADHD' })).toBeChecked();
+    const primary = screen.getByRole('combobox', { name: /Which of these do you consider/ });
+    expect(primary).toHaveValue('8');
+    expect(within(primary).queryByRole('option', { name: 'ADHD' })).not.toBeInTheDocument();
   });
 
   it('adds multiple codes without duplication and removes a selected chip', async () => {

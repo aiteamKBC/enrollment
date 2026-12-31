@@ -112,6 +112,9 @@ export function buildRows(ilr: IlrForm, board: WizardBoard, texts?: Record<strin
   rows.push({ kind: 'yesno', label: w('xilr.contactPost.label', 'By post'), value: ilr.contact.byPost });
   rows.push({ kind: 'yesno', label: w('xilr.contactPhone.label', 'By phone'), value: ilr.contact.byPhone });
   rows.push({ kind: 'yesno', label: w('xilr.contactEmail.label', 'By e-mail'), value: ilr.contact.byEmail });
+  if (ilr.contact.byWhatsApp != null) {
+    rows.push({ kind: 'yesno', label: w('xilr.contactWhatsApp.label', 'By WhatsApp'), value: ilr.contact.byWhatsApp });
+  }
 
   rows.push({ kind: 'section', title: w('xilr.h.nextOfKin.title', 'Emergency contact details/Next of kin') });
   rows.push({ kind: 'text', label: w('xilr.nokName.label', 'Full name'), value: ilr.nextOfKin.fullName });

@@ -36,6 +36,17 @@ class IlrHealthValidationTests(SimpleTestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_ilr_additions({**base, **change})
 
+    def test_adhd_can_be_saved_and_requires_a_reportable_category_at_signing(self):
+        adhd_only = {'longTermDisability': True, 'healthConditionCodes': ['ADHD'], 'niNumber': 'AB123456C'}
+        validate_ilr_additions(adhd_only)
+        with self.assertRaisesMessage(ValueError, 'Select an ILR category alongside ADHD'):
+            validate_ilr_additions(adhd_only, finalise=True)
+        with self.assertRaisesMessage(ValueError, 'Choose a primary condition'):
+            validate_ilr_additions({**adhd_only, 'primaryHealthConditionCode': 'ADHD'})
+        validate_ilr_additions({
+            **adhd_only, 'healthConditionCodes': ['ADHD', '8'], 'primaryHealthConditionCode': '8',
+        }, finalise=True)
+
     def test_nondisclosure_needs_no_primary_and_no_coded_condition(self):
         validate_ilr_additions({
             'longTermDisability': True, 'healthConditionCodes': ['98'],

@@ -534,7 +534,7 @@ export interface SkillsRadarState {
  * is not part of this step.
  */
 export interface IlrForm {
-  contact: { byPost: boolean | null; byPhone: boolean | null; byEmail: boolean | null };
+  contact: { byPost: boolean | null; byPhone: boolean | null; byEmail: boolean | null; byWhatsApp?: boolean | null };
   nextOfKin: {
     fullName: string;
     relationship: string;

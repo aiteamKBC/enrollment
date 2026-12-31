@@ -20,7 +20,7 @@ import type { IlrLearnerDetails as IlrLearnerDetailsState } from '../../types';
 import EnrolmentSignature from './EnrolmentSignature';
 import { SEX_OPTIONS } from '@/mocks/enrolment-console';
 import { LEARNER_TITLE_OPTIONS } from '@/lib/learnerTitles';
-import { HEALTH_CONDITIONS, NONDISCLOSURE_CODES, healthLabel } from '../ilrHealthOptions';
+import { ADHD_HEALTH_OPTION, HEALTH_CONDITIONS, NONDISCLOSURE_CODES, healthLabel } from '../ilrHealthOptions';
 import {
   BENEFIT_CLAIM_BASIS_OPTIONS,
   EMPLOYMENT_STATUS_OPTIONS,
@@ -204,6 +204,8 @@ export default function IlrLearnerDetails() {
   const notInPaidEmployment = NOT_IN_PAID_EMPLOYMENT.includes(d.employmentStatus);
   const claimsBenefit = Boolean(d.stateBenefits) && d.stateBenefits !== NO_BENEFITS;
   const selectedHealthCodes = d.healthConditionCodes ?? [];
+  const reportableHealthCodes = selectedHealthCodes.filter(code => code !== ADHD_HEALTH_OPTION);
+  const adhdNeedsCategory = selectedHealthCodes.includes(ADHD_HEALTH_OPTION) && !reportableHealthCodes.length;
   const nondisclosure = selectedHealthCodes.some(code => NONDISCLOSURE_CODES.has(code));
   const needsSupportDetail = !nondisclosure;
   const toggleHealthCode = (code: string) => {
@@ -412,6 +414,9 @@ export default function IlrLearnerDetails() {
           {selectedHealthCodes.includes('15') && <p className="mb-2 text-[12px] text-foreground-700">
             Asperger’s syndrome has a historical ILR code that expired on 31 July 2025. The enrolment team will review how it is reported.
           </p>}
+          {adhdNeedsCategory && <p className="mb-2 text-[12px] text-foreground-700">
+            ADHD is recorded for learner support. Also select the ILR category that best describes how it affects your learning.
+          </p>}
           <label className="block text-[12px] font-medium text-foreground-700" htmlFor="ilr-health-search">Search health conditions</label>
           <input id="ilr-health-search" type="search" value={healthSearch} onChange={event => setHealthSearch(event.target.value)}
             aria-invalid={healthMissing || undefined} placeholder="Type to filter the list" className={`${inputClass} mt-1 w-full${healthMissing ? invalidClass : ''}`} />
@@ -427,16 +432,18 @@ export default function IlrLearnerDetails() {
               <p className="px-2 py-2 text-[12px] text-foreground-600">No matching conditions.</p>}
           </div>
         </div>
-        {healthMissing && <FieldError message="Select at least one health condition or a nondisclosure option." />}
+        {healthMissing && <FieldError message={adhdNeedsCategory
+          ? 'Select an ILR category alongside ADHD before signing.'
+          : 'Select at least one health condition or a nondisclosure option.'} />}
       </FieldRow>
     ),
-    'ild.primaryHealth': () => d.longTermDisability === true && !isCommercial && !nondisclosure && selectedHealthCodes.length > 0 && (
+    'ild.primaryHealth': () => d.longTermDisability === true && !isCommercial && !nondisclosure && reportableHealthCodes.length > 0 && (
       <FieldRow label={t('ild.primaryHealth.label')} required>
         <select value={d.primaryHealthConditionCode ?? ''} disabled={fieldReadOnly('ilrDetails.primaryHealthConditionCode')} onChange={event => set({ primaryHealthConditionCode: event.target.value })}
           aria-label={t('ild.primaryHealth.label')}
           aria-invalid={primaryHealthMissing || undefined} className={`${inputClass} cursor-pointer${primaryHealthMissing ? invalidClass : ''}`}>
           <option value="">Select primary condition</option>
-          {selectedHealthCodes.map(code => <option key={code} value={code}>{healthLabel(code)}</option>)}
+          {reportableHealthCodes.map(code => <option key={code} value={code}>{healthLabel(code)}</option>)}
         </select>
         {primaryHealthMissing && <FieldError message="Choose one of your selected health conditions." />}
       </FieldRow>
