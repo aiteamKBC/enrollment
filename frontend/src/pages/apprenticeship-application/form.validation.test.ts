@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { APPLICATION_AGE_NOTICE, dateNotice, formSections, isValidDate, meetsApplicationAge, validateSection, type Answers } from './form';
+import { APPLICATION_AGE_NOTICE, REPRESENTATIVE_EMAIL_CONFLICT, dateNotice, formSections, isValidDate, meetsApplicationAge, validateSection, type Answers } from './form';
 import { defaultLayout, resolveLayout } from './layout/resolve';
 
 const today = '2026-11-03';
@@ -7,6 +7,23 @@ const sections = formSections(defaultLayout(true));
 const validate = (slug: string, changes: Answers) => validateSection(sections.find(section => section.slug === slug)!, {
   dateOfBirth: '1995-04-03', employmentStatus: 'In paid employment', residentPrev3Years: true, ...changes,
 }, today, sections);
+
+it.each(['', '07700 900982', '7700 900982', '+44 7700 900982', '+44 (0)7700 900982', '0044 20 7946 0123',
+  '(020) 7946-0123', '20 7946 0123', '016977 2345', '16977 2345', '+33 1 23 45 67 89'])('accepts the applicant phone format %s', phoneNumber => {
+  expect(validate('personal-details', { phoneNumber })).not.toHaveProperty('phoneNumber');
+});
+
+it.each(['77445778', '020 7946 123', '07700 90098'])('labels %s as an incomplete number', phoneNumber => {
+  expect(validate('personal-details', { phoneNumber }).phoneNumber).toMatch(/looks incomplete/);
+});
+
+it('reports a duplicate address on the second email section after sections are reordered', () => {
+  const personal = sections.find(section => section.slug === 'personal-details')!;
+  const employment = sections.find(section => section.slug === 'employment')!;
+  const answers = { employmentStatus: 'In paid employment', workEmail: ' SAM@EMPLOYER.EXAMPLE ', representativeEmail: 'sam@employer.example' };
+  expect(validateSection(employment, answers, today, [employment, personal])).not.toHaveProperty('representativeEmail');
+  expect(validateSection(personal, answers, today, [employment, personal]).workEmail).toBe(REPRESENTATIVE_EMAIL_CONFLICT);
+});
 
 it.each(['2026-02-29', '2026-04-31', '2026-13-01', '2026-00-01', '2026-01-00', '20261101', '2026-W44-7', '2026-2-01', 'bad', '1899-12-31'])(
   'rejects malformed or impossible DOB %s', value => {
@@ -59,7 +76,7 @@ it('checks impossible residency duration without equating nationality, country o
   expect(validate('residency', { residentPrev3Years: false, yearsInUk: '10 or more', nationality: 'France', countryOfResidence: 'United Kingdom', livesInUk: true, residencyStatus: 'UK Citizen' })).not.toHaveProperty('yearsInUk');
 });
 
-it('shares the wizard telephone rule and keeps Q4 and positive Q5 independent', () => {
+it('checks eligibility contact numbers and keeps Q4 and positive Q5 independent', () => {
   expect(validate('personal-details', { phoneNumber: '07123 456789' })).not.toHaveProperty('phoneNumber');
   expect(validate('personal-details', { phoneNumber: '+44 (0) 1234 567890' })).not.toHaveProperty('phoneNumber');
   expect(validate('personal-details', { phoneNumber: '123456789' })).toHaveProperty('phoneNumber');

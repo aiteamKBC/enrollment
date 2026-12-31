@@ -8,11 +8,12 @@ import {
   type CustomAnswer,
 } from '@/api/apprenticeshipApplication';
 import { SYSTEM_TIME_ZONE } from '@/lib/format';
-import { phoneError } from '@/lib/phoneValidation';
+import { eligibilityPhoneError } from '@/lib/phoneValidation';
 import { INVALID_POSTCODE } from '@/lib/ukPostcode';
 import { ADDRESS_GROUPS, REQUIRED_ADDRESS_FIELDS, STRUCTURED_ADDRESS_FIELDS, APPLICATION_FIELDS, BUILTIN_ITEMS, CUSTOM_SECTION_ICON, WORKPLACE_FIELDS, builtinSection, isBuiltinQuestion, textFor } from './layout/registry';
 import { builtinOptions, isLocked, sectionDescription } from './layout/resolve';
 import type { EligibilityCondition, EligibilityItem, EligibilityLayout } from './layout/types';
+import type { InformationTheme } from './informationThemes';
 import { conditionMatches } from './layout/conditions';
 
 export type AnswerValue = string | boolean | null;
@@ -38,7 +39,10 @@ export type Question =
   | (Base & { kind: 'choice' | 'select'; options: readonly string[]; optionLabels?: Readonly<Record<string, string>> })
   | (Base & { kind: 'yesno'; optionLabels?: Readonly<Record<'Yes' | 'No', string>> });
 export type Note = { kind: 'note'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
-export type ContentBlock = { kind: 'heading' | 'description'; key: string; text: string; shown?: (answers: Answers, depth: number) => boolean };
+export type ContentBlock = { key: string; text: string; shown?: (answers: Answers, depth: number) => boolean } & (
+  | { kind: 'heading' | 'description' }
+  | { kind: 'information'; title: string; theme?: InformationTheme }
+);
 
 export interface Section {
   workplaceEnabled?: boolean;
@@ -57,8 +61,22 @@ export interface FormPage {
 // Limits and messages match the backend (enrolment_api/eligibility_form.py).
 const MAX_CUSTOM_TEXT = 500;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Match only known spellings so similar-looking employer domains are left alone.
+const EMAIL_DOMAIN_TYPOS = new Map([
+  ['gmai.com', 'gmail.com'], ['gmial.com', 'gmail.com'], ['gmail.con', 'gmail.com'],
+  ['outlok.com', 'outlook.com'], ['outllook.com', 'outlook.com'], ['outlook.con', 'outlook.com'],
+  ['hotmial.com', 'hotmail.com'], ['hotmal.com', 'hotmail.com'], ['hotmail.con', 'hotmail.com'],
+  ['yaho.com', 'yahoo.com'], ['yahoo.con', 'yahoo.com'], ['icloud.con', 'icloud.com'],
+]);
+
+export function emailDomainSuggestion(value: AnswerValue): string | undefined {
+  if (typeof value !== 'string') return;
+  const email = value.trim().toLowerCase();
+  if (EMAIL.test(email)) return EMAIL_DOMAIN_TYPOS.get(email.slice(email.lastIndexOf('@') + 1));
+}
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 export const REQUIRED = 'This field is required.';
+export const REPRESENTATIVE_EMAIL_CONFLICT = 'The applicant and employer representative must use different email addresses.';
 export const PAID_EMPLOYMENT_STATUS = 'In paid employment';
 export const EMPLOYMENT_RESTRICTION_ERROR = 'You cannot continue with this application at this stage.';
 export { INVALID_POSTCODE } from '@/lib/ukPostcode';
@@ -74,7 +92,7 @@ export function isEmploymentRestricted(value: AnswerValue | undefined): boolean 
 }
 
 export const isQuestion = (item: Question | Note | ContentBlock): item is Question =>
-  item.kind !== 'note' && item.kind !== 'heading' && item.kind !== 'description';
+  item.kind !== 'note' && item.kind !== 'heading' && item.kind !== 'description' && item.kind !== 'information';
 export const isShown = (item: Question | ContentBlock, answers: Answers, depth = 0) => !item.shown || item.shown(answers, depth);
 export const isNoteShown = (note: Note, answers: Answers, depth = 0) => !note.shown || note.shown(answers, depth);
 export const emptyAnswer = (question: Question): AnswerValue => (question.kind === 'yesno' ? null : '');
@@ -122,9 +140,12 @@ function combineShown(...predicates: Array<((answers: Answers, depth: number) =>
 
 function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map<string, Question>): Question | Note | ContentBlock | null {
   if (!item.builtin) {
+    const shown = item.condition ? conditionShown(item.condition, questions) : undefined;
+    if (item.type === 'information') {
+      return { kind: 'information', key: item.key, title: item.label ?? '', text: item.body ?? '', theme: item.theme, shown };
+    }
     if (item.type === 'heading' || item.type === 'description') {
-      return { kind: item.type, key: item.key, text: item.label ?? '',
-        shown: item.condition ? conditionShown(item.condition, questions) : undefined };
+      return { kind: item.type, key: item.key, text: item.label ?? '', shown };
     }
     const base = {
       key: item.key,
@@ -132,7 +153,7 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
       hint: item.helpText || undefined,
       required: Boolean(item.required),
       custom: true,
-      shown: item.condition ? conditionShown(item.condition, questions) : undefined,
+      shown,
     };
     switch (item.type) {
       case 'number': return { ...base, kind: 'number' };
@@ -156,11 +177,12 @@ function toItem(item: EligibilityItem, layout: EligibilityLayout, questions: Map
   }
   if (!isBuiltinQuestion(def)) return null;
   const followUp = def.followUpOf;
+  const hint = textFor(layout.texts, `${def.key}.hint`);
   const base = {
     key: def.key,
     label: textFor(layout.texts, `${def.key}.label`),
     // Postcode inputs have a label and placeholder only, including old publications.
-    hint: def.key === 'dateOfBirth' ? def.hint : ['employerPostcode', 'postcode'].includes(def.key) ? undefined : textFor(layout.texts, `${def.key}.hint`) || undefined,
+    hint: ['employerPostcode', 'postcode'].includes(def.key) || !hint ? undefined : def.key === 'dateOfBirth' ? def.hint : hint,
     placeholder: def.placeholder,
     required: STRUCTURED_ADDRESS_FIELDS.has(def.key) ? REQUIRED_ADDRESS_FIELDS.has(def.key) : def.key === 'mainWorkplacePostcode' ? false : def.locked || def.key === 'startDateWithEmployer' || def.key === 'jobTitle' || def.key === 'workplaceArrangement'
       ? true
@@ -260,6 +282,19 @@ export function dateNotice(key: string, answers: Answers, today: string): string
   }
 }
 
+export function conflictingEmailField(sections: Section[], answers: Answers): 'workEmail' | 'representativeEmail' | undefined {
+  const workEmail = typeof answers.workEmail === 'string' ? answers.workEmail.trim().toLowerCase() : '';
+  const representativeEmail = typeof answers.representativeEmail === 'string' ? answers.representativeEmail.trim().toLowerCase() : '';
+  if (workEmail !== representativeEmail || !EMAIL.test(workEmail)) return;
+
+  // Report the conflict where both addresses have been seen, even in a reordered form.
+  const sectionOf = (key: string) => sections.findIndex(section =>
+    section.items.some(item => item.key === key && isQuestion(item) && isShown(item, answers)));
+  const representativeSection = sectionOf('representativeEmail');
+  if (representativeSection < 0) return;
+  return sectionOf('workEmail') > representativeSection ? 'workEmail' : 'representativeEmail';
+}
+
 export function validateSection(section: Section, answers: Answers, today = businessToday(), sections?: Section[]): Errors {
   const errors: Errors = {};
   for (const question of section.items.filter(isQuestion)) {
@@ -271,8 +306,9 @@ export function validateSection(section: Section, answers: Answers, today = busi
       continue;
     }
     const text = String(value).trim();
-    if (question.kind === 'tel' && phoneError(text)) {
-      errors[question.key] = phoneError(text);
+    if (question.kind === 'tel') {
+      const error = eligibilityPhoneError(text);
+      if (error) errors[question.key] = error;
     } else if (question.kind === 'email' && !EMAIL.test(text)) {
       errors[question.key] = 'Enter a valid email address.';
     } else if (question.kind === 'date') {
@@ -286,6 +322,8 @@ export function validateSection(section: Section, answers: Answers, today = busi
     if (ukPostcode && !isUkPostcode(text)) errors[question.key] = INVALID_POSTCODE;
   }
   const visible = new Set(section.items.filter(isQuestion).filter(question => isShown(question, answers)).map(question => question.key));
+  const emailConflict = conflictingEmailField(sections ?? [section], answers);
+  if (emailConflict && visible.has(emailConflict)) errors[emailConflict] = REPRESENTATIVE_EMAIL_CONFLICT;
   const birthAsked = !sections || sections.some(part => part.items.some(question => isQuestion(question) && question.key === 'dateOfBirth' && isShown(question, answers)));
   const birth = birthAsked ? answers.dateOfBirth : null;
   if (isValidDate(birth) && birth <= today) {

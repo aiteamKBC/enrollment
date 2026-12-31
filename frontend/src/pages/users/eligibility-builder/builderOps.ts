@@ -3,15 +3,17 @@
  * layout and never mutates its input, so the builder can compare against what
  * was loaded to know whether anything is unpublished.
  */
-import { BUILTIN_ITEMS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
+import { BUILTIN_ITEMS, ITEM_TEXT_SLOTS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
 import { answersOf, isLocked, itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
-import { conditionRules, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
-import type {
-  EligibilityCondition,
-  EligibilityItem,
-  EligibilityLayout,
-  EligibilityQuestionType,
-  EligibilitySection,
+import { conditionRules, ruleValues, validConditionRule } from '@/pages/apprenticeship-application/layout/conditions';
+import { resolveInformationTheme, type InformationTheme } from '@/pages/apprenticeship-application/informationThemes';
+import {
+  isContentType,
+  type EligibilityCondition,
+  type EligibilityItem,
+  type EligibilityLayout,
+  type EligibilityQuestionType,
+  type EligibilitySection,
 } from '@/pages/apprenticeship-application/layout/types';
 
 const mapSections = (layout: EligibilityLayout, fn: (s: EligibilitySection) => EligibilitySection): EligibilityLayout => ({
@@ -68,6 +70,39 @@ export function updateItem(layout: EligibilityLayout, key: string, patch: Partia
   return mapSections(layout, (s) => ({ ...s, items: s.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }));
 }
 
+export function copyItemEdits(target: EligibilityLayout, source: EligibilityLayout, key: string): EligibilityLayout {
+  const item = findItem(source, key);
+  if (!item) return target;
+
+  const existing = findItem(target, key);
+  if (existing) {
+    const withSettings = mapSections(target, (section) => ({
+      ...section,
+      items: section.items.map((candidate) => candidate.key === key ? { ...item, hidden: candidate.hidden } : candidate),
+    }));
+    return (ITEM_TEXT_SLOTS[key] ?? []).reduce(
+      (layout, slot) => setText(layout, slot.key, source.texts?.[slot.key]), withSettings,
+    );
+  }
+
+  // Adding a field to a new section also needs that section, without its other items.
+  const section = source.sections.find((candidate) => candidate.items.some((entry) => entry.key === key))!;
+  if (!target.sections.some((candidate) => candidate.slug === section.slug)) {
+    return { ...target, sections: [...target.sections, { ...section, items: [item] }] };
+  }
+  return mapSections(target, (candidate) => candidate.slug === section.slug
+    ? { ...candidate, items: [...candidate.items, item] }
+    : candidate);
+}
+
+export function itemHasEdits(layout: EligibilityLayout, baseline: EligibilityLayout, item: EligibilityItem): boolean {
+  const saved = findItem(baseline, item.key);
+  if (!saved) return true;
+  return item.required !== saved.required
+    || JSON.stringify(item.options) !== JSON.stringify(saved.options)
+    || (ITEM_TEXT_SLOTS[item.key] ?? []).some(({ key }) => layout.texts?.[key] !== baseline.texts?.[key]);
+}
+
 /** Put an item at the end of another section. Answers are stored by question, so any item may move. */
 export function moveItemToSection(layout: EligibilityLayout, key: string, toSlug: string): EligibilityLayout {
   const moving = findItem(layout, key);
@@ -83,6 +118,8 @@ export interface QuestionDraft {
   options: string[];
   optionLabels: { Yes: string; No: string };
   helpText: string;
+  body?: string;
+  theme?: InformationTheme;
   required: boolean;
   condition: EligibilityCondition | null;
   screeningRule?: { eligibleAnswers: string[] } | null;
@@ -95,6 +132,8 @@ export function questionDraftFrom(item?: EligibilityItem): QuestionDraft {
     options: item?.options ?? [],
     optionLabels: { Yes: item?.optionLabels?.Yes ?? 'Yes', No: item?.optionLabels?.No ?? 'No' },
     helpText: item?.helpText ?? '',
+    body: item?.body ?? '',
+    theme: resolveInformationTheme(item?.theme),
     required: item?.required ?? false,
     condition: item?.condition ?? null,
     screeningRule: item?.screeningRule ?? null,
@@ -108,13 +147,15 @@ export function saveCustomQuestion(
   key: string | null,
   draft: QuestionDraft,
 ): { layout: EligibilityLayout; key: string } {
-  const contentOnly = draft.type === 'heading' || draft.type === 'description';
+  const contentOnly = isContentType(draft.type);
   const fields: Partial<EligibilityItem> = {
     label: draft.label,
     type: draft.type,
     options: !contentOnly && draft.type === 'dropdown' ? draft.options : undefined,
     optionLabels: draft.type === 'yesno' ? draft.optionLabels : undefined,
     helpText: !contentOnly ? draft.helpText || undefined : undefined,
+    body: draft.type === 'information' ? draft.body?.trim() : undefined,
+    theme: draft.type === 'information' ? resolveInformationTheme(draft.theme) : undefined,
     required: contentOnly ? false : draft.required,
     condition: draft.condition,
     screeningRule: !contentOnly ? draft.screeningRule : null,
@@ -201,7 +242,7 @@ export function conditionSources(layout: EligibilityLayout, exceptKey?: string, 
 /** What publishing would add to enrolment.eligibility_form: one column per new question. */
 export function pendingColumns(layout: EligibilityLayout): { label: string; type: EligibilityQuestionType }[] {
   return allItems(layout)
-    .filter((it) => !it.builtin && !it.column && it.type !== 'heading' && it.type !== 'description')
+    .filter((it) => !it.builtin && !it.column && !isContentType(it.type))
     .map((it) => ({ label: itemLabel(layout, it), type: it.type ?? 'text' }));
 }
 
@@ -231,6 +272,7 @@ export function problems(layout: EligibilityLayout): string[] {
         }
       }
       if (!item.builtin && !item.label?.trim()) out.add('Every question needs a label.');
+      if (item.type === 'information' && !item.body?.trim()) out.add(`“${label}” needs information text.`);
       if (!item.builtin && item.type === 'yesno' && item.optionLabels) {
         const yes = item.optionLabels.Yes?.trim();
         const no = item.optionLabels.No?.trim();
@@ -248,16 +290,15 @@ export function problems(layout: EligibilityLayout): string[] {
         const sources = conditionSources(layout, item.key);
         if (!rules.length) out.add(`“${label}” needs at least one display rule.`);
         for (const rule of rules) {
+          if (rule.field === 'residencyStatus') continue; // A retired answer cannot match an existing rule.
           const source = sources.find(entry => entry.item.key === rule.field);
           if (!source) out.add(`“${label}” must depend on an earlier visible choice, number or date question.`);
-          else if (source.kind === 'choice' && (!['is', 'is_not'].includes(rule.operator) || !source.answers.includes(rule.value))) {
-            out.add('values' in item.condition
-              ? `“${label}” is shown for answers the form no longer offers: ${rule.value}.`
-              : `“${label}” needs an offered answer and a choice comparison.`);
-          } else if (source.kind === 'number' && (!['greater_than', 'less_than'].includes(rule.operator) || !Number.isFinite(Number(rule.value)) || !rule.value.trim())) {
-            out.add(`“${label}” needs a valid number comparison.`);
-          } else if (source.kind === 'date' && (!['greater_than', 'less_than'].includes(rule.operator) || !validConditionDate(rule.value))) {
-            out.add(`“${label}” needs a valid date comparison.`);
+          else if (!validConditionRule(rule, source.kind, source.answers)) {
+            if (source.kind === 'choice') {
+              out.add('values' in item.condition
+                ? `“${label}” is shown for answers the form no longer offers: ${ruleValues(rule).join(', ')}.`
+                : `“${label}” needs an offered answer and a choice comparison.`);
+            } else out.add(`“${label}” needs a valid ${source.kind} comparison.`);
           }
           if (!items.has(rule.field)) out.add(`“${label}” depends on a question that is no longer in the form.`);
         }

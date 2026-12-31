@@ -56,6 +56,27 @@ def cv_step(layout):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_retired_residency_source_can_still_prefill_saved_answers(self):
+        cursor = FakeCursor()
+        layout, _ = wl.normalize_layout({"steps": [step("ilr", [{
+            "key": "xilr.residencyStatus", "builtin": True, "prefillFromEligibility": "residencyStatus",
+        }])]}, None)
+        separate = ["UK Citizen", "Settled Status", "Pre-settled Status", "Skilled Worker Visa", "Student Visa", "Graduate Visa", "Other"]
+        for visa in ("Student Visa", "Graduate Visa", "Study or Graduate Visa"):
+            options = separate if visa in separate else list(wizard_prefill.eligibility_form.RESIDENCY_STATUSES)
+            source = {"sections": [{"slug": "residency", "items": [{
+                "key": "residencyStatus", "builtin": True, "options": options,
+            }]}]}
+            with self.subTest(visa=visa), \
+                    patch.object(wizard_prefill.eligibility_layout, "read_current", return_value=(1, source)), \
+                    patch.object(wizard_prefill.eligibility_layout, "read_published_version", return_value={"layout": source}), \
+                    patch.object(wizard_prefill, "effective_layout", return_value=(2, layout)), \
+                    patch.object(wizard_prefill, "verified_application", return_value={"layout_version": 1, "residency_status": visa}):
+                self.assertNotIn("residencyStatus", {entry["key"] for entry in wizard_prefill.catalogue(cursor)["sources"]})
+                wizard_prefill.validate_mappings(cursor, layout, "apprenticeship")
+                defaults = wizard_prefill.wizard_defaults(cursor, 8, {})
+                self.assertEqual(defaults["ilr"]["eligibility"]["residencyStatus"], visa)
+
     def test_eligibility_prefill_validates_answer_types_and_dropdown_values(self):
         application_layout = {"sections": [{"items": [
             custom("Binary source", "yesno", key="cf_binary", column="custom_binary",

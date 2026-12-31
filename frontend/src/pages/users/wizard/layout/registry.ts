@@ -15,7 +15,7 @@
  */
 import { POLICY_DOCS_KBC, SEX_OPTIONS, YES_NO_SELECT } from '@/mocks/enrolment-console';
 import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from '@/lib/countries';
-import { RESIDENCY_STATUSES } from '@/api/apprenticeshipApplication';
+import { EXTENDED_ILR_RESIDENCY_STATUSES } from '../residencyStatus';
 import { LEARNER_TITLE_OPTIONS } from '@/lib/learnerTitles';
 import { formatError } from "../steps/fields.helpers";
 import { ageFromDob } from '../WizardContext.helpers';
@@ -334,7 +334,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         r && d.ilr.eligibility.ukEeaNational === false && isUnanswered(d.ilr.eligibility.requiresWorkPermit) ? ['Requires a work permit'] : []),
       field('xilr.residencyStatus', 'Residency status', (d, r) =>
         text('Residency status', d.ilr.eligibility.residencyStatus, r), {
-        options: () => [...RESIDENCY_STATUSES],
+        options: () => [...EXTENDED_ILR_RESIDENCY_STATUSES],
         path: 'ilr.eligibility.residencyStatus',
       }),
       field('xilr.evidence', 'Proof of identification and residency', (d, r) =>

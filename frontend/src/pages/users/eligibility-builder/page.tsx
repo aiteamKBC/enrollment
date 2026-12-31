@@ -22,8 +22,8 @@ import {
   textFor,
 } from '@/pages/apprenticeship-application/layout/registry';
 import { builtinOptions, isLocked, isRemovalProtected, itemLabel, resolveLayout, sectionDescription } from '@/pages/apprenticeship-application/layout/resolve';
-import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
-import { conditionRules } from '@/pages/apprenticeship-application/layout/conditions';
+import { QUESTION_TYPES, isContentType, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
+import { conditionRules, ruleValues } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
 import { plainText } from '../wizard/layout/richFormat';
@@ -31,8 +31,10 @@ import { OptionsEditor } from './OptionsEditor';
 import { QuestionEditor } from './QuestionEditor';
 import {
   addSection,
+  copyItemEdits,
   dependents,
   findItem,
+  itemHasEdits,
   moveItem,
   moveItemToSection,
   moveSection,
@@ -56,6 +58,19 @@ const TYPE_LABEL: Record<string, string> = Object.fromEntries(QUESTION_TYPES.map
 
 const clone = (layout: EligibilityLayout): EligibilityLayout => JSON.parse(JSON.stringify(layout)) as EligibilityLayout;
 
+function layoutSnapshot(layout: EligibilityLayout | null): string {
+  if (!layout) return 'null';
+  const { sections, workplaceEnabled, texts, activationEmailHtml, copiedFromVersion } = layout;
+  // Wording can be edited and saved in different orders, so compare by slot.
+  const sortedTexts = texts && Object.fromEntries(Object.keys(texts).sort().map((key) => [key, texts[key]]));
+  return JSON.stringify({ sections, workplaceEnabled, texts: sortedTexts, activationEmailHtml, copiedFromVersion });
+}
+
+type DraftEditor = {
+  baseline: EligibilityLayout;
+  save: (snapshot: EligibilityLayout) => Promise<boolean>;
+};
+
 /**
  * The "Edit eligibility form" builder, for the public form at
  * /apprenticeship_application.
@@ -76,6 +91,7 @@ export default function EligibilityBuilderPage() {
   const [versions, setVersions] = useState<EligibilityPublishedVersion[]>([]);
   const [sourceVersion, setSourceVersion] = useState<number | null>(null);
   const [copiedFromVersion, setCopiedFromVersion] = useState<number | null>(null);
+  const [copiedLayout, setCopiedLayout] = useState<EligibilityLayout | null>(null);
   const [layout, setLayout] = useState<EligibilityLayout | null>(null);
   const [selected, setSelected] = useState<string>('');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -99,6 +115,7 @@ export default function EligibilityBuilderPage() {
         setVersions(res.versions ?? []);
         setSourceVersion(null);
         setCopiedFromVersion(initial.copiedFromVersion ?? null);
+        setCopiedLayout(null);
         setVersion(res.version);
         setUpdatedAt(res.updatedAt ?? '');
         setUpdatedBy(res.updatedBy ?? '');
@@ -109,8 +126,11 @@ export default function EligibilityBuilderPage() {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
-  const dirty = useMemo(() => Boolean(layout && published && JSON.stringify(layout) !== JSON.stringify(published)), [layout, published]);
-  const unsaved = useMemo(() => Boolean(layout && savedLayout && JSON.stringify(layout) !== JSON.stringify(savedLayout)), [layout, savedLayout]);
+  const currentSnapshot = useMemo(() => layoutSnapshot(layout), [layout]);
+  const publishedSnapshot = useMemo(() => layoutSnapshot(published), [published]);
+  const savedSnapshot = useMemo(() => layoutSnapshot(savedLayout), [savedLayout]);
+  const dirty = Boolean(layout && published && currentSnapshot !== publishedSnapshot);
+  const unsaved = Boolean(layout && savedLayout && currentSnapshot !== savedSnapshot);
 
   // Unpublished edits are easy to lose by navigating away; ask first.
   useEffect(() => {
@@ -122,10 +142,11 @@ export default function EligibilityBuilderPage() {
 
   const edit = useCallback((fn: (l: EligibilityLayout) => EligibilityLayout) => setLayout((l) => (l ? fn(l) : l)), []);
 
-  const discardChanges = () => {
+  const discardCopy = () => {
     if (!savedLayout) return;
     setLayout(clone(savedLayout));
     setCopiedFromVersion(savedLayout.copiedFromVersion ?? null);
+    setCopiedLayout(null);
     setSourceVersion(null);
     setEditing(null);
     setSelected((cur) => (cur === PAGE || cur === EMAIL || savedLayout.sections.some((s) => s.slug === cur)
@@ -144,6 +165,7 @@ export default function EligibilityBuilderPage() {
       setVersion(saved.version);
       setDraftId(null);
       setCopiedFromVersion(null);
+      setCopiedLayout(null);
       setSourceVersion(null);
       fetchEligibilityLayout().then((res) => setVersions(res.versions ?? [])).catch(() => {});
       setUpdatedAt(saved.updatedAt ?? '');
@@ -159,20 +181,22 @@ export default function EligibilityBuilderPage() {
     }
   };
 
-  const saveDraft = async () => {
-    if (!layout) return;
+  const saveDraft = async (snapshot: EligibilityLayout) => {
+    if (publishing) return false;
     setPublishing(true);
     try {
-      const saved = await saveEligibilityDraft(layout, version, draftId);
-      setDraftId(saved.draft?.id ?? null);
-      if (saved.draft) {
-        const resolved = resolveLayout(saved.draft.layout, saved.workplaceEnabled === true);
-        setLayout(clone(resolved));
-        setSavedLayout(clone(resolved));
-      }
-      success('Draft saved', 'Applicants continue to see the published form.');
+      const saved = await saveEligibilityDraft(snapshot, version, draftId);
+      if (!saved.draft) throw new Error('The server did not confirm the save.');
+      setDraftId(saved.draft.id);
+      // Keep working identifiers stable until reload or publish. The server
+      // assigns new identifiers during normalization, even on draft saves.
+      setSavedLayout(snapshot);
+      setCopiedLayout(null);
+      success('Saved to draft');
+      return true;
     } catch (e) {
       error('Could not save draft', e instanceof Error ? e.message : 'Unexpected error');
+      return false;
     } finally { setPublishing(false); }
   };
 
@@ -184,9 +208,13 @@ export default function EligibilityBuilderPage() {
       await archiveEligibilityDraft(version, draftId);
       setDraftId(null);
       setCopiedFromVersion(null);
+      setCopiedLayout(null);
       setSourceVersion(null);
       setLayout(clone(published));
       setSavedLayout(clone(published));
+      setEditing(null);
+      setSelected((cur) => (cur === PAGE || cur === EMAIL || published.sections.some((s) => s.slug === cur)
+        ? cur : published.sections[0]?.slug ?? PAGE));
       success('Draft archived', 'The published form remains available.');
     } catch (e) {
       error('Could not archive draft', e instanceof Error ? e.message : 'Unexpected error');
@@ -208,17 +236,20 @@ export default function EligibilityBuilderPage() {
       }
       const resolved = resolveLayout(copy, source.workplaceEnabled === true);
       setLayout(clone(resolved));
+      setCopiedLayout(resolved);
       setSelected(PAGE);
       setEditing(null);
       setCopiedFromVersion(sourceVersion);
       setSourceVersion(null);
-      success('Version copied to editor', 'The copy is unsaved. Save a draft or publish to keep it.');
+      success('Version copied to editor');
     } catch (e) {
       error('Could not copy version', e instanceof Error ? e.message : 'Unexpected error');
     } finally { setPublishing(false); }
   };
 
   const section = layout?.sections.find((s) => s.slug === selected) ?? null;
+  const baseline = copiedLayout ?? savedLayout;
+  const draft = baseline ? { baseline, save: saveDraft } : null;
 
   return (
     <WorkspaceShell role="compliance" roleLabel={enrolmentNav.label} navItems={enrolmentNav.items} workspaceLabel={enrolmentNav.workspaceLabel} pageTitle="Eligibility form" pageSubtitle="Edit the public apprenticeship eligibility form">
@@ -243,12 +274,6 @@ export default function EligibilityBuilderPage() {
               <Link className={btnSecondary} to="/apprenticeship_application" target="_blank" rel="noopener noreferrer">
                 <AppIcon className="ri-external-link-line" />Open the form
               </Link>
-              <button type="button" className={btnSecondary} disabled={!unsaved || publishing} onClick={discardChanges}>
-                <AppIcon className="ri-arrow-go-back-line" />Discard changes
-              </button>
-              <button type="button" className={btnSecondary} disabled={!unsaved || publishing} onClick={saveDraft}>
-                <AppIcon className="ri-save-line" />Save draft
-              </button>
               {draftId !== null && <button type="button" className={btnSecondary} disabled={publishing} onClick={archiveDraft}>
                 <AppIcon className="ri-archive-line" />Archive draft &amp; return to published
               </button>}
@@ -297,11 +322,17 @@ export default function EligibilityBuilderPage() {
                     ? `Editing a saved draft copied from v${copiedFromVersion}. Archive the draft to return to the current published form before copying another version.`
                     : 'Archive the saved draft before copying an earlier version. Its archived record will be retained.'
                   : copiedFromVersion !== null
-                    ? `Editing an unsaved copy of v${copiedFromVersion}. Save draft to keep it, publish to make it live, or discard to return to the current published form.`
+                    ? `Editing an unsaved copy of v${copiedFromVersion}.`
                     : 'Copying opens the selected version in the editor without saving it. The live form stays unchanged until you publish.'}
               </p>
+              {copiedLayout && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" className={btnSecondary} disabled={publishing} onClick={discardCopy}>Discard copy</button>
+                  <button type="button" className={btnPrimary} disabled={publishing} onClick={() => saveDraft(copiedLayout)}>Keep copy</button>
+                </div>
+              )}
             </div>
-            <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
+            <fieldset disabled={publishing} className="mt-4 flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
               <SectionList
                 layout={layout}
                 selected={selected}
@@ -314,10 +345,10 @@ export default function EligibilityBuilderPage() {
                   setEditing(null);
                 }}
               />
-              {selected === PAGE ? (
-                <PageEditor layout={layout} edit={edit} />
+              {draft && (selected === PAGE ? (
+                <PageEditor layout={layout} edit={edit} draft={draft} />
               ) : selected === EMAIL ? (
-                <ActivationEmailEditor layout={layout} edit={edit} />
+                <ActivationEmailEditor layout={layout} edit={edit} draft={draft} />
               ) : (
                 section && (
                   <SectionEditor
@@ -327,10 +358,11 @@ export default function EligibilityBuilderPage() {
                     editing={editing}
                     setEditing={setEditing}
                     edit={edit}
+                    draft={draft}
                   />
                 )
-              )}
-            </div>
+              ))}
+            </fieldset>
           </>
         )}
 
@@ -434,24 +466,39 @@ function SectionList({
   );
 }
 
-function PageEditor({ layout, edit }: { layout: EligibilityLayout; edit: (fn: (l: EligibilityLayout) => EligibilityLayout) => void }) {
+function DraftActions({ onSave, onDiscard }: { onSave: () => void; onDiscard: () => void }) {
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className={btnSecondary} onClick={onDiscard}>Discard</button>
+      <button type="button" className={btnPrimary} onClick={onSave}>Save</button>
+    </div>
+  );
+}
+
+function PageEditor({ layout, edit, draft }: { layout: EligibilityLayout; edit: (fn: (l: EligibilityLayout) => EligibilityLayout) => void; draft: DraftEditor }) {
+  const changed = PAGE_TEXT_SLOTS.some(({ key }) => layout.texts?.[key] !== draft.baseline.texts?.[key]);
+  const copyHeading = (target: EligibilityLayout, source: EligibilityLayout) => PAGE_TEXT_SLOTS.reduce(
+    (next, slot) => setText(next, slot.key, source.texts?.[slot.key]), target,
+  );
   return (
     <section aria-label="Form heading" className="eb-editor min-w-0 flex-1 space-y-4 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 p-5 shadow-sm">
       <p className="text-[12px] text-foreground-500">The purple banner at the top of the form.</p>
       {PAGE_TEXT_SLOTS.map((slot) => (
         <TextEditor key={slot.key} slot={slot} texts={layout.texts} onChange={(v) => edit((l) => setText(l, slot.key, v))} showHistoryButtons={false} />
       ))}
+      {changed && <DraftActions onSave={() => draft.save(copyHeading(draft.baseline, layout))} onDiscard={() => edit((l) => copyHeading(l, draft.baseline))} />}
     </section>
   );
 }
 
-function ActivationEmailEditor({ layout, edit }: {
+function ActivationEmailEditor({ layout, edit, draft }: {
   layout: EligibilityLayout;
   edit: (fn: (l: EligibilityLayout) => EligibilityLayout) => void;
+  draft: DraftEditor;
 }) {
   const value = layout.activationEmailHtml ?? '';
   const preview = value.replaceAll('{{greeting}}', 'Hello Learner,').replaceAll('{{start_text}}', 'Getting started is simple: set your password and log in.');
-  const setEmail = (html: string) => edit((current) => ({ ...current, activationEmailHtml: html }));
+  const setEmail = (html: string | undefined) => edit((current) => ({ ...current, activationEmailHtml: html }));
   return (
     <section aria-label="Activation email" className="eb-editor min-w-0 flex-1 space-y-4 overflow-hidden rounded-2xl border border-foreground-200/60 bg-background-50 p-5 shadow-sm">
       <div>
@@ -472,6 +519,10 @@ function ActivationEmailEditor({ layout, edit }: {
         <h3 className="mb-2 text-[12px] font-medium text-foreground-700">Preview of editable content</h3>
         <iframe title="Activation email content preview" sandbox="" srcDoc={`<!doctype html><html><body style="font-family:Segoe UI,Arial,sans-serif;padding:16px;color:#241b35">${preview}</body></html>`} className="h-80 w-full rounded-xl border border-foreground-200 bg-white" />
       </div>
+      {layout.activationEmailHtml !== draft.baseline.activationEmailHtml && <DraftActions
+        onSave={() => draft.save({ ...draft.baseline, activationEmailHtml: layout.activationEmailHtml })}
+        onDiscard={() => setEmail(draft.baseline.activationEmailHtml)}
+      />}
     </section>
   );
 }
@@ -482,12 +533,14 @@ function SectionEditor({
   editing,
   setEditing,
   edit,
+  draft,
 }: {
   layout: EligibilityLayout;
   section: EligibilitySection;
   editing: string | 'new' | null;
   setEditing: (v: string | 'new' | null) => void;
   edit: (fn: (l: EligibilityLayout) => EligibilityLayout) => void;
+  draft: DraftEditor;
 }) {
   const shown = section.items.filter((it) => !it.hidden && !RETIRED_PUBLIC_ITEMS.has(it.key));
   const removed = section.items.filter((it) => it.hidden && !RETIRED_PUBLIC_ITEMS.has(it.key));
@@ -496,11 +549,11 @@ function SectionEditor({
   // Hiding this section would hide identity or screening questions.
   const holdsLocked = shown.some(isRemovalProtected);
 
-  const saveQuestion = (draft: QuestionDraft) => {
-    if (editing) {
-      const key = editing === 'new' ? null : editing;
-      edit((l) => saveCustomQuestion(l, section.slug, key, draft).layout);
-    }
+  const saveQuestion = async (question: QuestionDraft) => {
+    if (!editing) return;
+    const updated = saveCustomQuestion(layout, section.slug, editing === 'new' ? null : editing, question);
+    if (!await draft.save(copyItemEdits(draft.baseline, updated.layout, updated.key))) return;
+    edit((current) => copyItemEdits(current, updated.layout, updated.key));
     setEditing(null);
     addRef.current?.focus();
   };
@@ -549,7 +602,17 @@ function SectionEditor({
         {shown.map((item, i) => (
           <li key={item.key}>
             {editing === item.key ? (
-              <QuestionEditor layout={layout} sectionSlug={section.slug} item={item} onSave={saveQuestion} onCancel={() => setEditing(null)} />
+              <QuestionEditor
+                layout={layout}
+                sectionSlug={section.slug}
+                item={item}
+                hasPendingChanges={itemHasEdits(layout, draft.baseline, item)}
+                onSave={saveQuestion}
+                onDiscard={() => {
+                  edit((current) => copyItemEdits(current, draft.baseline, item.key));
+                  setEditing(null);
+                }}
+              />
             ) : (
               <ItemRow
                 layout={layout}
@@ -558,6 +621,7 @@ function SectionEditor({
                 first={i === 0}
                 last={i === shown.length - 1}
                 edit={edit}
+                draft={draft}
                 onEdit={() => setEditing(item.key)}
               />
             )}
@@ -567,7 +631,7 @@ function SectionEditor({
 
       <div className="px-5 pb-5">
         {editing === 'new' ? (
-          <QuestionEditor layout={layout} sectionSlug={section.slug} onSave={saveQuestion} onCancel={() => setEditing(null)} />
+          <QuestionEditor layout={layout} sectionSlug={section.slug} onSave={saveQuestion} onDiscard={() => setEditing(null)} />
         ) : (
           <button ref={addRef} type="button" className={btnSecondary} onClick={() => setEditing('new')}>
             <AppIcon className="ri-add-line" />Add question
@@ -606,6 +670,7 @@ function ItemRow({
   first,
   last,
   edit,
+  draft,
   onEdit,
 }: {
   layout: EligibilityLayout;
@@ -614,12 +679,13 @@ function ItemRow({
   first: boolean;
   last: boolean;
   edit: (fn: (l: EligibilityLayout) => EligibilityLayout) => void;
+  draft: DraftEditor;
   onEdit: () => void;
 }) {
   const def = item.builtin ? BUILTIN_ITEMS[item.key] : undefined;
   const question = isBuiltinQuestion(def) ? def : undefined;
   const note = def?.kind === 'note';
-  const contentOnly = !item.builtin && (item.type === 'heading' || item.type === 'description');
+  const contentOnly = !item.builtin && isContentType(item.type);
   const label = itemLabel(layout, item);
   const descriptionSummary = contentOnly && item.type === 'description'
     ? plainText(label).replace(/\s+/g, ' ').trim()
@@ -638,7 +704,7 @@ function ItemRow({
     const { mode, rules } = conditionRules(item.condition);
     return `Asked when ${rules.map(rule => {
       const source = findItem(layout, rule.field);
-      return `“${source ? itemLabel(layout, source) : rule.field}” ${rule.operator.replaceAll('_', ' ')} ${rule.value}`;
+      return `“${source ? itemLabel(layout, source) : rule.field}” ${rule.operator.replaceAll('_', ' ')} ${ruleValues(rule).join(', ')}`;
     }).join(mode === 'all' ? ' and ' : ' or ')}`;
   })() : question?.followUpOf ? (() => {
     const source = findItem(layout, question.followUpOf.key);
@@ -774,6 +840,14 @@ function ItemRow({
               ))}
             </div>
           )}
+        </div>
+      )}
+      {itemHasEdits(layout, draft.baseline, item) && (
+        <div className="mt-3 border-t border-foreground-100 pt-3">
+          <DraftActions
+            onSave={() => draft.save(copyItemEdits(draft.baseline, layout, item.key))}
+            onDiscard={() => edit((current) => copyItemEdits(current, draft.baseline, item.key))}
+          />
         </div>
       )}
     </div>

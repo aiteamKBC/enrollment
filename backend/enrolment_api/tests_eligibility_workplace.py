@@ -416,7 +416,6 @@ class WorkplacePreviewTests(SimpleTestCase):
         self.published.return_value = (None, layout_with(("postcode", {"required": True})))
         for changes, field in (
             ({"postcode": ""}, "postcode"),
-            ({"residencyStatus": None}, "residencyStatus"),
             ({"countryOfResidence": None}, "countryOfResidence"),
             ({"residentPrev3Years": None}, "residentPrev3Years"),
             ({"residentPrev3Years": False, "yearsInUk": None}, "yearsInUk"),

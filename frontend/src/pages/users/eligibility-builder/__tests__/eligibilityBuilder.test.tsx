@@ -51,6 +51,7 @@ beforeAll(() => {
 beforeEach(() => {
   fetchEligibilityLayout.mockResolvedValue({ layout: null, version: null, updatedAt: '', updatedBy: '' });
   publishEligibilityLayout.mockImplementation(async (layout: EligibilityLayout) => ({ layout, version: 1, updatedAt: '2026-10-15T10:00:00Z', updatedBy: 'Admin' }));
+  saveEligibilityDraft.mockImplementation(async (layout: EligibilityLayout) => ({ draft: { id: 10, layout, updatedAt: '', updatedBy: '' } }));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -58,6 +59,18 @@ const sectionItems = (layout: EligibilityLayout, slug: string) => layout.section
 const item = (layout: EligibilityLayout, key: string) => layout.sections.flatMap((s) => s.items).find((i) => i.key === key)!;
 
 describe('layout edits', () => {
+  it('removes the built-in residency status from older layouts without blocking existing rules', () => {
+    const older = defaultLayout();
+    sectionItems(older, 'residency').push(
+      { key: 'residencyStatus', builtin: true, hidden: false, required: true },
+      { key: 'cf_visa', builtin: false, hidden: false, type: 'text', label: 'Which visa?', condition: { field: 'residencyStatus', values: ['Other'] } },
+    );
+    const resolved = resolveLayout(older);
+    expect(item(resolved, 'residencyStatus')).toBeUndefined();
+    expect(item(resolved, 'cf_visa')).toBeDefined();
+    expect(problems(resolved)).toEqual([]);
+  });
+
   it('protects the pictured built-in questions but leaves headings removable', () => {
     const layout = defaultLayout();
     for (const key of FORM_PROTECTED_FIELDS) expect(isRemovalProtected(item(layout, key))).toBe(true);
@@ -107,12 +120,12 @@ describe('layout edits', () => {
     const layout = defaultLayout();
     expect(dependents(layout, 'attendedFundedTraining').map((i) => i.key)).toEqual(['fundedTrainingCompletedOn']);
     const withFollowUp = saveCustomQuestion(layout, 'residency', null, {
-      label: 'Which visa?', type: 'text', options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: true, condition: { field: 'residencyStatus', values: ['Other'] },
+      label: 'Which visa?', type: 'text', options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: true, condition: { field: 'nationality', values: ['France'] },
     });
-    expect(dependents(withFollowUp.layout, 'residencyStatus').map((i) => i.label)).toEqual(['Which visa?']);
+    expect(dependents(withFollowUp.layout, 'nationality').map((i) => i.label)).toEqual(['Which visa?']);
     // A question cannot depend on itself or on what depends on it.
-    const sources = conditionSources(withFollowUp.layout, 'residencyStatus').map((s) => s.item.key);
-    expect(sources).not.toContain('residencyStatus');
+    const sources = conditionSources(withFollowUp.layout, 'nationality').map((s) => s.item.key);
+    expect(sources).not.toContain('nationality');
     expect(sources).toEqual(expect.arrayContaining(['employmentStatus', 'livesInUk', 'programme']));
     expect(sources).not.toContain('firstName');
   });
@@ -120,21 +133,21 @@ describe('layout edits', () => {
   it('offers only earlier questions when adding a question to a section', () => {
     const sources = conditionSources(defaultLayout(), undefined, 'employment').map(source => source.item.key);
     expect(sources).toContain('employmentStatus');
-    expect(sources).not.toContain('residencyStatus');
+    expect(sources).not.toContain('nationality');
   });
 
   it('finds what would stop a publish', () => {
     let layout = defaultLayout();
     expect(problems(layout)).toEqual([]);
     layout = updateItem(layout, 'programme', { options: [' ', ''] });
-    layout = updateItem(layout, 'residencyStatus', { options: ['UK Citizen', 'UK Citizen '] });
+    layout = updateItem(layout, 'nationality', { options: ['France', 'France '] });
     layout.sections[0].hidden = true;
     const custom: EligibilityItem = { key: 'new_1', builtin: false, hidden: false, label: 'Why?', type: 'text', condition: { field: 'employmentStatus', values: ['Retired'] } };
     layout.sections[1].items.push(custom);
     expect(problems(layout)).toEqual(expect.arrayContaining([
       '“First Name” identifies the applicant, so it must stay on a section applicants see.',
       '“Choose Your Applying Programme” needs at least one answer.',
-      '“Please provide your residency status?” lists the same answer twice.',
+      '“Please state your nationality” lists the same answer twice.',
       '“Why?” is shown for answers the form no longer offers: Retired.',
     ]));
   });
@@ -156,7 +169,7 @@ async function publish() {
   fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: /^Publish$/ }));
-  await waitFor(() => expect(success).toHaveBeenCalled());
+  await waitFor(() => expect(success).toHaveBeenCalledWith('Eligibility form published', expect.any(String)));
 }
 
 function selectCopiedVersion(version: number) {
@@ -165,6 +178,41 @@ function selectCopiedVersion(version: number) {
 }
 
 describe('builder page', () => {
+  it('saves and discards wording within each question without saving or resetting the others', async () => {
+    renderBuilder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit First Name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surname' }));
+    const firstName = within(screen.getByRole('button', { name: 'Edit First Name' }).closest('li')!);
+    const surname = within(screen.getByRole('button', { name: 'Edit Surname' }).closest('li')!);
+    const firstLabel = firstName.getByRole('textbox', { name: 'Question' });
+    const surnameLabel = surname.getByRole('textbox', { name: 'Question' });
+
+    fireEvent.change(firstLabel, { target: { value: 'Given name' } });
+    fireEvent.change(surnameLabel, { target: { value: 'Family name' } });
+    fireEvent.click(firstName.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('button', { name: 'Archive draft & return to published' })).toBeEnabled();
+    const initialDraft = saveEligibilityDraft.mock.calls[0][0] as EligibilityLayout;
+    expect(initialDraft.texts).toEqual({ 'firstName.label': 'Given name' });
+    expect(surnameLabel).toHaveValue('Family name');
+    expect(publishEligibilityLayout).not.toHaveBeenCalled();
+
+    fireEvent.change(firstLabel, { target: { value: 'Unsaved first name' } });
+    fireEvent.click(firstName.getByRole('button', { name: 'Discard' }));
+    expect(firstLabel).toHaveValue('Given name');
+    expect(surnameLabel).toHaveValue('Family name');
+    fireEvent.click(surname.getByRole('button', { name: 'Discard' }));
+    expect(surnameLabel).toHaveValue('Surname');
+    expect(saveEligibilityDraft).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(surnameLabel, { target: { value: 'Family name' } });
+    fireEvent.click(surname.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(surname.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument());
+    expect(saveEligibilityDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      texts: { 'firstName.label': 'Given name', 'surname.label': 'Family name' },
+    }), null, 10);
+  });
+
   it('only offers the title and introduction when editing the form heading', async () => {
     const layout = defaultLayout();
     layout.texts = { 'page.eyebrow': 'Previous small heading', 'page.intro': 'A custom introduction' };
@@ -178,7 +226,7 @@ describe('builder page', () => {
     expect(editor.getAllByRole('textbox')).toHaveLength(2);
   });
 
-  it('lets an admin attach an employment answer rule to a description and publish it', async () => {
+  it('previews and publishes several answers in one description rule', async () => {
     const layout = defaultLayout();
     layout.sections.find(section => section.slug === 'employment')!.items.push({
       key: 'cf_employment_guidance', builtin: false, hidden: false,
@@ -192,12 +240,24 @@ describe('builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
     fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Comparison for rule 1' }), { target: { value: 'is_one_of' } });
+    const answers = within(screen.getByRole('group', { name: 'Answers for rule 1' }));
+    expect(answers.getByRole('checkbox', { name: 'Self employment' })).toBeChecked();
+    fireEvent.click(answers.getByRole('checkbox', { name: 'In paid employment' }));
+    const sample = screen.getByRole('combobox', { name: 'Your Employment Status:' });
+    for (const answer of ['Self employment', 'In paid employment']) {
+      fireEvent.change(sample, { target: { value: answer } });
+      expect(screen.getByText('With these answers: Shown')).toBeInTheDocument();
+    }
+    fireEvent.change(sample, { target: { value: 'Not in paid employment, looking for work and available to start work' } });
+    expect(screen.getByText('With these answers: Hidden')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Edit Employment guidance' })).not.toBeInTheDocument());
     await publish();
     const saved = publishedLayout().sections.flatMap(section => section.items)
       .find(entry => entry.key === 'cf_employment_guidance');
     expect(saved?.condition).toMatchObject({ mode: 'all', rules: [
-      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+      { field: 'employmentStatus', operator: 'is_one_of', values: ['Self employment', 'In paid employment'] },
     ] });
   });
 
@@ -215,7 +275,8 @@ describe('builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
     fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Edit Self-employment details' })).not.toBeInTheDocument());
     await publish();
     const saved = publishedLayout().sections.flatMap(section => section.items)
       .find(entry => entry.key === 'cf_employment_heading');
@@ -251,6 +312,28 @@ describe('builder page', () => {
     expect(screen.getByText('accurate', { selector: 'span' })).toHaveStyle({ color: '#1d4ed8' });
   });
 
+  it('previews and publishes an information card with a chosen theme', async () => {
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add question' }));
+    const editor = within(screen.getByRole('group', { name: 'New question' }));
+    fireEvent.change(editor.getByLabelText('Field type'), { target: { value: 'information' } });
+    expect(editor.queryByRole('checkbox', { name: /Mandatory/ })).not.toBeInTheDocument();
+    fireEvent.change(editor.getByLabelText('Card title'), { target: { value: 'Before applying' } });
+    fireEvent.change(editor.getByLabelText('Information text'), { target: { value: 'Have your **details** ready.' } });
+    const preview = editor.getByRole('note', { name: 'Before applying' });
+    expect(preview).toHaveAttribute('data-information-theme', 'lavender');
+    fireEvent.click(editor.getByRole('radio', { name: 'Mint' }));
+    expect(preview).toHaveAttribute('data-information-theme', 'mint');
+    expect(within(preview).getByText('details', { selector: 'strong' })).toBeVisible();
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Edit Before applying' });
+    await publish();
+    const saved = sectionItems(publishedLayout(), 'personal-details').find(entry => entry.label === 'Before applying');
+    expect(saved).toMatchObject({ type: 'information', body: 'Have your **details** ready.', theme: 'mint', required: false });
+    expect(saved).not.toHaveProperty('column');
+  });
+
   it('opens an earlier version without saving, discards it, then saves and archives an explicit draft', async () => {
     const live = defaultLayout();
     const earlier = defaultLayout();
@@ -264,9 +347,9 @@ describe('builder page', () => {
     archiveEligibilityDraft.mockResolvedValue({ draft: null });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderBuilder();
-    const selector = await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
-    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled();
+    await screen.findByRole('combobox', { name: 'Copy from an earlier published version' });
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
@@ -274,16 +357,16 @@ describe('builder page', () => {
     expect(saveEligibilityDraft).not.toHaveBeenCalled();
     expect(publishEligibilityLayout).not.toHaveBeenCalled();
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Earlier Personal Details' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard copy' }));
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
     expect(archiveEligibilityDraft).not.toHaveBeenCalled();
 
     selectCopiedVersion(21);
     fireEvent.click(screen.getByRole('button', { name: 'Copy to editor' }));
     await waitFor(() => expect(screen.getByText(/Editing an unsaved copy of v21/)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep copy' }));
     await waitFor(() => expect(saveEligibilityDraft).toHaveBeenCalledWith(expect.objectContaining({ copiedFromVersion: 21 }), 9, null));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive draft & return to published' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive draft & return to published' }));
     await waitFor(() => expect(archiveEligibilityDraft).toHaveBeenCalledWith(9, 10));
     expect(within(screen.getByRole('navigation', { name: 'Form sections' })).getByRole('button', { name: 'Personal Details' })).toBeInTheDocument();
   });
@@ -403,7 +486,6 @@ describe('builder page', () => {
     }
     fireEvent.click(within(nav).getByRole('button', { name: 'Residency' }));
     for (const label of ['Are you a UK/EEA National?', 'Please state your nationality',
-      'Please provide your residency status?',
       'Residential Street Address', 'Residential Address Line 2', 'Residential Town/City',
       'Residential County', 'When was it completed?', 'Please provide expected leaving date']) {
       expect(screen.queryByRole('button', { name: `Remove ${label}` })).not.toBeInTheDocument();
@@ -531,6 +613,24 @@ describe('builder page', () => {
     expect(publishedLayout().texts).toEqual({ 'surname.label': 'Family name' });
   });
 
+  it('publishes blank help text to hide it and can reset it to the standard wording', async () => {
+    renderBuilder();
+    await screen.findByRole('textbox', { name: 'Section name' });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Work Email Address' }));
+    const help = screen.getByRole('textbox', { name: 'Help text' });
+    expect(help).toHaveValue('Please enter your email address within your organisation domain');
+    fireEvent.change(help, { target: { value: '' } });
+    expect(help).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText(/Empty wording falls back/)).not.toBeInTheDocument();
+    await publish();
+    expect(resolveLayout(publishedLayout()).texts).toEqual({ 'workEmail.hint': '' });
+    if (!screen.queryByRole('textbox', { name: 'Help text' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Work Email Address' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to standard wording' }));
+    expect(screen.getByRole('textbox', { name: 'Help text' })).toHaveValue('Please enter your email address within your organisation domain');
+  });
+
   it('adds a question asked only for one answer to another', async () => {
     const user = userEvent.setup();
     renderBuilder();
@@ -547,12 +647,12 @@ describe('builder page', () => {
     await user.click(within(editor).getByRole('checkbox', { name: /Mandatory/ }));
     await user.click(within(editor).getByRole('checkbox', { name: /Only ask this question/ }));
     await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
-    await user.click(within(editor).getByRole('button', { name: 'Please provide your residency status?' }));
-    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'Other');
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Are you a UK/EEA National?' }));
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'No');
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
 
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Asked when “Please provide your residency status?” is Other' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Asked when “Are you a UK/EEA National?” is No' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
     expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Publish the eligibility form?' })).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
@@ -561,7 +661,7 @@ describe('builder page', () => {
     expect(added).toMatchObject({
       builtin: false, label: 'Which visa do you hold?', type: 'text', required: true,
       helpText,
-      condition: { mode: 'all', rules: [{ field: 'residencyStatus', operator: 'is', value: 'Other' }] },
+      condition: { mode: 'all', rules: [{ field: 'livesInUk', operator: 'is', value: 'No' }] },
     });
   });
 
@@ -590,7 +690,7 @@ describe('builder page', () => {
     expect(within(editor).getByRole('checkbox', { name: /Mandatory/ })).toBeChecked();
     expect(within(editor).getByRole('checkbox', { name: /Mandatory/ })).toBeDisabled();
     await user.click(within(editor).getByRole('checkbox', { name: 'Yes passes' }));
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Eligibility rule — Yes pass')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Can you attend?' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
@@ -615,7 +715,7 @@ describe('builder page', () => {
     await user.type(within(editor).getByRole('textbox', { name: 'Yes label' }), 'Yes, I will complete it');
     await user.click(within(editor).getByRole('checkbox', { name: 'Use this question to determine eligibility' }));
     await user.click(within(editor).getByRole('checkbox', { name: 'Yes, I will complete it passes' }));
-    await user.click(within(editor).getByRole('button', { name: /Add question/ }));
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
     await waitFor(() => expect(success).toHaveBeenCalled());

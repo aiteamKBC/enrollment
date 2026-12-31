@@ -78,7 +78,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from login.security import client_ip, user_agent
+from login.security import client_ip, normalize_email, user_agent
 
 from . import eligibility_invitation, postcode_lookup
 
@@ -93,7 +93,7 @@ MAX_BODY_BYTES = 64 * 1024
 # Built-in answer identifiers are stable.  In particular, livesInUk is retained
 # as the storage key for the public UK/EEA-national question so existing rows
 # and published layouts remain readable.
-RETIRED_PUBLIC_FIELDS = frozenset({"notPreviouslyCompletedProgramme", "employerAddress", "fullAddress", "title", "residenceNotForEducation"})
+RETIRED_PUBLIC_FIELDS = frozenset({"notPreviouslyCompletedProgramme", "employerAddress", "fullAddress", "title", "residenceNotForEducation", "residencyStatus"})
 RETIRED_PUBLIC_ITEMS = frozenset({"note.representative"})
 ALWAYS_VISIBLE_PUBLIC_FIELDS = frozenset({"livesInUk", "nationality", "dateOfBirth"})
 NEW_PUBLIC_FIELDS = frozenset({
@@ -435,7 +435,7 @@ FORM_PROTECTED_FIELDS = frozenset({
     "residentPrev3Years", "fullTimeEducationPrior", "expectedLeavingDate",
     "employerName", "employerAddressLine1", "employerAddressLine2",
     "employerTownCity", "employerCounty", "startDateWithEmployer",
-    "livesInUk", "nationality", "residencyStatus",
+    "livesInUk", "nationality",
     "residentialAddressLine1", "residentialAddressLine2",
     "residentialTownCity", "residentialCounty",
     "attendedFundedTraining", "fundedTrainingCompletedOn",
@@ -597,6 +597,7 @@ CUSTOM_COLUMN_RE = re.compile(r"^custom_[a-z0-9_]{1,60}$")
 MAX_CUSTOM_TEXT = 500
 
 REQUIRED = "This field is required."
+REPRESENTATIVE_EMAIL_CONFLICT = "The applicant and employer representative must use different email addresses."
 FORM_CHANGED = (
     "This form was updated while you were filling it in. Your answers have been kept: "
     "please check each section and submit again."
@@ -719,9 +720,8 @@ def _clean_field(kind, value, limit, today):
         return value
     cleaned = _clean_text(value, limit)
     if kind == "tel" and cleaned is not None:
-        from .phone_validation import valid_phone
-        if not valid_phone(cleaned):
-            raise ValueError("Enter a valid phone number (10–15 digits).")
+        from .phone_validation import clean_eligibility_phone
+        return clean_eligibility_phone(cleaned)
     if kind == "email" and cleaned is not None:
         try:
             validate_email(cleaned)
@@ -744,14 +744,17 @@ def _clean_custom(item, value):
     return _clean_text(value, MAX_CUSTOM_TEXT)
 
 
-def asked_questions(layout):
+def asked_questions(layout, *, include_retired_residency=False):
     """The questions the form asks under `layout` (None: the standard form).
 
     Returns (builtin, custom). `builtin` maps each built-in key the form asks to
     {"required": bool, "options": tuple or None}; `custom` lists the custom
     questions it asks, in form order, before their conditions are applied. A
     question removed from the form, or on a hidden section, is not asked.
+    Historical prefill can include the retired residency question to read a saved answer.
     """
+    retired_fields = RETIRED_PUBLIC_FIELDS - {"residencyStatus"} if include_retired_residency else RETIRED_PUBLIC_FIELDS
+
     def builtin_entry(key, override=None):
         _column, kind, required, limit = FIELD_BY_KEY[key]
         if key in FOLLOW_UPS or key in REQUIRED_ADDRESS_FIELDS or key in {"dateOfBirth", "startDateWithEmployer", "jobTitle"}:
@@ -764,7 +767,7 @@ def asked_questions(layout):
 
     if not layout:
         return {key: builtin_entry(key) for key in FIELD_BY_KEY
-                if key not in RETIRED_PUBLIC_FIELDS and (workplace_enabled() or key not in WORKPLACE_KEYS)}, []
+                if key not in retired_fields and (workplace_enabled() or key not in WORKPLACE_KEYS)}, []
 
     from .eligibility_layout import structured_address_layout, detailed_education_question
     layout = structured_address_layout(layout)
@@ -786,7 +789,7 @@ def asked_questions(layout):
             if item.get("hidden") and not (item.get("builtin") and key in ALWAYS_VISIBLE_PUBLIC_FIELDS):
                 continue
             if item.get("builtin"):
-                if key in RETIRED_PUBLIC_ITEMS or key in RETIRED_PUBLIC_FIELDS:
+                if key in RETIRED_PUBLIC_ITEMS or key in retired_fields:
                     continue
                 if key in FIELD_BY_KEY:
                     entry = builtin_entry(key, item.get("required"))
@@ -890,6 +893,10 @@ def clean_application(payload, today=None, layout=None):
         if value is None and question["required"]:
             errors[key] = REQUIRED
         row[column] = value
+
+    applicant_email = normalize_email(row.get("work_email"))
+    if applicant_email and applicant_email == normalize_email(row.get("representative_email")):
+        errors["representativeEmail"] = REPRESENTATIVE_EMAIL_CONFLICT
 
     # Data chronology only: employment start is not apprenticeship start, and
     # these checks do not establish age, immigration or funding eligibility.

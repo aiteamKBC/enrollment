@@ -131,6 +131,43 @@ def application(**overrides):
 
 
 class CleanApplicationTests(SimpleTestCase):
+    def test_phone_accepts_uk_mobile_and_landline_formats_with_optional_trunk_prefix(self):
+        for value, expected in (
+            ("07700 900982", "07700 900982"),
+            ("7700 900982", "07700900982"),
+            ("+44 7700 900982", "+44 7700 900982"),
+            ("+44 (0)7700 900982", "+447700900982"),
+            ("0044 20 7946 0123", "0044 20 7946 0123"),
+            ("(020) 7946-0123", "(020) 7946-0123"),
+            ("20 7946 0123", "02079460123"),
+            ("016977 2345", "016977 2345"),
+            ("+33 1 23 45 67 89", "+33 1 23 45 67 89"),
+        ):
+            with self.subTest(value=value):
+                row, errors = ef.clean_application(application(phoneNumber=value), today=TODAY)
+                self.assertEqual(errors, {})
+                self.assertEqual(row["phone_number"], expected)
+
+    def test_phone_reports_incomplete_numbers_and_invalid_uk_formats(self):
+        for value, message in (
+            ("77445778", "looks incomplete"),
+            ("020 7946 123", "looks incomplete"),
+            ("+44 99999 999999", "Enter a full UK phone number"),
+            ("0770a 900982", "Use digits"),
+        ):
+            with self.subTest(value=value):
+                _, errors = ef.clean_application(application(phoneNumber=value), today=TODAY)
+                self.assertIn(message, errors["phoneNumber"])
+
+    def test_ignores_retired_residency_answer_in_an_old_layout(self):
+        layout = layout_with(extra=[question("cf_old_follow_up", "text", required=True,
+                                           condition={"field": "residencyStatus", "values": ["Other"]})])
+        layout["sections"][-1]["items"].insert(0, {"builtin": True, "key": "residencyStatus", "required": True})
+        row, errors = ef.clean_application(application(residencyStatus="Other"), today=TODAY, layout=layout)
+        self.assertEqual(errors, {})
+        self.assertIsNone(row["residency_status"])
+        self.assertIsNone(row["custom_old_follow_up"])
+
     def test_legacy_title_answer_is_ignored(self):
         row, errors = ef.clean_application(application(title="Dr"), today=TODAY)
         self.assertEqual(errors, {})
@@ -146,7 +183,7 @@ class CleanApplicationTests(SimpleTestCase):
         self.assertEqual(row["start_date_with_employer"], date(2020, 9, 1))
         self.assertEqual(row["job_title"], "Marketing Executive")
         self.assertIs(row["majority_hours_in_england"], True)
-        self.assertEqual(row["residency_status"], "Pre-settled Status")
+        self.assertIsNone(row["residency_status"])
         # The optional phone number, left blank, is stored as NULL, not "".
         self.assertIsNone(row["phone_number"])
 
@@ -359,16 +396,16 @@ class PublishedLayoutTests(SimpleTestCase):
     def test_a_conditional_question_is_asked_only_for_its_answers(self):
         layout = layout_with(extra=[
             question("cf_visa", "dropdown", options=["Skilled", "Other"],
-                     condition={"field": "residencyStatus", "values": ["Skilled Worker Visa", "Other"]}),
+                     condition={"field": "nationality", "values": ["France", "Germany"]}),
             question("cf_which", "text", required=True, condition={"field": "cf_visa", "values": ["Other"]}),
             question("cf_why", "text", required=True, condition={"field": "livesInUk", "values": ["No"]}),
         ])
         answers = {"cf_visa": "Other", "cf_which": "Family visa"}
-        row, errors = ef.clean_application(application(residencyStatus="Other", custom=answers), today=TODAY, layout=layout)
+        row, errors = ef.clean_application(application(nationality="France", custom=answers), today=TODAY, layout=layout)
         self.assertEqual(errors, {})
         self.assertEqual(row["custom_which"], "Family visa")
         # "Why" follows a No to livesInUk, so it is required now.
-        _row, errors = ef.clean_application(application(residencyStatus="Other", livesInUk=False, custom=answers), today=TODAY, layout=layout)
+        _row, errors = ef.clean_application(application(nationality="France", livesInUk=False, custom=answers), today=TODAY, layout=layout)
         self.assertEqual(errors, {"cf_why": ef.REQUIRED})
         # Once the first answer changes, the whole chain is not asked: no error, nothing stale stored.
         row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
@@ -378,21 +415,22 @@ class PublishedLayoutTests(SimpleTestCase):
 
     def test_multiple_display_rules_use_validated_answers_and_clear_hidden_values(self):
         layout = layout_with(extra=[
-            question("cf_choice", "yesno"),
+            question("cf_choice", "dropdown", options=["Citizen", "Settled", "Other"]),
             question("cf_date", "date"),
             question("cf_details", "text", required=True, condition={"mode": "all", "rules": [
-                {"field": "cf_choice", "operator": "is", "value": "Yes"},
+                {"field": "cf_choice", "operator": "is_one_of", "values": ["Citizen", "Settled"]},
                 {"field": "cf_date", "operator": "greater_than", "value": "2026-01-01"},
             ]}),
         ])
-        answers = {"cf_choice": True, "cf_date": "2026-02-02", "cf_details": "Current"}
-        row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
-        self.assertEqual(errors, {})
-        self.assertEqual(row["custom_details"], "Current")
-        answers["cf_choice"] = False
-        row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
-        self.assertEqual(errors, {})
-        self.assertIsNone(row["custom_details"])
+        for choice, start, expected in (
+            ("Citizen", "2026-02-02", "Current"), ("Settled", "2026-02-02", "Current"),
+            ("Other", "2026-02-02", None), ("Settled", "2026-01-01", None),
+        ):
+            with self.subTest(choice=choice, start=start):
+                answers = {"cf_choice": choice, "cf_date": start, "cf_details": "Current"}
+                row, errors = ef.clean_application(application(custom=answers), today=TODAY, layout=layout)
+                self.assertEqual(errors, {})
+                self.assertEqual(row["custom_details"], expected)
 
     def test_a_removed_custom_question_is_not_asked(self):
         layout = layout_with(extra=[question("cf_years", "number", required=True, hidden=True)])
@@ -424,6 +462,13 @@ class SubmitApplicationTests(SimpleTestCase):
         connections = {ef.CONN: SimpleNamespace(cursor=lambda: cursor)}
         with patch.object(ef, "connections", connections):
             return ef.submit_application(request), cursor
+
+    def test_rejects_the_applicants_email_as_the_representative_email_before_lookup(self):
+        response, cursor = self.post(application(representativeEmail=" SAM@EMPLOYER.EXAMPLE "))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(json.loads(response.content)["fields"], {"representativeEmail": ef.REPRESENTATIVE_EMAIL_CONFLICT})
+        self.assertEqual(cursor.executed, [])
+        self.lookup.assert_not_called()
 
     def test_inserts_one_row_and_echoes_nothing_stored(self):
         response, cursor = self.post(application(id=7, submitted_at="2000-01-01", Password="x", postcode="ex12mp"))

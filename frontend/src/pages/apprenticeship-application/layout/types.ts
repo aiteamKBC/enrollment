@@ -10,7 +10,12 @@
  * enrolment_api/eligibility_layout.py) -- the client never chooses storage.
  */
 
-export type EligibilityQuestionType = 'text' | 'number' | 'date' | 'yesno' | 'dropdown' | 'heading' | 'description';
+import type { InformationTheme } from '../informationThemes';
+
+export type EligibilityQuestionType = 'text' | 'number' | 'date' | 'yesno' | 'dropdown' | 'heading' | 'description' | 'information';
+
+export const isContentType = (type?: EligibilityQuestionType): type is 'heading' | 'description' | 'information' =>
+  type === 'heading' || type === 'description' || type === 'information';
 
 export const QUESTION_TYPES: { value: EligibilityQuestionType; label: string }[] = [
   { value: 'text', label: 'Text' },
@@ -20,6 +25,7 @@ export const QUESTION_TYPES: { value: EligibilityQuestionType; label: string }[]
   { value: 'dropdown', label: 'Dropdown' },
   { value: 'heading', label: 'Heading' },
   { value: 'description', label: 'Description' },
+  { value: 'information', label: 'Information' },
 ];
 
 /** Original published condition shape ("Yes"/"No" for a yes/no question). */
@@ -28,11 +34,10 @@ export interface LegacyEligibilityCondition {
   values: string[];
 }
 
-export interface EligibilityConditionRule {
-  field: string;
-  operator: 'is' | 'is_not' | 'greater_than' | 'less_than';
-  value: string;
-}
+export type EligibilityConditionRule = { field: string } & (
+  | { operator: 'is' | 'is_not' | 'greater_than' | 'less_than'; value: string }
+  | { operator: 'is_one_of'; values: string[] }
+);
 
 /** Legacy conditions remain readable in already published layouts. */
 export type EligibilityCondition = LegacyEligibilityCondition | {
@@ -60,6 +65,9 @@ export interface EligibilityItem {
   label?: string;
   type?: EligibilityQuestionType;
   helpText?: string;
+  /** Rich text and theme for an information card. The label is its title. */
+  body?: string;
+  theme?: InformationTheme;
   condition?: EligibilityCondition | null;
   screeningRule?: EligibilityScreeningRule | null;
   /** Server-assigned column; read-only on the client. */

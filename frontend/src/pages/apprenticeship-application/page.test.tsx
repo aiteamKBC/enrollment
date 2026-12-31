@@ -13,7 +13,7 @@ import { isRecordedPath } from '@/lib/activityTrail';
 import routes from '@/router/config';
 import { defaultLayout, itemLabel, resolveLayout } from './layout/resolve';
 import type { EligibilityLayout } from './layout/types';
-import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYMENT_RESTRICTION_ERROR, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, UNKNOWN_POSTCODE } from './form';
+import { APPLICATION_AGE_NOTICE, APPLICATION_AGE_REASON, EMPLOYMENT_RESTRICTION_ERROR, EMPLOYER_POSTCODE_UNAVAILABLE, WORKPLACE_POSTCODE_UNAVAILABLE, INVALID_POSTCODE, REPRESENTATIVE_EMAIL_CONFLICT, UNKNOWN_POSTCODE } from './form';
 import { formSections, toPayload } from './form';
 import { WORKPLACE_LABELS } from '@/api/apprenticeshipApplication';
 
@@ -66,6 +66,24 @@ it('renders Markdown in a published description block without showing formatting
   expect(details.closest('strong')).toBeInTheDocument();
   expect(details).toHaveStyle({ color: '#1d4ed8' });
   expect(screen.queryByText(/### \*\*|\{\{color:/)).not.toBeInTheDocument();
+});
+
+it('renders a themed information card only when its display condition matches', async () => {
+  const layout = defaultLayout();
+  layout.sections[0].items.push({
+    key: 'cf_programme_information', builtin: false, hidden: false, type: 'information', label: 'Programme information',
+    body: 'Read the **programme details**.', theme: 'sky', condition: { field: 'programme', values: ['Marketing Manager Level 6'] },
+  });
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  expect(screen.queryByRole('note', { name: 'Programme information' })).not.toBeInTheDocument();
+  type(/Choose Your Applying Programme/, 'Marketing Manager Level 6');
+  const card = screen.getByRole('note', { name: 'Programme information' });
+  expect(card).toHaveAttribute('data-information-theme', 'sky');
+  expect(within(card).getByText('programme details', { selector: 'strong' })).toBeVisible();
+  expect(within(card).queryByRole('textbox')).not.toBeInTheDocument();
+  type(/Choose Your Applying Programme/, 'Associate Project Manager Level 4');
+  expect(card).not.toBeInTheDocument();
 });
 
 it('shows a conditional description only for its configured employment answers', async () => {
@@ -140,7 +158,6 @@ function fillResidency() {
   fireEvent.change(screen.getByLabelText(/Country of Residence/), { target: { value: 'United Kingdom' } });
   choose(/UK\/EEA National/, 'Yes');
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
-  fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
   choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');
@@ -148,6 +165,19 @@ function fillResidency() {
   type(/Residential Street Address/, '1 Example Street');
   type(/Residential Town\/City/, 'Exampletown');
 }
+
+it('omits the old built-in residency status and its answer-dependent question', async () => {
+  const layout = defaultLayout();
+  layout.sections.find(section => section.slug === 'residency')!.items.push(
+    { key: 'residencyStatus', builtin: true, hidden: false, required: true },
+    { key: 'cf_visa', builtin: false, hidden: false, type: 'text', label: 'Which visa?', condition: { field: 'residencyStatus', values: ['Other'] } },
+  );
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open(); fillPersonalDetails(); next();
+  await heading('Employment'); fillEmployment(); next();
+  await heading('Residency');
+  expect(screen.queryByLabelText(/residency status|which visa/i)).not.toBeInTheDocument();
+});
 
 async function reachResidency() {
   fillPersonalDetails(); next();
@@ -373,7 +403,7 @@ it('walks the three sections and submits one complete application', async () => 
     employerName: 'Example Ltd', employerAddress: '2 Business Park, Exampletown', employerPostcode: 'EX3 4MP',
     representativeName: 'Alex Manager', representativeEmail: 'alex@employer.example',
     livesInUk: true, countryOfResidence: 'United Kingdom', nationality: 'United Kingdom', residentPrev3Years: true, yearsInUk: '',
-    residenceForFullTimeEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null, residencyStatus: 'Pre-settled Status',
+    residenceForFullTimeEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null,
     programme: 'Associate Project Manager Level 4', attendedFundedTraining: true,
     fundedTrainingCompletedOn: '2026-03-01', notPreviouslyCompletedProgramme: null,
     employerAddressLine1: '2 Business Park', employerAddressLine2: '', employerTownCity: 'Exampletown', employerCounty: '',
@@ -399,18 +429,18 @@ it.each(['standard', 'missing', 'hidden-moved'])('keeps one detailed education q
   const confirmationLabel = /Over the last three years, have you lived in the UK mainly or entirely for full-time education/;
   const parent = screen.getByRole('radiogroup', { name: /Have you been ordinarily resident in the UK and Islands for the last 3 years/ });
   const confirmation = screen.getByRole('radiogroup', { name: confirmationLabel });
-  expect(parent).toHaveAccessibleName(/^5\./);
-  expect(confirmation).toHaveAccessibleName(/^6\./);
+  expect(parent).toHaveAccessibleName(/^4\./);
+  expect(confirmation).toHaveAccessibleName(/^5\./);
   expect(within(confirmation).getByLabelText(/Yes — I have lived/)).toBeInTheDocument();
   expect(within(confirmation).getByLabelText(/No — I have not lived/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/^6\. Residential Street Address/)).toBeInTheDocument();
   expect(screen.queryByLabelText(/How many full years/)).not.toBeInTheDocument();
   choose(/Have you been ordinarily resident/, 'No');
-  expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^7\./);
-  expect(screen.getByLabelText(/^6\. How many full years/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/^8\. Residential Street Address/)).toBeInTheDocument();
-  choose(/Have you been ordinarily resident/, 'Yes');
   expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^6\./);
+  expect(screen.getByLabelText(/^5\. How many full years/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
+  choose(/Have you been ordinarily resident/, 'Yes');
+  expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^5\./);
   expect(JSON.stringify(layout)).toBe(original);
 });
 
@@ -949,6 +979,63 @@ it('does not restore lengthy DOB instructions from an older published layout', a
   expect(screen.queryByText(/Our application-stage screening policy/)).not.toBeInTheDocument();
 });
 
+it('hides cleared built-in help text while keeping the question labels', async () => {
+  const layout = defaultLayout();
+  layout.texts = { 'workEmail.hint': '', 'dateOfBirth.hint': '  ', 'workEmail.label': '' };
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open();
+  expect(screen.getByLabelText(/Work Email Address/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Date of Birth/)).toBeInTheDocument();
+  expect(screen.queryByText(/Please enter your email address within your organisation domain|Enter your date of birth\./)).not.toBeInTheDocument();
+});
+
+it('blocks a representative email matching the work email and accepts a different address at the same domain', async () => {
+  await open(); fillPersonalDetails(); next();
+  await heading('Employment'); fillEmployment();
+  const representative = screen.getByLabelText(/Employer Representative Email/);
+  type(/Employer Representative Email/, 'SAM@EMPLOYER.EXAMPLE');
+  expect(representative).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText(REPRESENTATIVE_EMAIL_CONFLICT)).toBeVisible();
+  next();
+  expect(representative).toHaveFocus();
+  expect(screen.getByRole('heading', { name: 'Employment' })).toBeInTheDocument();
+  type(/Employer Representative Email/, 'alex@employer.example');
+  expect(screen.queryByText(REPRESENTATIVE_EMAIL_CONFLICT)).not.toBeInTheDocument();
+  next(); await heading('Residency');
+});
+
+it('suggests fixes for likely email-domain typos without changing or blocking the entered addresses', async () => {
+  vi.mocked(submitApprenticeshipApplication).mockResolvedValue(ELIGIBLE);
+  await open(); fillPersonalDetails();
+  type(/Work Email Address/, 'sam@OUTLOK.COM');
+  expect(screen.getByText('outlook.com')).toBeVisible();
+  expect(screen.getByLabelText(/Work Email Address/)).toHaveAccessibleDescription(/Did you mean outlook\.com/);
+  expect(screen.getByLabelText(/Work Email Address/)).toHaveAttribute('aria-invalid', 'false');
+  next(); await heading('Employment'); fillEmployment();
+  type(/Employer Representative Email/, 'alex@gmial.com');
+  expect(screen.getByText('gmail.com')).toBeVisible();
+  expect(screen.getByLabelText(/Employer Representative Email/)).toHaveAttribute('aria-invalid', 'false');
+  next(); await heading('Residency'); fillResidency();
+  fireEvent.click(screen.getByRole('button', { name: 'Submit application' }));
+  await heading('You Are Eligible to Proceed!');
+  expect(submitApprenticeshipApplication).toHaveBeenCalledWith(expect.objectContaining({
+    workEmail: 'sam@OUTLOK.COM', representativeEmail: 'alex@gmial.com',
+  }));
+});
+
+it('reports an incomplete phone number and allows a complete UK mobile without the leading zero', async () => {
+  await open(); fillPersonalDetails();
+  const phone = screen.getByLabelText(/Phone Number/);
+  type(/Phone Number/, '77445778');
+  fireEvent.blur(phone);
+  expect(screen.getByText(/This number looks incomplete/)).toBeVisible();
+  next();
+  expect(phone).toHaveFocus();
+  expect(phone).toHaveAttribute('aria-invalid', 'true');
+  type(/Phone Number/, '7700 900982');
+  next(); await heading('Employment');
+});
+
 it('blocks employment before birth inline and permits a valid planned employment date', async () => {
   await open(); fillPersonalDetails(); next(); await heading('Employment'); fillEmployment();
   type(/Start Date with Employer/, '01/01/1990'); next();
@@ -1111,7 +1198,6 @@ it.each([
   fireEvent.change(screen.getByLabelText(/Country of Residence/), { target: { value: 'United Kingdom' } });
   choose(/UK\/EEA National/, 'Yes');
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
-  fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
   choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');

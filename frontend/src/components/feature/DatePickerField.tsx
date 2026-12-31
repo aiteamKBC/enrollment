@@ -22,6 +22,7 @@ interface DatePickerFieldProps {
   inputId?: string;
   describedBy?: string;
   className?: string;
+  controlClassName?: string;
   autoComplete?: string;
 }
 
@@ -52,6 +53,7 @@ export function DatePickerField({
   inputId,
   describedBy,
   className = '',
+  controlClassName = '',
   autoComplete = 'off',
 }: DatePickerFieldProps) {
   const generatedId = useId();
@@ -528,7 +530,7 @@ export function DatePickerField({
       {!hideLabel && <span className="text-[10px] font-bold uppercase text-foreground-400">{label}{required ? ' *' : ''}</span>}
       <div
         ref={fieldRef}
-        className={`mt-1 flex h-[42px] w-full items-center gap-2 rounded-lg border bg-background-50 pl-3 pr-1 transition-smooth ${disabled ? 'cursor-not-allowed bg-background-100' : ''} ${shownError ? 'border-red-300 ring-2 ring-red-100' : open ? 'border-primary-300 ring-2 ring-primary-100' : 'border-background-200 hover:border-primary-200'}`}
+        className={`mt-1 flex h-[42px] w-full items-center gap-2 rounded-lg border bg-background-50 pl-3 pr-1 transition-smooth ${disabled ? 'cursor-not-allowed bg-background-100' : ''} ${shownError ? 'border-red-300 ring-2 ring-red-100' : open ? 'border-primary-300 ring-2 ring-primary-100' : 'border-background-200 hover:border-primary-200'} ${controlClassName}`}
       >
         <AppIcon className="ri-calendar-event-line shrink-0 text-foreground-400"></AppIcon>
         <input

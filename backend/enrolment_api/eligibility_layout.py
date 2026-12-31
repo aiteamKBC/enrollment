@@ -19,7 +19,7 @@ A layout is a list of sections, each a list of items:
   * custom questions added in the builder -- text, number, date, yes/no or
     dropdown -- optionally shown only for certain answers to another question;
     required yes/no and dropdown questions can carry a versioned screening rule;
-  * content-only heading and description blocks, stored in the layout without
+  * content-only heading, description and information blocks, stored in the layout without
     creating answer columns.
 
 Built-in wording (labels, hints, the note, the page heading) is edited as text
@@ -30,7 +30,7 @@ checked here.
 Each custom question keeps a stable custom_* answer key in the application's
 answers JSONB object. Publishing never adds a per-question SQL column. Removing
 a question hides it from later forms without deleting historical answers.
-Heading and description blocks are stored in layout JSON and collect no answer.
+Heading, description and information blocks are stored in layout JSON and collect no answer.
 
 Publishing is for staff with enrolment access (auth.py). The public form reads
 the layout in force through the public endpoint, which carries no names.
@@ -117,7 +117,7 @@ BUILTIN_SECTIONS = {
     ),
     "residency": (
         "Residency",
-        ("countryOfResidence", "nationality", "residencyStatus", "residentPrev3Years", "yearsInUk",
+        ("countryOfResidence", "nationality", "residentPrev3Years", "yearsInUk",
          "residenceForFullTimeEducation", *form.ADDRESS_INPUT_GROUPS["fullAddress"], "postcode", "fullTimeEducationPrior", "expectedLeavingDate",
          "attendedFundedTraining", "fundedTrainingCompletedOn", "livesInUk"),
     ),
@@ -135,7 +135,9 @@ HOME_SECTION.update(employerAddress="employment", fullAddress="residency")
 MOVED_TO_RESIDENCY = ("fullAddress", *form.ADDRESS_GROUPS["fullAddress"], "postcode", "attendedFundedTraining", "fundedTrainingCompletedOn")
 
 LOCKED_LABELS = {"firstName": "First Name", "surname": "Surname", "workEmail": "Work Email Address"}
-TYPE_NAMES = {"text": "text", "number": "number", "date": "date", "yesno": "yes/no", "dropdown": "dropdown", "heading": "heading", "description": "description"}
+TYPE_NAMES = {"text": "text", "number": "number", "date": "date", "yesno": "yes/no", "dropdown": "dropdown", "heading": "heading", "description": "description", "information": "information"}
+CONTENT_TYPES = frozenset({"heading", "description", "information"})
+INFORMATION_THEMES = frozenset({"lavender", "sky", "mint", "peach", "rose"})
 
 CUSTOM_KEY_RE = re.compile(r"^cf_[a-z0-9_]{1,50}$")
 #: Any item key a condition may name, including the temporary key the builder
@@ -496,10 +498,18 @@ def _clean_condition(raw):
         for rule in rules:
             if not isinstance(rule, dict) or not isinstance(rule.get("field"), str) or not ITEM_KEY_RE.match(rule["field"]):
                 raise LayoutError("Each display rule must name a valid question.")
-            if rule.get("operator") not in {"is", "is_not", "greater_than", "less_than"}:
+            operator = rule.get("operator")
+            if operator not in {"is", "is_not", "is_one_of", "greater_than", "less_than"}:
                 raise LayoutError("Choose a valid comparison for each display rule.")
-            cleaned.append({"field": rule["field"], "operator": rule["operator"],
-                            "value": _clean_text(rule.get("value"), "A condition answer", 300)})
+            cleaned_rule = {"field": rule["field"], "operator": operator}
+            if operator == "is_one_of":
+                values = rule.get("values")
+                if not isinstance(values, list) or not 1 <= len(values) <= MAX_CONDITION_VALUES or not all(isinstance(value, str) for value in values):
+                    raise LayoutError("Select at least one offered answer for each ‘is one of’ rule.")
+                cleaned_rule["values"] = list(dict.fromkeys(_clean_text(value, "A condition answer", 300) for value in values))
+            else:
+                cleaned_rule["value"] = _clean_text(rule.get("value"), "A condition answer", 300)
+            cleaned.append(cleaned_rule)
         return {"mode": raw["mode"], "rules": cleaned}
     field, values = raw.get("field"), raw.get("values")
     if not isinstance(field, str) or not ITEM_KEY_RE.match(field):
@@ -546,12 +556,13 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
     key = raw_item.get("key")
     prior = prev_custom[key][0] if isinstance(key, str) and key in prev_custom else None
     question_type = raw_item.get("type")
-    if question_type not in (*form.CUSTOM_SQL_TYPES, "heading", "description"):
+    if question_type not in (*form.CUSTOM_SQL_TYPES, *CONTENT_TYPES):
         raise LayoutError("A custom item needs a supported field type.")
-    content_only = question_type in {"heading", "description"}
+    content_only = question_type in CONTENT_TYPES
     label = _clean_text(
         raw_item.get("label"),
-        "A heading" if question_type == "heading" else "A description" if question_type == "description" else f"The label of a question in '{section_title}'",
+        {"heading": "A heading", "description": "A description", "information": "A card title"}
+        .get(question_type, f"The label of a question in '{section_title}'"),
         20_000 if question_type == "description" else 300,
     )
 
@@ -594,6 +605,12 @@ def _normalize_custom(raw_item, section_title, prev_custom, used_keys, used_colu
     if content_only:
         if raw_item.get("screeningRule") is not None:
             raise LayoutError(f"'{label}' cannot affect eligibility because it does not collect an answer.")
+        if question_type == "information":
+            theme = raw_item.get("theme", "lavender")
+            if not isinstance(theme, str) or theme not in INFORMATION_THEMES:
+                raise LayoutError(f"Choose a theme for '{label}'.")
+            item["theme"] = theme
+            item["body"] = _clean_text(raw_item.get("body"), "Information text", 20_000)
         condition = _clean_condition(raw_item.get("condition"))
         if condition:
             item["condition"] = condition
@@ -724,6 +741,10 @@ def _check_conditions(sections):
         label = item.get("label") or item["key"]
         _mode, rules = rules_of(condition)
         for rule in rules:
+            # Existing rules keep their other comparisons. The retired answer
+            # is absent from submissions and can no longer match a rule.
+            if rule["field"] == "residencyStatus":
+                continue
             trigger = items.get(rule["field"])
             if trigger is None:
                 raise LayoutError(f"'{label}' depends on a question that is not in the form.")
@@ -736,10 +757,12 @@ def _check_conditions(sections):
                 raise LayoutError(f"'{label}' must depend on an earlier question.")
             answers = _answers_of(trigger)
             if answers is not None:
-                if rule["operator"] not in {"is", "is_not"}:
+                if rule["operator"] not in {"is", "is_not", "is_one_of"}:
                     raise LayoutError(f"'{label}' needs a choice comparison for this question.")
-                if rule["value"] not in answers:
-                    raise LayoutError(f"'{label}' depends on an answer the form no longer offers: {rule['value']}.")
+                values = rule["values"] if rule["operator"] == "is_one_of" else [rule["value"]]
+                for value in values:
+                    if value not in answers:
+                        raise LayoutError(f"'{label}' depends on an answer the form no longer offers: {value}.")
             else:
                 if trigger.get("builtin"):
                     kind = form.FIELD_BY_KEY.get(trigger["key"], (None, None))[1]
@@ -848,7 +871,7 @@ def normalize_layout(raw, previous, historical=None):
                 raise LayoutError("Each question must be an object.")
             # Older published layouts still contain this retired answer. Do
             # not reintroduce it when an admin publishes a newer layout.
-            if raw_item.get("builtin") and raw_item.get("key") == "title":
+            if raw_item.get("builtin") and raw_item.get("key") in {"title", "residencyStatus"}:
                 continue
             if raw_item.get("builtin"):
                 item = _normalize_builtin(raw_item)
@@ -886,9 +909,10 @@ def normalize_layout(raw, previous, historical=None):
         raise LayoutError(f"The form can have at most {MAX_CUSTOM_QUESTIONS} custom questions, removed ones included.")
 
     layout = {"sections": sections}
-    texts = _clean_texts(raw.get("texts"))
-    texts.pop("title.label", None)
-    texts.pop("title.hint", None)
+    texts = _clean_texts(raw.get("texts"), allow_empty_keys={f"{key}.hint" for key in form.FIELD_BY_KEY})
+    for retired in ("title", "residencyStatus"):
+        texts.pop(f"{retired}.label", None)
+        texts.pop(f"{retired}.hint", None)
     if texts:
         layout["texts"] = texts
     email_html = _clean_activation_email_html(raw.get("activationEmailHtml"))
