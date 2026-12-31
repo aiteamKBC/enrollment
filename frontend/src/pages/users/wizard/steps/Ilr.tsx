@@ -1,7 +1,6 @@
 import { useContext, type ReactNode } from 'react';
 import { useWizard } from "../WizardContext.helpers";
 import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from '@/lib/countries';
-import { RESIDENCY_STATUSES } from '@/api/apprenticeshipApplication';
 import { YES_NO_SELECT } from '@/mocks/enrolment-console';
 import { YesNoRadio, inputClass } from '../../components/ui';
 import IlrEligibilityEvidence from './IlrEligibilityEvidence';
@@ -9,6 +8,7 @@ import { useEmployerDetailsPrefill } from './useEmployerDetailsPrefill';
 import { LabeledInput, LabeledSelect, LabeledTextarea, StepHeading } from './fields';
 import { IlrText } from './ilrAdditionalText';
 import { FieldError, invalidClass } from '../stepErrors';
+import { EXTENDED_ILR_RESIDENCY_STATUSES, LEGACY_VISA_STATUS, type ExtendedIlrResidencyStatus } from '../residencyStatus';
 import { requiredMessage, useMissingCheck } from "../stepErrors.helpers";
 import { StepItems, type ItemRenderer } from '../layout/StepItems';
 import { useLayout, useStepTitle } from '../layout/useLayout';
@@ -30,12 +30,16 @@ function Fieldset({ legend, intro, children }: { legend: string; intro?: string;
 }
 
 const EVIDENCE_KEY = 'Proof of identification and residency';
-const RESIDENCY_EVIDENCE: Record<(typeof RESIDENCY_STATUSES)[number], string> = {
+const visaEvidence = (visa: string) => `Upload your passport or birth certificate for identification and evidence of your current ${visa} or Home Office status. Include evidence that UK residency began at least 3 years before enrolment.`;
+
+const RESIDENCY_EVIDENCE: Record<ExtendedIlrResidencyStatus | typeof LEGACY_VISA_STATUS, string> = {
   'UK Citizen': 'Upload a valid passport or birth certificate as proof of identity and UK residency.',
   'Settled Status': 'Upload proof of your settled status under the EU Settlement Scheme, together with a passport or birth certificate for identification.',
   'Pre-settled Status': 'Upload proof of your pre-settled status under the EU Settlement Scheme, together with a passport or birth certificate for identification.',
-  'Skilled Worker Visa': 'Upload your passport or birth certificate for identification and evidence of your current Skilled Worker visa or Home Office status. Include evidence that UK residency began at least 3 years before enrolment.',
-  'Study or Graduate Visa': 'Upload your passport or birth certificate for identification and evidence of your current Study or Graduate visa or Home Office status. Include evidence that UK residency began at least 3 years before enrolment.',
+  'Skilled Worker Visa': visaEvidence('Skilled Worker visa'),
+  'Student Visa': visaEvidence('Student visa'),
+  'Graduate Visa': visaEvidence('Graduate visa'),
+  [LEGACY_VISA_STATUS]: visaEvidence('Study or Graduate visa'),
   'Other': 'Upload a passport or birth certificate for identification and evidence of your current UK residency or immigration status, such as a Home Office letter or Application Registration Card. Where applicable, include evidence that UK residency began at least 3 years before enrolment.',
 };
 
@@ -50,6 +54,11 @@ export default function Ilr() {
     (mandatory || sourceAt(path) !== undefined && sourceAt(path) !== null && sourceAt(path) !== '');
   const layout = useLayout();
   const ilr = draft.ilr;
+  const residencyStatus = ilr.eligibility.residencyStatus ?? '';
+  const residencyOptions = residencyStatus === LEGACY_VISA_STATUS
+    ? [...EXTENDED_ILR_RESIDENCY_STATUSES, LEGACY_VISA_STATUS]
+    : [...EXTENDED_ILR_RESIDENCY_STATUSES];
+  const residencyEvidence = RESIDENCY_EVIDENCE[residencyStatus as keyof typeof RESIDENCY_EVIDENCE];
   const set = (patch: Partial<typeof ilr>) => setSection('ilr', { ...ilr, ...patch });
   const title = useStepTitle('ilr', 'Extended ILR');
   const t = useText();
@@ -112,16 +121,16 @@ export default function Ilr() {
     'xilr.resident3Years': ({ required }) => <YesNoRadio required={required} readOnly={locked('eligibility.residentPrev3Years', true)} legend={IlrText.residentPrev3Years} name="e-res3" error={yn('Ordinary residence in the UK and Islands for 3 years')} value={ilr.eligibility.residentPrev3Years} onChange={(v) => set({ eligibility: { ...ilr.eligibility, residentPrev3Years: v } })} />,
     'xilr.yearsInUk': ({ required }) => ilr.eligibility.residentPrev3Years === false && <LabeledInput required={required} readOnly={locked('eligibility.yearsInUk')} layout="short" label={t('xilr.yearsInUk.label')} type="number" missingKey="Years in the UK" value={ilr.eligibility.yearsInUk != null ? String(ilr.eligibility.yearsInUk) : ''} onChange={(v) => set({ eligibility: { ...ilr.eligibility, yearsInUk: v ? Number(v) : undefined } })} />,
     'xilr.workPermit': ({ required }) => ilr.eligibility.ukEeaNational === false && <YesNoRadio required={required} legend={t('xilr.workPermit.label')} name="e-wp" error={yn('Requires a work permit')} value={ilr.eligibility.requiresWorkPermit} onChange={(v) => set({ eligibility: { ...ilr.eligibility, requiresWorkPermit: v } })} />,
-    'xilr.residencyStatus': ({ required }) => <LabeledSelect required={required} readOnly={locked('eligibility.residencyStatus')} label={t('xilr.residencyStatus.label')} missingKey="Residency status" value={ilr.eligibility.residencyStatus ?? ''} options={[...RESIDENCY_STATUSES]} placeholder="Please select" onChange={(v) => set({ eligibility: { ...ilr.eligibility, residencyStatus: v } })} />,
+    'xilr.residencyStatus': ({ required }) => <LabeledSelect required={required} readOnly={locked('eligibility.residencyStatus')} label={t('xilr.residencyStatus.label')} missingKey="Residency status" value={residencyStatus} options={residencyOptions} placeholder="Please select" onChange={(v) => set({ eligibility: { ...ilr.eligibility, residencyStatus: v } })} />,
     'xilr.evidence': ({ required }) => (
       <div className="pt-3">
         <RichText
           source={evidenceIntro}
           classes={{ container: 'mb-2 space-y-2 text-[12px] leading-relaxed text-foreground-500' }}
         />
-        {RESIDENCY_EVIDENCE[ilr.eligibility.residencyStatus as keyof typeof RESIDENCY_EVIDENCE] && (
+        {residencyEvidence && (
           <p className="mb-2 text-[12px] leading-relaxed text-foreground-600" role="status">
-            {RESIDENCY_EVIDENCE[ilr.eligibility.residencyStatus as keyof typeof RESIDENCY_EVIDENCE]}
+            {residencyEvidence}
           </p>
         )}
         <label className="block text-[12px] text-foreground-700">Evidence description{required && <span className="text-red-500"> *</span>}

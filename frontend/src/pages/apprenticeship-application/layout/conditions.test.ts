@@ -22,6 +22,19 @@ describe('eligibility display conditions', () => {
       () => '2026-02-30')).toBe(false);
   });
 
+  it('matches any selected answer within an all-rules condition', () => {
+    const condition = { mode: 'all' as const, rules: [
+      { field: 'status', operator: 'is_one_of' as const, values: ['UK Citizen', 'Settled Status'] },
+      { field: 'livesInUk', operator: 'is' as const, value: 'Yes' },
+    ] };
+    const shows = (status: string, livesInUk = true) => conditionMatches(condition, field => field === 'status' ? status : livesInUk);
+    expect(shows('UK Citizen')).toBe(true);
+    expect(shows('Settled Status')).toBe(true);
+    expect(shows('Other')).toBe(false);
+    expect(shows('')).toBe(false);
+    expect(shows('Settled Status', false)).toBe(false);
+  });
+
   it('hides a required custom question and omits its stale answer from submission', () => {
     const layout = defaultLayout();
     layout.sections.at(-1)!.items.push({ key: 'cf_followup', builtin: false, hidden: false, label: 'Follow up', type: 'text', required: true,

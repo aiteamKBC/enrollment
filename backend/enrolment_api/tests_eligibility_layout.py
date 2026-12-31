@@ -238,6 +238,30 @@ class RegistryTests(SimpleTestCase):
 
 
 class NormalizeLayoutTests(SimpleTestCase):
+    def test_retired_residency_status_does_not_block_publishing_existing_rules(self):
+        condition = {"mode": "any", "rules": [
+            {"field": "residencyStatus", "operator": "is", "value": "Settled Status"},
+            {"field": "nationality", "operator": "is", "value": "France"},
+        ]}
+        raw = with_items(standard_layout(), "residency", {"builtin": True, "key": "residencyStatus"},
+                         custom("Details", key="new_details", condition=condition))
+        for layout in (el.public_layout(raw), el.normalize_layout(raw, None)[0]):
+            self.assertNotIn("residencyStatus", [entry["key"] for entry in items_of(layout, "residency")])
+            self.assertEqual(next(entry for entry in items_of(layout, "residency")
+                                  if entry.get("label") == "Details")["condition"], condition)
+
+    def test_choice_rule_keeps_all_selected_answers_and_rejects_invalid_selections(self):
+        rule = {"field": "nationality", "operator": "is_one_of", "values": ["France", "Germany"]}
+        raw = with_items(standard_layout(), "residency", custom("Details", key="new_details", condition={
+            "mode": "all", "rules": [rule],
+        }))
+        saved, _ = el.normalize_layout(raw, None)
+        self.assertEqual(item(saved, "cf_details")["condition"]["rules"], [rule])
+        for values, error in (([], "Select at least one"), (["Retired answer"], "the form no longer offers")):
+            with self.subTest(values=values), self.assertRaisesMessage(LayoutError, error):
+                rule["values"] = values
+                el.normalize_layout(raw, None)
+
     def test_new_rules_require_earlier_visible_sources_and_valid_types(self):
         raw = with_items(standard_layout(), "residency",
                          custom("Choose", "yesno", key="new_choice"),

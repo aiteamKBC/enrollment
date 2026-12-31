@@ -7,7 +7,7 @@ import { conditionSources, questionDraftFrom, type QuestionDraft } from './build
 import { OptionsEditor } from './OptionsEditor';
 import { DescriptionEditor } from './DescriptionEditor';
 import { ConditionEditor } from './ConditionEditor';
-import { conditionRules, newCondition, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
+import { conditionRules, newCondition, validConditionRule } from '@/pages/apprenticeship-application/layout/conditions';
 
 /**
  * Add or edit one custom question: label, type, dropdown answers, help text,
@@ -58,9 +58,7 @@ export function QuestionEditor({
     const rules = conditionRules(draft.condition).rules;
     if (!rules.length || rules.some(rule => {
       const source = sources.find(entry => entry.item.key === rule.field);
-      return !source || !rule.value || source.kind === 'choice' && (!['is', 'is_not'].includes(rule.operator) || !source.answers.includes(rule.value))
-        || source.kind === 'number' && (!['greater_than', 'less_than'].includes(rule.operator) || !Number.isFinite(Number(rule.value)))
-        || source.kind === 'date' && (!['greater_than', 'less_than'].includes(rule.operator) || !validConditionDate(rule.value));
+      return !source || !validConditionRule(rule, source.kind, source.answers);
     })) errors.push('Complete every display rule using an earlier question and a valid answer.');
   }
   if (draft.screeningRule && (draft.condition || !draft.required || !['yesno', 'dropdown'].includes(draft.type)

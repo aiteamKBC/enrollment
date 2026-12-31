@@ -140,6 +140,27 @@ describe('Extended ILR next of kin address', () => {
 });
 
 describe('Extended ILR residency evidence', () => {
+  it.each([['Student Visa', 'Student visa'], ['Graduate Visa', 'Graduate visa']])(
+    'offers %s as a separate answer and shows its evidence guidance', async (status, guidance) => {
+      const { rerender } = render(<Ilr />);
+      const select = screen.getByRole('combobox', { name: 'Residency status' });
+      expect(within(select).queryByRole('option', { name: 'Study or Graduate Visa' })).not.toBeInTheDocument();
+      await userEvent.selectOptions(select, status);
+      expect(wizard.setSection).toHaveBeenLastCalledWith('ilr', expect.objectContaining({
+        eligibility: expect.objectContaining({ residencyStatus: status }),
+      }));
+      wizard.ilr = wizard.setSection.mock.lastCall![1] as IlrForm;
+      rerender(<Ilr />);
+      expect(screen.getByRole('status')).toHaveTextContent(guidance);
+    },
+  );
+
+  it('shows the original combined answer when it was already recorded', () => {
+    wizard.ilr = { ...COMPLETE, eligibility: { ...COMPLETE.eligibility, residencyStatus: 'Study or Graduate Visa' } };
+    render(<Ilr />);
+    expect(screen.getByRole('combobox', { name: 'Residency status' })).toHaveValue('Study or Graduate Visa');
+  });
+
   it('shows the submitted residency status and guidance for that status', () => {
     wizard.ilr = { ...COMPLETE, eligibility: { ...COMPLETE.eligibility, residencyStatus: 'Pre-settled Status' } };
     render(<Ilr />);

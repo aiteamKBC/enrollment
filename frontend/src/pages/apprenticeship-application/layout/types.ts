@@ -28,11 +28,10 @@ export interface LegacyEligibilityCondition {
   values: string[];
 }
 
-export interface EligibilityConditionRule {
-  field: string;
-  operator: 'is' | 'is_not' | 'greater_than' | 'less_than';
-  value: string;
-}
+export type EligibilityConditionRule = { field: string } & (
+  | { operator: 'is' | 'is_not' | 'greater_than' | 'less_than'; value: string }
+  | { operator: 'is_one_of'; values: string[] }
+);
 
 /** Legacy conditions remain readable in already published layouts. */
 export type EligibilityCondition = LegacyEligibilityCondition | {

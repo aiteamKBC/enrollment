@@ -117,7 +117,7 @@ BUILTIN_SECTIONS = {
     ),
     "residency": (
         "Residency",
-        ("countryOfResidence", "nationality", "residencyStatus", "residentPrev3Years", "yearsInUk",
+        ("countryOfResidence", "nationality", "residentPrev3Years", "yearsInUk",
          "residenceForFullTimeEducation", *form.ADDRESS_INPUT_GROUPS["fullAddress"], "postcode", "fullTimeEducationPrior", "expectedLeavingDate",
          "attendedFundedTraining", "fundedTrainingCompletedOn", "livesInUk"),
     ),
@@ -496,10 +496,18 @@ def _clean_condition(raw):
         for rule in rules:
             if not isinstance(rule, dict) or not isinstance(rule.get("field"), str) or not ITEM_KEY_RE.match(rule["field"]):
                 raise LayoutError("Each display rule must name a valid question.")
-            if rule.get("operator") not in {"is", "is_not", "greater_than", "less_than"}:
+            operator = rule.get("operator")
+            if operator not in {"is", "is_not", "is_one_of", "greater_than", "less_than"}:
                 raise LayoutError("Choose a valid comparison for each display rule.")
-            cleaned.append({"field": rule["field"], "operator": rule["operator"],
-                            "value": _clean_text(rule.get("value"), "A condition answer", 300)})
+            cleaned_rule = {"field": rule["field"], "operator": operator}
+            if operator == "is_one_of":
+                values = rule.get("values")
+                if not isinstance(values, list) or not 1 <= len(values) <= MAX_CONDITION_VALUES or not all(isinstance(value, str) for value in values):
+                    raise LayoutError("Select at least one offered answer for each ‘is one of’ rule.")
+                cleaned_rule["values"] = list(dict.fromkeys(_clean_text(value, "A condition answer", 300) for value in values))
+            else:
+                cleaned_rule["value"] = _clean_text(rule.get("value"), "A condition answer", 300)
+            cleaned.append(cleaned_rule)
         return {"mode": raw["mode"], "rules": cleaned}
     field, values = raw.get("field"), raw.get("values")
     if not isinstance(field, str) or not ITEM_KEY_RE.match(field):
@@ -724,6 +732,10 @@ def _check_conditions(sections):
         label = item.get("label") or item["key"]
         _mode, rules = rules_of(condition)
         for rule in rules:
+            # Existing rules keep their other comparisons. The retired answer
+            # is absent from submissions and can no longer match a rule.
+            if rule["field"] == "residencyStatus":
+                continue
             trigger = items.get(rule["field"])
             if trigger is None:
                 raise LayoutError(f"'{label}' depends on a question that is not in the form.")
@@ -736,10 +748,12 @@ def _check_conditions(sections):
                 raise LayoutError(f"'{label}' must depend on an earlier question.")
             answers = _answers_of(trigger)
             if answers is not None:
-                if rule["operator"] not in {"is", "is_not"}:
+                if rule["operator"] not in {"is", "is_not", "is_one_of"}:
                     raise LayoutError(f"'{label}' needs a choice comparison for this question.")
-                if rule["value"] not in answers:
-                    raise LayoutError(f"'{label}' depends on an answer the form no longer offers: {rule['value']}.")
+                values = rule["values"] if rule["operator"] == "is_one_of" else [rule["value"]]
+                for value in values:
+                    if value not in answers:
+                        raise LayoutError(f"'{label}' depends on an answer the form no longer offers: {value}.")
             else:
                 if trigger.get("builtin"):
                     kind = form.FIELD_BY_KEY.get(trigger["key"], (None, None))[1]
@@ -848,7 +862,7 @@ def normalize_layout(raw, previous, historical=None):
                 raise LayoutError("Each question must be an object.")
             # Older published layouts still contain this retired answer. Do
             # not reintroduce it when an admin publishes a newer layout.
-            if raw_item.get("builtin") and raw_item.get("key") == "title":
+            if raw_item.get("builtin") and raw_item.get("key") in {"title", "residencyStatus"}:
                 continue
             if raw_item.get("builtin"):
                 item = _normalize_builtin(raw_item)
@@ -887,8 +901,9 @@ def normalize_layout(raw, previous, historical=None):
 
     layout = {"sections": sections}
     texts = _clean_texts(raw.get("texts"))
-    texts.pop("title.label", None)
-    texts.pop("title.hint", None)
+    for retired in ("title", "residencyStatus"):
+        texts.pop(f"{retired}.label", None)
+        texts.pop(f"{retired}.hint", None)
     if texts:
         layout["texts"] = texts
     email_html = _clean_activation_email_html(raw.get("activationEmailHtml"))

@@ -23,7 +23,7 @@ import {
 } from '@/pages/apprenticeship-application/layout/registry';
 import { builtinOptions, isLocked, isRemovalProtected, itemLabel, resolveLayout, sectionDescription } from '@/pages/apprenticeship-application/layout/resolve';
 import { QUESTION_TYPES, type EligibilityItem, type EligibilityLayout, type EligibilityPublishedVersion, type EligibilitySection } from '@/pages/apprenticeship-application/layout/types';
-import { conditionRules } from '@/pages/apprenticeship-application/layout/conditions';
+import { conditionRules, ruleValues } from '@/pages/apprenticeship-application/layout/conditions';
 import { btnPrimary, btnSecondary, iconBtn, inputClass } from '../components/ui';
 import { TextEditor } from '../wizard-builder/TextEditor';
 import { plainText } from '../wizard/layout/richFormat';
@@ -638,7 +638,7 @@ function ItemRow({
     const { mode, rules } = conditionRules(item.condition);
     return `Asked when ${rules.map(rule => {
       const source = findItem(layout, rule.field);
-      return `“${source ? itemLabel(layout, source) : rule.field}” ${rule.operator.replaceAll('_', ' ')} ${rule.value}`;
+      return `“${source ? itemLabel(layout, source) : rule.field}” ${rule.operator.replaceAll('_', ' ')} ${ruleValues(rule).join(', ')}`;
     }).join(mode === 'all' ? ' and ' : ' or ')}`;
   })() : question?.followUpOf ? (() => {
     const source = findItem(layout, question.followUpOf.key);

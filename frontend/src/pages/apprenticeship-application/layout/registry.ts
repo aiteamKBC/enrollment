@@ -12,7 +12,6 @@ import { Briefcase, ClipboardList, House, UserRound, type LucideIcon } from 'luc
 import {
   EMPLOYMENT_STATUSES,
   PROGRAMMES,
-  RESIDENCY_STATUSES,
   WORKPLACE_ARRANGEMENTS,
   WORKPLACE_LABELS,
   type ApplicationField,
@@ -63,7 +62,7 @@ export interface BuiltinSection {
 }
 
 /** Historical answer keys retained in the API and database, never restored by layouts. */
-export const RETIRED_PUBLIC_FIELDS = new Set(['notPreviouslyCompletedProgramme', 'employerAddress', 'fullAddress', 'employerAddressLine3', 'residentialAddressLine3', 'title', 'residenceNotForEducation']);
+export const RETIRED_PUBLIC_FIELDS = new Set(['notPreviouslyCompletedProgramme', 'employerAddress', 'fullAddress', 'employerAddressLine3', 'residentialAddressLine3', 'title', 'residenceNotForEducation', 'residencyStatus']);
 export const WORKPLACE_FIELDS = new Set(['workplaceArrangement', 'mainWorkplacePostcode']);
 /** Built-in inputs used for automatic screening or postcode checks. Optional
  * answers remain optional; this only prevents removing the questions. */
@@ -79,7 +78,7 @@ export const FORM_PROTECTED_FIELDS = new Set([
   'residentPrev3Years', 'fullTimeEducationPrior', 'expectedLeavingDate',
   'employerName', 'employerAddressLine1', 'employerAddressLine2',
   'employerTownCity', 'employerCounty', 'startDateWithEmployer',
-  'livesInUk', 'nationality', 'residencyStatus',
+  'livesInUk', 'nationality',
   'residentialAddressLine1', 'residentialAddressLine2',
   'residentialTownCity', 'residentialCounty',
   'attendedFundedTraining', 'fundedTrainingCompletedOn',
@@ -186,7 +185,6 @@ export const BUILTIN_SECTIONS: BuiltinSection[] = [
       { kind: 'select', key: 'countryOfResidence', label: 'Country of Residence', hint: 'Select the country where you currently live.', required: true, options: COUNTRY_OPTIONS },
       { kind: 'yesno', key: 'livesInUk', label: 'Are you a UK/EEA National?', hint: 'Choose Yes or No.', required: true },
       { kind: 'select', key: 'nationality', label: 'Please state your nationality', hint: 'Select your nationality.', required: true, options: NATIONALITY_OPTIONS },
-      { kind: 'select', key: 'residencyStatus', label: 'Please provide your residency status?', hint: 'Select the option that best describes your residency status.', required: true, options: RESIDENCY_STATUSES },
       {
         kind: 'yesno',
         key: 'residentPrev3Years',

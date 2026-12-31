@@ -140,7 +140,6 @@ function fillResidency() {
   fireEvent.change(screen.getByLabelText(/Country of Residence/), { target: { value: 'United Kingdom' } });
   choose(/UK\/EEA National/, 'Yes');
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
-  fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
   choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');
@@ -148,6 +147,19 @@ function fillResidency() {
   type(/Residential Street Address/, '1 Example Street');
   type(/Residential Town\/City/, 'Exampletown');
 }
+
+it('omits the old built-in residency status and its answer-dependent question', async () => {
+  const layout = defaultLayout();
+  layout.sections.find(section => section.slug === 'residency')!.items.push(
+    { key: 'residencyStatus', builtin: true, hidden: false, required: true },
+    { key: 'cf_visa', builtin: false, hidden: false, type: 'text', label: 'Which visa?', condition: { field: 'residencyStatus', values: ['Other'] } },
+  );
+  vi.mocked(fetchEligibilityForm).mockResolvedValue({ layout, version: 2 });
+  await open(); fillPersonalDetails(); next();
+  await heading('Employment'); fillEmployment(); next();
+  await heading('Residency');
+  expect(screen.queryByLabelText(/residency status|which visa/i)).not.toBeInTheDocument();
+});
 
 async function reachResidency() {
   fillPersonalDetails(); next();
@@ -373,7 +385,7 @@ it('walks the three sections and submits one complete application', async () => 
     employerName: 'Example Ltd', employerAddress: '2 Business Park, Exampletown', employerPostcode: 'EX3 4MP',
     representativeName: 'Alex Manager', representativeEmail: 'alex@employer.example',
     livesInUk: true, countryOfResidence: 'United Kingdom', nationality: 'United Kingdom', residentPrev3Years: true, yearsInUk: '',
-    residenceForFullTimeEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null, residencyStatus: 'Pre-settled Status',
+    residenceForFullTimeEducation: true, fullTimeEducationPrior: false, expectedLeavingDate: null,
     programme: 'Associate Project Manager Level 4', attendedFundedTraining: true,
     fundedTrainingCompletedOn: '2026-03-01', notPreviouslyCompletedProgramme: null,
     employerAddressLine1: '2 Business Park', employerAddressLine2: '', employerTownCity: 'Exampletown', employerCounty: '',
@@ -399,18 +411,18 @@ it.each(['standard', 'missing', 'hidden-moved'])('keeps one detailed education q
   const confirmationLabel = /Over the last three years, have you lived in the UK mainly or entirely for full-time education/;
   const parent = screen.getByRole('radiogroup', { name: /Have you been ordinarily resident in the UK and Islands for the last 3 years/ });
   const confirmation = screen.getByRole('radiogroup', { name: confirmationLabel });
-  expect(parent).toHaveAccessibleName(/^5\./);
-  expect(confirmation).toHaveAccessibleName(/^6\./);
+  expect(parent).toHaveAccessibleName(/^4\./);
+  expect(confirmation).toHaveAccessibleName(/^5\./);
   expect(within(confirmation).getByLabelText(/Yes — I have lived/)).toBeInTheDocument();
   expect(within(confirmation).getByLabelText(/No — I have not lived/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/^6\. Residential Street Address/)).toBeInTheDocument();
   expect(screen.queryByLabelText(/How many full years/)).not.toBeInTheDocument();
   choose(/Have you been ordinarily resident/, 'No');
-  expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^7\./);
-  expect(screen.getByLabelText(/^6\. How many full years/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/^8\. Residential Street Address/)).toBeInTheDocument();
-  choose(/Have you been ordinarily resident/, 'Yes');
   expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^6\./);
+  expect(screen.getByLabelText(/^5\. How many full years/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/^7\. Residential Street Address/)).toBeInTheDocument();
+  choose(/Have you been ordinarily resident/, 'Yes');
+  expect(screen.getByRole('radiogroup', { name: confirmationLabel })).toHaveAccessibleName(/^5\./);
   expect(JSON.stringify(layout)).toBe(original);
 });
 
@@ -1111,7 +1123,6 @@ it.each([
   fireEvent.change(screen.getByLabelText(/Country of Residence/), { target: { value: 'United Kingdom' } });
   choose(/UK\/EEA National/, 'Yes');
   fireEvent.change(screen.getByLabelText(/Please state your nationality/), { target: { value: 'United Kingdom' } });
-  fireEvent.change(screen.getByLabelText(/residency status/), { target: { value: 'Pre-settled Status' } });
   choose(/resident in the UK and Islands/, 'Yes');
   choose(/lived in the UK mainly or entirely for full-time education/, /^Yes/);
   choose(/full-time education or training/, 'No');

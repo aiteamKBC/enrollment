@@ -58,6 +58,18 @@ const sectionItems = (layout: EligibilityLayout, slug: string) => layout.section
 const item = (layout: EligibilityLayout, key: string) => layout.sections.flatMap((s) => s.items).find((i) => i.key === key)!;
 
 describe('layout edits', () => {
+  it('removes the built-in residency status from older layouts without blocking existing rules', () => {
+    const older = defaultLayout();
+    sectionItems(older, 'residency').push(
+      { key: 'residencyStatus', builtin: true, hidden: false, required: true },
+      { key: 'cf_visa', builtin: false, hidden: false, type: 'text', label: 'Which visa?', condition: { field: 'residencyStatus', values: ['Other'] } },
+    );
+    const resolved = resolveLayout(older);
+    expect(item(resolved, 'residencyStatus')).toBeUndefined();
+    expect(item(resolved, 'cf_visa')).toBeDefined();
+    expect(problems(resolved)).toEqual([]);
+  });
+
   it('protects the pictured built-in questions but leaves headings removable', () => {
     const layout = defaultLayout();
     for (const key of FORM_PROTECTED_FIELDS) expect(isRemovalProtected(item(layout, key))).toBe(true);
@@ -107,12 +119,12 @@ describe('layout edits', () => {
     const layout = defaultLayout();
     expect(dependents(layout, 'attendedFundedTraining').map((i) => i.key)).toEqual(['fundedTrainingCompletedOn']);
     const withFollowUp = saveCustomQuestion(layout, 'residency', null, {
-      label: 'Which visa?', type: 'text', options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: true, condition: { field: 'residencyStatus', values: ['Other'] },
+      label: 'Which visa?', type: 'text', options: [], optionLabels: { Yes: 'Yes', No: 'No' }, helpText: '', required: true, condition: { field: 'nationality', values: ['France'] },
     });
-    expect(dependents(withFollowUp.layout, 'residencyStatus').map((i) => i.label)).toEqual(['Which visa?']);
+    expect(dependents(withFollowUp.layout, 'nationality').map((i) => i.label)).toEqual(['Which visa?']);
     // A question cannot depend on itself or on what depends on it.
-    const sources = conditionSources(withFollowUp.layout, 'residencyStatus').map((s) => s.item.key);
-    expect(sources).not.toContain('residencyStatus');
+    const sources = conditionSources(withFollowUp.layout, 'nationality').map((s) => s.item.key);
+    expect(sources).not.toContain('nationality');
     expect(sources).toEqual(expect.arrayContaining(['employmentStatus', 'livesInUk', 'programme']));
     expect(sources).not.toContain('firstName');
   });
@@ -120,21 +132,21 @@ describe('layout edits', () => {
   it('offers only earlier questions when adding a question to a section', () => {
     const sources = conditionSources(defaultLayout(), undefined, 'employment').map(source => source.item.key);
     expect(sources).toContain('employmentStatus');
-    expect(sources).not.toContain('residencyStatus');
+    expect(sources).not.toContain('nationality');
   });
 
   it('finds what would stop a publish', () => {
     let layout = defaultLayout();
     expect(problems(layout)).toEqual([]);
     layout = updateItem(layout, 'programme', { options: [' ', ''] });
-    layout = updateItem(layout, 'residencyStatus', { options: ['UK Citizen', 'UK Citizen '] });
+    layout = updateItem(layout, 'nationality', { options: ['France', 'France '] });
     layout.sections[0].hidden = true;
     const custom: EligibilityItem = { key: 'new_1', builtin: false, hidden: false, label: 'Why?', type: 'text', condition: { field: 'employmentStatus', values: ['Retired'] } };
     layout.sections[1].items.push(custom);
     expect(problems(layout)).toEqual(expect.arrayContaining([
       '“First Name” identifies the applicant, so it must stay on a section applicants see.',
       '“Choose Your Applying Programme” needs at least one answer.',
-      '“Please provide your residency status?” lists the same answer twice.',
+      '“Please state your nationality” lists the same answer twice.',
       '“Why?” is shown for answers the form no longer offers: Retired.',
     ]));
   });
@@ -178,7 +190,7 @@ describe('builder page', () => {
     expect(editor.getAllByRole('textbox')).toHaveLength(2);
   });
 
-  it('lets an admin attach an employment answer rule to a description and publish it', async () => {
+  it('previews and publishes several answers in one description rule', async () => {
     const layout = defaultLayout();
     layout.sections.find(section => section.slug === 'employment')!.items.push({
       key: 'cf_employment_guidance', builtin: false, hidden: false,
@@ -192,12 +204,23 @@ describe('builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose source question for rule 1' }));
     fireEvent.click(screen.getByRole('button', { name: /^Your Employment Status:$/ }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Answer for rule 1' }), { target: { value: 'Self employment' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Comparison for rule 1' }), { target: { value: 'is_one_of' } });
+    const answers = within(screen.getByRole('group', { name: 'Answers for rule 1' }));
+    expect(answers.getByRole('checkbox', { name: 'Self employment' })).toBeChecked();
+    fireEvent.click(answers.getByRole('checkbox', { name: 'In paid employment' }));
+    const sample = screen.getByRole('combobox', { name: 'Your Employment Status:' });
+    for (const answer of ['Self employment', 'In paid employment']) {
+      fireEvent.change(sample, { target: { value: answer } });
+      expect(screen.getByText('With these answers: Shown')).toBeInTheDocument();
+    }
+    fireEvent.change(sample, { target: { value: 'Not in paid employment, looking for work and available to start work' } });
+    expect(screen.getByText('With these answers: Hidden')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Update content' }));
     await publish();
     const saved = publishedLayout().sections.flatMap(section => section.items)
       .find(entry => entry.key === 'cf_employment_guidance');
     expect(saved?.condition).toMatchObject({ mode: 'all', rules: [
-      { field: 'employmentStatus', operator: 'is', value: 'Self employment' },
+      { field: 'employmentStatus', operator: 'is_one_of', values: ['Self employment', 'In paid employment'] },
     ] });
   });
 
@@ -403,7 +426,6 @@ describe('builder page', () => {
     }
     fireEvent.click(within(nav).getByRole('button', { name: 'Residency' }));
     for (const label of ['Are you a UK/EEA National?', 'Please state your nationality',
-      'Please provide your residency status?',
       'Residential Street Address', 'Residential Address Line 2', 'Residential Town/City',
       'Residential County', 'When was it completed?', 'Please provide expected leaving date']) {
       expect(screen.queryByRole('button', { name: `Remove ${label}` })).not.toBeInTheDocument();
@@ -547,12 +569,12 @@ describe('builder page', () => {
     await user.click(within(editor).getByRole('checkbox', { name: /Mandatory/ }));
     await user.click(within(editor).getByRole('checkbox', { name: /Only ask this question/ }));
     await user.click(within(editor).getByRole('button', { name: 'Choose source question for rule 1' }));
-    await user.click(within(editor).getByRole('button', { name: 'Please provide your residency status?' }));
-    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'Other');
+    await user.click(within(editor).getByRole('button', { name: 'Are you a UK/EEA National?' }));
+    await user.selectOptions(within(editor).getByRole('combobox', { name: 'Answer for rule 1' }), 'No');
     await user.click(within(editor).getByRole('button', { name: /Add question/ }));
 
     expect(screen.queryByText('New — answer stored in JSONB')).not.toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Asked when “Please provide your residency status?” is Other' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Asked when “Are you a UK/EEA National?” is No' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Publish layout/ }));
     expect(within(await screen.findByRole('dialog')).getByRole('heading', { name: 'Publish the eligibility form?' })).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Publish$/ }));
@@ -561,7 +583,7 @@ describe('builder page', () => {
     expect(added).toMatchObject({
       builtin: false, label: 'Which visa do you hold?', type: 'text', required: true,
       helpText,
-      condition: { mode: 'all', rules: [{ field: 'residencyStatus', operator: 'is', value: 'Other' }] },
+      condition: { mode: 'all', rules: [{ field: 'livesInUk', operator: 'is', value: 'No' }] },
     });
   });
 

@@ -21,10 +21,14 @@ def matches(condition, answer):
     def one(rule):
         actual = answer(rule["field"])
         actual = "Yes" if actual is True else "No" if actual is False else actual
-        if actual is None or actual == "" or not rule["value"]:
+        if actual is None or actual == "":
             return False
-        expected = rule["value"]
         operator = rule["operator"]
+        if operator == "is_one_of":
+            return str(actual) in rule["values"]
+        expected = rule["value"]
+        if not expected:
+            return False
         if operator == "is":
             return str(actual) == expected
         if operator == "is_not":

@@ -81,7 +81,8 @@ export interface ApprenticeshipApplication {
   fullTimeEducationPrior: boolean | null;
   /** YYYY-MM-DD; relevant only when fullTimeEducationPrior is Yes. */
   expectedLeavingDate?: string | null;
-  residencyStatus: string;
+  /** Historical Eligibility Form answer. */
+  residencyStatus?: string;
   programme: string;
   attendedFundedTraining: boolean | null;
   /** YYYY-MM-DD; only sent after a Yes to attendedFundedTraining. */

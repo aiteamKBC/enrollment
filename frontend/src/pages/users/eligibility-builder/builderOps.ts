@@ -5,7 +5,7 @@
  */
 import { BUILTIN_ITEMS, isBuiltinQuestion } from '@/pages/apprenticeship-application/layout/registry';
 import { answersOf, isLocked, itemLabel } from '@/pages/apprenticeship-application/layout/resolve';
-import { conditionRules, validConditionDate } from '@/pages/apprenticeship-application/layout/conditions';
+import { conditionRules, ruleValues, validConditionRule } from '@/pages/apprenticeship-application/layout/conditions';
 import type {
   EligibilityCondition,
   EligibilityItem,
@@ -248,16 +248,15 @@ export function problems(layout: EligibilityLayout): string[] {
         const sources = conditionSources(layout, item.key);
         if (!rules.length) out.add(`“${label}” needs at least one display rule.`);
         for (const rule of rules) {
+          if (rule.field === 'residencyStatus') continue; // A retired answer cannot match an existing rule.
           const source = sources.find(entry => entry.item.key === rule.field);
           if (!source) out.add(`“${label}” must depend on an earlier visible choice, number or date question.`);
-          else if (source.kind === 'choice' && (!['is', 'is_not'].includes(rule.operator) || !source.answers.includes(rule.value))) {
-            out.add('values' in item.condition
-              ? `“${label}” is shown for answers the form no longer offers: ${rule.value}.`
-              : `“${label}” needs an offered answer and a choice comparison.`);
-          } else if (source.kind === 'number' && (!['greater_than', 'less_than'].includes(rule.operator) || !Number.isFinite(Number(rule.value)) || !rule.value.trim())) {
-            out.add(`“${label}” needs a valid number comparison.`);
-          } else if (source.kind === 'date' && (!['greater_than', 'less_than'].includes(rule.operator) || !validConditionDate(rule.value))) {
-            out.add(`“${label}” needs a valid date comparison.`);
+          else if (!validConditionRule(rule, source.kind, source.answers)) {
+            if (source.kind === 'choice') {
+              out.add('values' in item.condition
+                ? `“${label}” is shown for answers the form no longer offers: ${ruleValues(rule).join(', ')}.`
+                : `“${label}” needs an offered answer and a choice comparison.`);
+            } else out.add(`“${label}” needs a valid ${source.kind} comparison.`);
           }
           if (!items.has(rule.field)) out.add(`“${label}” depends on a question that is no longer in the form.`);
         }

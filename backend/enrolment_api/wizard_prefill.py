@@ -33,7 +33,11 @@ BUILTIN_TARGETS = {
     "xilr.nationality": ("ilr.eligibility.nationality", "dropdown", eligibility_form.NATIONALITY_OPTIONS),
     "xilr.yearsInUk": ("ilr.eligibility.yearsInUk", "number", ()),
     "xilr.workPermit": ("ilr.eligibility.requiresWorkPermit", "yesno", ()),
-    "xilr.residencyStatus": ("ilr.eligibility.residencyStatus", "dropdown", eligibility_form.RESIDENCY_STATUSES),
+    # The combined visa answer remains valid when importing older applications.
+    "xilr.residencyStatus": (
+        "ilr.eligibility.residencyStatus", "dropdown",
+        (*eligibility_form.RESIDENCY_STATUSES, "Student Visa", "Graduate Visa"),
+    ),
     "xilr.employerName": ("ilr.employer.organisationName", "text", ()),
     "xilr.employerPostcode": ("ilr.employer.postcode", "text", ()),
     "xilr.employerAddress": ("ilr.employer.address", "text", ()),
@@ -77,8 +81,8 @@ def target_spec(item):
     return (f'custom.{item["key"]}', kind, options) if kind else None
 
 
-def sources(layout):
-    builtin, custom = eligibility_form.asked_questions(layout)
+def sources(layout, *, historical=False):
+    builtin, custom = eligibility_form.asked_questions(layout, include_retired_residency=historical)
     texts = (layout or {}).get("texts") or {}
     result = {}
     for key, details in builtin.items():
@@ -118,6 +122,9 @@ def validate_mappings(cursor, layout, kind):
     available = sources(current[1] if current else None)
     for step, item in mappings:
         source = available.get(item["prefillFromEligibility"])
+        if item["prefillFromEligibility"] == "residencyStatus":
+            # Existing mappings can still read historical answers without blocking new publishes.
+            source = {"type": "dropdown", "options": ()}
         target = target_spec(item)
         if not source or not target or source["type"] != target[1] or (
             target[1] == "dropdown" and not set(source["options"] or ()).issubset(target[2])
@@ -203,7 +210,7 @@ def wizard_defaults(cursor, learner_id, payload, *, signed_ilr=False, signed_ext
     publication = eligibility_layout.read_published_version(cursor, version) if version else None
     if version and not publication:
         return {}
-    available = sources(publication["layout"] if publication else None)
+    available = sources(publication["layout"] if publication else None, historical=True)
     state = deepcopy({**(payload.get("draft") or {}), "ilr": payload.get("answers") or {}})
     saved_custom = state.get("custom") or {}
     existing = payload.get("prefill") or {}

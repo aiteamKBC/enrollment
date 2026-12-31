@@ -14,13 +14,29 @@ export function conditionRules(condition: EligibilityCondition): { mode: 'all' |
   return { mode: 'any', rules: condition.values.map(value => ({ field: condition.field, operator: 'is', value })) };
 }
 
+export function ruleValues(rule: EligibilityConditionRule): string[] {
+  return rule.operator === 'is_one_of' ? rule.values : rule.value === '' ? [] : [rule.value];
+}
+
+export function validConditionRule(rule: EligibilityConditionRule, kind: 'choice' | 'date' | 'number', answers: readonly string[]): boolean {
+  if (kind === 'choice') {
+    const values = ruleValues(rule);
+    return (rule.operator === 'is' || rule.operator === 'is_not' || rule.operator === 'is_one_of')
+      && values.length > 0 && values.every(value => answers.includes(value));
+  }
+  if (rule.operator !== 'greater_than' && rule.operator !== 'less_than') return false;
+  return kind === 'date' ? validConditionDate(rule.value) : Boolean(rule.value.trim()) && Number.isFinite(Number(rule.value));
+}
+
 export function conditionMatches(condition: EligibilityCondition, answer: (field: string) => unknown): boolean {
   const { mode, rules } = conditionRules(condition);
   if (!rules.length) return false;
   const matches = (rule: EligibilityConditionRule): boolean => {
     const actual = answer(rule.field);
     const value = typeof actual === 'boolean' ? (actual ? 'Yes' : 'No') : String(actual ?? '');
-    if (!value || !rule.value) return false;
+    if (!value) return false;
+    if (rule.operator === 'is_one_of') return rule.values.includes(value);
+    if (!rule.value) return false;
     if (rule.operator === 'is') return value === rule.value;
     if (rule.operator === 'is_not') return value !== rule.value;
     const asDate = /^\d{4}-\d{2}-\d{2}$/.test(value) && /^\d{4}-\d{2}-\d{2}$/.test(rule.value);
