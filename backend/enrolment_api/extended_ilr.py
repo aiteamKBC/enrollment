@@ -447,6 +447,10 @@ def extended_ilr(request, kind, learner_id):
         answers = body.get("answers")
         if answers is not None and not isinstance(answers, dict):
             return _error("'answers' must be a JSON object.", 400)
+        contact = answers.get('contact') if answers is not None else None
+        whatsapp = contact.get('byWhatsApp') if isinstance(contact, dict) else None
+        if whatsapp is not None and not isinstance(whatsapp, bool):
+            return _error('Choose Yes or No for contact by WhatsApp.', 400)
 
         # The wizard's other steps. Optional for the same reason: omitting the
         # key leaves any stored draft alone rather than wiping it.

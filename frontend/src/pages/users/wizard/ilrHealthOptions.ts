@@ -1,4 +1,7 @@
-/** DfE LLDDCat values; code 15 expired on 31 July 2025, retained for history. */
+/** Learner support option. Only the numeric LLDDCat codes are reportable. */
+export const ADHD_HEALTH_OPTION = 'ADHD';
+
+/** DfE LLDDCat values and the local ADHD option. Code 15 is retained for history. */
 export const HEALTH_CONDITIONS = [
   { code: '4', label: 'Vision impairment' },
   { code: '5', label: 'Hearing impairment' },
@@ -11,6 +14,7 @@ export const HEALTH_CONDITIONS = [
   { code: '12', label: 'Dyslexia' },
   { code: '13', label: 'Dyscalculia' },
   { code: '14', label: 'Autism spectrum disorder' },
+  { code: ADHD_HEALTH_OPTION, label: 'ADHD' },
   { code: '15', label: 'Asperger’s syndrome', expired: true },
   { code: '16', label: 'Temporary disability after illness (for example post-viral) or accident' },
   { code: '17', label: 'Speech, Language and Communication Needs' },

@@ -20,6 +20,7 @@ import { LEARNER_TITLE_OPTIONS } from '@/lib/learnerTitles';
 import { formatError } from "../steps/fields.helpers";
 import { ageFromDob } from '../WizardContext.helpers';
 import { IlrText } from '../steps/ilrAdditionalText';
+import { ADHD_HEALTH_OPTION } from '../ilrHealthOptions';
 import { CvJobText } from '../steps/cvJobText';
 import {
   EMPLOYMENT_STATUS_OPTIONS,
@@ -215,12 +216,13 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('ild.disability', 'Long-term disability, health problem or learning difficulty', (d, r) =>
         yesNo('Long-term disability, health problem or learning difficulty', ild(d).longTermDisability, r)),
       field('ild.healthConditions', 'Health conditions', (d, r) =>
-        r && ild(d).longTermDisability === true && !ild(d).healthConditionCodes?.length
+        r && ild(d).longTermDisability === true && !ild(d).healthConditionCodes?.some(code => code !== ADHD_HEALTH_OPTION)
           ? ['Health conditions'] : []),
       field('ild.primaryHealth', 'Primary health condition', (d, r) => {
         const i = ild(d);
-        return r && i.longTermDisability === true && i.healthConditionCodes?.length
-          && !['98', '99'].includes(i.healthConditionCodes[0]) && !i.healthConditionCodes.includes(i.primaryHealthConditionCode ?? '')
+        const reportableCodes = i.healthConditionCodes?.filter(code => code !== ADHD_HEALTH_OPTION) ?? [];
+        return r && i.longTermDisability === true && reportableCodes.length
+          && !['98', '99'].includes(reportableCodes[0]) && !reportableCodes.includes(i.primaryHealthConditionCode ?? '')
           ? ['Primary health condition'] : [];
       }),
       field('ild.additionalSupport', 'Additional support details', (d, r) =>
@@ -290,6 +292,10 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('xilr.contactPost', 'Contact by post', (d, r) => yesNo('Contact by post', d.ilr.contact.byPost, r)),
       field('xilr.contactPhone', 'Contact by phone', (d, r) => yesNo('Contact by phone', d.ilr.contact.byPhone, r)),
       field('xilr.contactEmail', 'Contact by e-mail', (d, r) => yesNo('Contact by e-mail', d.ilr.contact.byEmail, r)),
+      field('xilr.contactWhatsApp', 'Contact by WhatsApp', (d, r) =>
+        yesNo('Contact by WhatsApp', d.ilr.contact.byWhatsApp, r), {
+        defaultRequired: false, path: 'ilr.contact.byWhatsApp',
+      }),
       heading('xilr.h.nextOfKin', 'Emergency contact details / Next of kin'),
       field('xilr.nokName', 'Next of kin — full name', (d, r) => text('Next of kin — full name', d.ilr.nextOfKin.fullName, r)),
       field('xilr.nokRelationship', 'Next of kin — relationship', (d, r) =>

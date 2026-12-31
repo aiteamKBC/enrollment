@@ -8,6 +8,7 @@ from .phone_validation import valid_phone
 # Stable registry identities and existing JSON paths; no new storage columns.
 FIELDS = {
     'contactPost': 'contact.byPost', 'contactPhone': 'contact.byPhone', 'contactEmail': 'contact.byEmail',
+    'contactWhatsApp': 'contact.byWhatsApp',
     'nokName': 'nextOfKin.fullName', 'nokRelationship': 'nextOfKin.relationship',
     'nokEmail': 'nextOfKin.email', 'nokPhone': 'nextOfKin.phone', 'nokSameAddress': 'nextOfKin.sameAddressAsLearner',
     'employedInEngland': 'eligibility.employedInEngland', 'countryOfResidence': 'eligibility.countryOfResidence',
@@ -25,7 +26,7 @@ FIELDS = {
     'atLeast50Percent': 'declarations.atLeast50PercentEngland', 'wageRate': 'declarations.wageRateBand',
     'knownByOtherName': 'declarations.knownByOtherName', 'plrAccessAware': 'declarations.plrAccessAware',
 }
-BOOLEAN = {'contactPost', 'contactPhone', 'contactEmail', 'nokSameAddress', 'employedInEngland',
+BOOLEAN = {'contactPost', 'contactPhone', 'contactEmail', 'contactWhatsApp', 'nokSameAddress', 'employedInEngland',
            'ukEeaNational', 'resident3Years', 'workPermit', 'otherTraining', 'careLeaver',
            'residenceForEducation', 'atLeast50Percent', 'knownByOtherName', 'plrAccessAware'}
 
@@ -81,6 +82,8 @@ def validate_extended_ilr(answers, layout=None, draft=None):
         key = 'xilr.' + name
         item = configured.get(key, {'key': key})
         if not _is_shown(item, ctx, draft or {}, answers):
+            continue
+        if name == 'contactWhatsApp' and item.get('required') is not True:
             continue
         if name == 'yearsInUk' and value_at(answers, 'eligibility.residentPrev3Years') is not False:
             continue

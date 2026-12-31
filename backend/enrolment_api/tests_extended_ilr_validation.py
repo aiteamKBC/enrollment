@@ -22,13 +22,28 @@ class ExtendedIlrValidationTests(SimpleTestCase):
     def test_false_answers_and_zero_years_are_completed(self):
         validate_extended_ilr(complete_answers())
 
-    def test_every_visible_field_is_required(self):
+    def test_every_visible_mandatory_field_is_required(self):
         for name, path in FIELDS.items():
+            if name == 'contactWhatsApp':
+                continue
             data = complete_answers()
             parent, key = path.split('.')
             data[parent][key] = None
             with self.subTest(name=name), self.assertRaisesMessage(ValueError, path):
                 validate_extended_ilr(data)
+
+    def test_whatsapp_is_optional_unless_the_layout_requires_an_answer(self):
+        data = complete_answers()
+        del data['contact']['byWhatsApp']
+        validate_extended_ilr(data)
+
+        layout = {'steps': [{'slug': 'ilr', 'items': [
+            {'key': 'xilr.contactWhatsApp', 'builtin': True, 'required': True},
+        ]}]}
+        with self.assertRaisesMessage(ValueError, 'contact.byWhatsApp'):
+            validate_extended_ilr(data, layout)
+        data['contact']['byWhatsApp'] = False
+        validate_extended_ilr(data, layout)
 
     def test_conditional_fields_are_not_required_when_inapplicable(self):
         data = complete_answers()

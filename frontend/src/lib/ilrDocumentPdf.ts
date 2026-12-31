@@ -170,6 +170,9 @@ export function buildIlrPdf(
     { kind: 'yesno', label: 'By post', value: contact.byPost },
     { kind: 'yesno', label: 'By phone', value: contact.byPhone },
     { kind: 'yesno', label: 'By e-mail', value: contact.byEmail },
+    ...(typeof contact.byWhatsApp === 'boolean'
+      ? [{ kind: 'yesno' as const, label: 'By WhatsApp', value: contact.byWhatsApp }]
+      : []),
 
     { kind: 'section', text: 'Emergency contact details/Next of kin' },
     { kind: 'text', label: 'Full name', value: kin.fullName ?? '' },

@@ -89,6 +89,8 @@ export default function Ilr() {
     'xilr.contactPost': ({ required }) => <YesNoRadio required={required} legend={t('xilr.contactPost.label')} name="c-post" error={yn('Contact by post')} value={ilr.contact.byPost} onChange={(v) => set({ contact: { ...ilr.contact, byPost: v } })} />,
     'xilr.contactPhone': ({ required }) => <YesNoRadio required={required} legend={t('xilr.contactPhone.label')} name="c-phone" error={yn('Contact by phone')} value={ilr.contact.byPhone} onChange={(v) => set({ contact: { ...ilr.contact, byPhone: v } })} />,
     'xilr.contactEmail': ({ required }) => <YesNoRadio required={required} legend={t('xilr.contactEmail.label')} name="c-email" error={yn('Contact by e-mail')} value={ilr.contact.byEmail} onChange={(v) => set({ contact: { ...ilr.contact, byEmail: v } })} />,
+    'xilr.contactWhatsApp': ({ required }) => <YesNoRadio required={required} legend={t('xilr.contactWhatsApp.label')} name="c-whatsapp"
+      error={yn('Contact by WhatsApp')} value={ilr.contact.byWhatsApp ?? null} onChange={(v) => set({ contact: { ...ilr.contact, byWhatsApp: v } })} />,
 
     'xilr.h.nextOfKin': ({ children }) => <Fieldset legend={t('xilr.h.nextOfKin.title')}>{children}</Fieldset>,
     'xilr.nokName': ({ required }) => <LabeledInput required={required} label={t('xilr.nokName.label')} missingKey="Next of kin — full name" value={ilr.nextOfKin.fullName} onChange={(v) => set({ nextOfKin: { ...ilr.nextOfKin, fullName: v } })} />,

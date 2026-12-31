@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from enrolment_api.employment_status_history import HISTORY_KEY, ilr_records, onboarding_record
 from enrolment_api.ilr_effective_dates import EMPLOYMENT_FIRST_SAVED_KEY, employment_first_saved_date
+from enrolment_api.ilr_health import ADHD_HEALTH_OPTION
 from enrolment_api.wizard_steps import ilr_details_draft
 from enrolment_api.models import ExtendedIlr, WizardIlrLearnerDetails, WizardPersonalDetails, WizardPlr
 from learner_api.models import ApprenticeshipAgreement, EnrolmentUser, IlrDocument, TrainingPlanDocument
@@ -463,10 +464,10 @@ def _learner_reporting_fields(learner_id, learner_row, *, prepared=None):
     employment = ilr_records(history, programme_start=programme_start)
     for row in employment:
         row['id'] = f"employment:{row['dateStatusApplies']}"
-    health = []
-    if details and details.health_condition_codes:
-        for code in details.health_condition_codes:
-            health.append({'id': f'health:{code}', 'code': str(code)})
+    health_codes = details.health_condition_codes if details else None
+    if health_codes:
+        health_codes = [code for code in health_codes if code != ADHD_HEALTH_OPTION]
+    health = [{'id': f'health:{code}', 'code': str(code)} for code in health_codes or []]
     prior = {'highest_qualification': details.highest_qualification or ''} if details else {}
     sex = str((details.legal_sex if details and details.legal_sex else learner_row.legal_sex) or '').strip()
     record_dob = str(learner_row.date_of_birth or '').strip()
@@ -498,7 +499,7 @@ def _learner_reporting_fields(learner_id, learner_row, *, prepared=None):
                              'first_name': personal.first_name, 'last_name': personal.last_name,
                              'date_of_birth': personal_dob} if personal else None,
         'wizard_details': {'id': details.pk, 'highest_qualification': prior.get('highest_qualification'),
-                           'health_condition_codes': details.health_condition_codes,
+                           'health_condition_codes': health_codes,
                            'employment_answer': initial} if details else None,
         'extended_ilr': {'id': extended.pk, 'updated_at': extended.updated_at.isoformat(),
                          'employment_history': stored_history,

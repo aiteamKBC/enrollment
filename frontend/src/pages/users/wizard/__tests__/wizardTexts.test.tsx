@@ -173,6 +173,11 @@ describe('the Extended ILR PDF', () => {
     expect(rows).toContain('Country of residence');
   });
 
+  it('prints a recorded No for WhatsApp on a newly generated document', () => {
+    const rows = buildRows({ ...ilr, contact: { ...ilr.contact, byWhatsApp: false } }, BOARD);
+    expect(rows).toContainEqual({ kind: 'yesno', label: 'By WhatsApp', value: false });
+  });
+
   it('prints edited wording as the learner was asked it', () => {
     const rows = labels({ 'xilr.contactPost.label': 'By letter', 'xilr.ehcp.sharing': 'New **EHCP** note', 'xilr.h.contact.title': 'How to reach you' });
     expect(rows).toContain('By letter');

@@ -12,6 +12,8 @@ HEALTH_CODES = frozenset({
     '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15',
     '16', '17', '18', '93', '94', '95', '96', '97', '98', '99',
 })
+ADHD_HEALTH_OPTION = 'ADHD'
+HEALTH_OPTIONS = HEALTH_CODES | {ADHD_HEALTH_OPTION}
 NONDISCLOSURE_CODES = frozenset({'98', '99'})
 OTHER_CODES = frozenset({'93', '94', '95', '96', '97'})
 NI_RE = re.compile(r'^[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]$', re.I)
@@ -33,11 +35,12 @@ def validate_ilr_additions(details, *, finalise=False):
     codes = details.get('healthConditionCodes', [])
     primary = details.get('primaryHealthConditionCode', '')
     support = details.get('additionalSupportDetails', '')
-    if not isinstance(codes, list) or any(not isinstance(code, str) or code not in HEALTH_CODES for code in codes):
+    if not isinstance(codes, list) or any(not isinstance(code, str) or code not in HEALTH_OPTIONS for code in codes):
         raise ValueError('Choose listed health conditions.')
-    if len(codes) != len(set(codes)) or len(codes) > 22:
+    if len(codes) != len(set(codes)):
         raise ValueError('Choose each health condition only once.')
-    if not isinstance(primary, str) or (primary and (primary not in codes or primary in NONDISCLOSURE_CODES)):
+    reportable_codes = [code for code in codes if code in HEALTH_CODES]
+    if not isinstance(primary, str) or (primary and (primary not in reportable_codes or primary in NONDISCLOSURE_CODES)):
         raise ValueError('Choose a primary condition from your selected conditions.')
     if not isinstance(support, str) or len(support) > 4000:
         raise ValueError('Keep additional support details to 4,000 characters or fewer.')
@@ -48,8 +51,11 @@ def validate_ilr_additions(details, *, finalise=False):
         raise ValueError('Choose Yes or No for the health question.')
     if health is not True and (codes or primary or support.strip()):
         raise ValueError('Clear health follow-up answers unless the health answer is Yes.')
-    if finalise and health is True and (not codes or (codes[0] not in NONDISCLOSURE_CODES and not primary)):
-        raise ValueError('Select your health conditions and a primary condition before signing.')
+    if finalise and health is True:
+        if ADHD_HEALTH_OPTION in codes and not reportable_codes:
+            raise ValueError('Select an ILR category alongside ADHD before signing.')
+        if not reportable_codes or (reportable_codes[0] not in NONDISCLOSURE_CODES and not primary):
+            raise ValueError('Select your health conditions and a primary condition before signing.')
 
     hours = details.get('workingHoursPerWeek', '')
     if hours is None:

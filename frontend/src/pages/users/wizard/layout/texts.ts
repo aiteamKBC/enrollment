@@ -279,6 +279,7 @@ const SLOTS: Record<string, Def[]> = {
   'xilr.contactPost': [['xilr.contactPost.label', 'Question', 'line', 'By post']],
   'xilr.contactPhone': [['xilr.contactPhone.label', 'Question', 'line', 'By phone']],
   'xilr.contactEmail': [['xilr.contactEmail.label', 'Question', 'line', 'By e-mail']],
+  'xilr.contactWhatsApp': [['xilr.contactWhatsApp.label', 'Question', 'line', 'By WhatsApp']],
   'xilr.h.nextOfKin': [['xilr.h.nextOfKin.title', 'Section heading', 'line', 'Emergency contact details / Next of kin']],
   'xilr.nokName': [['xilr.nokName.label', 'Label', 'line', 'Full name']],
   'xilr.nokRelationship': [['xilr.nokRelationship.label', 'Label', 'line', 'Relationship to you']],

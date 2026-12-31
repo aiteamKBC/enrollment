@@ -88,6 +88,19 @@ describe('Extended ILR next of kin address', () => {
     expect(missing({})).toEqual([]);
   });
 
+  it('leaves the WhatsApp preference unanswered on existing forms and records an explicit No', async () => {
+    render(<Ilr />);
+    const preference = within(screen.getByRole('group', { name: 'By WhatsApp' }));
+    expect(preference.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+    expect(preference.getByRole('radio', { name: 'No' })).not.toBeChecked();
+    expect(missing({})).not.toContain('Contact by WhatsApp');
+
+    await userEvent.click(preference.getByRole('radio', { name: 'No' }));
+    expect(wizard.setSection).toHaveBeenLastCalledWith('ilr', expect.objectContaining({
+      contact: { ...COMPLETE.contact, byWhatsApp: false },
+    }));
+  });
+
   it('asks for the contact’s postcode and address when it is not the learner’s', async () => {
     wizard.ilr = { ...COMPLETE, nextOfKin: { ...COMPLETE.nextOfKin, sameAddressAsLearner: false, postcode: '', address: '' } };
     render(<Ilr />);
