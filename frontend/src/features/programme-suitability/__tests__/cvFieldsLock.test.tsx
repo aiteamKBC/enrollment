@@ -137,8 +137,8 @@ it.each([
   expect(within(question).getByRole('radio', { name: 'No' })).not.toBeChecked();
   expect(screen.queryByRole('group', { name: genericQualification })).not.toBeInTheDocument();
   expect(within(fields()).getByDisplayValue('Saved field qualification')).toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'Do you have GCSE in English' })).toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'Do you have GCSE in Maths' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Do you have a GCSE in English that meets the required grade?' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Do you have a GCSE in Maths that meets the required grade?' })).toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
   unmount(); render(<Harness />);
   const restored = await screen.findByRole('group', { name: label });

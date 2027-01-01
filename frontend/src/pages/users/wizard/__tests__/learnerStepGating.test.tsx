@@ -19,7 +19,9 @@ const saveExtendedIlr = vi.fn();
 const beginIlrCorrection = vi.fn();
 const fetchPublishedLayout = vi.fn();
 const fetchContractStatus = vi.fn();
+const checkCvAnswers = vi.fn();
 
+vi.mock('@/api/cvAnswerReview', () => ({ checkCvAnswers: (...args: unknown[]) => checkCvAnswers(...args) }));
 vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: async (...args: unknown[]) => { const res = await fetchExtendedIlr(...args); return { ...res, meta: { ...res.meta, ilrFieldPolicy: res.meta?.ilrFieldPolicy ?? { version: 1, fields: {} } } }; },
   saveExtendedIlr: async (...args: unknown[]) => { const res = await saveExtendedIlr(...args); return { ...res, meta: { ...res.meta, ilrFieldPolicy: res.meta?.ilrFieldPolicy ?? { version: 1, fields: {} } } }; },
@@ -100,7 +102,7 @@ const COMPLETE_ILR_DETAILS: IlrLearnerDetails = {
 
 /** Every Extended ILR answer the learner can give, filled in. */
 const COMPLETE_EXTENDED_ILR: IlrForm = {
-  contact: { byPost: false, byPhone: true, byEmail: true },
+  contact: { byPost: false, byPhone: true, byEmail: true, byWhatsApp: false },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
     employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
@@ -554,6 +556,62 @@ describe('learner step gating', () => {
       }), expect.anything(),
     ));
     expect(within(screen.getByRole('tab', { name: 'Personal Learning Record' })).getByText('Complete')).toBeInTheDocument();
+  });
+
+  it('checks a CV answer on blur and reuses the current verdict on Next', async () => {
+    fetchExtendedIlr.mockResolvedValue({
+      answers: COMPLETE_EXTENDED_ILR,
+      draft: {
+        personalDetails: COMPLETE_PERSONAL_DETAILS,
+        ilrDetails: COMPLETE_ILR_DETAILS,
+        cvJob: {
+          programmeUnderstanding: 'Campaign planning', careerProgression: 'Manage campaigns',
+          jobRoleRelevance: 'lkokopkoklk', experienceText: 'I schedule email campaigns.',
+          functionalSkillsEnrol: 'No, I would prefer to opt out', highestQualification: 'BA',
+          highestQualificationField: 'Business', hasFieldQualification: false, gcseEnglish: false, gcseMaths: false,
+        },
+        completedContentSteps: { introduction: true, 'before-you-begin': true, 'programme-suitability': true },
+      },
+      meta: { updatedAt: '2026-08-01T00:00:00Z', ilrFinalisedAt: '2026-08-01T00:00:00Z' },
+    });
+    let resolveReview!: (result: unknown) => void;
+    const invalid = { jobRoleRelevance: { level: 'error', message: 'Enter a clear answer.' } };
+    checkCvAnswers.mockReturnValueOnce(new Promise(resolve => { resolveReview = resolve; }))
+      .mockResolvedValueOnce({ feedback: invalid });
+    const navigate = renderShell('learner', vi.fn(), undefined, 5);
+    const field = await screen.findByRole('textbox', { name: /please explain how your current job role relates/i });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
+    await userEvent.click(field);
+    await userEvent.tab();
+    expect(await screen.findByText('Checking answer…')).toBeInTheDocument();
+    expect(checkCvAnswers).toHaveBeenCalledTimes(1);
+    expect(checkCvAnswers.mock.calls[0][5]).toEqual({ fieldKey: 'jobRoleRelevance' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(checkCvAnswers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-busy', 'true');
+    expect(navigate).not.toHaveBeenCalled();
+    await act(async () => resolveReview({ feedback: invalid, reviewToken: 'first-review' }));
+    await waitFor(() => expect(checkCvAnswers.mock.calls[1][5]).toEqual({ reviewTokens: { jobRoleRelevance: 'first-review' } }));
+    expect(await screen.findByText('Enter a clear answer.')).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+
+    let resolveOlderAnswer!: (result: unknown) => void;
+    checkCvAnswers.mockReturnValueOnce(new Promise(resolve => { resolveOlderAnswer = resolve; }));
+    fireEvent.change(field, { target: { value: 'I work on something.' } });
+    fireEvent.blur(field);
+    fireEvent.blur(field);
+    expect(checkCvAnswers).toHaveBeenCalledTimes(3);
+    fireEvent.change(field, { target: { value: 'My role includes scheduling email campaigns.' } });
+    await act(async () => resolveOlderAnswer({ feedback: invalid, reviewToken: 'outdated-review' }));
+    expect(screen.queryByText('Enter a clear answer.')).not.toBeInTheDocument();
+    checkCvAnswers.mockResolvedValueOnce({ feedback: {}, reviewToken: 'corrected-review' })
+      .mockResolvedValueOnce({ feedback: { careerProgression: { level: 'warning', message: 'Add a career goal.' } } });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(6));
+    expect(checkCvAnswers.mock.calls[3][5]).toEqual({ fieldKey: 'jobRoleRelevance' });
+    expect(checkCvAnswers.mock.calls[4][5]).toEqual({ reviewTokens: { jobRoleRelevance: 'corrected-review' } });
   });
 
   it('allows deferring Inclusion without claiming it is complete', async () => {

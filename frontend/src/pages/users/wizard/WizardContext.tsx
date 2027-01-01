@@ -15,6 +15,9 @@ import { fetchWizardLayout, peekWizardLayout } from '@/api/wizardLayout';
 import { fetchInclusionStatus } from '@/api/wizardInclusion';
 import { fetchContractOnboarding } from '@/api/contractOnboarding';
 import { importPlrPdf } from '@/api/plrPdfPreview';
+import { confirmPlrCvName, importCvQualifications, type CvNameCheck, type CvPlrImportResult } from '@/api/cvJobDocuments';
+import { useCvAnswerReview } from './useCvAnswerReview';
+import { cvDocumentsSnapshot } from './stepSnapshots';
 import type { IlrLearnerRecord, IlrFieldPolicy } from '@/api/ilrLearnerRecord';
 import { layoutForLearner, resolveLayout, visibleSteps } from './layout/resolve';
 import { WizardTextsContext } from './layout/textsContext';
@@ -449,6 +452,78 @@ export function WizardProvider({
    * an untouched draft is still the very same object that was saved.
    */
   const lastSavedDraft = useRef<WizardDraft | null>(null);
+  const [cvQualificationsStatus, setCvQualificationsStatus] = useState<WizardContextValue['cvQualificationsStatus']>();
+  const cvQualificationChecks = useRef(new Set<string>());
+  const cvCheckGeneration = useRef(0);
+  const [cvNameChecks, setCvNameChecks] = useState<Record<string, CvNameCheck>>({});
+  const applyCvImportResult = useCallback(async (result: CvPlrImportResult, generation: number) => {
+    const target = `${kindForSeed}/${userId}`;
+    if (importTarget.current !== target) return;
+    const nameCheck = result.nameCheck;
+    if (nameCheck) {
+      cvDocumentsSnapshot.invalidate(kindForSeed, userId);
+      setCvNameChecks(checks => ({ ...checks, [nameCheck.documentId]: nameCheck }));
+    }
+    if (result.current === false || (!result.recordsCurrent && !result.records.length)) return;
+    const apply = saveQueue.current.catch(() => {}).then(() => {
+      if (importTarget.current !== target || generation !== cvCheckGeneration.current) return;
+      const merge = (draft: WizardDraft): WizardDraft => {
+        if (draft.plr.loadError) return draft;
+        if (result.recordsCurrent) {
+          const records = [...draft.plr.records.filter(record => record.source !== 'CV'), ...result.records];
+          return { ...draft, plr: { ...draft.plr, records } };
+        }
+        const known = new Set(draft.plr.records.map(record => record.id));
+        const added = result.records.filter(record => !known.has(record.id));
+        return added.length ? { ...draft, plr: { ...draft.plr, records: [...draft.plr.records, ...added] } } : draft;
+      };
+      if (lastSavedDraft.current) lastSavedDraft.current = merge(lastSavedDraft.current);
+      setDraft(merge);
+    });
+    saveQueue.current = apply;
+    await apply;
+  }, [kindForSeed, userId]);
+  const confirmCvName = useCallback(async (fileId: string, reviewId: string) => {
+    const generation = cvCheckGeneration.current;
+    const result = await confirmPlrCvName(kindForSeed, userId, fileId, reviewId);
+    await applyCvImportResult(result, generation);
+    if (result.current !== false && generation === cvCheckGeneration.current && importTarget.current === `${kindForSeed}/${userId}`) {
+      setCvQualificationsStatus(result.status);
+    }
+  }, [kindForSeed, userId, applyCvImportResult]);
+  const syncCvQualifications = useCallback((fileId?: string, force = false) => {
+    const target = `${kindForSeed}/${userId}`;
+    if (!userId || target !== importTarget.current) return;
+    const requestKey = `${target}:${force ? `refresh-${cvCheckGeneration.current + 1}` : fileId ?? 'latest'}`;
+    const activeChecks = cvQualificationChecks.current;
+    if (!force && (activeChecks.has(requestKey) || (!fileId && [...activeChecks].some(key => key.startsWith(`${target}:`))))) return;
+    const generation = ++cvCheckGeneration.current;
+    activeChecks.add(requestKey);
+    setCvQualificationsStatus('checking');
+    void (async () => {
+      let status: WizardContextValue['cvQualificationsStatus'] = 'failed';
+      let current = true;
+      try {
+        let result = await importCvQualifications(kindForSeed, userId, fileId);
+        for (let retries = 0; result.status === 'pending' && retries < 15 && importTarget.current === target
+          && generation === cvCheckGeneration.current; retries += 1) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          if (importTarget.current !== target || generation !== cvCheckGeneration.current) return;
+          result = await importCvQualifications(kindForSeed, userId, fileId);
+        }
+        status = result.status === 'pending' ? 'failed' : result.status;
+        current = result.current !== false;
+        await applyCvImportResult(result, generation);
+      } catch {
+        status = 'failed';
+      } finally {
+        activeChecks.delete(requestKey);
+        if (importTarget.current === target && generation === cvCheckGeneration.current) {
+          setCvQualificationsStatus(current ? status : undefined);
+        }
+      }
+    })();
+  }, [kindForSeed, userId, applyCvImportResult]);
   // A draft seeded from the cache came off the server, so it is already saved.
   // Without this the learner's first move fired a full write of answers that had
   // not changed — and showed the "Saving…" spinner while doing it.
@@ -584,6 +659,11 @@ export function WizardProvider({
   const outstandingRadarResult = useRef<{ scope: string; session: number } | undefined>(undefined);
   const sessionVersion = useRef(0);
   useEffect(() => onCachedResourceScopeChange(() => { sessionVersion.current += 1; }), []);
+  const { checkField: reviewCvAnswer, reviewAll: reviewCvAnswers, feedback: cvAnswerFeedback, checking: cvAnswersChecking } = useCvAnswerReview({
+    kind, userId, layoutVersion: publishedVersion, layoutToken: publishedLayoutToken, programme: board.programme?.name ?? '',
+    enabled: hydrated && layoutSettled && !readOnlyLearnerSteps && !['submitted', 'completed'].includes(String(board.programme?.onboardingStatus).toLowerCase()),
+    draft, currentDraft, sessionVersion,
+  });
   const impactRead = useRef<{ key: string; promise: Promise<ModuleImpact> } | null>(null);
   useEffect(() => {
     if (!useImpactRead) return;
@@ -1147,6 +1227,14 @@ export function WizardProvider({
       ilrFiling,
       inclusionCheck,
       plrCheck,
+      syncCvQualifications,
+      cvQualificationsStatus,
+      cvNameChecks,
+      confirmCvName,
+      reviewCvAnswer,
+      reviewCvAnswers,
+      cvAnswerFeedback,
+      cvAnswersChecking,
     }),
     [
       ilrFieldPolicy, eligibilityAnswers, applyLearnerRecord, userId, isCommercial, board, onFunctionalSkillsStatusSaved,
@@ -1154,6 +1242,8 @@ export function WizardProvider({
       readOnlyLearnerSteps, draft, canEditUln, layout, publishedVersion, publishedLayoutToken, steps, completed,
       kind, ilrSaving, ilrSavedAt, ilrFinalisedAt, ilrCorrectionToken, ilrCorrectionError, ilrLegacyReadOnly,
       hydrated, ksbsSettled, impactSettled, layoutSettled, ilrFiling, inclusionCheck, plrCheck,
+      syncCvQualifications, cvQualificationsStatus, cvNameChecks, confirmCvName,
+      reviewCvAnswer, reviewCvAnswers, cvAnswerFeedback, cvAnswersChecking,
       suitability, modules, modulesRequired, modulesComplete, moduleSaveQueue, radarGrouping, radarCatalogue,
       radarImpact, radarImpactError, impactKey, radarAnswerKey, effectiveRadarIds, managedRadar, apmStaffReview, radarModulesData,
       radarModulesError, registerPathwayNavigation, preparePathwayNavigation,

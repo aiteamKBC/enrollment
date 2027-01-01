@@ -28,13 +28,18 @@ const ACCEPT = '.pdf,.png,.jpg,.jpeg,.doc,.docx';
  * the field's column by the upload endpoint; the draft keeps only their names
  * so the required check can see them.
  */
-export function CustomField({ item }: { item: LayoutItem }) {
-  const { draft, setCustom } = useWizard();
+export function CustomField({ item, checkCvText }: { item: LayoutItem; checkCvText?: boolean }) {
+  const { draft, setCustom, cvAnswerFeedback, cvAnswersChecking, reviewCvAnswer } = useWizard();
   const label = itemLabel(item);
   const required = isRequired(item);
   const raw = draft.custom?.[item.key];
   const value = typeof raw === 'string' ? raw : '';
   const helper = item.helpText || undefined;
+  const answerReviewProps = checkCvText && (item.type === 'single_line' || item.type === 'multi_line' || item.type === 'text') ? {
+    feedback: cvAnswerFeedback?.[item.key],
+    checking: cvAnswersChecking?.has(item.key),
+    onBlur: reviewCvAnswer ? () => reviewCvAnswer(item.key) : undefined,
+  } : {};
 
   if (item.type === 'heading') return <h3 className="border-b border-foreground-200 pb-1.5 pt-4 text-[16px] font-semibold text-foreground-900">{label}</h3>;
   if (item.type === 'description') return <div className="whitespace-pre-line py-2.5 text-[13px] leading-relaxed text-foreground-600">{label}</div>;
@@ -68,6 +73,7 @@ export function CustomField({ item }: { item: LayoutItem }) {
         value={value}
         helper={helper}
         maxLength={10_000}
+        {...answerReviewProps}
         onChange={(v) => setCustom(item.key, v)}
       />
     );
@@ -86,6 +92,7 @@ export function CustomField({ item }: { item: LayoutItem }) {
       value={value}
       helper={helper}
       maxLength={item.type === 'single_line' ? 500 : undefined}
+      {...answerReviewProps}
       onChange={(v) => setCustom(item.key, v)}
     />
   );

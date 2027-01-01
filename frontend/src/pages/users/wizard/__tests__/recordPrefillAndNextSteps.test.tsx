@@ -17,6 +17,11 @@ const fetchExtendedIlr = vi.fn();
 const saveExtendedIlr = vi.fn();
 const pdfApi = vi.hoisted(() => ({ preview: vi.fn(), import: vi.fn() }));
 vi.mock('@/api/plrPdfPreview', () => ({ previewPlrPdf: pdfApi.preview, importPlrPdf: pdfApi.import }));
+const cvApi = vi.hoisted(() => ({ importQualifications: vi.fn(), confirmName: vi.fn() }));
+vi.mock('@/api/cvJobDocuments', async (original) => ({
+  ...await original<typeof import('@/api/cvJobDocuments')>(), importCvQualifications: cvApi.importQualifications,
+  confirmPlrCvName: cvApi.confirmName,
+}));
 
 vi.mock('@/api/extendedIlr', () => ({
   fetchExtendedIlr: (...args: unknown[]) => fetchExtendedIlr(...args),
@@ -89,6 +94,7 @@ beforeEach(() => {
   fetchExtendedIlr.mockResolvedValue({ answers: null, draft: null, meta: { updatedAt: '' } });
   saveExtendedIlr.mockResolvedValue({ meta: { updatedAt: '2026-09-27T00:00:00Z' } });
   fetchKsbProfile.mockResolvedValue({ results: [] });
+  cvApi.importQualifications.mockResolvedValue({ status: 'skipped', records: [] });
 });
 
 it('does not resend a historical prior postcode when another ILR answer changes', async () => {
@@ -319,6 +325,80 @@ describe('saved module proposal and unrelated Next performance', () => {
 });
 
 describe('legacy PLR enrolment regression', () => {
+  it('shows saved CV qualifications automatically and keeps manual and PDF records', async () => {
+    const manual = { id: 'manual', subject: 'Manual award', recordType: 'Manual', credits: null,
+      placeOfStudy: 'Synthetic College', qualificationType: 'Award', grade: 'Pass' };
+    const pdf = { ...manual, id: 'pdf', subject: 'PDF award', recordType: 'Imported' };
+    const cv = { id: 'cv-award', subject: 'Synthetic History Degree', qualificationType: 'BA',
+      source: 'CV', sourceFilename: 'Synthetic CV.pdf', recordType: 'Imported', credits: null };
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { plr: { uln: '0123456789', records: [manual, pdf] } },
+      meta: { updatedAt: 'saved', canEditUln: true } });
+    let finish!: (result: unknown) => void;
+    cvApi.importQualifications.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const currentIndex = visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'plr');
+    renderWizard(board(), { currentIndex, mode: 'staff' });
+    await screen.findByText('Checking your CV for qualifications…');
+    expect(cvApi.importQualifications).toHaveBeenCalledWith('apprenticeship', '20', undefined);
+    act(() => latest!.setSection('plr', { ...latest!.draft.plr, records: [...latest!.draft.plr.records,
+      { ...manual, id: 'unsaved', subject: 'Manual draft' }] }));
+    await act(async () => { finish({ status: 'ready', records: [cv] }); });
+
+    const row = await screen.findByRole('row', { name: /Synthetic History Degree/ });
+    expect(within(row).getByText('CV', { exact: true })).toBeInTheDocument();
+    expect(within(row).getByText('Synthetic CV.pdf')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+    expect(screen.getByText('Manual draft')).toBeInTheDocument();
+    expect(screen.getByText('PLR PDF', { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'ULN' })).toHaveValue('0123456789');
+    expect(saveExtendedIlr).not.toHaveBeenCalled();
+  });
+
+  it('adds the CV qualifications to PLR only after the name confirmation completes', async () => {
+    cvApi.importQualifications.mockResolvedValue({ status: 'name_unconfirmed', records: [], nameCheck: {
+      documentId: 'cv-1', cvNameUnconfirmed: true, cvNameReview: {
+        detectedName: 'Jamie Example', learnerName: 'Jamie Synthetic', reviewId: 'review-1',
+      },
+    } });
+    cvApi.confirmName.mockResolvedValue({ status: 'ready', records: [{
+      id: 'cv-history', subject: 'Synthetic History', source: 'CV', recordType: 'Imported', credits: null,
+    }], nameCheck: { documentId: 'cv-1', cvNameUnconfirmed: false } });
+    const currentIndex = visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'plr');
+    renderWizard(board(), { currentIndex, mode: 'staff' });
+    expect(await screen.findByText(/Name couldn’t be confirmed/)).toBeInTheDocument();
+    expect(screen.queryByText('Synthetic History')).not.toBeInTheDocument();
+
+    await act(async () => { await latest!.confirmCvName!('cv-1', 'review-1'); });
+    expect(cvApi.confirmName).toHaveBeenCalledWith('apprenticeship', '20', 'cv-1', 'review-1');
+    expect(await screen.findByText('Synthetic History')).toBeInTheDocument();
+    expect(screen.queryByText(/Name couldn’t be confirmed/)).not.toBeInTheDocument();
+  });
+
+  it('replaces only CV entries when the active CV changes or is removed', async () => {
+    const oldCv = { id: 'old-cv', subject: 'Old CV award', source: 'CV', recordType: 'Imported', credits: null };
+    const newCv = { ...oldCv, id: 'new-cv', subject: 'New CV award' };
+    const manual = { id: 'manual', subject: 'Manual award', recordType: 'Manual', credits: null };
+    const pdf = { id: 'plr-pdf', subject: 'PLR PDF award', recordType: 'Imported', credits: null };
+    fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { plr: { uln: '', records: [oldCv, manual, pdf] } },
+      meta: { updatedAt: 'saved' } });
+    cvApi.importQualifications.mockResolvedValueOnce({ status: 'empty', records: [oldCv], recordsCurrent: true })
+      .mockResolvedValueOnce({ status: 'ready', records: [newCv], recordsCurrent: true })
+      .mockResolvedValueOnce({ status: 'skipped', records: [], recordsCurrent: true });
+    const currentIndex = visibleSteps(DEFAULT_LAYOUT).findIndex(step => step.slug === 'plr');
+    renderWizard(board(), { currentIndex });
+    await screen.findByText('Old CV award');
+    await waitFor(() => expect(latest!.cvQualificationsStatus).toBe('empty'));
+    expect(screen.queryByText(/No qualifications were found/)).not.toBeInTheDocument();
+
+    act(() => latest!.syncCvQualifications!('cv-new'));
+    expect(await screen.findByText('New CV award')).toBeInTheDocument();
+    expect(screen.queryByText('Old CV award')).not.toBeInTheDocument();
+
+    act(() => latest!.syncCvQualifications!(undefined, true));
+    await waitFor(() => expect(screen.queryByText('New CV award')).not.toBeInTheDocument());
+    expect(screen.getByText('Manual award')).toBeInTheDocument();
+    expect(screen.getByText('PLR PDF award')).toBeInTheDocument();
+  });
+
   it('does not retain a PLR review marker when its save fails', async () => {
     fetchExtendedIlr.mockResolvedValue({ answers: null, draft: { plr: { uln: '', records: [] } },
       meta: { updatedAt: 'saved' } });

@@ -82,7 +82,7 @@ export const SYSTEM_DISPLAY_ONLY_ILR_ITEMS = new Set(['ild.signature']);
 
 export function systemRequirement(item: LayoutItem): 'required' | 'optional' | null {
   if (!item.builtin) return null;
-  if (item.key !== 'xilr.contactWhatsApp' && item.key.startsWith('xilr.') && BUILTIN_ITEMS[item.key]?.kind === 'field') return 'required';
+  if (item.key.startsWith('xilr.') && BUILTIN_ITEMS[item.key]?.kind === 'field') return 'required';
   if (SYSTEM_REQUIRED_ILR_ITEMS.has(item.key)) return 'required';
   if (SYSTEM_OPTIONAL_ILR_ITEMS.has(item.key)) return 'optional';
   return null;

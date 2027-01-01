@@ -83,8 +83,6 @@ def validate_extended_ilr(answers, layout=None, draft=None):
         item = configured.get(key, {'key': key})
         if not _is_shown(item, ctx, draft or {}, answers):
             continue
-        if name == 'contactWhatsApp' and item.get('required') is not True:
-            continue
         if name == 'yearsInUk' and value_at(answers, 'eligibility.residentPrev3Years') is not False:
             continue
         if name == 'workPermit' and value_at(answers, 'eligibility.ukEeaNational') is not False:

@@ -624,6 +624,8 @@ export interface PlrRecord {
   credits: number | null;
   grade: string;
   recordType: 'Imported' | 'Manual' | string;
+  source?: 'CV' | 'PLR PDF' | 'Manual' | '';
+  sourceFilename?: string;
   sourceSection?: string;
   completionStatus?: string;
   outcomeStatus?: string;

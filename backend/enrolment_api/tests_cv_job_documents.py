@@ -23,11 +23,13 @@ AZURE = dict(
     AZURE_QUARANTINE_CONTAINER="evidence-quarantine",
     AZURE_APPROVED_CONTAINER="evidence-approved",
     AZURE_REJECTED_CONTAINER="evidence-rejected",
+    OPENAI_API_KEY="",
 )
 
 
 def _row(items=None):
-    return SimpleNamespace(documents=items if items is not None else [], save=MagicMock())
+    return SimpleNamespace(documents=items if items is not None else [], save=MagicMock(),
+                           gcse_english=None, gcse_maths=None, functional_skills_enrol=None)
 
 
 @override_settings(**AZURE)
@@ -36,6 +38,7 @@ class CvDocumentTests(SimpleTestCase):
         self.factory = RequestFactory()
         learner_model = MagicMock()
         learner_model.objects.filter.return_value.exists.return_value = True
+        self.learner = learner_model
         self.model = MagicMock()
         patches = [
             patch.dict(os.environ, {"ENROLMENT_API_REQUIRE_AUTH": "0"}),
@@ -45,6 +48,7 @@ class CvDocumentTests(SimpleTestCase):
             patch.object(view.uploads, "upload_to_quarantine"),
             patch.object(view.uploads, "move_blob"),
             patch.object(view.uploads, "delete_blob"),
+            patch.object(view.transaction, "on_commit", lambda callback, **_: callback()),
         ]
         mocks = [p.start() for p in patches]
         for p in patches:
@@ -77,6 +81,35 @@ class CvDocumentTests(SimpleTestCase):
     def test_an_unknown_document_kind_is_refused_before_upload(self):
         self.assertEqual(self._post("passport").status_code, 400)
         self.upload.assert_not_called()
+
+    def test_same_gcse_file_can_be_uploaded_independently_for_each_subject(self):
+        from .tests_gcse_evidence import NAME, certificate
+
+        data = certificate(('English Language', 'C'), ('Mathematics', '4'))
+        self.learner.objects.filter.return_value.values_list.return_value.first.return_value = NAME
+        self.learner.objects.select_for_update.return_value.filter.return_value.only.return_value.first.return_value = (
+            SimpleNamespace(username=NAME, onboarding_status='Draft')
+        )
+        row = _row()
+        self.model.objects.select_for_update.return_value.get_or_create.return_value = (row, False)
+        for subject, grade in (('gcse-english', 'C'), ('gcse-maths', '4')):
+            request = self.factory.post(BASE, data={
+                'doc_kind': subject,
+                'file': SimpleUploadedFile('certificate.pdf', data, content_type='application/pdf'),
+            })
+            response = view.cv_documents(request, kind='apprenticeship', learner_id=41)
+            self.assertEqual(response.status_code, 201, response.content)
+            results = json.loads(response.content)['gcseResults']
+            self.assertEqual({key: value['grade'] for key, value in results.items()}, {subject: grade})
+        self.assertEqual(self.upload.call_count, 2)
+        english, maths = row.documents
+        self.assertNotEqual(english['blobName'], maths['blobName'])
+        self.model.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        response = view.delete_cv_document(self.factory.delete(BASE + '?subject=gcse-english'),
+                                          kind='apprenticeship', learner_id=41, file_id=english['id'])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(row.documents, [maths])
+        self.delete.assert_called_once_with('evidence-approved', english['blobName'])
 
     def test_cv_upload_preserves_existing_documents_and_versioned_extractions(self):
         previous = {"id": str(uuid.uuid4()), "docKind": "cv", "filename": "previous.pdf",
@@ -171,6 +204,192 @@ class CvDocumentTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 404)
         self.model.objects.filter.assert_not_called()
+
+    def test_admin_review_and_deletion_keep_the_functional_skills_choice_in_sync(self):
+        file_id = str(uuid.uuid4())
+        row = _row([{'id': file_id, 'docKind': 'gcse-english', 'path': 'approved/gcse.png',
+                     'container': 'evidence-approved', 'blobName': 'synthetic/gcse.png',
+                     'gcseResults': {key: {'status': 'review'} for key in view.SUBJECTS}}])
+        row.gcse_english = row.gcse_maths = True
+        row.functional_skills_enrol = 'No, I would prefer to opt out'
+        wizard = SimpleNamespace(save=MagicMock(), wizard_draft={'cvJob': {
+            'gcseEnglish': True, 'gcseMaths': True, 'functionalSkillsEnrol': row.functional_skills_enrol,
+        }})
+        self.model.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        request = self.factory.post(BASE, data={
+            'confirmed': True, 'grades': {'gcse-english': 'B', 'gcse-maths': '4'},
+            'awardingBody': 'AQA', 'year': 2025,
+        }, content_type='application/json')
+        request._dont_enforce_csrf_checks = True
+        request.login_account = SimpleNamespace(role='admin', subject_type='staff', is_active=True, id=9)
+
+        with patch.object(view.ExtendedIlr.objects, 'filter') as stored:
+            stored.return_value.first.return_value = wizard
+            response = view.review_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(set(json.loads(response.content)['gcseResults']), {'gcse-english', 'gcse-maths'})
+            self.assertEqual(row.functional_skills_enrol, view.UPLOADED_CERTIFICATES)
+            self.assertEqual(wizard.wizard_draft['cvJob']['functionalSkillsEnrol'], view.UPLOADED_CERTIFICATES)
+            self.assertEqual(row.documents[0]['gcseReviewHistory'][0]['by'], '9')
+
+            response = view.delete_cv_document(self.factory.delete(BASE), kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 400)
+
+            remove_english = self.factory.delete(BASE + '?subject=gcse-english')
+            response = view.delete_cv_document(remove_english, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 200)
+            kept = json.loads(response.content)['document']
+            self.assertEqual(kept['docKind'], 'gcse-maths')
+            self.assertEqual(set(kept['gcseResults']), {'gcse-maths'})
+            self.assertEqual(row.functional_skills_enrol, '')
+            self.assertEqual(wizard.wizard_draft['cvJob']['functionalSkillsEnrol'], '')
+            retry = view.delete_cv_document(remove_english, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(json.loads(retry.content)['document'], kept)
+            self.delete.assert_not_called()
+
+            remove_maths = self.factory.delete(BASE + '?subject=gcse-maths')
+            response = view.delete_cv_document(remove_maths, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(row.documents, [])
+            self.delete.assert_called_once_with('evidence-approved', 'synthetic/gcse.png')
+
+    def test_learner_cannot_override_the_gcse_extraction(self):
+        request = self.factory.post(BASE, data={}, content_type='application/json')
+        request._dont_enforce_csrf_checks = True
+        request.login_account = SimpleNamespace(role='learner', is_active=True, subject_id=41)
+        response = view.review_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=uuid.uuid4())
+        self.assertEqual(response.status_code, 403)
+        self.model.objects.select_for_update.assert_not_called()
+
+    def test_ai_rechecks_the_existing_approved_blob_without_another_upload(self):
+        file_id = str(uuid.uuid4())
+        row = _row([{'id': file_id, 'docKind': 'gcse-english', 'path': 'approved/proof.jpg',
+                    'container': 'evidence-approved', 'blobName': 'synthetic/proof.jpg', 'scanResult': 'clean'}])
+        self.model.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        self.learner.objects.filter.return_value.values_list.return_value.first.return_value = 'Alex Synthetic'
+        self.learner.objects.select_for_update.return_value.filter.return_value.only.return_value.first.return_value = (
+            SimpleNamespace(username='Alex Synthetic', onboarding_status='Draft')
+        )
+        result = {'gcse-english': {'status': 'accepted', 'grade': '5', 'level': 2, 'method': 'ai'}}
+        request = self.factory.post(BASE)
+        request._dont_enforce_csrf_checks = True
+        with (patch.object(view, 'vision_enabled', return_value=True),
+              patch.object(view, 'download_blob_bytes', return_value=b'synthetic-image') as download,
+              patch.object(view, 'assess_gcse_file', return_value={
+                  **result, 'gcse-maths': {'status': 'accepted', 'grade': '6', 'level': 2, 'method': 'ai'},
+              }) as assess):
+            self.assertTrue(view._public(row.documents[0])['gcseCheckPending'])
+            response = view.check_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(json.loads(response.content)['gcseResults'], result)
+            self.assertFalse(json.loads(response.content)['gcseCheckPending'])
+            self.assertEqual(row.documents[0]['gcseResults'], result)
+            download.assert_called_once_with('evidence-approved', 'synthetic/proof.jpg', max_bytes=view.uploads.MAX_BYTES)
+            assess.assert_called_once_with(b'synthetic-image', 'gcse-english', 'Alex Synthetic')
+            view.check_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+            download.assert_called_once()
+        self.upload.assert_not_called()
+
+    def test_a_saved_statement_rejected_by_the_old_classifier_gets_one_new_read(self):
+        file_id = str(uuid.uuid4())
+        row = _row([{
+            'id': file_id, 'docKind': 'gcse-english', 'path': 'approved/statement.jpg',
+            'container': 'evidence-approved', 'blobName': 'synthetic/statement.jpg', 'scanResult': 'clean',
+            'gcseAiStartedAt': '2026-01-01T00:00:00+00:00',
+            'gcseResults': {'gcse-english': {'status': 'review', 'reason': 'provisional_result', 'method': 'ai'}},
+        }])
+        self.model.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        self.learner.objects.filter.return_value.values_list.return_value.first.return_value = 'Alex Synthetic'
+        self.learner.objects.select_for_update.return_value.filter.return_value.only.return_value.first.return_value = (
+            SimpleNamespace(username='Alex Synthetic', onboarding_status='Draft')
+        )
+        request = self.factory.post(BASE)
+        request._dont_enforce_csrf_checks = True
+        result = {'gcse-english': {'status': 'reported', 'grade': '7', 'level': 2, 'method': 'ai'}}
+        with (patch.object(view, 'vision_enabled', return_value=True),
+              patch.object(view, 'download_blob_bytes', return_value=b'synthetic-image') as download,
+              patch.object(view, 'assess_gcse_file', return_value=result)):
+            self.assertTrue(view._public(row.documents[0])['gcseCheckPending'])
+            response = view.check_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(json.loads(response.content)['gcseResults'], result)
+            self.assertFalse(view._public(row.documents[0])['gcseCheckPending'])
+            view.check_cv_gcse(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+            download.assert_called_once()
+
+    def test_a_failed_ai_check_can_retry_after_an_update_with_a_bounded_attempt_count(self):
+        file_id = str(uuid.uuid4())
+        result = {'status': 'review', 'reason': 'ai_unavailable', 'method': 'ai'}
+        item = {
+            'id': file_id, 'docKind': 'gcse-english', 'path': 'approved/statement.jpg',
+            'container': 'evidence-approved', 'blobName': 'synthetic/statement.jpg',
+            'gcseAiStartedAt': '2026-01-01T00:00:00+00:00',
+            'gcseStatementAiStartedAt': '2026-01-01T00:00:00+00:00',
+            'gcseResults': {'gcse-english': result},
+        }
+        with patch.object(view, 'vision_enabled', return_value=True):
+            self.assertTrue(view._public(item)['gcseCheckPending'])
+            item.update(gcseVisionRevision=view.VISION_REVISION, gcseVisionAttempts=1)
+            self.assertTrue(view._public(item)['gcseCheckPending'])
+            item['gcseVisionAttempts'] = 2
+            self.assertFalse(view._public(item)['gcseCheckPending'])
+
+    def test_confirmation_names_are_admin_only_and_an_admin_can_confirm_each_subject(self):
+        file_id = str(uuid.uuid4())
+        name_review = {'detectedName': 'Alex Synthetic', 'learnerName': 'Alex Example'}
+        row = _row([{
+            'id': file_id, 'docKind': 'gcse-english', 'path': 'approved/statement.jpg',
+            'container': 'evidence-approved', 'blobName': 'synthetic/statement.jpg',
+            'gcseResults': {key: {'status': 'review'} for key in view.SUBJECTS},
+        }])
+        item = row.documents[0]
+        view._store_gcse_results(item, {
+            'gcse-english': {'status': 'review', 'reason': 'name_unconfirmed', 'method': 'ai',
+                             'subject': 'English Language', 'grade': '4', 'level': 2,
+                             'documentType': 'results_statement', 'nameReview': name_review},
+            'gcse-maths': {'status': 'review', 'reason': 'name_unconfirmed', 'method': 'ai',
+                           'subject': 'Mathematics', 'grade': '6', 'level': 2,
+                           'documentType': 'results_statement', 'nameReview': name_review},
+        })
+        self.model.objects.filter.return_value.first.return_value = row
+        self.model.objects.select_for_update.return_value.filter.return_value.first.return_value = row
+        self.learner.objects.select_for_update.return_value.filter.return_value.only.return_value.first.return_value = (
+            SimpleNamespace(username='Alex Example', onboarding_status='Draft')
+        )
+        learner = SimpleNamespace(role='learner', is_active=True, subject_id=41)
+        admin = SimpleNamespace(role='admin', is_active=True, subject_type='staff', id=9)
+
+        for actor, expected in ((learner, None), (admin, name_review)):
+            request = self.factory.get(BASE)
+            request.login_account = actor
+            response = view.cv_documents(request, kind='apprenticeship', learner_id=41)
+            public = json.loads(response.content)['results'][0]
+            self.assertEqual(public.get('gcseNameReview'), expected)
+            self.assertNotIn('nameReview', public['gcseResults']['gcse-english'])
+
+        request = self.factory.post(BASE, data={'grades': {'gcse-english': '7'}}, content_type='application/json')
+        request._dont_enforce_csrf_checks = True
+        request.login_account = learner
+        forbidden = view.confirm_cv_gcse_name(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+        self.assertEqual(forbidden.status_code, 403)
+        request.login_account = admin
+        response = view.confirm_cv_gcse_name(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+        self.assertEqual(response.status_code, 200, response.content)
+        results = json.loads(response.content)['gcseResults']
+        self.assertEqual((results['gcse-english']['grade'], results['gcse-english']['status']), ('7', 'reported'))
+        self.assertEqual(results['gcse-maths']['status'], 'review')
+        self.assertEqual(item['gcseNameReview'], name_review)
+
+        request = self.factory.post(BASE, data={'grades': {'gcse-maths': '6'}}, content_type='application/json')
+        request._dont_enforce_csrf_checks = True
+        request.login_account = admin
+        response = view.confirm_cv_gcse_name(request, kind='apprenticeship', learner_id=41, file_id=file_id)
+        self.assertEqual(response.status_code, 200, response.content)
+        results = json.loads(response.content)['gcseResults']
+        self.assertEqual((results['gcse-maths']['grade'], results['gcse-maths']['status']), ('6', 'reported'))
+        self.assertNotIn('gcseNameReview', item)
+        self.assertEqual(item['gcseReviewHistory'][0]['by'], '9')
+        self.assertEqual(item['gcseReviewHistory'][0]['nameReview'], name_review)
 
 
 class CvJobProjectionTests(SimpleTestCase):

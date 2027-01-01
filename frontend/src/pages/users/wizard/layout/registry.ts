@@ -294,7 +294,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('xilr.contactEmail', 'Contact by e-mail', (d, r) => yesNo('Contact by e-mail', d.ilr.contact.byEmail, r)),
       field('xilr.contactWhatsApp', 'Contact by WhatsApp', (d, r) =>
         yesNo('Contact by WhatsApp', d.ilr.contact.byWhatsApp, r), {
-        defaultRequired: false, path: 'ilr.contact.byWhatsApp',
+        path: 'ilr.contact.byWhatsApp',
       }),
       heading('xilr.h.nextOfKin', 'Emergency contact details / Next of kin'),
       field('xilr.nokName', 'Next of kin — full name', (d, r) => text('Next of kin — full name', d.ilr.nextOfKin.fullName, r)),
@@ -411,7 +411,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         text('Job role and the programme', d.cvJob.jobRoleRelevance, r)),
       heading('cv.h.experience', 'Your Work Experience'),
       field('cv.cvUpload', 'CV upload', undefined, { requirable: false, defaultRequired: false }),
-      field('cv.experience', 'Previous experience (or N/A)', (d, r) => text('Previous experience (or N/A)', d.cvJob.experienceText, r)),
+      // Next checks this against the saved CV, which lives outside the draft.
+      field('cv.experience', 'Previous experience (or N/A)', undefined),
       field('cv.highestQualification', 'Highest-level qualification', (d, r) =>
         text('Highest-level qualification', d.cvJob.highestQualification, r)),
       field('cv.highestQualificationField', 'Field of highest qualification', (d, r) =>

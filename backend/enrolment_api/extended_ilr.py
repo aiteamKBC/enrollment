@@ -929,6 +929,9 @@ def extended_ilr(request, kind, learner_id):
                         raise DatabaseError('PLR unavailable during submission')
                     if plr_error:
                         draft = {key: value for key, value in draft.items() if key != 'plr'}
+                    if 'cvJob' in draft:
+                        from .cv_job_documents import normalise_gcse_choice
+                        draft['cvJob'] = normalise_gcse_choice(kind, int(learner_id), draft['cvJob'])
                     if signed or legacy or merge_draft:
                         merged = {**previous, **without_ilr_details(draft)}
                         if 'custom' in draft:

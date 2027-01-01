@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from django.db import DatabaseError, connections, router, transaction
 
 from .ilr_health import working_hours_value
+from .learner_uploads import latest_approved_cv
 from .models import (
     WizardCvJob,
     WizardIlrLearnerDetails,
@@ -68,11 +69,27 @@ def read_plr(kind, learner_id, *, snapshot=None):
                     'endDate': str(r.end_date) if r.end_date else '',
                 } for r in records],
             }
-            result['records'] = merge_records((snapshot.get('plr') or {}).get('records') or [],
-                                               result['records'], snapshot.get(DELETED_KEY) or {})
+            deleted = snapshot.get(DELETED_KEY) or {}
+            result['records'] = merge_records((snapshot.get('plr') or {}).get('records') or [], result['records'], deleted)
             sources = snapshot.get(IMPORT_KEY) or {}
+            if any(source.get('source') == 'CV' for source in sources.values() if isinstance(source, dict)):
+                documents = WizardCvJob.objects.filter(**scope).values_list('documents', flat=True).first()
+                current_cv = latest_approved_cv(documents)
+                active_cv_id = current_cv['id'] if current_cv and (
+                    (current_cv.get('plrCvImport') or {}).get('status') != 'name_unconfirmed'
+                ) else None
+                dismissed = {(sources.get(ref) or {}).get('qualificationKey', ref) for ref in deleted}
+                result['records'] = [record for record in result['records']
+                                     if (source := sources.get(record['id']) or {}).get('source') != 'CV'
+                                     or (active_cv_id and source.get('documentId') == active_cv_id
+                                         and source.get('qualificationKey', record['id']) not in dismissed)]
             for record in result['records']:
                 source = sources.get(record['id']) or {}
+                if source.get('source') == 'CV':
+                    record.update(source='CV', sourceFilename=source.get('filename') or '')
+                else:
+                    record.pop('source', None)
+                    record.pop('sourceFilename', None)
                 if source:
                     record.update({key: source.get(key, '') for key in ('sourceSection', 'completionStatus', 'outcomeStatus')})
             return result

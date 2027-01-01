@@ -4,6 +4,8 @@ from .pending_signatures import pending_signatures
 from .wizard_progress import complete_wizard_step
 from .plr_pdf_preview import plr_pdf_preview
 from .plr_pdf_import import plr_pdf_import
+from .plr_cv_import import confirm_plr_cv_name, plr_cv_import
+from .cv_answer_review import check_cv_answers
 from . import eligibility_applications, eligibility_exception, programme_catalog, programme_structure_views
 from programme_delivery_sessions.views import delivery_schedule
 from ilr_reporting import views as ilr_reference_views
@@ -57,6 +59,9 @@ urlpatterns = [
     path('learners/<int:learner_id>/ilr/episodes/<uuid:episode_id>/aims/<uuid:aim_id>/children/<str:kind>/<uuid:record_id>/', ilr_learner_views.learner_aim_children, name='learner-ilr-child'),
     path('wizard/<str:kind>/<int:learner_id>/complete-step/', complete_wizard_step, name='wizard-complete-step'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-import/', plr_pdf_import, name='plr-pdf-import'),
+    path('wizard/<str:kind>/<int:learner_id>/plr-cv-import/', plr_cv_import, name='plr-cv-import'),
+    path('wizard/<str:kind>/<int:learner_id>/cv-answers-check/', check_cv_answers, name='wizard-cv-answers-check'),
+    path('wizard/<str:kind>/<int:learner_id>/plr-cv-import/<uuid:file_id>/confirm-name/', confirm_plr_cv_name, name='plr-cv-confirm-name'),
     path('wizard/<str:kind>/<int:learner_id>/plr-pdf-preview/', plr_pdf_preview, name='plr-pdf-preview'),
     path('pending-signatures/', pending_signatures, name='learner-pending-signatures'),
     path('document-revisions/', include('enrolment_api.document_templates.revision_urls')),
@@ -119,6 +124,9 @@ urlpatterns = [
     path('wizard/<str:kind>/<int:learner_id>/cv-documents/', cv_job_documents.cv_documents, name='wizard-cv-documents'),
     path('wizard/<str:kind>/<int:learner_id>/cv-documents/<uuid:file_id>/', cv_job_documents.delete_cv_document, name='wizard-cv-document-delete'),
     path('wizard/<str:kind>/<int:learner_id>/cv-documents/<uuid:file_id>/download/', cv_job_documents.download_cv_document, name='wizard-cv-document-download'),
+    path('wizard/<str:kind>/<int:learner_id>/cv-documents/<uuid:file_id>/gcse-review/', cv_job_documents.review_cv_gcse, name='wizard-cv-gcse-review'),
+    path('wizard/<str:kind>/<int:learner_id>/cv-documents/<uuid:file_id>/gcse-check/', cv_job_documents.check_cv_gcse, name='wizard-cv-gcse-check'),
+    path('wizard/<str:kind>/<int:learner_id>/cv-documents/<uuid:file_id>/gcse-confirm-name/', cv_job_documents.confirm_cv_gcse_name, name='wizard-cv-gcse-confirm-name'),
     # PLR entries' certificate/evidence files (Azure-backed, path on the Wizard_Plr_Records row)
     path('wizard/<str:kind>/<int:learner_id>/plr-evidence/', plr_evidence.plr_evidence, name='wizard-plr-evidence'),
     path('wizard/<str:kind>/<int:learner_id>/plr-evidence/<uuid:file_id>/', plr_evidence.delete_plr_evidence, name='wizard-plr-evidence-delete'),

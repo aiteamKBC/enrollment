@@ -1,19 +1,21 @@
 /** Wording of the CV/Job Description step. */
 
+export const UPLOADED_GCSE_CERTIFICATES = 'I have uploaded my GCSE certificates';
+
 export const CvJobText = {
   intro:
     'It is important that we match your previous experience and current job role and responsibilities to ensure this apprenticeship is the most appropriate route for you.',
   cvUpload: 'Please upload an up to date CV which includes your current job role:',
   experience:
-    'If you do not have a CV to upload, please list your previous experience and description of your current job role and responsibilities (If you uploaded the CV, please write N/A):',
+    'Describe your previous experience, current job role and responsibilities. If you uploaded a CV, you can leave this blank or enter N/A.',
   highestQualification: 'Please specify the highest-level qualification you have achieved to date:',
   highestQualificationField: 'In which field have you achieved this highest-level qualification?',
   transcript: 'Please upload the transcript of this degree (To consider any prior learning)',
   gcseNote:
-    'If you answer Yes for GCSE English or Maths, upload and save evidence for that subject before continuing. A PLR qualification alone does not replace the required upload. If you do not have a certificate, contact the enrolment team; your answer will not be changed automatically.',
-  gcseEnglish: 'Do you have GCSE in English',
+    'We accept GCSE grades 4 to 9 or A* to C for this funding check. Upload evidence in each subject’s field. If one certificate shows both subjects, upload it in both fields. A PLR qualification alone does not replace the required upload.',
+  gcseEnglish: 'Do you have a GCSE in English that meets the required grade?',
   gcseEnglishUpload: 'Please upload your English GCSE evidence:',
-  gcseMaths: 'Do you have GCSE in Maths',
+  gcseMaths: 'Do you have a GCSE in Maths that meets the required grade?',
   gcseMathsUpload: 'Please upload your Maths GCSE evidence:',
   functionalSkillsNote:
     'Functional Skills are English and maths qualifications that support everyday life and work. If you are 16 to 18 and do not already hold GCSE English and/or maths at grade 4/C or above, you will normally be required to complete them. If you are 19 or over, you may usually choose to opt in or opt out. If you already hold the required GCSEs, you will normally be exempt.',
@@ -24,7 +26,7 @@ export const CvJobText = {
     'I would like to enrol in Maths functional skills course only',
     'I would like to enrol in English functional skills course only',
     'No, I would prefer to opt out',
-    'I have uploaded my GCSE certificates',
+    UPLOADED_GCSE_CERTIFICATES,
   ],
 } as const;
 
