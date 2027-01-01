@@ -53,6 +53,36 @@ layout and its rollout rules still determine which learners receive a contract.
 For the manual Programme Structure catalogue, see the
 [catalogue API and migration guide](backend/programme_suitability/PROGRAMME_CATALOG.md).
 
+### GCSE evidence on CV/Job Description
+
+Set `GCSE_AI_ENABLED=1` and configure the backend's `OPENAI_API_KEY` on
+deployments authorised to send learner certificates to OpenAI for extraction.
+The backend sends images of the approved certificate in one vision request
+with response storage disabled. It compares the extracted candidate name
+locally and applies the grade rules. The default model is `gpt-4.1-mini`;
+`GCSE_AI_MODEL` can override it. Uploads are checked automatically, and existing
+unread certificates are checked when the learner opens the step. The step shows
+the subject and level, or explains what evidence to upload next. It also shows
+grades read from GCSE results statements, separately from final certificate evidence.
+English and Maths uploads run independently. Upload the file in both fields if
+it shows both subjects. Removing evidence from one field keeps the other field’s evidence.
+When the name does not match, enrolment administrators can compare the name on
+the document with the learner record and confirm or correct the grades against
+the original upload. The confirmation is recorded with the reviewer and time.
+
+With AI disabled, the backend reads text PDFs directly. For photos and scanned
+PDFs in this mode, install Tesseract 5 and its English language data. The backend
+looks on `PATH` and in the standard Windows installation directory.
+`GCSE_TESSERACT_PATH` can point to a custom executable.
+
+For CV qualifications in Personal Learning Record, set `CV_PLR_AI_ENABLED=1`
+where sending approved CV text to OpenAI is authorised. Text PDFs and DOCX
+files use the approved CV extractor. The PLR shows `CV` and the original file
+name as the source. `CV_PLR_AI_MODEL` can override the `gpt-4.1-mini` default.
+The PLR shows CV-sourced entries for the most recent approved upload. Removing
+that file returns to the previous approved CV if one is available. A repeat
+scan returning no entries retains qualifications already saved for that same CV.
+
 ## Environment
 
 | File / variables | Purpose |

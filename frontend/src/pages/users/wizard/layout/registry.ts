@@ -411,7 +411,8 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
         text('Job role and the programme', d.cvJob.jobRoleRelevance, r)),
       heading('cv.h.experience', 'Your Work Experience'),
       field('cv.cvUpload', 'CV upload', undefined, { requirable: false, defaultRequired: false }),
-      field('cv.experience', 'Previous experience (or N/A)', (d, r) => text('Previous experience (or N/A)', d.cvJob.experienceText, r)),
+      // Next checks this against the saved CV, which lives outside the draft.
+      field('cv.experience', 'Previous experience (or N/A)', undefined),
       field('cv.highestQualification', 'Highest-level qualification', (d, r) =>
         text('Highest-level qualification', d.cvJob.highestQualification, r)),
       field('cv.highestQualificationField', 'Field of highest qualification', (d, r) =>

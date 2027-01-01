@@ -39,6 +39,10 @@ export function ageFromDob(iso?: string): number | undefined {
 
 
 export interface WizardContextValue {
+  reviewCvAnswer?: (key: string) => void;
+  reviewCvAnswers?: () => Promise<import('@/api/cvAnswerReview').CvAnswerReview>;
+  cvAnswerFeedback?: Readonly<Record<string, import('@/api/cvAnswerReview').CvAnswerFeedback>>;
+  cvAnswersChecking?: ReadonlySet<string>;
   /** Apply freshly read staff-owned identity without revising signed answers. */
   applyLearnerRecord?: (record: import('@/api/ilrLearnerRecord').IlrLearnerRecord) => void;
   identityReadOnly?: boolean;
@@ -48,6 +52,10 @@ export interface WizardContextValue {
   importPlrPdf?: (file: File, enteredUln: string, signal: AbortSignal) => Promise<import('@/api/plrPdfPreview').PlrPdfImportResult>;
   canEditUln?: boolean;
   plrCheck?: { checking: boolean; refresh: () => void };
+  syncCvQualifications?: (fileId?: string, force?: boolean) => void;
+  cvNameChecks?: Readonly<Record<string, import('@/api/cvJobDocuments').CvNameCheck>>;
+  confirmCvName?: (fileId: string, reviewId: string) => Promise<void>;
+  cvQualificationsStatus?: 'checking' | import('@/api/cvJobDocuments').CvPlrImportStatus;
   radarCatalogue?: import('@/features/programme-suitability/skills-radar/catalogue/types').ManagedRadar;
   savedRadarAssessments?: WizardDraft['skillsRadar']['assessments'];
   saveRadarRatings: (ratings: Record<string, string>, refreshImpact: boolean) => Promise<void>;

@@ -295,11 +295,14 @@ function PlrForm({
 
 export default function Plr() {
   const { draft, setSection, userId, isCommercial, plrCheck, canEditUln, saveIlr, importPlrPdf,
-    getStepState, setStepState, clearStepState, registerStepLeaveGuard } = useWizard();
+    getStepState, setStepState, clearStepState, registerStepLeaveGuard, syncCvQualifications, cvQualificationsStatus } = useWizard();
   const t = useText();
   const plr = draft.plr;
   const kind: LearnerKind = isCommercial ? 'commercial' : 'apprenticeship';
   const evidence = usePlrEvidence(kind, userId);
+  useEffect(() => {
+    if (!plr.loadError) syncCvQualifications?.();
+  }, [plr.loadError, syncCvQualifications]);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(PAGE_SIZES[0]);
   type Editing = { record: PlrRecord; isNew: boolean } | null;
@@ -379,6 +382,18 @@ export default function Plr() {
           {canEditUln && <PlrPdfPreview kind={kind} learnerId={userId} enteredUln={plr.uln} onImport={importPlrPdf} />}
         </div>
       </div>
+      {cvQualificationsStatus === 'checking' && rows.length > 0 && <p role="status" className="mb-3 text-xs text-foreground-600">Checking your CV for qualifications…</p>}
+      {cvQualificationsStatus === 'unreadable' && <p className="mb-3 text-xs text-foreground-600">CV qualifications could not be read. Upload a PDF or DOCX with selectable text, or add them manually.</p>}
+      {cvQualificationsStatus === 'locked' && <p role="status" className="mb-3 text-xs text-foreground-600">The enrolment team can import qualifications from your CV after submission.</p>}
+      {cvQualificationsStatus === 'name_unconfirmed' && <p role="status" className="mb-3 text-xs text-foreground-600">
+        Name couldn’t be confirmed. {canEditUln ? 'Review the name in CV / Job Description before importing the qualifications.' : 'The enrolment team needs to confirm the name before the CV qualifications can be added.'}
+      </p>}
+      {cvQualificationsStatus === 'empty' && !plr.records.some(record => record.source === 'CV') &&
+        <p role="status" className="mb-3 text-xs text-foreground-600">No qualifications were found in the current CV. You can add them manually.</p>}
+      {cvQualificationsStatus === 'failed' && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-foreground-600">
+        <span role="status">CV qualifications could not be checked.</span>
+        <button type="button" className={btnSecondary} onClick={() => syncCvQualifications?.()}>Retry CV check</button>
+      </div>}
       {canEditUln && plr.uln && !/^[0-9]{10}$/.test(plr.uln) && <p id="plr-uln-error" className="mb-3 text-xs text-red-600">ULN must contain exactly 10 digits, or be left empty.</p>}
 
       <div className="overflow-hidden rounded-xl border border-foreground-200/70">
@@ -390,19 +405,23 @@ export default function Plr() {
             <th role="columnheader" scope="col">Award Date</th>
             <th role="columnheader" scope="col">Credits</th>
             <th role="columnheader" scope="col">Grade</th>
+            <th role="columnheader" scope="col" className={styles.source}>Source</th>
             {canEditUln && <th role="columnheader" scope="col" className={styles.actionColumn}>Actions</th>}
           </tr></thead>
           <tbody role="rowgroup">
           {rows.length === 0 ? (
             <tr role="row">
-              <td role="cell" colSpan={canEditUln ? 7 : 6} className={styles.empty}>{t('block.plr.empty')}</td>
+              <td role="cell" colSpan={canEditUln ? 8 : 7} className={styles.empty}>
+                {cvQualificationsStatus === 'checking' ? <span role="status">Checking your CV for qualifications…</span> : t('block.plr.empty')}
+              </td>
             </tr>
           ) : (
             rows.map((r) => (
               <tr key={r.id} role="row">
                 <td role="cell" className={styles.subject}>
                   <span className="font-semibold text-foreground-900">{r.subject?.trim() || '—'}</span>
-                  <span className={styles.detail}>{r.qualificationType?.trim() || '—'} · {r.recordType?.trim() || '—'}</span>
+                  {(r.source !== 'CV' || r.qualificationType?.trim()) &&
+                    <span className={styles.detail}>{r.qualificationType?.trim() || '—'} · {r.recordType?.trim() || '—'}</span>}
                   {[r.sourceSection, r.completionStatus, r.outcomeStatus].some(Boolean) &&
                     <span className={styles.detail}>{[r.sourceSection, r.completionStatus, r.outcomeStatus].filter(Boolean).join(' · ')}</span>}
                 </td>
@@ -411,6 +430,11 @@ export default function Plr() {
                 <td role="cell" className={styles.awardDate}><span className={styles.label} aria-hidden="true">Award Date</span>{fmtDate(r.awardDate)}</td>
                 <td role="cell" className="tabular-nums"><span className={styles.label} aria-hidden="true">Credits</span>{r.credits ?? '—'}</td>
                 <td role="cell"><span className={styles.label} aria-hidden="true">Grade</span>{r.grade?.trim() || '—'}</td>
+                <td role="cell" className={styles.source}>
+                  <span className={styles.label} aria-hidden="true">Source</span>
+                  {r.source || (r.recordType === 'Imported' ? 'PLR PDF' : r.recordType === 'Manual' ? 'Manual' : '—')}
+                  {r.source === 'CV' && r.sourceFilename && <span className={styles.detail}>{r.sourceFilename}</span>}
+                </td>
                 {canEditUln && <td role="cell" className={styles.actionColumn}>
                   <div className={styles.actions}>
                     <button type="button" className={iconBtn} aria-label={`Edit ${r.subject || 'record'}`} onClick={() => setEditing({ record: r, isNew: false })}>

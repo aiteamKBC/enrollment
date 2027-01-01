@@ -6,6 +6,7 @@ import { FieldError, invalidClass } from '../stepErrors';
 import { missingMessage, useMissing } from "../stepErrors.helpers";
 import { useCompactLearnerStepHeader } from '@/features/learner-enrolment/enrolmentPresentation';
 import { DatePickerField } from '@/components/feature/DatePickerField';
+import type { CvAnswerFeedback } from '@/api/cvAnswerReview';
 
 
 export function LabeledInput({
@@ -20,6 +21,9 @@ export function LabeledInput({
   missingKey,
   maxLength,
   layout,
+  feedback,
+  onBlur,
+  checking,
 }: {
   label: string;
   type?: string;
@@ -34,6 +38,9 @@ export function LabeledInput({
   missingKey?: string;
   maxLength?: number;
   layout?: 'standard' | 'short' | 'wide' | 'long';
+  feedback?: CvAnswerFeedback;
+  onBlur?: () => void;
+  checking?: boolean;
 }) {
   // Complain only after the learner has left the field, so an address isn't
   // marked invalid while it is still being typed — or once they press Next.
@@ -43,7 +50,10 @@ export function LabeledInput({
   // A derived value is never the learner's mistake to fix, so it is never flagged.
   const error = readOnly
     ? ''
-    : ((touched || missing) && formatError(type, value)) || (missing ? missingMessage(missing, missingKey!, label, 'enter') : '');
+    : ((touched || missing) && formatError(type, value)) || (missing ? missingMessage(missing, missingKey!, label, 'enter') : '') ||
+      (feedback?.level === 'error' ? feedback.message : '');
+  const advice = !error && feedback?.level === 'warning' ? feedback.message : '';
+  const showChecking = checking && !error && !advice;
 
   return (
     <FieldRow label={label} required={required} layout={layout}>
@@ -62,9 +72,9 @@ export function LabeledInput({
         autoComplete={type === 'email' ? 'email' : type === 'tel' ? 'tel' : undefined}
         maxLength={maxLength}
         onChange={(e) => { if (!readOnly) onChange(e.target.value); }}
-        onBlur={() => setTouched(true)}
+        onBlur={() => { setTouched(true); if (!readOnly) onBlur?.(); }}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={error || advice || showChecking ? errorId : undefined}
         // `!` so the grey wins over inputClass's own white background — without
         // it a prefilled, read-only value looked exactly like an empty field
         // waiting to be typed into. No focus highlight either, since there is
@@ -72,6 +82,8 @@ export function LabeledInput({
         className={`${inputClass}${error ? invalidClass : ''}${readOnly ? ' !bg-background-200 !border-foreground-200 !text-foreground-600 cursor-default focus:!border-foreground-200 focus:!ring-0' : ''}`}
       />}
       {error && type !== 'date' && <FieldError id={errorId} message={error} />}
+      {advice && <p id={errorId} className="mt-1 text-[12px] text-foreground-600">{advice}</p>}
+      {showChecking && <p id={errorId} role="status" className="mt-1 text-[12px] text-foreground-600">Checking answer…</p>}
       {helper && !error && <p className="text-[11px] text-foreground-400 mt-1">{helper}</p>}
     </FieldRow>
   );
@@ -137,6 +149,9 @@ export function LabeledTextarea({
   helper,
   maxLength,
   layout,
+  feedback,
+  onBlur,
+  checking,
 }: {
   label: string;
   value: string;
@@ -147,9 +162,15 @@ export function LabeledTextarea({
   helper?: ReactNode;
   maxLength?: number;
   layout?: 'standard' | 'short' | 'wide' | 'long';
+  feedback?: CvAnswerFeedback;
+  onBlur?: () => void;
+  checking?: boolean;
 }) {
   const errorId = useId();
   const missing = useMissing(missingKey);
+  const error = missing ? missingMessage(missing, missingKey!, label, 'enter') : feedback?.level === 'error' ? feedback.message : '';
+  const advice = !error && feedback?.level === 'warning' ? feedback.message : '';
+  const showChecking = checking && !error && !advice;
   return (
     <FieldRow label={label} required={required} layout={layout}>
       <textarea
@@ -157,13 +178,16 @@ export function LabeledTextarea({
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         maxLength={maxLength}
-        aria-invalid={missing ? true : undefined}
-        aria-describedby={missing ? errorId : undefined}
-        className={`${inputClass}${missing ? invalidClass : ''}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error || advice || showChecking ? errorId : undefined}
+        className={`${inputClass}${error ? invalidClass : ''}`}
       />
-      {missing && <FieldError id={errorId} message={missingMessage(missing, missingKey!, label, 'enter')} />}
-      {helper && !missing && <p className="text-[11px] text-foreground-400 mt-1">{helper}</p>}
+      {error && <FieldError id={errorId} message={error} />}
+      {advice && <p id={errorId} className="mt-1 text-[12px] text-foreground-600">{advice}</p>}
+      {showChecking && <p id={errorId} role="status" className="mt-1 text-[12px] text-foreground-600">Checking answer…</p>}
+      {helper && !error && <p className="text-[11px] text-foreground-400 mt-1">{helper}</p>}
     </FieldRow>
   );
 }

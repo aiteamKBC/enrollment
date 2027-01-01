@@ -128,7 +128,6 @@ export function missingForStep(stepIndex: number, draft: WizardDraft, layout: Wi
   // A version-pinned wizard layout can predate suitability while the separate
   // assessment API still requires it for this learner.
   if (!layout.programmeSuitability?.enabled && !draft.programmeSuitability?.required) return missing;
-  if (step.slug === 'cv-job') return missing.filter((label) => label !== 'Previous experience (or N/A)');
   if (step.slug === SUITABILITY_STEP.slug && draft.programmeSuitability?.required !== false && (draft.programmeSuitability?.status !== 'SUBMITTED' || !draft.programmeSuitability.selectionConfirmed)) missing.push(ASSESSMENT_LABEL);
   return missing;
 }

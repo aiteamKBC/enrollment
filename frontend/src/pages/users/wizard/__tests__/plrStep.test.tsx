@@ -203,7 +203,8 @@ describe('Personal Learning Record step', () => {
     wizard.records = [GCSE];
     render(<Plr />);
     const row = screen.getByText('Maths').closest('tr')!;
-    expect(within(row).getAllByRole('cell')).toHaveLength(6);
+    expect(within(row).getAllByRole('cell')).toHaveLength(7);
+    expect(within(row).getByRole('cell', { name: 'Manual' })).toBeInTheDocument();
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
   });

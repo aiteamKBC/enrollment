@@ -48,7 +48,8 @@
 .table th:nth-child(4) { width: 6rem; }
 .table th:nth-child(5) { width: 4.25rem; }
 .table th:nth-child(6) { width: 5.75rem; }
-.table th.institution { width: 25%; }
+.table th.institution { width: 21%; }
+.table th.source { width: 7.5rem; }
 .table th.actionColumn { width: 5.15rem; }
 .detail { display: block; margin-top: 2px; font-size: 11px; color: var(--kbc-muted) !important; }
 .label { display: none; }
@@ -69,7 +70,7 @@
   }
   .plr .table tbody tr:last-child { border-bottom: 0; }
   .plr .table td { min-width: 0; padding: 0; border-bottom: 0 !important; }
-  .table td:is(.subject, .institution, .actionColumn, .empty) { grid-column: 1 / -1; }
+  .table td:is(.subject, .institution, .source, .actionColumn, .empty) { grid-column: 1 / -1; }
   .label { display: block; margin-bottom: 1px; font-size: 11px; font-weight: 600; color: oklch(var(--foreground-600)); }
   .actions { justify-content: flex-end; }
   .actions button { min-width: 36px; min-height: 36px; }

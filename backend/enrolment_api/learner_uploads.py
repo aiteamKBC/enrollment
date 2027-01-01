@@ -75,6 +75,16 @@ def items(value):
     return [item for item in (value or []) if isinstance(item, dict) and item.get("id")]
 
 
+def approved_cv(document):
+    return (document.get('docKind') == 'cv' and document.get('id') and document.get('blobName')
+            and document.get('path') and document.get('container') == settings.AZURE_APPROVED_CONTAINER
+            and document.get('scanResult', 'clean') == 'clean')
+
+
+def latest_approved_cv(documents):
+    return next((document for document in reversed(items(documents)) if approved_cv(document)), None)
+
+
 def public(item):
     """What the browser sees. The container, blob name and path stay server-side:
     they locate the file rather than describe it, and downloads go through SAS."""

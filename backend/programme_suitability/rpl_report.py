@@ -695,6 +695,7 @@ def _plr_evidence(kind, learner_id):
             'provenance': 'imported_record_unverified' if item.get('recordType') == 'Imported' else 'learner_declared',
             'verificationStatus': 'unverified',
             'recordType': _s(item.get('recordType')),
+            **({'source': 'CV'} if item.get('source') == 'CV' else {}),
             'qualificationType': _s(item.get('qualificationType'))[:2000],
             'subject': _s(item.get('subject'))[:2000],
             'level': _s(item.get('level'))[:200],

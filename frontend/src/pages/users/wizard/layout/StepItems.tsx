@@ -38,7 +38,7 @@ export function StepItems({ slug, renderers = {} }: { slug: string; renderers?: 
 
   const renderItem = (item: LayoutItem): ReactNode => {
     if (!item.builtin) return slug === 'ilr-details'
-      ? <IlrCustomField key={item.key} item={item} /> : <CustomField key={item.key} item={item} />;
+      ? <IlrCustomField key={item.key} item={item} /> : <CustomField key={item.key} item={item} checkCvText={slug === 'cv-job'} />;
     const own = renderers[item.key];
     if (own) return <Fragment key={item.key}>{own({ required: isRequired(item) })}</Fragment>;
     const blockSlug = BLOCK_BODY_SLUGS[item.key];

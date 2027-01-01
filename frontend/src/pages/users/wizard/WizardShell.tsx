@@ -127,7 +127,7 @@ export function WizardShell({
   const assessmentMissing = Boolean((layout.programmeSuitability?.enabled || draft.programmeSuitability?.required) && draft.programmeSuitability?.required !== false && (draft.programmeSuitability?.status !== 'SUBMITTED' || !draft.programmeSuitability.selectionConfirmed));
   const modulesMissing = Boolean(draft.programmeModulesCompletion?.required && !draft.programmeModulesCompletion.complete);
   const moduleMessage = 'Please complete and save your PCP pathway and module choices before continuing.';
-  const { success, error } = useToast();
+  const { success, error, warning } = useToast();
   // Learners save by moving on — Next writes the step as it advances, so a
   // separate Save progress button would only be a second name for the same
   // action. Staff keep it: they jump around the steps rather than walking them,
@@ -371,10 +371,30 @@ export function WizardShell({
     }
     const completedStep = mode === 'learner' && viaNext && target === currentIndex + 1 &&
       canCompleteOnNext(currentIndex, draft, layout) ? steps[currentIndex]?.slug : undefined;
+    const checkCv = mode === 'learner' && target > currentIndex && steps[currentIndex]?.slug === 'cv-job';
     const leaveStep = async () => {
-      const learnerNext = mode === 'learner' && target > currentIndex && (viaNext || steps[currentIndex]?.slug === 'skills-radar');
+      const learnerNext = mode === 'learner' && target > currentIndex && (viaNext || checkCv || steps[currentIndex]?.slug === 'skills-radar');
       if (learnerNext) { navigatingSignature.current = true; setAdvancing(true); }
       try {
+      if (checkCv && wizard.reviewCvAnswers) {
+        try {
+          const review = await wizard.reviewCvAnswers();
+          const feedback = Object.values(review.feedback);
+          if (feedback.some(item => item.level === 'error')) {
+            error('Check your CV answers', 'Update the highlighted answers before continuing.');
+            setBlockedAttempt((n) => n + 1);
+            return;
+          }
+          if (review.aiUnavailable) warning?.('Automatic answer review was unavailable', 'You can continue with your saved answers.');
+          else {
+            const advice = feedback.find(item => item.level === 'warning');
+            if (advice) warning?.('You can add more detail', advice.message);
+          }
+        } catch (reason) {
+          reportSaveError('Could not check your CV answers', reason);
+          return;
+        }
+      }
       // A signature must reach storage before leaving ILR. The provider queues
       // full-draft writes so an older background save cannot overwrite it.
       if (mode === 'learner' && steps[currentIndex]?.slug === 'ilr-details') {
@@ -486,7 +506,7 @@ export function WizardShell({
     }
 
     await leaveStep();
-  }, [steps, saveIlr, error, reportSaveError, currentIndex, mode, enrolmentSubmitted, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation, stepLeaveMessage, canPrefetchLearningStep, waitForRadar]);
+  }, [steps, saveIlr, error, warning, wizard.reviewCvAnswers, reportSaveError, currentIndex, mode, enrolmentSubmitted, bodyReady, isCommercial, ilrFinalisedAt, ilrLegacyReadOnly, hydrated, assessmentIndex, ready, assessmentMissing, modulesMissing, suitability, gated, stepPassable, draft, layout, onNavigateStep, previewIlr, readOnly, preparePathwayNavigation, stepLeaveMessage, canPrefetchLearningStep, waitForRadar]);
 
   const currentStep = steps[Math.min(currentIndex, steps.length - 1)];
   const hasPlr = currentStep?.items.some(item => item.builtin && item.key === 'block.plr');
