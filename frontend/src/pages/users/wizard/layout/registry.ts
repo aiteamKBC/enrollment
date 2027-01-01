@@ -294,7 +294,7 @@ const STEPS: { slug: string; label: string; sectionStyle?: 'fieldset' | 'section
       field('xilr.contactEmail', 'Contact by e-mail', (d, r) => yesNo('Contact by e-mail', d.ilr.contact.byEmail, r)),
       field('xilr.contactWhatsApp', 'Contact by WhatsApp', (d, r) =>
         yesNo('Contact by WhatsApp', d.ilr.contact.byWhatsApp, r), {
-        defaultRequired: false, path: 'ilr.contact.byWhatsApp',
+        path: 'ilr.contact.byWhatsApp',
       }),
       heading('xilr.h.nextOfKin', 'Emergency contact details / Next of kin'),
       field('xilr.nokName', 'Next of kin — full name', (d, r) => text('Next of kin — full name', d.ilr.nextOfKin.fullName, r)),

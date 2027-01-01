@@ -9,9 +9,10 @@ import { AppIcon } from '@/components/feature/AppIcon';
 import type { IlrForm, WizardDraft } from '../../types';
 import { WIZARD_STEPS } from '../../types';
 import { missingForStep } from '../validation';
+import { isRequired } from '../layout/resolve';
 
 const COMPLETE: IlrForm = {
-  contact: { byPost: false, byPhone: true, byEmail: true },
+  contact: { byPost: false, byPhone: true, byEmail: true, byWhatsApp: false },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
     employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
@@ -88,17 +89,21 @@ describe('Extended ILR next of kin address', () => {
     expect(missing({})).toEqual([]);
   });
 
-  it('leaves the WhatsApp preference unanswered on existing forms and records an explicit No', async () => {
+  it('requires an explicit WhatsApp preference on existing forms and accepts No', async () => {
+    wizard.ilr = { ...COMPLETE, contact: { ...COMPLETE.contact, byWhatsApp: undefined } };
     render(<Ilr />);
     const preference = within(screen.getByRole('group', { name: 'By WhatsApp' }));
+    expect(preference.getByText('*')).toBeInTheDocument();
     expect(preference.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
     expect(preference.getByRole('radio', { name: 'No' })).not.toBeChecked();
-    expect(missing({})).not.toContain('Contact by WhatsApp');
+    expect(missingForStep(ILR_STEP, { ilr: wizard.ilr } as WizardDraft)).toContain('Contact by WhatsApp');
+    expect(isRequired({ key: 'xilr.contactWhatsApp', builtin: true, hidden: false, required: false })).toBe(true);
 
     await userEvent.click(preference.getByRole('radio', { name: 'No' }));
     expect(wizard.setSection).toHaveBeenLastCalledWith('ilr', expect.objectContaining({
       contact: { ...COMPLETE.contact, byWhatsApp: false },
     }));
+    expect(missingForStep(ILR_STEP, { ilr: COMPLETE } as WizardDraft)).not.toContain('Contact by WhatsApp');
   });
 
   it('asks for the contact’s postcode and address when it is not the learner’s', async () => {

@@ -100,7 +100,7 @@ const COMPLETE_ILR_DETAILS: IlrLearnerDetails = {
 
 /** Every Extended ILR answer the learner can give, filled in. */
 const COMPLETE_EXTENDED_ILR: IlrForm = {
-  contact: { byPost: false, byPhone: true, byEmail: true },
+  contact: { byPost: false, byPhone: true, byEmail: true, byWhatsApp: false },
   nextOfKin: { fullName: 'Next Of Kin', relationship: 'Parent', email: 'kin@example.com', phone: '07123456780', sameAddressAsLearner: true },
   eligibility: {
     employedInEngland: true, countryOfResidence: 'United Kingdom', ukEeaNational: true, nationality: 'British', residencyStatus: 'UK Citizen',
