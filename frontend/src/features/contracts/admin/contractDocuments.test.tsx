@@ -124,13 +124,14 @@ it('opens a selected contract when its document list fails and retries on the ne
   });
 
   render(<MemoryRouter><ContractAdminPage /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole('button', { name: /Test Learner/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Versions (1) for Test Learner' }));
+  expect(mocks.request.mock.calls.some(([path]) => path === documentsPath)).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: /Version 1/ }));
 
   expect(await screen.findByRole('heading', { name: 'Contract Overview' })).toBeVisible();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load contract documents. Failed to fetch');
   expect(mocks.request.mock.calls.map(([path]) => path)).toEqual(expect.arrayContaining([
-    '/admin/?page=1&pageSize=25&groupByLearner=true', '/admin/templates/', detailPath, documentsPath,
+    '/admin/?page=1&pageSize=20&groupByLearner=true', '/admin/templates/', detailPath, documentsPath,
   ]));
 
   documentsAvailable = true;

@@ -1,4 +1,4 @@
-.cos-admin, .cos-admin-draft-dialog {
+.cos-admin, .cos-admin-draft-dialog, .cos-admin-versions-preview {
   --cos-ink: #27104f;
   --cos-muted: #493760;
   --cos-purple: #602195;
@@ -51,6 +51,8 @@
 .cos-admin .cos-admin-tabs[role=tablist] button[role=tab]:hover { background: var(--cos-wash); }
 .cos-admin .cos-admin-tabs[role=tablist] button[aria-selected=true] { color: var(--cos-purple); border-bottom-color: var(--cos-focus); }
 .cos-admin-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.cos-admin-contracts-layout { container: contract-list / inline-size; }
+.cos-admin-detail { min-width: 0; margin-top: 20px; scroll-margin-top: 82px; }
 .cos-admin-card { padding: 24px; }
 .cos-admin-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .cos-admin-card h2 { margin: 0; color: var(--cos-ink); font-size: 18px; font-weight: 700; }
@@ -155,23 +157,81 @@ body .cos-admin table.cos-admin-table tbody tr:hover { background: var(--cos-was
 body .cos-admin table.cos-admin-table tbody tr.selected { background: var(--cos-selected) !important; }
 body .cos-admin table.cos-admin-table tbody td { padding: 13px 16px; border-bottom-color: var(--cos-divider) !important; color: var(--cos-ink); text-align: left; vertical-align: middle; }
 body .cos-admin table.cos-admin-table tbody tr:last-child td { border-bottom: 0 !important; }
-.cos-admin-table:not(.cos-admin-versions-table) td:is(:first-child, :nth-child(3)) { min-width: 150px; }
-.cos-admin-table td:last-child { white-space: nowrap; }
 .cos-admin-table td:last-child > span, .cos-builder-version > span:nth-child(2) { font-size: var(--cos-small-size); }
 .cos-admin-table button { display: block; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .cos-admin-table button:hover strong { color: var(--cos-purple); text-decoration: underline; }
-.cos-admin .cos-admin-table.cos-admin-versions-table { display: table; min-width: 800px; table-layout: fixed; white-space: normal; }
-.cos-admin-versions-table th:nth-child(1) { width: 15%; }
-.cos-admin-versions-table th:nth-child(2) { width: 18%; }
-.cos-admin-versions-table th:nth-child(3) { width: 28%; }
+.cos-admin .cos-admin-table-card table.cos-admin-table { display: table; overflow: visible; table-layout: fixed; white-space: normal; }
+.cos-admin .cos-admin-table-card table.cos-admin-learners-table { min-width: 800px; }
+body .cos-admin .cos-admin-table-card table.cos-admin-table :is(thead th, tbody td, tbody th) {
+  height: auto; padding: 8px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+body .cos-admin .cos-admin-learners-table > tbody > tr > th { border-bottom: 1px solid var(--cos-divider); }
+.cos-admin-learners-table > thead th:nth-child(1) { width: 21%; }
+.cos-admin-learners-table > thead th:nth-child(2) { width: 16%; }
+.cos-admin-learners-table > thead th:nth-child(3) { width: 21%; }
+.cos-admin-learners-table > thead th:nth-child(4) { width: 17%; }
+.cos-admin-learners-table > thead th:nth-child(5) { width: 12%; }
+.cos-admin-learners-table > thead th:nth-child(6) { width: 13%; }
+.cos-admin-versions-table th:nth-child(1) { width: 17%; }
+.cos-admin-versions-table th:nth-child(2) { width: 19%; }
+.cos-admin-versions-table th:nth-child(3) { width: 26%; }
 .cos-admin-versions-table th:nth-child(4) { width: 18%; }
-.cos-admin-versions-table th:nth-child(5) { width: 21%; }
-.cos-admin-versions-table td { overflow-wrap: anywhere; }
-.cos-admin-versions-table td:last-child > span { display: inline-block; max-width: 100%; white-space: normal; }
+.cos-admin-versions-table th:nth-child(5) { width: 20%; }
+.cos-admin-versions-table td small { margin-top: 2px; }
+.cos-admin-table-card td > span { display: inline-block; max-width: 100%; white-space: normal; }
+.cos-admin-contracts-layout { --cos-contract-panel-height: clamp(28rem, 78vh, 38rem); }
+.cos-admin-card.cos-admin-table-card {
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
+  block-size: var(--cos-contract-panel-height); padding: 16px;
+}
+.cos-admin-table-card > .cos-admin-card-head { min-block-size: 40px; margin-bottom: 12px; }
+.cos-admin-contract-controls { grid-row: 2; padding-bottom: 12px; }
+.cos-admin-contract-controls .cos-admin-quick-filter { margin-bottom: 0; }
+.cos-admin-contract-controls .cos-admin-filters { margin-bottom: 10px; }
+.cos-admin-contracts-list .cos-admin-filters label:first-child { flex: 2 1 232px; }
+.cos-admin-contracts-list .cos-admin-filters label:last-child { flex: 1 1 135px; }
+.cos-admin-table-body { grid-row: 3; display: flex; flex-direction: column; min-block-size: 0; min-width: 0; }
+.cos-admin-table-scroll { min-block-size: 0; overflow: auto; }
+.cos-admin-table-scroll:focus-visible { outline: 2px solid var(--cos-focus); outline-offset: 2px; }
+body .cos-admin table.cos-admin-learners-table > thead th { position: sticky; top: 0; z-index: 2; }
+.cos-admin-table-card > .cos-admin-pagination { grid-row: 4; margin-top: 12px; }
+body .cos-admin .cos-admin-learners-table > tbody > .cos-admin-version-history-row > td {
+  padding: 10px 14px 12px; background: var(--cos-wash) !important;
+}
+.cos-admin-version-history { border: 1px solid var(--cos-border); border-radius: 10px; overflow: hidden; }
+.cos-admin table button.cos-admin-versions-button {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 3px 6px;
+  color: var(--cos-purple); font-size: var(--cos-small-size); font-weight: 650; white-space: nowrap;
+}
+.cos-admin-versions-button:hover { background: var(--cos-selected); }
+.cos-admin-versions-button svg { flex: none; }
+.cos-admin-versions-button[aria-expanded=true] svg { transform: rotate(180deg); }
+.cos-admin-versions-preview {
+  position: fixed; z-index: 80; width: min(256px, calc(100vw - 16px)); padding: 5px 10px;
+  background: var(--cos-surface); border: 1px solid var(--cos-border); border-radius: 10px;
+  box-shadow: 0 4px 16px #54237f2b; font-size: var(--cos-small-size);
+}
+.cos-admin-versions-preview ul { margin: 0; padding: 0; list-style: none; }
+.cos-admin-versions-preview li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.cos-admin-versions-preview li + li { border-top: 1px solid var(--cos-divider); }
+.cos-admin-versions-preview li > span { text-align: center; white-space: normal; }
+.cos-admin-versions-preview time { display: block; color: var(--cos-muted); }
+@container contract-list (max-width: 830px) {
+  .cos-admin-card.cos-admin-table-card { --cos-contract-panel-height: clamp(22rem, 68vh, 30rem); }
+  .cos-admin-learners-table > :is(thead, tbody) > tr > .cos-admin-versions-column { position: sticky; right: 0; }
+  body .cos-admin .cos-admin-learners-table > thead th.cos-admin-versions-column { z-index: 3; }
+  body .cos-admin .cos-admin-learners-table > tbody > tr > .cos-admin-versions-column {
+    z-index: 1; background: inherit !important; box-shadow: -1px 0 var(--cos-divider);
+  }
+}
+@container contract-list (max-width: 540px) {
+  .cos-admin-contracts-list .cos-admin-list-actions { flex-basis: auto; }
+  .cos-admin-contracts-list .cos-admin-list-actions button { padding-inline: 12px; }
+  .cos-admin-contracts-list .cos-admin-filters label:first-child { flex-basis: 145px; }
+  .cos-admin-contracts-list .cos-admin-filters label:last-child { flex-basis: 100px; }
+  body .cos-admin .cos-admin-table-card table.cos-admin-table :is(thead th, tbody td, tbody th) { padding-inline: 8px; }
+}
 .cos-admin-detail-content { min-width: 0; }
-.cos-admin-detail-content > h2 { margin-bottom: 16px; }
-.cos-admin-detail > .cos-admin-detail-content + .cos-admin-detail-content { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--cos-divider); }
-.cos-admin-detail { scroll-margin-top: 82px; }
 .cos-builder-top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .cos-builder-top-actions .cos-builder-discard { border-color: #e4b5b2; color: #a02921; }
 .cos-builder-top-actions .cos-builder-discard:hover:not(:disabled) { background: #fff3f2; }
