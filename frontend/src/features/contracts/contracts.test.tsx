@@ -155,12 +155,14 @@ describe('contract wizard preview', () => {
       await screen.findByRole('heading', { name: heading });
     }
   }
-  it('saves a versioned custom question only at its configured checkpoint', async () => {
+  it('saves when leaving a checkpoint and keeps edits made while the save is pending', async () => {
     const layout = structuredClone(defaultFormLayout);
     const key = 'a'.repeat(32);
+    const notesKey = 'b'.repeat(32);
     layout[2].fields.push({ path: `custom.${key}`, label: 'Fictional training rhythm',
       description: 'For this fictional contract only.', kind: 'text', required: false,
-      visible: true, options: [], saveCheckpoint: true });
+      visible: true, options: [], saveCheckpoint: true }, { path: `custom.${notesKey}`, label: 'Fictional notes',
+      description: '', kind: 'text', required: false, visible: true, options: [] });
     const api = new FixtureContractApi('approved', layout);
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractFormPage live={false} scenario="approved" createApi={() => api} />);
@@ -170,11 +172,29 @@ describe('contract wizard preview', () => {
     await screen.findByDisplayValue('Example Engineering Ltd');
     await reachSection(2);
     expect(screen.getByText('For this fictional contract only.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Fictional training rhythm'), { target: { value: 'One day a week' } });
+    const originalSave = api.saveDraft.bind(api);
+    let finishSave!: () => void;
+    const saveAllowed = new Promise<void>(resolve => { finishSave = resolve; });
+    const saveDraft = vi.spyOn(api, 'saveDraft').mockImplementationOnce(async (...args) => {
+      await saveAllowed;
+      return originalSave(...args);
+    });
+    const rhythm = screen.getByLabelText('Fictional training rhythm');
+    const notes = screen.getByLabelText('Fictional notes');
+    fireEvent.change(rhythm, { target: { value: 'One day a week' } });
     expect((await api.loadDraft()).answers.custom?.[key]).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
-    await screen.findByText('Your answers have been saved.');
-    expect((await api.loadDraft()).answers.custom[key]).toBe('One day a week');
+    expect(screen.queryByRole('button', { name: 'Save progress' })).not.toBeInTheDocument();
+    fireEvent.blur(rhythm, { relatedTarget: notes });
+    await screen.findByText('Saving…');
+    expect(notes).toBeEnabled();
+    fireEvent.change(notes, { target: { value: 'Still editing' } });
+    finishSave();
+    await screen.findByText('Unsaved changes');
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    const saved = await api.loadDraft();
+    expect(saved.answers.custom[key]).toBe('One day a week');
+    expect(saved.answers.custom[notesKey]).toBeUndefined();
+    expect(notes).toHaveValue('Still editing');
     expect(screen.getByRole('heading', { name: 'Programme & Funding' })).toBeInTheDocument();
   });
 
@@ -219,9 +239,11 @@ describe('contract wizard preview', () => {
     expect(document.querySelector('[data-field="programme.programme_ref"]')).toBeNull();
     expect(document.querySelector('[data-field="programme.delivery_model"]')).toBeNull();
     expect(screen.getAllByRole('radio')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('radio', { name: /Levy Transfer/ }));
+    const transfer = screen.getByRole('radio', { name: /Levy Transfer/ });
+    fireEvent.click(transfer);
+    fireEvent.blur(transfer, { relatedTarget: screen.getAllByRole('radio').find(option => option !== transfer) });
     expect((await api.loadDraft()).answers.funding.option).not.toBe('levy_transfer');
-    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.blur(transfer);
     await waitFor(async () => expect((await api.loadDraft()).answers.funding.option).toBe('levy_transfer'));
   });
   const reachTerms = () => reachSection(4);
@@ -392,6 +414,32 @@ describe('contract wizard preview', () => {
     const savedDeparture = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(savedDeparture);
     expect(savedDeparture.defaultPrevented).toBe(false);
+  });
+
+  it('validates a checkpoint on blur and lets Continue handle a queued save in one request', async () => {
+    const layout = structuredClone(defaultFormLayout);
+    layout[0].fields.find(field => field.path === 'organisation.company_registration_number')!.saveCheckpoint = true;
+    const api = new FixtureContractApi('approved', layout);
+    const saveDraft = vi.spyOn(api, 'saveDraft');
+    window.history.replaceState(null, '', '/contract-preview');
+    render(<ContractFormPage live={false} scenario="approved" createApi={() => api} />);
+    fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
+    fireEvent.change(await screen.findByLabelText('Six-digit verification code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify and open draft/i }));
+    const registration = await screen.findByLabelText(/Company Registration Number/);
+    fireEvent.change(registration, { target: { value: '12' } });
+    fireEvent.blur(registration);
+    expect(screen.getByText(/Enter an 8-character company registration number/)).toBeInTheDocument();
+    expect(saveDraft).not.toHaveBeenCalled();
+    fireEvent.change(registration, { target: { value: '12345678' } });
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    const continueButton = screen.getByRole('button', { name: /^Continue/i });
+    fireEvent.blur(registration, { relatedTarget: continueButton });
+    fireEvent.click(continueButton);
+    await screen.findByRole('heading', { name: 'Learner details' });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(saveDraft).toHaveBeenCalledWith({ organisation: { company_registration_number: '12345678' } },
+      expect.any(Number), { lastSection: 1, maxReached: 1 }, 0, undefined, true);
   });
 
   it('resumes at the last visited section after Save & Exit', async () => {

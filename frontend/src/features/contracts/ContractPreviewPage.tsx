@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FocusEvent } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, FilePenLine, LockKeyhole, Mail, Save, ShieldCheck } from 'lucide-react';
 import { Panel } from '@/components/ui/Panel';
 import { ExternalSignaturePad } from './ExternalSignaturePad';
@@ -22,6 +23,7 @@ const reviewIndexOf = (draft: ContractDraft) => visibleSections(draft.legal.form
 const addressKeys = new Set(['address_1', 'address_2', 'city', 'county', 'postcode']);
 const confirmationSections = new Set(['employer', 'learner', 'agreement', 'programme']);
 const sessionRenewInterval = 10 * 60 * 1000;
+const checkpointDelay = 300;
 const draftChanged = (cause: unknown) => cause instanceof ContractAccessError && cause.code === 'revision_conflict'
   && /(?:newer draft|draft (?:has )?changed|learner details changed|contract issue or state changed|signed contracts cannot be edited)/i.test(cause.message);
 
@@ -71,19 +73,21 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
     ? <span className="contract-required-mark" aria-label="required"> *</span>
     : null;
   const locked = isReadOnlyField(field, source);
-  const checkpoint = onCheckpoint && !locked ? <button type="button" className="contract-button-secondary contract-checkpoint" disabled={editingDisabled} onClick={onCheckpoint}>Save progress</button> : null;
+  const leaveField = onCheckpoint && !editingDisabled && !locked ? (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) onCheckpoint();
+  } : undefined;
   const controlId=`field-${path}`,hintId=`hint-${path}`,errorId=`error-${path}`;
   const feedback=error ? <p className="contract-field-error" id={errorId}>{error}</p> : null;
   const described=[field.description ? hintId : '',error ? errorId : ''].filter(Boolean).join(' ') || undefined;
   const aria={ 'aria-invalid':error ? true : undefined,'aria-describedby':described };
   if (path === 'funding.option') {
-    return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
+    return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} onBlur={leaveField} {...aria}>
       <legend>{label}{requiredMark}</legend>
       {field.options?.map(option => <label className={`contract-funding-card ${value === option.value ? 'selected' : ''}`} key={option.value}>
         <input type="radio" name="contract-funding-option" value={option.value} checked={value === option.value}
           onChange={() => onChange(option.value)} />
         <span><strong>{option.label}</strong><small>{option.description}</small></span>
-      </label>)}{feedback}{checkpoint}
+      </label>)}{feedback}
     </fieldset>;
   }
   if (path === 'programme.schedule') {
@@ -93,27 +97,27 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
         <tr key={`${module.title}-${index}`}><th scope="row">{module.title || 'Module details unavailable'}</th><td>{module.description || 'Description not available'}</td><td>{module.weeks ? `${module.weeks} weeks` : 'Not available'}</td></tr>)}</tbody></table></div>
         : <p className="contract-field-hint">Assigned modules need staff review before this agreement can be issued.</p>}</div>;
   }
-  if (path === 'functional_skills.opt_in') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
+  if (path === 'functional_skills.opt_in') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} onBlur={leaveField} {...aria}>
     <legend>{label}{requiredMark}</legend><p className="contract-field-hint">{field.description}</p>
     {([{ choice: true, title: 'Yes', detail: 'Additional fully funded English and/or Maths, with two extra hours of classes per week, subject to funding rules.' },
        { choice: false, title: 'No', detail: 'I do not wish to opt in for Functional Skills for this learner.' }] as const).map(option =>
-      <label className={`contract-funding-card ${value === option.choice ? 'selected' : ''}`} key={option.title}><input type="radio" name="functional-skills-opt-in" checked={value === option.choice} onChange={() => onChange(option.choice)} /><span><strong>{option.title}</strong><small>{option.detail}</small></span></label>)}{feedback}{checkpoint}</fieldset>;
+      <label className={`contract-funding-card ${value === option.choice ? 'selected' : ''}`} key={option.title}><input type="radio" name="functional-skills-opt-in" checked={value === option.choice} onChange={() => onChange(option.choice)} /><span><strong>{option.title}</strong><small>{option.detail}</small></span></label>)}{feedback}</fieldset>;
   if (field.kind === 'bool') {
-    return <div className="contract-check-row" data-field={path}>
+    return <div className="contract-check-row" data-field={path} onBlur={leaveField}>
       <label className="contract-check">
         <input type="checkbox" name={path} {...aria} checked={value === true} disabled={editingDisabled || locked || (!legalApproved && ['declarations.employer', 'declarations.terms_accepted', 'declarations.logo_consent', 'representative.authority_declared'].includes(path))}
           onChange={event => onChange(event.target.checked)} />
         <span>{label}{requiredMark}</span>
       </label>
 
-      {feedback}{checkpoint}
+      {feedback}
     </div>;
   }
-  if (field.kind === 'radio') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
+  if (field.kind === 'radio') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} onBlur={leaveField} {...aria}>
     <legend>{label}{requiredMark}</legend>{field.options?.map(option => <label className="contract-funding-card" key={option.value}>
       <input type="radio" name={path} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-      <span><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span></label>)}{feedback}{checkpoint}</fieldset>;
-  return <div className="contract-field" data-field={path}>
+      <span><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span></label>)}{feedback}</fieldset>;
+  return <div className="contract-field" data-field={path} onBlur={leaveField}>
     <div className="contract-field-top"><label id={`label-${path}`} htmlFor={controlId}>{label}{requiredMark}</label>
       {locked ? <span className="contract-field-actions"><LockKeyhole size={13} aria-label="Read only" /></span> : null}</div>
     {field.description ? <p className="contract-field-hint" id={hintId}>{field.description}</p> : null}
@@ -127,7 +131,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
           inputMode={field.kind==='integer'?'numeric':phoneFields.has(path)?'tel':field.kind==='email'?'email':undefined}
           min={path === 'organisation.size' ? 1 : field.kind === 'integer' ? 0 : undefined} step={field.kind === 'integer' ? 1 : undefined} value={value === null || value === undefined ? '' : String(value)}
           onChange={event => onChange(field.kind === 'integer' ? event.target.value === '' ? '' : Number(event.target.value) : event.target.value)} />}
-    {feedback}{checkpoint}
+    {feedback}
   </div>;
 }
 
@@ -158,6 +162,8 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const [revisionConflict, setRevisionConflict] = useState(false);
   const draftRef = useRef<ContractDraft | null>(null);
   const answersRef = useRef<ContractAnswers>({});
+  const checkpointTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkpointSave = useRef<Promise<ContractDraft | null> | null>(null);
   const navigationInFlight = useRef(false);
   const signingInFlight = useRef(false);
   const [validation, setValidation] = useState<string[]>([]);
@@ -177,11 +183,18 @@ export function ContractFormPage({ live, scenario, createApi }: {
     JSON.stringify(storedAnswers) !== JSON.stringify(draft.answers)
     || Object.values(pendingConfirmations).some(Boolean)));
 
+  const cancelCheckpoint = useCallback(() => {
+    if (checkpointTimer.current !== null) clearTimeout(checkpointTimer.current);
+    checkpointTimer.current = null;
+  }, []);
+  useEffect(() => cancelCheckpoint, [cancelCheckpoint, mode, draft?.id]);
+
   const showSessionEnded = useCallback(() => {
+    cancelCheckpoint();
     setMode('session-ended');
     setError('');
     setNotice('');
-  }, []);
+  }, [cancelCheckpoint]);
 
   const applySavedDraft = useCallback((saved: ContractDraft, announceReady = false) => {
     const prior = draftRef.current;
@@ -465,20 +478,26 @@ export function ContractFormPage({ live, scenario, createApi }: {
       setPendingConfirmations(previous => ({ ...previous, [sectionKey]: false }));
     }
     answersRef.current = next; setAnswers(next);
-    setSaveStatus('saved'); setValidation([]); setNotice('');
+    setSaveStatus(status => status === 'saving' ? status : 'saved'); setValidation([]); setNotice('');
   };
-  const save = async ({ progress, advanceFrom, commitContacts, confirmSection }: {
-    progress?: ContractProgress; advanceFrom?: number; commitContacts?: boolean; confirmSection?: boolean;
+  const save = async ({ progress, advanceFrom, commitContacts, confirmSection, checkpointAnswers }: {
+    progress?: ContractProgress; advanceFrom?: number; commitContacts?: boolean; confirmSection?: boolean; checkpointAnswers?: ContractAnswers;
   } = {}): Promise<ContractDraft | null> => {
+    if (!checkpointAnswers) {
+      cancelCheckpoint();
+      if (checkpointSave.current && !await checkpointSave.current) return null;
+    }
     const current = draftRef.current;
     if (!current || revisionConflict) return null;
     if (signedStatus) return current;
-    const patch = answerPatch(answersRef.current, current.answers, current.legal.formLayout || defaultFormLayout);
+    const submitted = checkpointAnswers ?? answersRef.current;
+    const patch = answerPatch(submitted, current.answers, current.legal.formLayout || defaultFormLayout);
     const invalid = Object.fromEntries((current.legal.formLayout || defaultFormLayout).flatMap((_,index)=>fieldsForStep(index,current.legal.formLayout || defaultFormLayout))
       .filter(field=>Object.hasOwn(patch[field.section] || {},field.key))
       .map(field=>[pathOf(field),fieldError(field,patch[field.section][field.key])]).filter(([,error])=>error)) as Record<string,string>;
     if (Object.keys(invalid).length) {
-      showValidation(['Check the highlighted fields before saving.'], invalid);
+      if (checkpointAnswers) setFieldErrors(previous => ({ ...previous, ...invalid }));
+      else showValidation(['Check the highlighted fields before saving.'], invalid);
       setSaveStatus('unable');
       return null;
     }
@@ -488,11 +507,22 @@ export function ContractFormPage({ live, scenario, createApi }: {
     try {
       const saved = await api.saveDraft(patch, current.revision,
         progressChanged || advanceFrom !== undefined ? progress : undefined, advanceFrom, commitContacts, confirmSection);
+      if (!mounted.current || draftRef.current !== current) return null;
       if (current.document && !saved.document) {
         setPdfUrl(''); setReviewedPdf(false); setSignTerms(false); setSignAuthority(false);
       }
       draftRef.current = saved; setDraft(saved); setError('');
-      answersRef.current = copy(saved.answers);
+      const next = copy(saved.answers);
+      if (answersRef.current !== submitted) {
+        for (const [section, values] of Object.entries(answersRef.current)) {
+          for (const [key, value] of Object.entries(values)) {
+            if (JSON.stringify(value) !== JSON.stringify(submitted[section]?.[key])) {
+              (next[section] ||= {})[key] = value;
+            }
+          }
+        }
+      }
+      answersRef.current = next;
       setAnswers(answersRef.current); setSaveStatus('saved');
       if (confirmSection) setPendingConfirmations(previous => {
         const remaining = { ...previous };
@@ -505,16 +535,33 @@ export function ContractFormPage({ live, scenario, createApi }: {
     }
   };
 
-  const checkpoint = async () => {
-    if (busy || navigationInFlight.current) return;
-    navigationInFlight.current = true; setBusy(true);
-    try {
-      if (await save({ progress: { lastSection: step, maxReached } })) {
-        setValidation([]); setNotice('Your answers have been saved.');
-      }
-    } finally { navigationInFlight.current = false; setBusy(false); }
+  const checkpoint = (field: FieldDefinition) => {
+    if (!draftRef.current || busy || navigationInFlight.current) return;
+    const checkpointAnswers = answersRef.current;
+    const value = valueOf(checkpointAnswers, field);
+    if (value === valueOf(draftRef.current.answers, field) && !checkpointSave.current) return;
+    const problem = fieldError(field, value) || (missingRequiredAnswer(field, checkpointAnswers) ? 'Please complete this field.' : undefined);
+    if (problem) {
+      setFieldErrors(previous => ({ ...previous, [pathOf(field)]: problem }));
+      return;
+    }
+    cancelCheckpoint();
+    const timer = setTimeout(async () => {
+      const priorSaved = !checkpointSave.current || await checkpointSave.current;
+      if (checkpointTimer.current !== timer) return;
+      checkpointTimer.current = null;
+      const current = draftRef.current;
+      if (!priorSaved || !current || navigationInFlight.current || valueOf(answersRef.current, field) !== value
+          || value === valueOf(current.answers, field)) return;
+      const pending = save({ progress: { lastSection: step, maxReached }, checkpointAnswers });
+      checkpointSave.current = pending;
+      await pending;
+      if (checkpointSave.current === pending) checkpointSave.current = null;
+    }, checkpointDelay);
+    checkpointTimer.current = timer;
   };
-  const checkpointFor = (path: string) => layout[step]?.fields.find(field => field.path === path)?.saveCheckpoint ? checkpoint : undefined;
+  const checkpointFor = (field: FieldDefinition) => layout[step]?.fields.find(item => item.path === pathOf(field))?.saveCheckpoint
+    ? () => checkpoint(field) : undefined;
 
   const continueToNext = async () => {
     if (!draft || busy || navigationInFlight.current) return;
@@ -710,10 +757,10 @@ export function ContractFormPage({ live, scenario, createApi }: {
               {sectionKey === 'agreement' && pathOf(field) === 'learner.name' ? <h3 className="contract-form-group-heading">Apprentice</h3> : null}
               {sectionKey === 'agreement' && pathOf(field) === 'organisation.agreement_type' ? <h3 className="contract-form-group-heading">Agreement details</h3> : null}
               <ContractField field={field} value={valueOf(answers, field)} source={draft?.fields[pathOf(field)]}
-                onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(pathOf(field))} />
+                onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(field)} />
               {sectionKey === 'programme' && pathOf(field) === 'programme.title' ? <p className="contract-programme-qualification">The displayed content, duration and price are indicative. Initial Assessment and Recognition of Prior Learning may change them before the individual Training Plan is agreed.</p> : null}
               {sectionKey === 'agreement' && pathOf(field) === 'organisation.name' ? <div className="contract-address-block"><h4>Registered address</h4><div className="contract-address-fields">{fieldsForStep(step, layout).filter(item => item.section === 'organisation' && addressKeys.has(item.key) && fieldApplies(layout[step].fields.find(configured => configured.path === pathOf(item))!, answers)).map(item => <ContractField key={pathOf(item)} field={item} value={valueOf(answers, item)} source={draft?.fields[pathOf(item)]}
-                onChange={value => setValue(item, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(item)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(pathOf(item))} />)}</div></div> : null}
+                onChange={value => setValue(item, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(item)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(item)} />)}</div></div> : null}
             </Fragment>)}</div>}
             {confirmationSections.has(sectionKey) ? <label id="contract-section-confirmation" className="contract-section-confirmation"><input type="checkbox" checked={pendingConfirmations[sectionKey] ?? Boolean(draft.sectionConfirmations[sectionKey])}
               disabled={busy || revisionConflict || Boolean(signedStatus) || !Object.hasOwn(pendingConfirmations, sectionKey) && Boolean(draft.sectionConfirmations[sectionKey])}

@@ -135,7 +135,7 @@ export function ContractFormLayoutEditor({ layout, onChange, termsEditor }: {
                   <label><input type="checkbox" checked={field.includeInPdf !== false} disabled={protectedField || legalChoice}
                     onChange={event => updateField(section, field.path, { includeInPdf: event.target.checked })} /> Include in PDF</label>
                   {allowCheckpoint && <label><input type="checkbox" checked={field.saveCheckpoint === true}
-                    onChange={event => updateField(section, field.path, { saveCheckpoint: event.target.checked || undefined })} /> Add a Save progress button after this field</label>}</div>
+                    onChange={event => updateField(section, field.path, { saveCheckpoint: event.target.checked || undefined })} /> Save automatically after this field</label>}</div>
                 {!protectedField && !legalChoice && !displayKinds.has(field.kind) ? <label>Show this field when<select value={field.when?.path || ''} onChange={event => {
                   const path = event.target.value; const source = conditionalSources.find(row => row.path === path);
                   updateField(section, field.path, { when: path ? { path, equals: source?.kind === 'bool' ? true : source?.options[0]?.value || '' } : null });
