@@ -297,6 +297,16 @@ def redesign_layout(*, refined=False):
     return result
 
 
+def _validate_checkpoint(item, section_key):
+    enabled = item.get('saveCheckpoint', False)
+    field = BY_PATH.get(item['path'])
+    if type(enabled) is not bool or (enabled and (
+            section_key == 'declarations' or not item['visible']
+            or item['kind'] in DISPLAY_KINDS | {'object'}
+            or field and field.mode in {'locked', 'system'})):
+        raise ContractConflict('A save checkpoint needs a visible editable field outside the declarations section.')
+
+
 def _validate_redesign_layout(raw):
     """Keep the approved core structure and every mapped field, while permitting
     Builder wording edits, custom questions and safe conditional presentation."""
@@ -320,7 +330,7 @@ def _validate_redesign_layout(raw):
             raise ContractConflict('Contract form section settings are invalid.')
         rows = []
         for item in section['fields']:
-            if (not isinstance(item, dict) or set(item) - {'path', 'label', 'description', 'kind', 'required', 'visible', 'options', 'when', 'includeInPdf'}
+            if (not isinstance(item, dict) or set(item) - {'path', 'label', 'description', 'kind', 'required', 'visible', 'options', 'when', 'includeInPdf', 'saveCheckpoint'}
                     or not {'path', 'label', 'description', 'kind', 'required', 'visible', 'options'}.issubset(item)
                     or not isinstance(item['path'], str) or item['path'] in seen
                     or not isinstance(item['label'], str) or not item['label'].strip() or len(item['label']) > 240
@@ -330,6 +340,7 @@ def _validate_redesign_layout(raw):
                     or item['kind'] not in CUSTOM_KINDS | {'object'}
                     or not isinstance(item['options'], list) or len(item['options']) > 20):
                 raise ContractConflict('A contract form field has invalid settings.')
+            _validate_checkpoint(item, section['key'])
             path = item['path']
             expected = baseline.get(path)
             if expected:
@@ -411,7 +422,7 @@ def validate_layout(raw):
             raise ContractConflict('Contract form section settings are invalid.')
         rows = []
         for item in section['fields']:
-            if (not isinstance(item, dict) or set(item) - {'path', 'label', 'description', 'kind', 'required', 'visible', 'options', 'when', 'includeInPdf'}
+            if (not isinstance(item, dict) or set(item) - {'path', 'label', 'description', 'kind', 'required', 'visible', 'options', 'when', 'includeInPdf', 'saveCheckpoint'}
                     or not {'path', 'label', 'description', 'kind', 'required', 'visible', 'options'}.issubset(item)
                     or not isinstance(item['path'], str) or item['path'] in seen
                     or not isinstance(item['label'], str) or not item['label'].strip() or len(item['label']) > 240
@@ -421,6 +432,7 @@ def validate_layout(raw):
                     or type(item.get('includeInPdf', True)) is not bool
                     or not isinstance(item['options'], list) or len(item['options']) > 20):
                 raise ContractConflict('A contract form field has invalid settings.')
+            _validate_checkpoint(item, section['key'])
             path = item['path']
             condition = item.get('when')
             if condition is not None and (not isinstance(condition, dict)

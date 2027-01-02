@@ -15,10 +15,10 @@ describe('isolated contract HTTP adapter', () => {
       .mockResolvedValueOnce({ok:true,json:async()=>({id:'fixture',revision:3,legalBinding:'other-hash',answers:{}})});
     vi.stubGlobal('fetch',fetcher);
     const api=new HttpContractApi(); await api.loadDraft();
-    const saved=await api.saveDraft({organisation:{size:24}},1,{lastSection:1,maxReached:1},0);
+    const saved=await api.saveDraft({organisation:{size:24}},1,{lastSection:1,maxReached:1},0,false,true);
     expect(saved.legal).toEqual(legal); expect(saved.answers.organisation.size).toBe(24);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({knownTemplateHash:'hash-a',advanceFrom:0});
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({knownTemplateHash:'hash-a',advanceFrom:0,confirmSection:true});
     await expect(api.saveDraft({},2)).rejects.toThrow('template changed');
   });
   it('prepares an issue through the existing verified session and only sends the expected revision',async()=>{
@@ -62,6 +62,19 @@ describe('isolated contract HTTP adapter', () => {
     await new HttpContractApi().endSession();
     expect(fetcher.mock.calls[0][0]).toBe('/enrolment_api/contracts/external/session/');
     expect(fetcher.mock.calls[0][1].method).toBe('DELETE');
+  });
+
+  it('renews the session without requesting or sending draft answers', async () => {
+    document.cookie = 'enrollment_csrftoken=test-csrf; path=/';
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ active: true }) });
+    vi.stubGlobal('fetch', fetcher);
+    const controller = new AbortController();
+    await new HttpContractApi().renewSession(controller.signal);
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, options] = fetcher.mock.calls[0];
+    expect(url).toBe('/enrolment_api/contracts/external/session/renew/');
+    expect(options).toMatchObject({ method: 'POST', signal: controller.signal, headers: { 'X-CSRFToken': 'test-csrf' } });
+    expect(options.body).toBeUndefined();
   });
 
   it('opens the exact PDF using binary browser transport and checks its bytes', async () => {

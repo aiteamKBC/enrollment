@@ -30,6 +30,7 @@ urlpatterns = [
     path('external/invitations/<uuid:invitation_id>/otp/', http_api.external_otp, name='contract-external-otp'),
     path('external/draft/', http_api.external_draft, name='contract-external-draft'),
     path('external/session/', http_api.external_session, name='contract-external-session'),
+    path('external/session/renew/', http_api.external_session_renew, name='contract-external-session-renew'),
     path('external/draft/confirm/', http_api.external_confirm, name='contract-external-confirm'),
     path('external/draft/email-handover/', http_api.external_handover, name='contract-external-handover'),
     path('external/draft/issue/', phase8_api.external_issue, name='contract-external-issue'),

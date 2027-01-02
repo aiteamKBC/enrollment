@@ -12,7 +12,7 @@ const initial = {
 
 function Harness() {
   const [content, setContent] = useState<Record<string, unknown>>(initial);
-  return <><ContractBuilderEditor area="wording" content={content} onChange={setContent} placeholders={['learner.name', 'provider.name']} />
+  return <><ContractBuilderEditor content={content} onChange={setContent} placeholders={['learner.name', 'provider.name']} />
     <output data-testid="builder-content">{JSON.stringify(content)}</output></>;
 }
 

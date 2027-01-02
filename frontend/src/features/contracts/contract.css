@@ -229,6 +229,9 @@
 .contract-field [aria-invalid="true"] { border-color:#cb3b4c; }
 .contract-funding-options[aria-invalid="true"] { border-left:3px solid #cb3b4c; padding-left:12px; }
 .contract-check-row:has([aria-invalid="true"]) { border-color:#cb3b4c; }
+.contract-checkpoint { justify-self: start; margin-top: 6px; }
+.contract-terms .contract-part-acceptance > .contract-check-row { flex: 1; padding: 0; border: 0; background: transparent; }
+.contract-terms .contract-part-acceptance .contract-check span { margin-top: 0; color: inherit; font-size: inherit; }
 .contract-field input:focus-visible,.contract-field select:focus-visible,.contract-readonly:focus-visible { outline:2px solid #7e22ce; outline-offset:2px; }
 .contract-identity-help { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid #eee5f5; }
 .contract-identity-help p { max-width:66ch; color:#72647e; font-size:12px; line-height:1.6; }

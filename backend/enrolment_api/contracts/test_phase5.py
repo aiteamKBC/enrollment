@@ -240,6 +240,34 @@ class InvitationTests(SimpleTestCase):
         save.assert_called_once()
         account.assert_not_called()
 
+    def test_continue_saves_and_confirms_the_current_section_before_recording_progress(self):
+        from . import contact_edits, domain, services
+        draft = SimpleNamespace(pk=self.contract.pk, revision=2, draft_source={}, draft_answers={}, current_issue_id=None)
+        confirmed = SimpleNamespace(**{**vars(draft), 'revision': 3})
+        completed = SimpleNamespace(revision=4)
+        actions = Mock()
+        actions.save.return_value = draft
+        actions.confirm.return_value = confirmed
+        actions.progress.return_value = completed
+        progress = {'lastSection': 1, 'maxReached': 1}
+        layout = [{'key': 'employer', 'fields': [{'path': 'organisation.city'}]}]
+        answers = {'organisation': {'city': 'Canterbury'}}
+        with patch.object(flow, '_verified_context', return_value=(self.contract, self.invitation)), \
+             patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
+             patch.object(flow, '_event'), patch.object(services, '_contract_layout', return_value=layout), \
+             patch.object(domain, 'issuance_missing', return_value=[]), \
+             patch.object(services, '_missing_section_confirmations', return_value=[]), \
+             patch.object(contact_edits, 'commit', return_value=draft), \
+             patch.object(services, 'save_draft', actions.save), \
+             patch.object(services, 'confirm_section', actions.confirm), \
+             patch.object(services, 'save_representative_progress', actions.progress):
+            result = flow.save_verified_draft('session', self.contract.pk, answers, expected_revision=1,
+                progress=progress, advance_from=0, confirm_current_section=True, return_contract=True)
+        self.assertIs(result, completed)
+        self.assertEqual([call[0] for call in actions.mock_calls], ['save', 'confirm', 'progress'])
+        actions.confirm.assert_called_once_with(self.contract.pk, 'employer', expected_revision=2)
+        actions.progress.assert_called_once_with(self.contract.pk, progress, expected_revision=3)
+
     def test_delivery_failure_is_retryable_without_account_creation(self):
         with patch.dict('os.environ', {'CONTRACT_FRONTEND_URL': 'https://localhost:3001'}), \
              patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
@@ -380,6 +408,21 @@ class InvitationTests(SimpleTestCase):
         with patch('django.core.signing.time.time', return_value=issued_at + 8 * 60 * 60):
             with self.assertRaisesRegex(ContractConflict, 'session is invalid or expired'):
                 flow.session_payload(renewed)
+
+    def test_session_renewal_checks_the_session_and_does_not_load_or_save_answers(self):
+        request = RequestFactory().post('/enrolment_api/contracts/external/session/renew/')
+        request._dont_enforce_csrf_checks = True
+        request.COOKIES[http_api.COOKIE] = 'session'
+        with patch.object(http_api, 'runtime_database', return_value=True), \
+             patch.object(flow, '_verified_context', return_value=(self.contract, self.invitation)) as verify, \
+             patch.object(flow, 'renew_direct_session', return_value=('renewed', 3600)), \
+             patch.object(http_api, '_draft') as draft, patch.object(flow, 'save_verified_draft') as save:
+            result = http_api.external_session_renew(request)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.cookies[http_api.COOKIE].value, 'renewed')
+        verify.assert_called_once_with('session')
+        draft.assert_not_called()
+        save.assert_not_called()
 
     def test_direct_link_session_rechecks_contract_scope_generation_and_revocation(self):
         issued_at = self.now.timestamp()

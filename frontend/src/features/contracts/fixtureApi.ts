@@ -1,7 +1,7 @@
 import catalogue from './catalogue.generated.json';
 import type { ContractAnswers, ContractApi, ContractDraft, ContractProgress, FieldDefinition, FieldSource } from './types';
 import { ContractAccessError } from './types';
-import type { FormSection } from './formLayout';
+import { defaultFormLayout, visibleSections, type FormSection } from './formLayout';
 import { fictionalDeclarations, fictionalSections, fictionalTemplateContent } from './fictionalLegal';
 import originalTerms from './originalTerms.generated.json';
 import phase8Fixture from './phase8Fixture.generated.json';
@@ -172,7 +172,8 @@ export class FixtureContractApi implements ContractApi {
     return { status: 'awaiting_provider_signature' };
   }
 
-  async saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress): Promise<ContractDraft> {
+  async saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress,
+      advanceFrom?: number, _commitContacts?: boolean, confirmSection = false): Promise<ContractDraft> {
     this.session();
     if (expectedRevision !== this.draft.revision) throw new ContractAccessError('revision_conflict', 'A newer draft was saved. Reload before continuing.');
     if (this.draft.signedDocument || ['awaiting_provider_signature', 'completed'].includes(this.draft.status || '')) throw new ContractAccessError('revision_conflict', 'The signed document cannot be edited.');
@@ -212,6 +213,7 @@ export class FixtureContractApi implements ContractApi {
     if (merged.line_manager?.first_name && merged.line_manager?.surname) {
       merged.line_manager.name = `${merged.line_manager.first_name} ${merged.line_manager.surname}`;
     }
+    if (answers.declarations?.terms_accepted === true) merged.declarations.terms_version = this.draft.legal.version;
     if (JSON.stringify(this.draft.answers) !== JSON.stringify(merged) && this.draft.document) {
       delete this.draft.document;
       this.draft.status = 'invited';
@@ -219,6 +221,10 @@ export class FixtureContractApi implements ContractApi {
       this.reviewedPdf = false;
     }
     this.draft.answers = merged;
+    if (confirmSection && advanceFrom !== undefined) {
+      const section = visibleSections(this.draft.legal.formLayout || defaultFormLayout)[advanceFrom];
+      if (section) this.draft.sectionConfirmations[section.key] = true;
+    }
     if (progress) this.draft.progress = clone(progress);
     this.draft.revision += 1;
     return clone(this.draft);

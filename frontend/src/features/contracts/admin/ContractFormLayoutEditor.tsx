@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { definitions } from '../fields';
 import { displayKinds } from '../formLayout';
@@ -24,8 +25,8 @@ const newOptionValue = (options: FormField['options']) => {
   return `option_${index}`;
 };
 
-export function ContractFormLayoutEditor({ layout, onChange }: {
-  layout: FormSection[]; onChange: (layout: FormSection[]) => void;
+export function ContractFormLayoutEditor({ layout, onChange, termsEditor }: {
+  layout: FormSection[]; onChange: (layout: FormSection[]) => void; termsEditor?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState('');
   const [editing, setEditing] = useState('');
@@ -105,30 +106,36 @@ export function ContractFormLayoutEditor({ layout, onChange }: {
         <div className="cos-builder-field-list">{section.fields.map(field => {
           const source = catalogue.get(field.path); const custom = !source; const protectedField = protectedPath(field);
           const legalChoice = field.path.startsWith('declarations.');
+          const isTerms = Boolean(termsEditor && field.path === 'declarations.terms_accepted');
+          const fieldTitle = isTerms ? 'Terms and Conditions' : field.label;
+          const allowCheckpoint = section.key !== 'declarations' && field.visible && field.kind !== 'object'
+            && !displayKinds.has(field.kind) && source?.mode !== 'locked' && source?.mode !== 'system';
           return <div className={`cos-builder-field ${field.visible ? '' : 'muted'}`} key={field.path}
             onDragOver={event => { if (dragged?.path && dragged.section === section.key) event.preventDefault(); }}
             onDrop={() => dropField(section, field.path)}>
-            <button type="button" className="cos-builder-drag" draggable aria-label={`Drag ${field.label} to reorder`}
+            <button type="button" className="cos-builder-drag" draggable aria-label={`Drag ${fieldTitle} to reorder`}
               onDragStart={() => setDragged({ section: section.key, path: field.path })} onDragEnd={() => setDragged(null)}><GripVertical size={15} /></button>
-            <div className="cos-builder-field-content"><div className="cos-builder-field-head"><strong>{field.label}</strong>
-              <span>{custom ? 'Custom question' : source.mode === 'locked' ? 'Maintained by enrolment staff' : source.mode === 'master' ? 'Prefilled and editable' : source.mode === 'system' ? 'System generated' : 'Form field'}</span><span>{field.kind}</span></div>
+            <div className="cos-builder-field-content"><div className="cos-builder-field-head"><strong>{fieldTitle}</strong>
+              {isTerms ? <span>Required acceptance</span> : <><span>{custom ? 'Custom question' : source.mode === 'locked' ? 'Maintained by enrolment staff' : source.mode === 'master' ? 'Prefilled and editable' : source.mode === 'system' ? 'System generated' : 'Form field'}</span><span>{field.kind}</span></>}{field.saveCheckpoint && <span>Save checkpoint</span>}</div>
               {source?.sources.length ? <small>Prefill: {source.sources.join(' → ')}</small> : null}
               {field.description ? <p>{field.description}</p> : null}
-              <button type="button" className="cos-builder-text-action" onClick={() => setEditing(editing === field.path ? '' : field.path)}>{editing === field.path ? 'Close settings' : 'Edit field'}</button>
-              {editing === field.path ? <div className="cos-builder-field-settings"><label>Question label<input value={field.label} onChange={event => updateField(section, field.path, { label: event.target.value })} /></label>
+              <button type="button" className="cos-builder-text-action" aria-expanded={editing === field.path} onClick={() => setEditing(editing === field.path ? '' : field.path)}>{editing === field.path ? 'Close settings' : isTerms ? 'Edit terms' : 'Edit field'}</button>
+              {editing === field.path ? isTerms ? termsEditor : <div className="cos-builder-field-settings"><label>Question label<input value={field.label} onChange={event => updateField(section, field.path, { label: event.target.value })} /></label>
                 <label>Help text<textarea rows={2} value={field.description} onChange={event => updateField(section, field.path, { description: event.target.value })} /></label>
                 {custom ? <label>Question type<select value={field.kind} onChange={event => {
                   const kind = event.target.value as FormField['kind']; updateField(section, field.path,
-                    { kind, required: displayKinds.has(kind) ? false : field.required,
+                    { kind, required: displayKinds.has(kind) ? false : field.required, saveCheckpoint: displayKinds.has(kind) ? undefined : field.saveCheckpoint,
                       options: choices(kind) ? field.options.length >= 2 ? field.options : [{ value: 'option_1', label: 'Option 1' }, { value: 'option_2', label: 'Option 2' }] : [] });
                 }}><option value="text">Text</option><option value="integer">Number</option><option value="date">Date</option><option value="email">Email</option><option value="phone">Phone</option><option value="bool">Checkbox</option><option value="select">Dropdown</option><option value="radio">Radio buttons</option><option value="headline">Headline</option><option value="description">Description</option><option value="divider">Divider</option></select></label>
                   : <p className="cos-builder-lock-guidance">Field key, data source and answer type are locked to protect existing records and validation. Presentation text remains editable.</p>}
                 <div className="cos-builder-field-toggles"><label><input type="checkbox" checked={field.required} disabled={protectedField || displayKinds.has(field.kind) || ['declarations.logo_consent', 'line_manager.same_as_representative'].includes(field.path)}
                   onChange={event => updateField(section, field.path, { required: event.target.checked })} /> Required</label>
                   <label><input type="checkbox" checked={field.visible} disabled={protectedField || inactivePath(field.path)}
-                    onChange={event => updateField(section, field.path, { visible: event.target.checked, required: event.target.checked ? field.required : false })} /> Visible</label>
+                    onChange={event => updateField(section, field.path, { visible: event.target.checked, required: event.target.checked ? field.required : false, saveCheckpoint: event.target.checked ? field.saveCheckpoint : undefined })} /> Visible</label>
                   <label><input type="checkbox" checked={field.includeInPdf !== false} disabled={protectedField || legalChoice}
-                    onChange={event => updateField(section, field.path, { includeInPdf: event.target.checked })} /> Include in PDF</label></div>
+                    onChange={event => updateField(section, field.path, { includeInPdf: event.target.checked })} /> Include in PDF</label>
+                  {allowCheckpoint && <label><input type="checkbox" checked={field.saveCheckpoint === true}
+                    onChange={event => updateField(section, field.path, { saveCheckpoint: event.target.checked || undefined })} /> Add a Save progress button after this field</label>}</div>
                 {!protectedField && !legalChoice && !displayKinds.has(field.kind) ? <label>Show this field when<select value={field.when?.path || ''} onChange={event => {
                   const path = event.target.value; const source = conditionalSources.find(row => row.path === path);
                   updateField(section, field.path, { when: path ? { path, equals: source?.kind === 'bool' ? true : source?.options[0]?.value || '' } : null });

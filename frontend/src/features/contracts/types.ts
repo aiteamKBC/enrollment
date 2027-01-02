@@ -72,6 +72,7 @@ export class ContractAccessError extends Error {
 export interface ContractApi {
   openLink?(invitationId: string, linkToken: string): Promise<void>;
   prepareForSigning?(expectedRevision:number): Promise<ContractDraft>;
+  renewSession?(signal?: AbortSignal): Promise<void>;
   endSession?(): Promise<void>;
   expireSession?(): void;
   requestOtp(invitationId: string, linkToken: string): Promise<void>;
@@ -79,7 +80,7 @@ export interface ContractApi {
   requestResumeOtp(invitationId: string): Promise<void>;
   verifyResumeOtp(invitationId: string, code: string): Promise<void>;
   loadDraft(): Promise<ContractDraft>;
-  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts?: boolean): Promise<ContractDraft>;
+  saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts?: boolean, confirmSection?: boolean): Promise<ContractDraft>;
   confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft>;
   updateHandover?(resend: boolean, revision: number): Promise<ContractDraft>;
 }

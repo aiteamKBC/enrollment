@@ -70,15 +70,33 @@ export function LegalPartsEditor({ content, onChange }: {
     })}
   </div>;
 }
-export function LegalTemplateContents({ content }: { content: Record<string, unknown> }) {
+export function PublishedTerms({ content }: { content: Record<string, unknown> }) {
   const parts = partsOf(content);
+  const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
+  const originalAcceptance = (content.sourceStatements as { acceptance?: string } | undefined)?.acceptance;
+  return <div className="cos-builder-template-contents">
+    <p>Document version: {String(content.termsVersion || 'Unassigned')}</p>
+    {numbers.map(number => {
+      const part = parts.find(item => item.number === number);
+      return <details key={number} className="cos-admin-preview-part">
+        <summary>Part {number}: {part?.heading || 'Heading missing'}</summary>
+        <VerbatimLegalText text={part?.body || 'Full text missing'} className="cos-admin-preview-body" />
+      </details>;
+    })}
+    <label className="cos-admin-check"><input type="checkbox" disabled />
+      {declarations.find(item => item.key === 'terms')?.text || 'I accept the Terms and Conditions'}
+    </label>
+    {originalAcceptance && <p className="cos-admin-muted">{originalAcceptance}</p>}
+  </div>;
+}
+
+export function LegalTemplateContents({ content }: { content: Record<string, unknown> }) {
   const missing = missingOf(content);
   const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
   const sourceStatements = content.sourceStatements && typeof content.sourceStatements === 'object'
     ? content.sourceStatements as Record<string, string> : {};
   const decision = content.legalReviewDecision as LegalReviewDecision | undefined;
   return <div className="cos-builder-template-contents">
-    <p>Document version: {String(content.termsVersion || 'Not assigned')}</p>
     {Array.isArray(content.builderSections) && (content.builderSections as BuilderSection[]).map(row => {
       const clauses = row.clauses?.length ? row.clauses : [{ id: 'original', body: row.body }];
       if (!clauses.some(clause => clause.body?.trim())) return null;
@@ -87,16 +105,8 @@ export function LegalTemplateContents({ content }: { content: Record<string, unk
       </details>;
     })}
     {decision ? <LegalReviewSummary findings={decision.findings} decision={decision} /> : missing.length ? <p><strong>Unapproved and incomplete:</strong> {missing.join('; ')}</p> : null}
-    {numbers.map(number => {
-      const part = parts.find(item => item.number === number);
-      return <details key={number} className="cos-admin-preview-part">
-        <summary>Part {number}: {part?.heading || 'Heading missing'}</summary>
-        <VerbatimLegalText text={part?.body || 'Full text missing'} className="cos-admin-preview-body" />
-        {sourceStatements.acceptance ? <p className="cos-admin-preview-acceptance">{sourceStatements.acceptance}</p> : null}
-      </details>;
-    })}
     <h4>Declarations and optional permissions</h4>
-    {declarations.map(row => <div className="cos-admin-preview-declaration" key={row.key}>
+    {declarations.filter(row => row.key !== 'terms').map(row => <div className="cos-admin-preview-declaration" key={row.key}>
       <strong>{row.key.replaceAll('_', ' ')} · {row.required ? 'mandatory' : 'optional'}</strong>
       <p>{row.text || 'Wording missing'}</p>
     </div>)}

@@ -130,6 +130,7 @@ describe('contract wizard preview', () => {
 
     api.expireSession();
     fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
     expect(await screen.findByRole('heading', { name: 'Your session has ended' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('Any changes you saved will still be there.');
   });
@@ -149,18 +150,17 @@ describe('contract wizard preview', () => {
       }
       if (heading !== 'Declarations & terms') {
         fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
-        await waitFor(() => expect(screen.getByText('Section information confirmed in local preview memory.')).toBeInTheDocument());
       }
       fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
       await screen.findByRole('heading', { name: heading });
     }
   }
-  it('renders and auto-saves a versioned custom question in the actual employer form', async () => {
+  it('saves a versioned custom question only at its configured checkpoint', async () => {
     const layout = structuredClone(defaultFormLayout);
     const key = 'a'.repeat(32);
     layout[2].fields.push({ path: `custom.${key}`, label: 'Fictional training rhythm',
       description: 'For this fictional contract only.', kind: 'text', required: false,
-      visible: true, options: [] });
+      visible: true, options: [], saveCheckpoint: true });
     const api = new FixtureContractApi('approved', layout);
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractFormPage live={false} scenario="approved" createApi={() => api} />);
@@ -171,8 +171,11 @@ describe('contract wizard preview', () => {
     await reachSection(2);
     expect(screen.getByText('For this fictional contract only.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Fictional training rhythm'), { target: { value: 'One day a week' } });
-    await waitFor(async () => expect((await api.loadDraft()).answers.custom[key]).toBe('One day a week'),
-      { timeout: 4000 });
+    expect((await api.loadDraft()).answers.custom?.[key]).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    await screen.findByText('Your answers have been saved.');
+    expect((await api.loadDraft()).answers.custom[key]).toBe('One day a week');
+    expect(screen.getByRole('heading', { name: 'Programme & Funding' })).toBeInTheDocument();
   });
 
   it('uses a custom form section without inventing a master-data confirmation step', async () => {
@@ -190,17 +193,19 @@ describe('contract wizard preview', () => {
     await screen.findByDisplayValue('Example Engineering Ltd');
     for (const heading of ['Learner details', 'Fictional workplace section']) {
       fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
-      await screen.findByText('Section information confirmed in local preview memory.');
       fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
       await screen.findByRole('heading', { name: heading });
     }
     expect(document.querySelector('.contract-section-confirmation')).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Fictional location' }), { target: { value: 'Fictional site' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
     await waitFor(async () => expect((await api.loadDraft()).answers.custom?.['c'.repeat(32)]).toBe('Fictional site'),
       { timeout: 4000 });
   });
-  it('shows the five read-only programme details and auto-saves a funding radio choice', async () => {
-    const api = new FixtureContractApi('approved');
+  it('shows the read-only programme details and saves funding at a checkpoint', async () => {
+    const layout = structuredClone(defaultFormLayout);
+    layout[2].fields.find(field => field.path === 'funding.option')!.saveCheckpoint = true;
+    const api = new FixtureContractApi('approved', layout);
     window.history.replaceState(null, '', '/contract-preview');
     render(<ContractFormPage live={false} scenario="approved" createApi={() => api} />);
     fireEvent.click(screen.getByRole('button', { name: /Send verification code/i }));
@@ -215,6 +220,8 @@ describe('contract wizard preview', () => {
     expect(document.querySelector('[data-field="programme.delivery_model"]')).toBeNull();
     expect(screen.getAllByRole('radio')).toHaveLength(3);
     fireEvent.click(screen.getByRole('radio', { name: /Levy Transfer/ }));
+    expect((await api.loadDraft()).answers.funding.option).not.toBe('levy_transfer');
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
     await waitFor(async () => expect((await api.loadDraft()).answers.funding.option).toBe('levy_transfer'));
   });
   const reachTerms = () => reachSection(4);
@@ -364,17 +371,23 @@ describe('contract wizard preview', () => {
     expect(screen.getByLabelText(/Company Registration Number/)).toHaveValue('01234567');
   });
 
-  it('debounces text auto-save, shows saved state and warns while changes remain', async () => {
+  it('saves answers and their confirmation together on Continue', async () => {
     const saveDraft = vi.spyOn(FixtureContractApi.prototype, 'saveDraft');
+    const confirmSection = vi.spyOn(FixtureContractApi.prototype, 'confirmSection');
     await openPreview();
     fireEvent.change(screen.getByLabelText(/Company Registration Number/), { target: { value: '12345678' } });
-    expect(screen.getByRole('status')).toHaveTextContent('Saving');
+    expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
     const departure = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(departure);
     expect(departure.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
     expect(saveDraft).not.toHaveBeenCalled();
-    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(1), { timeout: 2500 });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('All changes saved'));
+    expect(confirmSection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
+    await screen.findByRole('heading', { name: 'Learner details' });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(saveDraft.mock.calls[0].slice(2)).toEqual([{ lastSection: 1, maxReached: 1 }, 0, undefined, true]);
+    expect(screen.getByRole('status')).toHaveTextContent('All changes saved');
     expect(saveDraft.mock.calls[0][0]).toEqual({ organisation: { company_registration_number: '12345678' } });
     const savedDeparture = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(savedDeparture);
@@ -397,15 +410,21 @@ describe('contract wizard preview', () => {
     const original = FixtureContractApi.prototype.saveDraft;
     const saveDraft = vi.spyOn(FixtureContractApi.prototype, 'saveDraft')
       .mockImplementationOnce(async () => { throw new Error('Network unavailable'); })
-      .mockImplementation(function (answers, revision, progress) { return original.call(this, answers, revision, progress); });
+      .mockImplementation(function (...args) { return original.apply(this, args); });
     await openPreview();
     fireEvent.change(screen.getByLabelText(/Company Registration Number/), { target: { value: '12345678' } });
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Unable to save'), { timeout: 2500 });
-    expect(screen.getByRole('button', { name: 'Retry save' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('All changes saved'), { timeout: 4500 });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
+    await screen.findByRole('heading', { name: 'Learner details' });
     expect(saveDraft).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: /^Previous/i }));
     saveDraft.mockImplementationOnce(async () => { throw new ContractAccessError('revision_conflict', 'Draft changed elsewhere.'); });
     fireEvent.change(screen.getByLabelText(/Company Registration Number/), { target: { value: '87654321' } });
+    fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
     await waitFor(() => expect(screen.getByText(/Draft changed elsewhere/)).toBeInTheDocument(), { timeout: 2500 });
     expect(screen.getByLabelText(/Company Registration Number/)).toBeDisabled();
     expect(screen.getByRole('button', { name: /Discard local changes and load latest draft/ })).toBeInTheDocument();

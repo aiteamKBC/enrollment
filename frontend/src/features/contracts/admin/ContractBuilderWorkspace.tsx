@@ -5,13 +5,13 @@ import { Modal } from '@/pages/users/components/Modal';
 import { contractRequest } from '../httpClient';
 import { ContractAccessError } from '../types';
 import { formLayoutOf } from '../formLayout';
-import { ContractBuilderEditor } from './ContractBuilderEditor';
-import { LegalTemplateContents } from './LegalTemplateEditor';
+import { ContractBuilderEditor, ContractTermsEditor } from './ContractBuilderEditor';
+import { ContractFormLayoutEditor } from './ContractFormLayoutEditor';
+import { LegalTemplateContents, PublishedTerms } from './LegalTemplateEditor';
 import { LegalReviewSummary } from './LegalReviewSummary';
 import type { TemplateOverview } from './ContractAdminPage';
 
 type Selection = { id: string };
-type Area = 'form' | 'wording';
 type DiscardTarget = { revision: number; snapshotId: string | null; contentHash: string };
 const formatDate = (date: string) => new Date(date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -23,7 +23,7 @@ export function ContractBuilderWorkspace({ templates, content, onChange, preview
   onAction: (path: string, payload: unknown, success: string, method?: string) => Promise<void>;
   onReload: () => Promise<TemplateOverview | undefined>;
 }) {
-  const [area, setArea] = useState<Area>('form');
+  const [wordingOpen, setWordingOpen] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [versionContent, setVersionContent] = useState<Record<string, unknown> | null>(null);
   const [readError, setReadError] = useState('');
@@ -73,14 +73,14 @@ export function ContractBuilderWorkspace({ templates, content, onChange, preview
   }, [selection, preview]);
 
   useEffect(() => {
-    if (preview || !editing || area !== 'wording' || placeholders) return;
+    if (preview || !editing || !wordingOpen || placeholders) return;
     const controller = new AbortController();
     const { signal } = controller;
     void contractRequest<{ keys: string[] }>('/admin/templates/placeholders/', { signal })
       .then(result => { if (!signal.aborted) { setPlaceholders(result.keys); setPlaceholderError(''); } })
       .catch(cause => { if (!signal.aborted) setPlaceholderError(cause instanceof Error ? cause.message : 'Could not load dynamic fields.'); });
     return () => controller.abort();
-  }, [editing, area, placeholders, preview]);
+  }, [editing, wordingOpen, placeholders, preview]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -232,24 +232,31 @@ export function ContractBuilderWorkspace({ templates, content, onChange, preview
       {selectedVersion && versionContent && draft && <p className="cos-admin-muted cos-builder-selection-note">Publish or discard the working draft before creating a draft from this version.</p>}
 
       {visibleContent && (editing || selection) && <>
-        <div className="cos-builder-area-switch" role="group" aria-label="Template content">
-          <button type="button" aria-pressed={area === 'form'} onClick={() => setArea('form')}>Employer form fields</button>
-          <button type="button" aria-pressed={area === 'wording'} onClick={() => setArea('wording')}>Terms and Conditions</button>
-        </div>
-        {editing ? <>
-          {area === 'wording' && placeholderError && <p className="cos-admin-alert error" role="alert">{placeholderError}</p>}
-          <ContractBuilderEditor content={visibleContent} onChange={onChange} area={area}
-            placeholders={placeholders ?? []} placeholdersLoading={placeholders === null && !placeholderError}
-            legalReview={dirty ? undefined : review} />
-        </> : area === 'form' ? <div className="cos-builder-template-contents">
+        {editing ? <ContractFormLayoutEditor layout={formLayoutOf(visibleContent)}
+          onChange={layout => onChange({ ...visibleContent, formLayout: layout })}
+          termsEditor={<ContractTermsEditor content={visibleContent} onChange={onChange} legalReview={dirty ? undefined : review} />}
+        /> : <div className="cos-builder-template-contents">
           {formLayoutOf(visibleContent).filter(section => section.visible !== false).map(section => <details key={section.key}>
             <summary>{section.title}</summary>
             {section.description && <p>{section.description}</p>}
             <ul>{section.fields.filter(field => field.visible).map(field => <li key={field.path}>
-              {field.label}{field.required && <small>Required</small>}
+              {field.path === 'declarations.terms_accepted' ? <details><summary>Terms and Conditions</summary>
+                <PublishedTerms content={visibleContent} />
+              </details> : <>{field.label}{field.required && <small>Required</small>}</>}
             </li>)}</ul>
           </details>)}
-        </div> : <LegalTemplateContents content={visibleContent} />}
+        </div>}
+        <details className="cos-builder-section cos-builder-agreement-wording" open={wordingOpen}
+          onToggle={event => setWordingOpen(event.currentTarget.open)}>
+          <summary className="cos-builder-section-bar cos-builder-section-title">Agreement wording &amp; signatures</summary>
+          <div className="cos-builder-section-body">
+            {editing ? <>
+              {placeholderError && <p className="cos-admin-alert error" role="alert">{placeholderError}</p>}
+              <ContractBuilderEditor content={visibleContent} onChange={onChange}
+                placeholders={placeholders ?? []} placeholdersLoading={placeholders === null && !placeholderError} />
+            </> : <LegalTemplateContents content={visibleContent} />}
+          </div>
+        </details>
       </>}
 
     </section>

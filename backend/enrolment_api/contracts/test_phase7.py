@@ -11,9 +11,23 @@ from django.test import RequestFactory, SimpleTestCase
 from login.api_gate import rule_for
 from . import http_api, prerequisite, template_management
 from .domain import ContractConflict
+from .form_layout import default_layout, redesign_layout, validate_layout
 
 
 class Phase7GuardTests(SimpleTestCase):
+    def test_explicit_checkpoint_settings_are_supported_on_legacy_and_current_layouts(self):
+        for layout in (default_layout(), redesign_layout(refined=True)):
+            with self.subTest(section=layout[0]['key']):
+                field = next(row for row in layout[0]['fields'] if row['path'] == 'organisation.name')
+                field['saveCheckpoint'] = True
+                validated = validate_layout(layout)
+                saved = next(row for row in validated[0]['fields'] if row['path'] == 'organisation.name')
+                self.assertIs(saved['saveCheckpoint'], True)
+                terms = next(row for row in layout[-1]['fields'] if row['path'] == 'declarations.terms_accepted')
+                terms['saveCheckpoint'] = True
+                with self.assertRaisesRegex(ContractConflict, 'save checkpoint'):
+                    validate_layout(layout)
+
     def test_external_gate_is_narrow_and_default_off(self):
         path = '/enrolment_api/contracts/external/draft/'
         with patch.dict(os.environ, {}, clear=False):

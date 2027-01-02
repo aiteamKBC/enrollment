@@ -809,18 +809,27 @@ def external_draft(request):
     token = _external_token(request)
     if request.method == 'PATCH':
         data = body(request)
-        if type(data.get('commitContacts', False)) is not bool:
-            raise ValueError('Provide a valid contact save option.')
+        if type(data.get('commitContacts', False)) is not bool or type(data.get('confirmSection', False)) is not bool:
+            raise ValueError('Provide valid save options.')
         # The transactional service authenticates and rechecks the scoped session
         # under the contract/invitation locks. Do not load the same context three times.
         contract = invitations.save_verified_draft(token, None, data.get('answers'),
             expected_revision=data.get('revision'), progress=data.get('progress'),
             advance_from=data.get('advanceFrom'), commit_contacts=data.get('commitContacts', False),
+            confirm_current_section=data.get('confirmSection', False),
             return_contract=True)
     else:
         contract, _invitation = invitations._verified_context(token, read_signed=True)
         contract = services.refresh_learner_identity(contract, session_token=token)
     return response(_draft(contract, known_template_hash=data.get('knownTemplateHash') if request.method == 'PATCH' else None))
+
+
+@guarded(renew_session=True)
+def external_session_renew(request):
+    if problem := method(request, 'POST'):
+        return problem
+    invitations._verified_context(_external_token(request))
+    return response({'active': True})
 
 
 @guarded()

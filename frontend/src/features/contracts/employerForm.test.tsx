@@ -70,7 +70,9 @@ describe('employer form usability and protection',()=>{
     const api=await open(employerFixture({missingOrganisation:true}));
     fireEvent.change(input('organisation.size'),{target:{value:'24'}});
     fireEvent.change(screen.getByRole('combobox',{name:/Levy status/}),{target:{value:'Levy'}});
-    await waitFor(()=>expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'),{timeout:2500});
+    fireEvent.click(document.querySelector<HTMLInputElement>('#contract-section-confirmation input')!);
+    fireEvent.click(screen.getByRole('button',{name:/^Continue/}));
+    await screen.findByRole('heading', { name: 'Apprenticeship Programme & Modules' });
     const saved=await api.loadDraft();
     expect(saved.answers.organisation.size).toBe(24);expect(saved.answers.organisation.levy_status).toBe('Levy');
     expect(saved.fields['organisation.size']).toBeUndefined();
@@ -106,7 +108,6 @@ describe('employer form usability and protection',()=>{
         }
         if(element && !element.checked && !element.disabled && element.type==='checkbox') {
           fireEvent.click(element);
-          await waitFor(()=>expect(document.querySelector('.contract-save-status')).toHaveTextContent('All changes saved'),{timeout:2500});
         }
       }
       const confirmation=document.querySelector<HTMLInputElement>('#contract-section-confirmation input');

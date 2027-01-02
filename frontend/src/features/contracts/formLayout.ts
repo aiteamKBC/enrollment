@@ -4,7 +4,7 @@ import type { FieldDefinition } from './types';
 
 export type FormField = { path: string; label: string; description: string;
   kind: FieldDefinition['kind'] | 'phone' | 'radio' | 'headline' | 'description' | 'divider';
-  required: boolean; visible: boolean; includeInPdf?: boolean;
+  required: boolean; visible: boolean; includeInPdf?: boolean; saveCheckpoint?: boolean;
   when?: { path: string; equals: string | boolean | number } | null;
   options: { value: string; label: string; description?: string }[] };
 export type FormSection = { key: string; title: string; description: string; visible?: boolean; fields: FormField[] };

@@ -5,7 +5,7 @@ import { ExternalSignaturePad } from './ExternalSignaturePad';
 import { HttpContractApi } from './httpClient';
 import { contractSigningUiEnabled } from './featureFlags';
 import { VerbatimLegalText } from './VerbatimLegalText';
-import { displayValue, fieldsForStep, isReadOnlyField, labels, levelInProgrammeTitle, pathOf, programmeDisplayValue, requiresField, steps, validationForStep, valueOf } from './fields';
+import { displayValue, fieldsForStep, isReadOnlyField, labels, levelInProgrammeTitle, missingRequiredAnswer, pathOf, programmeDisplayValue, steps, validationForStep, valueOf } from './fields';
 import { fieldError, levyChoice, levyStatuses, phoneFields } from './employerFields';
 import { ContractAccessError } from './types';
 import { explainSigningBlocker, explainIssuanceError } from './signingReadiness';
@@ -20,6 +20,10 @@ const emptyProgress = (): ContractProgress => ({ lastSection: 0, maxReached: 0 }
 const progressOf = (draft: ContractDraft): ContractProgress => draft.progress || emptyProgress();
 const reviewIndexOf = (draft: ContractDraft) => visibleSections(draft.legal.formLayout || defaultFormLayout).length;
 const addressKeys = new Set(['address_1', 'address_2', 'city', 'county', 'postcode']);
+const confirmationSections = new Set(['employer', 'learner', 'agreement', 'programme']);
+const sessionRenewInterval = 10 * 60 * 1000;
+const draftChanged = (cause: unknown) => cause instanceof ContractAccessError && cause.code === 'revision_conflict'
+  && /(?:newer draft|draft (?:has )?changed|learner details changed|contract issue or state changed|signed contracts cannot be edited)/i.test(cause.message);
 
 function reviewValue(field:FieldDefinition,value:unknown) {
   if(pathOf(field)==='organisation.levy_status') return levyChoice(value) || displayValue(value);
@@ -46,7 +50,7 @@ function answerPatch(current: ContractAnswers, saved: ContractAnswers, layout: F
   return patch;
 }
 
-function ContractField({ field, value, source, onChange, legalApproved, labelOverride, editingDisabled, error, levyOptions=levyStatuses }: {
+function ContractField({ field, value, source, onChange, legalApproved, labelOverride, editingDisabled, error, onCheckpoint, levyOptions=levyStatuses }: {
   field: FieldDefinition;
   value: unknown;
   source?: FieldSource;
@@ -55,6 +59,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
   labelOverride?: string;
   editingDisabled?: boolean;
   error?: string;
+  onCheckpoint?: () => void;
   levyOptions?: string[];
 }) {
   const path = pathOf(field);
@@ -66,6 +71,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
     ? <span className="contract-required-mark" aria-label="required"> *</span>
     : null;
   const locked = isReadOnlyField(field, source);
+  const checkpoint = onCheckpoint && !locked ? <button type="button" className="contract-button-secondary contract-checkpoint" disabled={editingDisabled} onClick={onCheckpoint}>Save progress</button> : null;
   const controlId=`field-${path}`,hintId=`hint-${path}`,errorId=`error-${path}`;
   const feedback=error ? <p className="contract-field-error" id={errorId}>{error}</p> : null;
   const described=[field.description ? hintId : '',error ? errorId : ''].filter(Boolean).join(' ') || undefined;
@@ -77,7 +83,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
         <input type="radio" name="contract-funding-option" value={option.value} checked={value === option.value}
           onChange={() => onChange(option.value)} />
         <span><strong>{option.label}</strong><small>{option.description}</small></span>
-      </label>)}{feedback}
+      </label>)}{feedback}{checkpoint}
     </fieldset>;
   }
   if (path === 'programme.schedule') {
@@ -91,7 +97,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
     <legend>{label}{requiredMark}</legend><p className="contract-field-hint">{field.description}</p>
     {([{ choice: true, title: 'Yes', detail: 'Additional fully funded English and/or Maths, with two extra hours of classes per week, subject to funding rules.' },
        { choice: false, title: 'No', detail: 'I do not wish to opt in for Functional Skills for this learner.' }] as const).map(option =>
-      <label className={`contract-funding-card ${value === option.choice ? 'selected' : ''}`} key={option.title}><input type="radio" name="functional-skills-opt-in" checked={value === option.choice} onChange={() => onChange(option.choice)} /><span><strong>{option.title}</strong><small>{option.detail}</small></span></label>)}{feedback}</fieldset>;
+      <label className={`contract-funding-card ${value === option.choice ? 'selected' : ''}`} key={option.title}><input type="radio" name="functional-skills-opt-in" checked={value === option.choice} onChange={() => onChange(option.choice)} /><span><strong>{option.title}</strong><small>{option.detail}</small></span></label>)}{feedback}{checkpoint}</fieldset>;
   if (field.kind === 'bool') {
     return <div className="contract-check-row" data-field={path}>
       <label className="contract-check">
@@ -100,13 +106,13 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
         <span>{label}{requiredMark}</span>
       </label>
 
-      {feedback}
+      {feedback}{checkpoint}
     </div>;
   }
   if (field.kind === 'radio') return <fieldset className="contract-funding-options" data-field={path} disabled={editingDisabled} {...aria}>
     <legend>{label}{requiredMark}</legend>{field.options?.map(option => <label className="contract-funding-card" key={option.value}>
       <input type="radio" name={path} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
-      <span><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span></label>)}{feedback}</fieldset>;
+      <span><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span></label>)}{feedback}{checkpoint}</fieldset>;
   return <div className="contract-field" data-field={path}>
     <div className="contract-field-top"><label id={`label-${path}`} htmlFor={controlId}>{label}{requiredMark}</label>
       {locked ? <span className="contract-field-actions"><LockKeyhole size={13} aria-label="Read only" /></span> : null}</div>
@@ -121,7 +127,7 @@ function ContractField({ field, value, source, onChange, legalApproved, labelOve
           inputMode={field.kind==='integer'?'numeric':phoneFields.has(path)?'tel':field.kind==='email'?'email':undefined}
           min={path === 'organisation.size' ? 1 : field.kind === 'integer' ? 0 : undefined} step={field.kind === 'integer' ? 1 : undefined} value={value === null || value === undefined ? '' : String(value)}
           onChange={event => onChange(field.kind === 'integer' ? event.target.value === '' ? '' : Number(event.target.value) : event.target.value)} />}
-    {feedback}
+    {feedback}{checkpoint}
   </div>;
 }
 
@@ -146,21 +152,14 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const [storedAnswers, setAnswers] = useState<ContractAnswers>({});
   const [step, setStep] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [progress, setProgress] = useState<ContractProgress>(emptyProgress);
+  const [pendingConfirmations, setPendingConfirmations] = useState<Record<string, boolean>>({});
   const answers = storedAnswers;
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'unable'>('saved');
   const [revisionConflict, setRevisionConflict] = useState(false);
   const draftRef = useRef<ContractDraft | null>(null);
   const answersRef = useRef<ContractAnswers>({});
-  const progressRef = useRef<ContractProgress>(emptyProgress());
-  const editSerial = useRef(0);
-  const autoDelay = useRef(1000);
-  const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retryCount = useRef(0);
   const navigationInFlight = useRef(false);
   const signingInFlight = useRef(false);
-  const saveInFlight = useRef<Promise<ContractDraft | null> | null>(null);
   const [validation, setValidation] = useState<string[]>([]);
   const [fieldErrors,setFieldErrors] = useState<Record<string,string>>({});
   const [pdfUrl, setPdfUrl] = useState('');
@@ -176,7 +175,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const dirty = Boolean(draft && (
     JSON.stringify(storedAnswers) !== JSON.stringify(draft.answers)
-    || JSON.stringify(progress) !== JSON.stringify(progressOf(draft))));
+    || Object.values(pendingConfirmations).some(Boolean)));
 
   const showSessionEnded = useCallback(() => {
     setMode('session-ended');
@@ -186,24 +185,24 @@ export function ContractFormPage({ live, scenario, createApi }: {
 
   const applySavedDraft = useCallback((saved: ContractDraft, announceReady = false) => {
     const prior = draftRef.current;
-    const pending = Boolean(prior && !prior.document && (
-      JSON.stringify(answersRef.current) !== JSON.stringify(prior.answers)
-      || JSON.stringify(progressRef.current) !== JSON.stringify(progressOf(prior))));
+    const pending = Boolean(prior && JSON.stringify(answersRef.current) !== JSON.stringify(prior.answers));
     draftRef.current = saved; setDraft(saved); setMode('ready');
-    if (pending && prior && (prior.id !== saved.id || prior.revision !== saved.revision || Boolean(saved.document))) {
+    if (pending && prior && (prior.id !== saved.id || prior.revision !== saved.revision
+        || prior.document?.issueId !== saved.document?.issueId || Boolean(saved.signedDocument))) {
       setRevisionConflict(true); setSaveStatus('unable');
       setError('This draft changed in another session. Your unsaved changes are still visible here. Load the latest saved draft when you are ready to discard them.');
       return;
     }
-    if (!pending || saved.document) {
-      answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-      setAnswers(answersRef.current); setProgress(progressRef.current);
-      setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.lastSection, reviewIndexOf(saved)));
-      setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.maxReached, reviewIndexOf(saved)));
+    if (!pending) {
+      answersRef.current = copy(saved.answers);
+      setAnswers(answersRef.current);
+      setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressOf(saved).lastSection, reviewIndexOf(saved)));
+      setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressOf(saved).maxReached, reviewIndexOf(saved)));
       setSaveStatus('saved');
-    } else setSaveStatus('saving');
+    }
+    if (!prior || prior.id !== saved.id) setPendingConfirmations({});
     setRevisionConflict(false); setError(''); setNotice(announceReady ? 'Your saved draft is ready.' : '');
-    if (saved.document) { setReviewedPdf(false); setSignTerms(false); setSignAuthority(false); setPdfUrl(''); }
+    if (saved.document && !pending) { setReviewedPdf(false); setSignTerms(false); setSignAuthority(false); setPdfUrl(''); }
   }, []);
 
   useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
@@ -266,10 +265,29 @@ export function ContractFormPage({ live, scenario, createApi }: {
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
-  useEffect(() => () => {
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    if (retryTimer.current) clearTimeout(retryTimer.current);
-  }, []);
+  useEffect(() => {
+    if (!live || mode !== 'ready' || signedStatus || !api.renewSession) return;
+    const controller = new AbortController();
+    let lastAttempt = Date.now();
+    let renewing = false;
+    const onActivity = () => {
+      if (document.hidden || renewing || Date.now() - lastAttempt < sessionRenewInterval) return;
+      lastAttempt = Date.now();
+      renewing = true;
+      void api.renewSession?.(controller.signal).catch(cause => {
+        if (!controller.signal.aborted && cause instanceof ContractAccessError && cause.code === 'session_expired') showSessionEnded();
+      }).finally(() => { renewing = false; });
+    };
+    window.addEventListener('pointerdown', onActivity);
+    window.addEventListener('keydown', onActivity);
+    window.addEventListener('scroll', onActivity, { passive: true, capture: true });
+    return () => {
+      controller.abort();
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('scroll', onActivity, true);
+    };
+  }, [api, live, mode, signedStatus, showSessionEnded]);
   useEffect(()=>{
     if(!window.matchMedia || !window.matchMedia('(max-width:700px)').matches)return;
     const active=document.querySelector<HTMLElement>('.contract-sidebar [aria-current="step"]');
@@ -284,13 +302,21 @@ export function ContractFormPage({ live, scenario, createApi }: {
   const semanticStep = step >= reviewStep ? 5 : ({ agreement: 0, employer: 0, learner: 1,
     programme: 2, manager: 3, responsibilities: 6, declarations: 4 } as Record<string, number>)[sectionKey] ?? -1;
   const declarationsStep = layout.findIndex(row => row.key === 'declarations');
-  const blockers = useMemo(() => draft && !draft.document ? layout.flatMap((_, index) => validationForStep(index, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout)) : [], [draft, answers, legalApproved, layout]);
+  const declarationFields = useMemo(() => fieldsForStep(declarationsStep, layout), [declarationsStep, layout]);
+  const termsAcceptanceField = declarationFields.find(field => pathOf(field) === 'declarations.terms_accepted');
+  const termsAcceptanceLabel = draft?.legal.declarations?.find(item => item.key === 'terms')?.text || 'I accept the Terms and Conditions';
+  const blockers = useMemo(() => step === reviewStep && draft && !draft.document
+    ? layout.flatMap((_, index) => validationForStep(index, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout))
+    : [], [step, reviewStep, draft, answers, legalApproved, layout]);
+  const completedSteps = useMemo(() => draft ? layout.map((_, index) => index < maxReached
+    && validationForStep(index, draft.answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout).length === 0)
+    : [], [draft, layout, legalApproved, maxReached]);
   const signingProblems=[...new Set([
     ...blockers.map(message=>`Complete or check: ${message}.`),
     ...(draft?.outstanding || []).map(explainSigningBlocker),
     ...(!signingEnabled ? ['Online signing is currently disabled. Contact the enrolment team.']:[]),
   ])];
-  const sectionFields=fieldsForStep(step,layout);
+  const sectionFields = useMemo(() => fieldsForStep(step, layout), [step, layout]);
   const focusField=(path?:string)=>{
     const container=path ? document.querySelector<HTMLElement>(`[data-field="${path}"]`) : document.getElementById('contract-section-confirmation');
     for(let parent=container?.parentElement;parent;parent=parent.parentElement) if(parent instanceof HTMLDetailsElement) parent.open=true;
@@ -301,11 +327,13 @@ export function ContractFormPage({ live, scenario, createApi }: {
     setValidation(issues);setFieldErrors(errors);
     requestAnimationFrame(()=>focusField(Object.keys(errors)[0]));
   };
-  const currentFieldErrors=()=>Object.fromEntries(sectionFields.filter(field=>
+  const currentFieldErrors=(includeRequired = false)=>Object.fromEntries(sectionFields.filter(field=>
     !displayKinds.has(field.kind) && fieldApplies(layout[step].fields.find(item=>item.path===pathOf(field))!,answers) &&
     !(field.section==='line_manager' && answers.line_manager?.same_as_representative===true && ['first_name','surname','email','phone'].includes(field.key)) &&
     !(field.section==='functional_skills' && answers.functional_skills?.opt_in!==true && ['english','maths','preferences'].includes(field.key)))
-    .map(field=>[pathOf(field),fieldError(field,valueOf(answers,field),requiresField(field,answers))]).filter(([,error])=>error)) as Record<string,string>;
+    .map(field => [pathOf(field), fieldError(field, valueOf(answers, field))
+      || (includeRequired && missingRequiredAnswer(field, answers) ? 'Please complete this field.' : undefined)])
+    .filter(([,error])=>error)) as Record<string,string>;
   const invitationId = live ? window.location.pathname.split('/')[2] : previewEnabled ? 'preview-invitation' : '';
 
   const handleError = (cause: unknown) => {
@@ -319,10 +347,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
       setFieldErrors(previous=>({...previous,[fieldProblem[1]]:fieldProblem[2]}));
       setError('Please check the highlighted information.');return;
     }
-    if (cause instanceof ContractAccessError && cause.code === 'revision_conflict'
-        && /learner details changed|contract issue or state changed/i.test(problem)) {
-      setRevisionConflict(true);
-    }
+    if (draftChanged(cause)) setRevisionConflict(true);
     setError(problem);
     if (cause instanceof ContractAccessError && cause.code === 'session_expired') {
       setMode('resume'); setNotice('Re-verify your email to resume. Unsaved changes remain on this device until this tab closes.');
@@ -419,7 +444,7 @@ export function ContractFormPage({ live, scenario, createApi }: {
     } catch (cause) { handleError(cause); } finally { setBusy(false); }
   };
   const setValue = (field: FieldDefinition, value: string | number | boolean) => {
-    if (signedStatus || revisionConflict) return;
+    if (busy || signedStatus || revisionConflict || valueOf(answersRef.current, field) === value) return;
     const path=pathOf(field);
     setFieldErrors(previous => {
       const next = { ...previous };
@@ -430,22 +455,21 @@ export function ContractFormPage({ live, scenario, createApi }: {
     });
     const next = copy(answersRef.current);
     (next[field.section] ||= {})[field.key] = value;
+    if (field.section === 'declarations' && field.key.startsWith('terms_part_') && value !== true) {
+      next.declarations.terms_accepted = false;
+    }
     if (field.section === 'line_manager' && ['first_name', 'surname'].includes(field.key)) {
       next.line_manager.name = `${next.line_manager.first_name || ''} ${next.line_manager.surname || ''}`.trim();
     }
-    answersRef.current = next; setAnswers(next); editSerial.current += 1;
-    autoDelay.current = ['bool', 'date', 'select', 'radio'].includes(field.kind) || field.key === 'agreement_type' ? 0 : 1000;
-    setSaveStatus('saving'); setValidation([]); setNotice('');
+    if (confirmationSections.has(sectionKey) && path !== 'representative.authority_declared') {
+      setPendingConfirmations(previous => ({ ...previous, [sectionKey]: false }));
+    }
+    answersRef.current = next; setAnswers(next);
+    setSaveStatus('saved'); setValidation([]); setNotice('');
   };
-  const updateProgress = (next: ContractProgress, delay = 0) => {
-    if (signedStatus || revisionConflict) return;
-    progressRef.current = next; setProgress(next); editSerial.current += 1;
-    autoDelay.current = delay; setSaveStatus('saving');
-  };
-  const save = async (nextProgress?: ContractProgress, advanceFrom?: number, commitContacts = false): Promise<ContractDraft | null> => {
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    if (retryTimer.current) clearTimeout(retryTimer.current);
-    if (saveInFlight.current && !await saveInFlight.current) return null;
+  const save = async ({ progress, advanceFrom, commitContacts, confirmSection }: {
+    progress?: ContractProgress; advanceFrom?: number; commitContacts?: boolean; confirmSection?: boolean;
+  } = {}): Promise<ContractDraft | null> => {
     const current = draftRef.current;
     if (!current || revisionConflict) return null;
     if (signedStatus) return current;
@@ -453,105 +477,85 @@ export function ContractFormPage({ live, scenario, createApi }: {
     const invalid = Object.fromEntries((current.legal.formLayout || defaultFormLayout).flatMap((_,index)=>fieldsForStep(index,current.legal.formLayout || defaultFormLayout))
       .filter(field=>Object.hasOwn(patch[field.section] || {},field.key))
       .map(field=>[pathOf(field),fieldError(field,patch[field.section][field.key])]).filter(([,error])=>error)) as Record<string,string>;
-    if (Object.keys(invalid).length) {setFieldErrors(invalid);setSaveStatus('unable');return null;}
-    const submittedProgress = nextProgress || progressRef.current;
-    const progressChanged = JSON.stringify(submittedProgress) !== JSON.stringify(progressOf(current));
-    if (!Object.keys(patch).length && !progressChanged && !commitContacts) { setSaveStatus('saved'); return current; }
-    const serial = editSerial.current;
-    let retryable = false;
-    const task = (async (): Promise<ContractDraft | null> => {
-      setSaveStatus('saving');
-      try {
-        const saved = await api.saveDraft(patch, current.revision,
-          progressChanged || advanceFrom !== undefined ? copy(submittedProgress) : undefined, advanceFrom, commitContacts);
-        if (current.document && !saved.document) {
-          setPdfUrl(''); setReviewedPdf(false); setSignTerms(false); setSignAuthority(false);
-        }
-        draftRef.current = saved; setDraft(saved); setError('');
-        retryCount.current = 0;
-        if (editSerial.current === serial) {
-          answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-          setAnswers(answersRef.current); setProgress(progressRef.current); setSaveStatus('saved');
-        } else setSaveStatus('saving');
-        return saved;
-      } catch (cause) {
-        if (cause instanceof ContractAccessError && cause.code === 'revision_conflict') setRevisionConflict(true);
-        retryable = !(cause instanceof ContractAccessError && ['invalid','revision_conflict', 'session_expired'].includes(cause.code));
-        handleError(cause); setSaveStatus('unable'); return null;
-      }
-    })();
-    saveInFlight.current = task;
-    const result = await task;
-    if (saveInFlight.current === task) saveInFlight.current = null;
-    if (!result && retryable) {
-      retryCount.current += 1;
-      retryTimer.current = setTimeout(() => { void save(); }, Math.min(1000 * 2 ** retryCount.current, 30000));
+    if (Object.keys(invalid).length) {
+      showValidation(['Check the highlighted fields before saving.'], invalid);
+      setSaveStatus('unable');
+      return null;
     }
-    return result;
+    const progressChanged = progress && JSON.stringify(progress) !== JSON.stringify(progressOf(current));
+    if (!Object.keys(patch).length && !progressChanged && !commitContacts && advanceFrom === undefined) return current;
+    setSaveStatus('saving');
+    try {
+      const saved = await api.saveDraft(patch, current.revision,
+        progressChanged || advanceFrom !== undefined ? progress : undefined, advanceFrom, commitContacts, confirmSection);
+      if (current.document && !saved.document) {
+        setPdfUrl(''); setReviewedPdf(false); setSignTerms(false); setSignAuthority(false);
+      }
+      draftRef.current = saved; setDraft(saved); setError('');
+      answersRef.current = copy(saved.answers);
+      setAnswers(answersRef.current); setSaveStatus('saved');
+      if (confirmSection) setPendingConfirmations(previous => {
+        const remaining = { ...previous };
+        delete remaining[sectionKey];
+        return remaining;
+      });
+      return saved;
+    } catch (cause) {
+      handleError(cause); setSaveStatus('unable'); return null;
+    }
   };
-  useEffect(() => {
-    if (mode !== 'ready' || !draft || signedStatus || revisionConflict || busy || !dirty) return;
-    autoTimer.current = setTimeout(() => { void save(); }, autoDelay.current);
-    return () => { if (autoTimer.current) clearTimeout(autoTimer.current); };
-  // The latest answer, progress and server revision determine the next save.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers, progress, draft, mode, revisionConflict, busy, dirty]);
-  const confirmCurrent = async () => {
-    if(busy)return;
-    const section = layout[step]?.key;
-    if (section !== 'employer' && section !== 'learner' && section !== 'programme' && section !== 'agreement') return;
-    setBusy(true);
-    try { const saved=await save();if(!saved)return;
-      const confirmed = await api.confirmSection(section, saved.revision);
-      draftRef.current = confirmed; answersRef.current = copy(confirmed.answers);
-      progressRef.current = copy(progressOf(confirmed)); setDraft(confirmed); setAnswers(answersRef.current);
-      setProgress(progressRef.current); setSaveStatus('saved');
-      setNotice(live ? 'Section information confirmed.' : previewEnabled ? 'Section information confirmed in local preview memory.' : ''); setValidation([]); }
-    catch (cause) { handleError(cause); } finally { setBusy(false); }
+
+  const checkpoint = async () => {
+    if (busy || navigationInFlight.current) return;
+    navigationInFlight.current = true; setBusy(true);
+    try {
+      if (await save({ progress: { lastSection: step, maxReached } })) {
+        setValidation([]); setNotice('Your answers have been saved.');
+      }
+    } finally { navigationInFlight.current = false; setBusy(false); }
   };
+  const checkpointFor = (path: string) => layout[step]?.fields.find(field => field.path === path)?.saveCheckpoint ? checkpoint : undefined;
+
   const continueToNext = async () => {
     if (!draft || busy || navigationInFlight.current) return;
-    const issues = validationForStep(step, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout);
-    const invalid=currentFieldErrors();
+    const confirmations = { ...draft.sectionConfirmations, ...pendingConfirmations };
+    const acceptingTerms = answers.declarations?.terms_accepted === true && draft.answers.declarations?.terms_accepted !== true;
+    const issues = validationForStep(step, answers, confirmations, legalApproved, acceptingTerms ? undefined : draft.legal.version, layout);
+    const invalid=currentFieldErrors(true);
     if (issues.length || Object.keys(invalid).length) {showValidation(Object.keys(invalid).length ? ['Check the highlighted fields before continuing.'] : [...new Set(issues)],invalid);return;}
     navigationInFlight.current = true; setBusy(true);
     try {
-    const next = Math.min(step + 1, reviewStep);
-    const saved = await save({ ...progressRef.current, lastSection: next,
-      maxReached: Math.max(progressRef.current.maxReached, next) }, step);
-    if (saved) {
+      const next = Math.min(step + 1, reviewStep);
+      const saved = await save({ progress: { lastSection: next, maxReached: Math.max(maxReached, next) },
+        advanceFrom: step, confirmSection: pendingConfirmations[sectionKey] === true });
+      if (!saved) return;
       const recheck=validationForStep(step,answersRef.current,saved.sectionConfirmations,legalApproved,saved.legal.version,layout);
       if(recheck.length) {showValidation(recheck);return;}
-    }
-    if (saved) { setStep(next); setMaxReached(value => Math.max(value, progressRef.current.maxReached)); setValidation([]); window.scrollTo({ top: 0, behavior: 'instant' }); }
+      setStep(next); setMaxReached(value => Math.max(value, next));
+      setValidation([]); window.scrollTo({ top: 0, behavior: 'instant' });
     } finally {navigationInFlight.current = false; setBusy(false);}
   };
-  const goToSection = async (target: number) => {
+  const goToSection = (target: number) => {
     if (!draftRef.current || signedStatus || target === step || busy || navigationInFlight.current) return;
-    const postcodeError = target > step ? currentFieldErrors()['organisation.postcode'] : undefined;
+    if (target === reviewStep && dirty) return;
+    const postcodeError = target > step ? currentFieldErrors(true)['organisation.postcode'] : undefined;
     if (postcodeError) {
       showValidation(['Check the highlighted fields before continuing.'], { 'organisation.postcode': postcodeError });
       return;
     }
-    navigationInFlight.current = true; setBusy(true);
-    try {
-    const saved = await save({ ...progressRef.current, lastSection: target,
-      maxReached: Math.max(progressRef.current.maxReached, target) }, undefined, target === reviewStep && !draftRef.current.document);
-    if (saved) { setStep(target); setMaxReached(value => Math.max(value, progressRef.current.maxReached));
-      setValidation([]); window.scrollTo({ top: 0, behavior: 'instant' }); }
-    } finally {navigationInFlight.current = false; setBusy(false);}
+    setStep(target); setValidation([]); window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const saveExit = async () => {
     if(busy)return;
     setBusy(true);
     try {
-    if (!await save(undefined, undefined, true)) {requestAnimationFrame(()=>{const invalid=document.querySelector<HTMLElement>('[aria-invalid="true"]');invalid?.focus();invalid?.scrollIntoView?.({block:'center'});});return;}
+    if (!await save({ progress: { lastSection: step, maxReached }, commitContacts: true })) return;
     try {
       if (live) await api.endSession?.();
       else api.expireSession?.();
     } catch (cause) { handleError(cause); return; }
-    draftRef.current = null; answersRef.current = {}; progressRef.current = emptyProgress();
-    setDraft(null); setAnswers({}); setProgress(progressRef.current); setMode('resume');
+    draftRef.current = null; answersRef.current = {};
+    setDraft(null); setAnswers({}); setPendingConfirmations({}); setMode('resume');
     setNotice(live ? 'Your draft was saved. Reopen the private invitation link from your email to continue.' : previewEnabled ? 'Saved in local preview memory. Re-verify to resume this draft.' : '');
     } finally {setBusy(false);}
   };
@@ -570,10 +574,10 @@ export function ContractFormPage({ live, scenario, createApi }: {
       if (saved.document?.issueId !== draftRef.current?.document?.issueId) {
         setPdfUrl(''); setReviewedPdf(false); setSignTerms(false); setSignAuthority(false);
       }
-      draftRef.current = saved; answersRef.current = copy(saved.answers); progressRef.current = copy(progressOf(saved));
-      setDraft(saved); setAnswers(answersRef.current); setProgress(progressRef.current);
-      setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.lastSection, reviewIndexOf(saved)));
-      setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressRef.current.maxReached, reviewIndexOf(saved)));
+      draftRef.current = saved; answersRef.current = copy(saved.answers);
+      setDraft(saved); setAnswers(answersRef.current); setPendingConfirmations({});
+      setStep(saved.document ? reviewIndexOf(saved) : Math.min(progressOf(saved).lastSection, reviewIndexOf(saved)));
+      setMaxReached(saved.document ? reviewIndexOf(saved) : Math.min(progressOf(saved).maxReached, reviewIndexOf(saved)));
       setRevisionConflict(false); setSaveStatus('saved'); setError('');
     } catch (cause) { handleError(cause); }
   };
@@ -587,8 +591,8 @@ export function ContractFormPage({ live, scenario, createApi }: {
     api.prepareForSigning(draft.revision).then(saved=>{
       if(!mounted.current)return;
       if(!saved.document || saved.status!=='awaiting_employer_signature')throw new Error('The agreement PDF was not prepared. Please try again or contact the enrolment team.');
-      draftRef.current=saved;answersRef.current=copy(saved.answers);progressRef.current=copy(progressOf(saved));
-      setDraft(saved);setAnswers(answersRef.current);setProgress(progressRef.current);setSaveStatus('saved');
+      draftRef.current=saved;answersRef.current=copy(saved.answers);
+      setDraft(saved);setAnswers(answersRef.current);setSaveStatus('saved');
       setNotice('Your agreement is ready. You may review the issued PDF before accepting and signing.');
     }).catch(cause=>{
       if(!mounted.current)return;
@@ -641,11 +645,10 @@ export function ContractFormPage({ live, scenario, createApi }: {
     </main> : <main className="contract-main">
       <div className="contract-heading"><div><h1>Contract of Service</h1><p>{draft?.document ? 'Review your agreement before signing.' : 'Check your details and complete the agreement. Your changes save automatically.'}</p></div>
         <div className="contract-heading-controls">
-          {!draft?.document ? <div className="contract-save-status" role="status" aria-live="polite">{saveStatus === 'unable' ? 'Unable to save' : dirty || saveStatus === 'saving' ? 'Saving' : 'All changes saved'}
-            {saveStatus === 'unable' && !revisionConflict ? <button type="button" className="contract-link-button" onClick={() => void save()}>Retry save</button> : null}</div> : null}
+          {!draft?.document || dirty ? <div className="contract-save-status" role="status" aria-live="polite">{saveStatus === 'unable' ? 'Unable to save' : saveStatus === 'saving' ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}</div> : null}
           {previewEnabled ? <button type="button" className="contract-link-button" onClick={() => { api.expireSession?.(); setDraft(null); setAnswers({}); setMode('resume'); setNotice('Your saved answers remain available after email re-verification.'); }}>Simulate session expiry</button> : null}</div></div>
       <div className="contract-layout"><nav className="contract-sidebar" aria-label="Contract sections"><p className="contract-sidebar-title">YOUR PROGRESS</p>
-        <ol>{[...layout.map(section => ({ key: section.key, short: layout[0]?.key === 'agreement' ? section.title : steps[sectionKeys.indexOf(section.key as typeof sectionKeys[number])]?.short || section.title })), { key: 'review', short: 'Review & Sign' }].map((item, index) => <li key={item.key}><button type="button" className={step === index ? 'active' : ''} aria-current={step===index ? 'step' : undefined} aria-label={item.short} disabled={busy || index > maxReached || Boolean(signedStatus && index !== reviewStep) || revisionConflict} onClick={() => void goToSection(index)}><span className="contract-step-number">{index < maxReached && index < reviewStep && draft && validationForStep(index, answers, draft.sectionConfirmations, legalApproved, draft.legal.version, layout).length === 0 ? <Check size={15} /> : String(index + 1).padStart(2, '0')}</span><span>{item.short}</span></button></li>)}</ol>
+        <ol>{[...layout.map(section => ({ key: section.key, short: layout[0]?.key === 'agreement' ? section.title : steps[sectionKeys.indexOf(section.key as typeof sectionKeys[number])]?.short || section.title })), { key: 'review', short: 'Review & Sign' }].map((item, index) => <li key={item.key}><button type="button" className={step === index ? 'active' : ''} aria-current={step===index ? 'step' : undefined} aria-label={item.short} disabled={busy || index > maxReached || index === reviewStep && dirty || Boolean(signedStatus && index !== reviewStep) || revisionConflict} onClick={() => goToSection(index)}><span className="contract-step-number">{completedSteps[index] && pendingConfirmations[item.key] !== false && !(index === step && dirty) ? <Check size={15} /> : String(index + 1).padStart(2, '0')}</span><span>{item.short}</span></button></li>)}</ol>
         <div className="contract-sidebar-help"><LockKeyhole size={17} /><div><strong>Private draft</strong><span>{live ? 'Keep your invitation link private. It grants access to this agreement.' : 'Only the verified representative can view this invitation.'}</span></div></div>
       </nav><div className="contract-content">
         <Panel className="contract-section-panel" padding="lg"><div className="contract-section-heading"><div><span className="contract-step-overline">SECTION {String(step + 1).padStart(2, '0')} OF {String(reviewStep + 1).padStart(2, '0')}</span><h2>{step < reviewStep ? layout[step]?.title : steps[5].title}</h2><p>{step === reviewStep && draft?.document ? 'Review and sign the exact issued Contract of Service PDF.' : step < reviewStep ? layout[step]?.description : steps[5].description}</p></div><span className="contract-section-icon"><FilePenLine size={21} /></span></div>
@@ -667,23 +670,29 @@ export function ContractFormPage({ live, scenario, createApi }: {
             {semanticStep === 3 && draft?.existingManager ? <div className="contract-note"><FilePenLine size={17} /><span>An existing Line Manager is on record. Confirm their details or enter a replacement. Any manager change requires staff review before submission.</span></div> : null}
             {semanticStep === 4 && draft?.legal.status !== 'approved' ? <div className="contract-alert warning"><AlertCircle size={18} /><div><strong>Terms unavailable for acceptance</strong><p>Your enrolment team needs to prepare the approved agreement terms before you can accept or sign them.</p></div></div> : null}
             {semanticStep === 4 && draft?.legal.sections.length ? <div className="contract-terms"><div className="contract-terms-head"><strong>Terms and Conditions</strong><span>Agreement terms{draft.legal.status !== 'approved' ? ' · not yet available' : previewEnabled ? ' · fictional UI preview only' : ''}</span></div><p className="contract-terms-intro">{draft.legal.status === 'approved' ? 'Read and accept each applicable part before accepting the complete Terms.' : 'These terms cannot be accepted until the agreement is ready.'} Expand each part to view its text.</p>{draft.legal.sections.map(section => {
-              const field = fieldsForStep(declarationsStep, layout).find(item => item.key === `terms_part_${section.number}_accepted`);
-              return <details key={section.number} className="contract-terms-part"><summary>{section.heading}</summary><VerbatimLegalText text={section.body} className="contract-terms-body" />{field ? <div data-field={pathOf(field)}><label className="contract-part-acceptance"><input type="checkbox" id={`field-${pathOf(field)}`} name={pathOf(field)} checked={valueOf(answers, field) === true} aria-invalid={fieldErrors[pathOf(field)] ? true : undefined} aria-describedby={fieldErrors[pathOf(field)] ? `error-${pathOf(field)}` : undefined} disabled={!legalApproved || revisionConflict || Boolean(signedStatus)} onChange={event => setValue(field, event.target.checked)} /> I have read and accept Part {section.number} of this Terms version.</label>{fieldErrors[pathOf(field)] ? <p className="contract-field-error" id={`error-${pathOf(field)}`}>{fieldErrors[pathOf(field)]}</p>:null}</div> : draft.legal.acceptanceStatement ? <div className="contract-part-acceptance">{draft.legal.acceptanceStatement}</div> : null}</details>;
-            })}</div> : null}
+              const field = declarationFields.find(item => item.key === `terms_part_${section.number}_accepted`);
+              return <details key={section.number} className="contract-terms-part"><summary>{section.heading}</summary><VerbatimLegalText text={section.body} className="contract-terms-body" />{field ? <div data-field={pathOf(field)}><label className="contract-part-acceptance"><input type="checkbox" id={`field-${pathOf(field)}`} name={pathOf(field)} checked={valueOf(answers, field) === true} aria-invalid={fieldErrors[pathOf(field)] ? true : undefined} aria-describedby={fieldErrors[pathOf(field)] ? `error-${pathOf(field)}` : undefined} disabled={busy || !legalApproved || revisionConflict || Boolean(signedStatus)} onChange={event => setValue(field, event.target.checked)} /> I have read and accept Part {section.number} of this Terms version.</label>{fieldErrors[pathOf(field)] ? <p className="contract-field-error" id={`error-${pathOf(field)}`}>{fieldErrors[pathOf(field)]}</p>:null}</div> : draft.legal.acceptanceStatement ? <div className="contract-part-acceptance">{draft.legal.acceptanceStatement}</div> : null}</details>;
+            })}{termsAcceptanceField && <div className="contract-part-acceptance"><ContractField field={termsAcceptanceField}
+              value={valueOf(answers, termsAcceptanceField)} onChange={value => setValue(termsAcceptanceField, value)}
+              labelOverride={termsAcceptanceLabel} legalApproved={legalApproved} error={fieldErrors['declarations.terms_accepted']}
+              editingDisabled={busy || revisionConflict || Boolean(signedStatus)} /></div>}</div> : null}
             {semanticStep === 3 ? <div className="contract-subheading">Line Manager nomination</div> : null}
             {semanticStep === 4 ? <div className="contract-declarations">
               {draft?.legal.privacyStatement ? <section className="contract-declaration-block"><h3>Privacy information</h3><p className="contract-declaration-wording">{draft.legal.privacyStatement}</p></section> : null}
-              {(['authority', 'employer', 'terms'] as const).map(key => {
-                const field = fieldsForStep(declarationsStep, layout).find(item => key === 'authority' ? item.section === 'representative' && item.key === 'authority_declared' : item.section === 'declarations' && item.key === (key === 'terms' ? 'terms_accepted' : 'employer'));
+              {(['authority', 'employer'] as const).map(key => {
+                const field = declarationFields.find(item => key === 'authority' ? item.section === 'representative' && item.key === 'authority_declared' : item.section === 'declarations' && item.key === 'employer');
                 if (!field) return null;
                 const text = draft?.legal.declarations?.find(item => item.key === key)?.text;
-                return <section key={key} className="contract-declaration-block"><h3>{key === 'authority' ? 'Authorised signatory declaration' : key === 'employer' ? 'Employer declaration' : 'Terms acceptance'}</h3>
-                  {text && key !== 'terms' ? <p className="contract-declaration-wording">{text}</p> : !text ? <p className="contract-declaration-unavailable">Approved declaration wording is unavailable.</p> : null}
+                return <section key={key} className="contract-declaration-block"><h3>{key === 'authority' ? 'Authorised signatory declaration' : 'Employer declaration'}</h3>
+                  {text ? <p className="contract-declaration-wording">{text}</p> : <p className="contract-declaration-unavailable">Approved declaration wording is unavailable.</p>}
                   <ContractField field={field} value={valueOf(answers, field)} source={draft?.fields[pathOf(field)]}
                     onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)}
-                    labelOverride={key === 'authority' ? 'I make the authorised signatory declaration above' : key === 'employer' ? 'I confirm the employer declaration above' : text || 'I accept the Terms and Conditions'} />
+                    labelOverride={key === 'authority' ? 'I make the authorised signatory declaration above' : 'I confirm the employer declaration above'} />
                 </section>;
               })}
+              {!draft.legal.sections.length && termsAcceptanceField && <ContractField field={termsAcceptanceField}
+                value={valueOf(answers, termsAcceptanceField)} onChange={value => setValue(termsAcceptanceField, value)}
+                labelOverride={termsAcceptanceLabel} legalApproved={false} editingDisabled />}
               {fieldsForStep(declarationsStep, layout).filter(field => field.key === 'accuracy').map(field => <ContractField key={pathOf(field)} field={field} value={valueOf(answers, field)} onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} />)}
               {(['marketing', 'logo'] as const).map(key => draft?.legal.declarations?.some(item => item.key === key) ? <section className="contract-declaration-block contract-optional-permissions" key={key}><h3>{key === 'marketing' ? 'Optional marketing communications' : 'Optional company logo use'}</h3><p>This choice is separate from the contract declarations and is unchecked by default.</p>{fieldsForStep(declarationsStep, layout).filter(field => field.key === (key === 'marketing' ? 'marketing_consent' : 'logo_consent')).map(field => <ContractField key={pathOf(field)} field={field} value={valueOf(answers, field)} onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} labelOverride={draft.legal.declarations?.find(item => item.key === key)?.text} />)}</section> : null)}
               {fieldsForStep(step, layout).filter(field => field.section === 'custom' && fieldApplies(layout[step].fields.find(item => item.path === pathOf(field))!, answers)).map(field => <ContractField key={pathOf(field)} field={field} value={valueOf(answers, field)} onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} />)}
@@ -701,14 +710,14 @@ export function ContractFormPage({ live, scenario, createApi }: {
               {sectionKey === 'agreement' && pathOf(field) === 'learner.name' ? <h3 className="contract-form-group-heading">Apprentice</h3> : null}
               {sectionKey === 'agreement' && pathOf(field) === 'organisation.agreement_type' ? <h3 className="contract-form-group-heading">Agreement details</h3> : null}
               <ContractField field={field} value={valueOf(answers, field)} source={draft?.fields[pathOf(field)]}
-                onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} />
+                onChange={value => setValue(field, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(field)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(pathOf(field))} />
               {sectionKey === 'programme' && pathOf(field) === 'programme.title' ? <p className="contract-programme-qualification">The displayed content, duration and price are indicative. Initial Assessment and Recognition of Prior Learning may change them before the individual Training Plan is agreed.</p> : null}
               {sectionKey === 'agreement' && pathOf(field) === 'organisation.name' ? <div className="contract-address-block"><h4>Registered address</h4><div className="contract-address-fields">{fieldsForStep(step, layout).filter(item => item.section === 'organisation' && addressKeys.has(item.key) && fieldApplies(layout[step].fields.find(configured => configured.path === pathOf(item))!, answers)).map(item => <ContractField key={pathOf(item)} field={item} value={valueOf(answers, item)} source={draft?.fields[pathOf(item)]}
-                onChange={value => setValue(item, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(item)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} />)}</div></div> : null}
+                onChange={value => setValue(item, value)} legalApproved={legalApproved} error={fieldErrors[pathOf(item)]} levyOptions={draft?.fieldRules?.levyStatuses} editingDisabled={busy || revisionConflict || Boolean(signedStatus)} onCheckpoint={checkpointFor(pathOf(item))} />)}</div></div> : null}
             </Fragment>)}</div>}
-            {(['employer', 'learner', 'programme', 'agreement'].includes(sectionKey)) ? <label id="contract-section-confirmation" className="contract-section-confirmation"><input type="checkbox" checked={Boolean(draft?.sectionConfirmations[layout[step]?.key])}
-              disabled={busy || revisionConflict || Boolean(signedStatus) || Boolean(draft?.sectionConfirmations[layout[step]?.key])}
-              onChange={() => confirmCurrent()} /><span>I confirm the displayed {sectionKey === 'agreement' ? 'party and agreement' : sectionKey === 'programme' ? 'programme and module' : sectionKey === 'employer' ? 'employer and organisation' : 'learner'} information is correct.</span></label> : null}
+            {confirmationSections.has(sectionKey) ? <label id="contract-section-confirmation" className="contract-section-confirmation"><input type="checkbox" checked={pendingConfirmations[sectionKey] ?? Boolean(draft.sectionConfirmations[sectionKey])}
+              disabled={busy || revisionConflict || Boolean(signedStatus) || !Object.hasOwn(pendingConfirmations, sectionKey) && Boolean(draft.sectionConfirmations[sectionKey])}
+              onChange={event => { const checked = event.target.checked; setPendingConfirmations(previous => ({ ...previous, [sectionKey]: checked })); }} /><span>I confirm the displayed {sectionKey === 'agreement' ? 'party and agreement' : sectionKey === 'programme' ? 'programme and module' : sectionKey === 'employer' ? 'employer and organisation' : 'learner'} information is correct.</span></label> : null}
           </> : <>
             <div className="contract-review-banner"><CheckCircle2 size={20} /><div><strong>{draft?.signedDocument ? 'Your signed agreement' : draft?.document ? 'Review the issued contract' : 'Review your draft'}</strong><span>{draft?.document ? 'Review the PDF before signing. If you edit any details, a revised PDF will be prepared here.' : 'Check the details below. Your PDF is prepared automatically once the agreement is complete.'}</span></div></div>
             {layout.map((section, index) => <div className="contract-review-group" key={section.key}><div><h3>{section.title}</h3>{!signedStatus && fieldsForStep(index, layout).some(field => !isReadOnlyField(field) && !displayKinds.has(field.kind)) ? <button type="button" disabled={busy || revisionConflict} onClick={() => void goToSection(index)}>Edit</button> : null}</div><dl>{fieldsForStep(index, layout).filter(field => !displayKinds.has(field.kind) && fieldApplies(section.fields.find(item => item.path === pathOf(field))!, answers) && field.key !== 'change_reviewed' && !(field.key === 'level' && field.section === 'programme' && levelInProgrammeTitle(answers.programme?.title, answers.programme?.level)) && !(section.key === 'manager' && answers.line_manager?.same_as_representative === true && field.section === 'line_manager' && ['first_name', 'surname', 'name', 'email', 'phone'].includes(field.key))).map(field => <div key={pathOf(field)}><dt>{field.label || labels[pathOf(field)]}</dt><dd>{pathOf(field) === 'programme.schedule' ? ((valueOf(answers, field) as { modules?: { title?: string; weeks?: number }[] } | undefined)?.modules || []).map(module => `${module.title || 'Untitled module'}${module.weeks ? ` (${module.weeks} weeks)` : ''}`).join(', ') || 'Assigned modules unavailable' : reviewValue(field,valueOf(answers, field))}</dd></div>)}</dl></div>)}

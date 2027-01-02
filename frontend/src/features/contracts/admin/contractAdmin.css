@@ -268,13 +268,9 @@ body .cos-admin table.cos-admin-table tbody tr:last-child td { border-bottom: 0 
 .cos-builder-placeholders button span { min-width: 0; overflow-wrap: anywhere; font-size: var(--cos-small-size); font-weight: 650; }
 .cos-builder-placeholders button:hover { background: var(--cos-wash); }
 .cos-builder-placeholders button svg { flex: none; }
-.cos-builder-legal, .cos-builder-declarations, .cos-builder-signatures { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--cos-divider); }
-.cos-builder-legal h4, .cos-builder-declarations h4 { margin: 0 0 8px; font-size: var(--cos-label-size); }
-.cos-builder-legal-part { border-top: 1px solid var(--cos-divider); }
-.cos-builder-legal-part > button { width: 100%; padding: 10px 2px; border: 0; background: transparent; text-align: left; color: var(--cos-ink); font-size: var(--cos-detail-size); font-weight: 650; cursor: pointer; }
-.cos-builder-legal-part > div { padding: 12px; background: var(--cos-wash); border-radius: 8px; }
-.cos-builder-legal-part > div > button { border: 1px solid var(--cos-border); border-radius: 18px; padding: 6px 10px; background: var(--cos-surface); color: var(--cos-purple); font-size: var(--cos-small-size); cursor: pointer; }
-.cos-builder-declarations .cos-admin-check, .cos-builder-signatures .cos-admin-check, .cos-builder-legal-part .cos-admin-check { margin: 7px 0; }
+.cos-builder-declarations, .cos-builder-signatures { padding-top: 12px; margin-top: 14px; border-top: 1px solid var(--cos-divider); }
+.cos-builder-declarations h4 { margin: 0 0 8px; font-size: var(--cos-label-size); }
+.cos-builder-declarations .cos-admin-check, .cos-builder-signatures .cos-admin-check { margin: 7px 0; }
 .cos-builder-preview-state { display: inline-block; margin: 0 0 10px; padding: 6px 9px; border-radius: 20px; background: #e6f8ed; color: #087a4c; font-size: 10px; font-weight: 750; }
 .cos-builder-pdf-toolbar { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 6px; border-radius: 7px 7px 0 0; background: #323b43; color: white; font-size: 11px; }
 .cos-builder-pdf-toolbar button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 25px; border: 0; border-radius: 3px; background: transparent; color: white; cursor: pointer; }
@@ -375,15 +371,19 @@ body .cos-admin table.cos-admin-table tbody tr:last-child td { border-bottom: 0 
 .cos-builder-editor-header p { margin: 4px 0 0; }
 .cos-builder-start { display: grid; justify-items: start; gap: 12px; padding: 16px; border: 1px solid var(--cos-border); border-radius: 12px; background: var(--cos-wash); }
 .cos-builder-start p, .cos-builder-selection-note { margin: 0 0 8px; }
-.cos-builder-area-switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--cos-divider); }
-.cos-builder-area-switch button { min-height: 38px; padding: 8px 14px; border: 1px solid var(--cos-border); border-radius: 12px; background: var(--cos-surface); color: var(--cos-purple); font-size: var(--cos-detail-size); font-weight: 650; }
-.cos-builder-area-switch button:hover { background: var(--cos-wash); }
-.cos-builder-area-switch button[aria-pressed="true"] { border-color: var(--cos-selected-border); background: var(--cos-selected); color: var(--cos-ink); }
 .cos-builder-template-contents details { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--cos-border); border-radius: 10px; overflow-wrap: anywhere; }
 .cos-builder-template-contents summary { cursor: pointer; font-weight: 650; }
 .cos-builder-template-contents li { margin: 6px 0; }
 .cos-builder-template-contents li small { margin-left: 8px; color: var(--cos-muted); }
 .cos-builder-template-contents .cos-admin-preview-body { font-size: 14px; }
+.cos-builder-agreement-wording > summary { cursor: pointer; list-style: none; }
+.cos-builder-agreement-wording > summary::-webkit-details-marker { display: none; }
+.cos-builder-agreement-wording > summary::after { content: ''; width: 8px; height: 8px; margin: 0 8px 4px auto; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.cos-builder-agreement-wording[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.cos-builder-terms-editor { margin-top: 8px; padding: 12px; border: 1px solid var(--cos-divider); border-radius: 10px; background: var(--cos-input); }
+.cos-builder-terms-part { margin-bottom: 8px; border: 1px solid var(--cos-border); border-radius: 8px; background: var(--cos-surface); }
+.cos-builder-terms-part summary { padding: 8px 12px; cursor: pointer; font-size: var(--cos-detail-size); }
+.cos-builder-terms-part > div { padding: 0 12px 8px; }
 @media (max-width: 900px) {
   .cos-admin-builder-grid { grid-template-columns: minmax(0, 1fr); }
 }

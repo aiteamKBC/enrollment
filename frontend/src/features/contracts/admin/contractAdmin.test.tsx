@@ -33,8 +33,11 @@ describe('isolated contract admin preview', () => {
     expect(programme).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(programme);
     expect(screen.getByRole('button', { name: 'Add question' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Employer form fields' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Terms and Conditions' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Declarations & terms/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit terms' }));
+    expect(screen.getByText('Terms and Conditions', { selector: 'strong' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Acceptance checkbox label' })).toBeVisible();
+    fireEvent.click(screen.getByText('Agreement wording & signatures', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review & Publish' })).toBeDisabled();
   });

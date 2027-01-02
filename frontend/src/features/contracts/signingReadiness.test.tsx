@@ -140,11 +140,15 @@ describe('verified representative automatic issuance',()=>{
     await screen.findByRole('heading', { name: 'Agreement & Parties' });
     fireEvent.change(documentField('organisation.address_1'), { target: { value: '22 Example Road' } });
     fireEvent.change(documentField('organisation.city'), { target: { value: 'Canterbury' } });
-    await waitFor(() => expect(draft.answers.organisation.city).toBe('Canterbury'), { timeout: 2500 });
+    expect(draft.answers.organisation.city).toBe('London');
+    expect(draft.document).toEqual(document);
+    expect(screen.getByRole('button', { name: 'Review & Sign' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /confirm the displayed/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Continue/ }));
+    await waitFor(() => expect(draft.answers.organisation.city).toBe('Canterbury'));
     expect(api.prepareForSigning).not.toHaveBeenCalled();
     expect(draft.document).toBeUndefined();
-    fireEvent.click(screen.getByRole('checkbox', { name: /confirm the displayed/i }));
-    await waitFor(() => expect(draft.sectionConfirmations.agreement).toBe(true));
+    expect(draft.sectionConfirmations.agreement).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Review & Sign' }));
     await screen.findByRole('heading', { name: 'Your signature' });
     expect(api.prepareForSigning).toHaveBeenCalledTimes(1);

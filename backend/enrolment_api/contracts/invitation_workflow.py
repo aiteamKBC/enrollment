@@ -689,7 +689,8 @@ def verified_draft(session_token):
 
 
 def save_verified_draft(session_token, contract_id, patch, *, expected_revision, progress=None,
-                        advance_from=None, commit_contacts=False, return_contract=False):
+                        advance_from=None, commit_contacts=False, confirm_current_section=False,
+                        return_contract=False):
     """Lock and recheck session before any draft write, including revocation."""
     with transaction.atomic(using=DB):
         contract, invitation = _verified_context(session_token, contract_id=contract_id, lock=True)
@@ -700,6 +701,8 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
             raise ContractConflict('Contract draft has changed; reload before saving.')
         if not isinstance(patch, dict):
             raise ValueError('Provide contract answers.')
+        if confirm_current_section and advance_from is None:
+            raise ValueError('A section can only be confirmed while continuing.')
         patch = deepcopy(patch)
         declarations = patch.get('declarations')
         acceptance = declarations.pop('terms_accepted', None) if isinstance(declarations, dict) else None
@@ -720,7 +723,7 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
 
             result = commit(result, invitation)
         if advance_from is not None:
-            from .services import _contract_layout, _missing_section_confirmations
+            from .services import _contract_layout, _missing_section_confirmations, confirm_section
             from .domain import issuance_missing
             layout = [row for row in _contract_layout(result) if row.get('visible', True)]
             if (type(advance_from) is not int or not 0 <= advance_from < len(layout)
@@ -736,8 +739,11 @@ def save_verified_draft(session_token, contract_id, patch, *, expected_revision,
                     raise ValueError('organisation.postcode: Please complete this field.')
                 validate_input('organisation.postcode', postcode)
             missing = issuance_missing(result.draft_answers, verified_email=True, form_layout=layout)
-            if (any(item == f'{path}_missing' for item in missing for path in paths)
-                    or f'{section["key"]}_section_confirmation' in _missing_section_confirmations(result)):
+            if any(item == f'{path}_missing' for item in missing for path in paths):
+                raise ValueError('Complete and confirm this section before continuing.')
+            if confirm_current_section and not (result.draft_source.get('section_confirmations') or {}).get(section['key']):
+                result = confirm_section(result.pk, section['key'], expected_revision=result.revision)
+            if f'{section["key"]}_section_confirmation' in _missing_section_confirmations(result):
                 raise ValueError('Complete and confirm this section before continuing.')
         if progress is not None and not result.current_issue_id:
             result = save_representative_progress(contract.pk, progress,

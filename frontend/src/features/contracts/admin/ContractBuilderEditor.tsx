@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
-import { formLayoutOf } from '../formLayout';
-import { ContractFormLayoutEditor } from './ContractFormLayoutEditor';
 import type { LegalReviewAssessment } from './LegalReviewSummary';
 
 type Clause = { id: string; body: string };
@@ -33,21 +31,53 @@ const sectionRows = (content: Record<string, unknown>): Section[] => {
     .map(key => ({ key, heading: sectionNames[key], body: '' }))];
 };
 
-export function ContractBuilderEditor({ content, onChange, placeholders, legalReview, area, placeholdersLoading }: {
-  content: Record<string, unknown>; onChange: (content: Record<string, unknown>) => void; placeholders: string[];
+export function ContractTermsEditor({ content, onChange, legalReview }: {
+  content: Record<string, unknown>; onChange: (content: Record<string, unknown>) => void;
   legalReview?: LegalReviewAssessment;
-  area: 'form' | 'wording';
+}) {
+  const parts = Array.isArray(content.termsParts) ? content.termsParts as Part[] : [];
+  const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
+  const label = declarations.find(item => item.key === 'terms')?.text ?? '';
+  const complete = Array.isArray(content.completeParts) ? content.completeParts as number[] : [];
+  const missing = Array.isArray(content.missingClauses) ? content.missingClauses as string[] : [];
+  const updatePart = (number: number, patch: Partial<Part>) => onChange({ ...content,
+    termsParts: [1, 2, 3, 4, 5].map(index => ({ number: index,
+      heading: parts.find(row => row.number === index)?.heading || '',
+      body: parts.find(row => row.number === index)?.body || '',
+      ...(index === number ? patch : {}) })) });
+  return <div className="cos-builder-section-body cos-builder-terms-editor">
+    <label>Terms version<input value={String(content.termsVersion || '')} onChange={event => onChange({ ...content, termsVersion: event.target.value })} /></label>
+    {missing.length > 0 && <div className="cos-admin-alert error"><strong>{legalReview?.canAcceptUnchanged ? 'Documented findings awaiting approval' : 'Incomplete legal text blocks publication'}</strong><span>{missing.join('; ')}</span></div>}
+    {[1, 2, 3, 4, 5].map(number => {
+      const part = parts.find(row => row.number === number);
+      return <details className="cos-builder-terms-part" key={number}>
+        <summary>Part {number}{part?.heading && <> · {part.heading}</>}</summary>
+        <div>
+          <label>Part {number} heading<input value={part?.heading || ''} onChange={event => updatePart(number, { heading: event.target.value })} /></label>
+          <label>Part {number} original wording<textarea rows={10} value={part?.body || ''} onChange={event => updatePart(number, { body: event.target.value })} /></label>
+          <button className="cos-admin-soft" type="button" onClick={() => updatePart(number, { body: `${part?.body || ''}\n\n` })}>Add clause to Part {number}</button>
+          <label className="cos-admin-check"><input type="checkbox" checked={complete.includes(number)} onChange={event => onChange({ ...content, completeParts: event.target.checked ? [...complete, number].sort() : complete.filter(item => item !== number) })} /> Part {number} legally reviewed</label>
+        </div>
+      </details>;
+    })}
+    <label>Acceptance checkbox label<textarea rows={2} value={label} onChange={event => {
+      const terms = { key: 'terms', text: event.target.value, required: true };
+      onChange({ ...content, contractDeclarations: declarations.some(item => item.key === 'terms')
+        ? declarations.map(item => item.key === 'terms' ? terms : item) : [...declarations, terms] });
+    }} /></label>
+    <label className="cos-admin-check"><input type="checkbox" disabled /> {label || 'I accept the Terms and Conditions'} <small>Required</small></label>
+  </div>;
+}
+
+export function ContractBuilderEditor({ content, onChange, placeholders, placeholdersLoading }: {
+  content: Record<string, unknown>; onChange: (content: Record<string, unknown>) => void; placeholders: string[];
   placeholdersLoading?: boolean;
 }) {
   const [expanded, setExpanded] = useState(() => Array.isArray(content.builderSections)
     && content.builderSections.length ? (content.builderSections as Section[])[0].key : '');
-  const [expandedPart, setExpandedPart] = useState(1);
   const active = useRef<{ section: string; clause: string; element: HTMLTextAreaElement } | null>(null);
   const sections = sectionRows(content);
-  const parts = Array.isArray(content.termsParts) ? content.termsParts as Part[] : [];
   const declarations = Array.isArray(content.contractDeclarations) ? content.contractDeclarations as Declaration[] : [];
-  const complete = Array.isArray(content.completeParts) ? content.completeParts as number[] : [];
-  const missing = Array.isArray(content.missingClauses) ? content.missingClauses as string[] : [];
   const disabled = Array.isArray(content.disabledBuilderSections) ? content.disabledBuilderSections as string[] : [];
   const changeSections = (rows: Section[], extra: Record<string, unknown> = {}) => onChange({ ...content, builderSections: rows, ...extra });
   const updateSection = (key: string, patch: Partial<Section>) => changeSections(sections.map(row => row.key === key ? { ...row, ...patch } : row));
@@ -116,17 +146,8 @@ export function ContractBuilderEditor({ content, onChange, placeholders, legalRe
     if (rows.length) insertIntoClause(target.key, rows[0].id, `{{${key}}}`, '', '');
     else addClause(target.key, `{{${key}}}`);
   };
-  const updatePart = (number: number, patch: Partial<Part>) => onChange({ ...content,
-    termsParts: [1, 2, 3, 4, 5].map(index => ({ number: index,
-      heading: parts.find(row => row.number === index)?.heading || '',
-      body: parts.find(row => row.number === index)?.body || '',
-      ...(index === number ? patch : {}) })) });
   const setDeclaration = (key: string, text: string, required: boolean) => onChange({ ...content,
     contractDeclarations: [...declarations.filter(row => row.key !== key), { key, text, required }] });
-
-  if (area === 'form') {
-    return <ContractFormLayoutEditor layout={formLayoutOf(content)} onChange={layout => onChange({ ...content, formLayout: layout })} />;
-  }
 
   return <div className="cos-builder-workspace">
     <div className="cos-builder-sections">
@@ -140,11 +161,7 @@ export function ContractBuilderEditor({ content, onChange, placeholders, legalRe
             <div className="cos-builder-format-bar"><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '**', '**')}>Bold</button><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '*', '*')}>Italic</button><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '__', '__')}>Underline</button><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '- ', '', 'List item')}>List</button><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '## ', '', 'Heading')}>Heading</button><button type="button" onClick={() => insertLink(section.key, clause.id)}>Link</button><button type="button" onClick={() => insertIntoClause(section.key, clause.id, '\n| Heading | Detail |\n| --- | --- |\n| ', ' | Value |', 'Item')}>Table</button></div>
             </div><div className="cos-builder-clause-tools"><button type="button" title="Duplicate clause" aria-label={`Duplicate ${section.heading} clause ${clauseIndex + 1}`} onClick={() => { const next = [...clauses]; next.splice(clauseIndex + 1, 0, { ...clause, id: newId() }); setClauses(section.key, next); }}><Copy size={15} /></button><button type="button" title="Delete clause" aria-label={`Delete ${section.heading} clause ${clauseIndex + 1}`} onClick={() => { if (window.confirm('Delete this draft clause?')) setClauses(section.key, clauses.filter(row => row.id !== clause.id)); }}><Trash2 size={15} /></button><button type="button" title="Move clause up" aria-label={`Move ${section.heading} clause ${clauseIndex + 1} up`} disabled={clauseIndex === 0} onClick={() => changeClauseOrder(section.key, clause.id, -1)}><ArrowUp size={15} /></button><button type="button" title="Move clause down" aria-label={`Move ${section.heading} clause ${clauseIndex + 1} down`} disabled={clauseIndex === clauses.length - 1} onClick={() => changeClauseOrder(section.key, clause.id, 1)}><ArrowDown size={15} /></button></div></div>)}
           {!clauses.length && !['declarations', 'terms', 'signatures'].includes(section.key) ? <p className="cos-admin-muted">This additional section has no wording yet.</p> : null}
-          {section.key === 'terms' ? <div className="cos-builder-legal"><h4>Original Terms &amp; Conditions · five contract parts</h4><p className="cos-admin-muted">{legalReview?.canAcceptUnchanged ? 'All five parts are present. Review the findings before publishing.' : 'Edit only approved wording. Missing clauses remain blocked from publication.'}</p><label>Terms version<input aria-label="Terms version" value={String(content.termsVersion || '')} onChange={event => onChange({ ...content, termsVersion: event.target.value })} /></label>
-            {missing.length ? <div className="cos-admin-alert error"><strong>{legalReview?.canAcceptUnchanged ? 'Documented findings · authorised review required' : 'Incomplete legal text · publication blocked'}</strong><span>{missing.join('; ')}</span></div> : null}
-            {[1, 2, 3, 4, 5].map(number => { const part = parts.find(row => row.number === number); return <div className="cos-builder-legal-part" key={number}><button type="button" onClick={() => setExpandedPart(expandedPart === number ? 0 : number)} aria-expanded={expandedPart === number}>Part {number}: {part?.heading || 'Heading missing'} {expandedPart === number ? '⌃' : '⌄'}</button>{expandedPart === number ? <div><label>Part {number} heading<input value={part?.heading || ''} onChange={event => updatePart(number, { heading: event.target.value })} /></label><label>Part {number} original wording<textarea rows={10} value={part?.body || ''} onChange={event => updatePart(number, { body: event.target.value })} /></label><button type="button" onClick={() => updatePart(number, { body: `${part?.body || ''}\n\n` })}>+ Add clause to Part {number}</button><label className="cos-admin-check"><input type="checkbox" checked={complete.includes(number)} onChange={event => onChange({ ...content, completeParts: event.target.checked ? [...complete, number].sort() : complete.filter(item => item !== number) })} /> Part {number} legally reviewed</label></div> : null}</div>; })}
-          </div> : null}
-          {section.key === 'declarations' ? <div className="cos-builder-declarations"><h4>Contract declarations and optional permissions</h4>{(['authority', 'employer', 'terms', 'marketing', 'logo'] as const).map(key => { const row = declarations.find(item => item.key === key); const required = !['marketing', 'logo'].includes(key); return <div key={key}><label className="cos-admin-check"><input type="checkbox" checked={required || Boolean(row)} disabled={required} onChange={event => onChange({ ...content, contractDeclarations: event.target.checked ? [...declarations, { key, text: '', required: false }] : declarations.filter(item => item.key !== key) })} /> {key === 'logo' ? 'Company logo permission (optional)' : key === 'marketing' ? 'Marketing communications (optional)' : `${key[0].toUpperCase()}${key.slice(1)} declaration (required)`}</label>{required || row ? <textarea aria-label={`${key} declaration text`} rows={3} value={row?.text || ''} onChange={event => setDeclaration(key, event.target.value, required)} placeholder="Approved declaration wording" /> : null}</div>; })}</div> : null}
+          {section.key === 'declarations' ? <div className="cos-builder-declarations"><h4>Contract declarations and optional permissions</h4>{(['authority', 'employer', 'marketing', 'logo'] as const).map(key => { const row = declarations.find(item => item.key === key); const required = !['marketing', 'logo'].includes(key); return <div key={key}><label className="cos-admin-check"><input type="checkbox" checked={required || Boolean(row)} disabled={required} onChange={event => onChange({ ...content, contractDeclarations: event.target.checked ? [...declarations, { key, text: '', required: false }] : declarations.filter(item => item.key !== key) })} /> {key === 'logo' ? 'Company logo permission (optional)' : key === 'marketing' ? 'Marketing communications (optional)' : `${key[0].toUpperCase()}${key.slice(1)} declaration (required)`}</label>{required || row ? <textarea aria-label={`${key} declaration text`} rows={3} value={row?.text || ''} onChange={event => setDeclaration(key, event.target.value, required)} placeholder="Approved declaration wording" /> : null}</div>; })}</div> : null}
           {section.key === 'signatures' ? <div className="cos-builder-signatures"><p>Employer representative signature and verification evidence are always required and generated by the system.</p><label className="cos-admin-check"><input type="checkbox" checked disabled /> Employer representative signature</label><label className="cos-admin-check"><input type="checkbox" checked={(content.signatureRequirements as { provider?: boolean } | undefined)?.provider === true} onChange={event => onChange({ ...content, signatureRequirements: { employerRepresentative: true, provider: event.target.checked } })} /> Provider countersignature required</label></div> : null}
         </div> : null}
       </section>; })}

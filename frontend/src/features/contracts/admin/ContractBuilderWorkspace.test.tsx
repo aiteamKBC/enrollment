@@ -141,7 +141,7 @@ describe('saved versions in the editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show archived versions' }));
     fireEvent.click(screen.getByRole('button', { name: /Archived Version 1/ }));
     expect(await screen.findByRole('heading', { name: 'Archived Version 1' })).toBeVisible();
-    fireEvent.click(await screen.findByRole('button', { name: 'Terms and Conditions' }));
+    fireEvent.click(screen.getByText('Agreement wording & signatures', { selector: 'summary' }));
     fireEvent.click(screen.getByText('Additional parties wording'));
     expect(screen.getByText('Saved wording from version one.')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();

@@ -119,6 +119,12 @@ export function requiresField(field: FieldDefinition, answers: ContractAnswers):
   return true;
 }
 
+export function missingRequiredAnswer(field: FieldDefinition, answers: ContractAnswers): boolean {
+  const value = valueOf(answers, field);
+  return requiresField(field, answers) && (value === null || value === undefined || value === ''
+    || (field.kind === 'bool' && value !== true && pathOf(field) !== 'functional_skills.opt_in'));
+}
+
 export function validationForStep(step: number, answers: ContractAnswers, sectionConfirmations: Record<string, boolean>, legalApproved: boolean, legalVersion?: string | null, layout: FormSection[] = defaultFormLayout): string[] {
   const missing: string[] = [];
   const section = layout[step]?.key;
@@ -129,8 +135,7 @@ export function validationForStep(step: number, answers: ContractAnswers, sectio
     const value = valueOf(answers, field);
     const invalid=fieldError(field,value);
     if (invalid) missing.push(`${field.label || labels[path]}: ${invalid}`);
-    if (requiresField(field, answers) && (value === null || value === undefined || value === '' ||
-      (field.kind === 'bool' && value !== true && path !== 'functional_skills.opt_in'))) missing.push(field.label || labels[path]);
+    if (missingRequiredAnswer(field, answers)) missing.push(field.label || labels[path]);
   }
   if ((redesigned ? ['agreement', 'programme'] : ['employer', 'learner', 'programme']).includes(section) && !sectionConfirmations[section]) missing.push(`Confirm the displayed ${section} information`);
   if (['agreement', 'employer'].includes(section) && answers.organisation?.agreement_type === 'multiple') missing.push('Multiple-programme agreements need staff review');
