@@ -233,8 +233,8 @@ export function ContractBuilderWorkspace({ templates, content, onChange, preview
 
       {visibleContent && (editing || selection) && <>
         <div className="cos-builder-area-switch" role="group" aria-label="Template content">
-          <button type="button" aria-pressed={area === 'form'} onClick={() => setArea('form')}>Employer form</button>
-          <button type="button" aria-pressed={area === 'wording'} onClick={() => setArea('wording')}>Contract wording</button>
+          <button type="button" aria-pressed={area === 'form'} onClick={() => setArea('form')}>Employer form fields</button>
+          <button type="button" aria-pressed={area === 'wording'} onClick={() => setArea('wording')}>Terms and Conditions</button>
         </div>
         {editing ? <>
           {area === 'wording' && placeholderError && <p className="cos-admin-alert error" role="alert">{placeholderError}</p>}

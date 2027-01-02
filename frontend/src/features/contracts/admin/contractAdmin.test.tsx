@@ -33,7 +33,8 @@ describe('isolated contract admin preview', () => {
     expect(programme).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(programme);
     expect(screen.getByRole('button', { name: 'Add question' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Contract wording' }));
+    expect(screen.getByRole('button', { name: 'Employer form fields' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Terms and Conditions' }));
     expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review & Publish' })).toBeDisabled();
   });
