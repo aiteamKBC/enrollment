@@ -26,31 +26,22 @@ class ContractDraftRevisionTests(TestCase):
             base_version='new', revision=1, content=self.original,
             updated_by='Synthetic original author')
 
-    def test_baseline_fork_save_compare_restore_and_noop(self):
+    def test_save_preserves_previous_snapshot_and_skips_unchanged_saves(self):
         before = digest(self.original)
         baseline = templates.capture_baseline(expected_hash=before)
         self.assertEqual(baseline['contentHash'], before)
         self.assertEqual(templates.capture_baseline(expected_hash=before)['id'], baseline['id'])
-        fork = templates.fork_working_revision(revision=1, content_hash=before, actor='Synthetic editor')
-        self.assertEqual(fork['revision'], 2)
-        self.assertEqual(fork['contentHash'], before)
-        self.assertEqual(fork['draftSeriesId'], baseline['draftSeriesId'])
         changed = copy.deepcopy(self.original)
         changed['termsVersion'] = 'SYNTHETIC-TEST'
-        saved = templates.save_draft(changed, revision=2, base_version='new',
+        saved = templates.save_draft(changed, revision=1, base_version='new',
                                      content_hash=before, actor='Synthetic editor')
-        self.assertEqual(saved['revision'], 3)
-        self.assertEqual(templates.save_draft(changed, revision=3, base_version='new',
-            content_hash=saved['contentHash'], actor='Synthetic editor')['revision'], 3)
-        comparison = templates.compare_revisions(baseline['id'], saved['snapshotId'])
-        self.assertIn('termsVersion', comparison['changedKeys'])
-        restored = templates.restore_revision(baseline['id'], revision=3,
-            content_hash=saved['contentHash'], actor='Synthetic restorer')
-        self.assertEqual(restored['revision'], 4)
-        self.assertEqual(restored['contentHash'], before)
-        self.assertEqual(templates.revision_detail(baseline['id'])['content'], self.original)
-        self.assertEqual(templates.revision_detail(fork['snapshotId'])['content'], self.original)
-        self.assertEqual(TemplateDraftRevision.objects.using('enrolment').count(), 4)
+        self.assertEqual(saved['revision'], 2)
+        self.assertEqual(templates.save_draft(changed, revision=2, base_version='new',
+            content_hash=saved['contentHash'], actor='Synthetic editor')['snapshotId'], saved['snapshotId'])
+        snapshots = TemplateDraftRevision.objects.using('enrolment')
+        self.assertEqual(snapshots.get(pk=baseline['id']).content, self.original)
+        self.assertEqual(str(snapshots.get(pk=saved['snapshotId']).parent_id), baseline['id'])
+        self.assertEqual(snapshots.count(), 2)
 
     def test_wrong_baseline_and_stale_writes_do_not_advance(self):
         with self.assertRaises(ContractConflict):
@@ -58,7 +49,9 @@ class ContractDraftRevisionTests(TestCase):
         self.assertEqual(TemplateDraftRevision.objects.using('enrolment').count(), 0)
         before = digest(self.original)
         templates.capture_baseline(expected_hash=before)
-        templates.fork_working_revision(revision=1, content_hash=before, actor='Synthetic editor')
+        changed = {**self.original, 'termsVersion': 'SYNTHETIC-NEW'}
+        templates.save_draft(changed, revision=1, base_version='new',
+                             content_hash=before, actor='Synthetic editor')
         with self.assertRaises(ContractConflict):
             templates.save_draft(self.original, revision=1, base_version='new',
                                  content_hash=before, actor='Stale editor')
@@ -75,10 +68,10 @@ class ContractDraftRevisionTests(TestCase):
         TemplateDraftRevision.objects.using('enrolment').filter(pk=baseline['id']).update(
             content_hash='0' * 64)
         with self.assertRaises(ContractConflict):
-            templates.revision_detail(baseline['id'])
+            templates.overview()
         with self.assertRaises(ContractConflict):
-            templates.fork_working_revision(revision=1, content_hash=digest(self.original),
-                                            actor='Synthetic editor')
+            templates.save_draft(self.original, revision=1, base_version='new',
+                                 content_hash=digest(self.original), actor='Synthetic editor')
         self.assertEqual(TemplateDraftRevision.objects.using('enrolment').count(), 1)
 
     def test_unapproved_content_cannot_publish_or_delete_active_draft(self):
@@ -115,7 +108,7 @@ class ContractDraftRevisionTests(TestCase):
         templates.discard_draft(**expected)
         self.assertIsNone(templates.overview()['draft'])
         self.assertEqual(templates.overview()['current']['id'], published['id'])
-        self.assertEqual(templates.revision_detail(draft['snapshotId'])['content'], draft['content'])
+        self.assertEqual(TemplateDraftRevision.objects.using('enrolment').get(pk=draft['snapshotId']).content, draft['content'])
 
         replacement = templates.create_draft_from_version(published['id'], actor='Synthetic editor')
         self.assertEqual(replacement['revision'], draft['revision'])
@@ -168,40 +161,8 @@ class ContractDraftRevisionTests(TestCase):
         self.assertEqual(result.status_code, 404)
         self.assertTrue(TemplateDraft.objects.using('enrolment').filter(pk=templates.KEY).exists())
 
-    def test_contract_revision_api_rejects_unprivileged_reader(self):
-        request = RequestFactory().get('/enrolment_api/contracts/admin/templates/revisions/')
-        request.login_account = SimpleNamespace(role='learner', subject_type='learner', is_active=True)
-        with patch.object(http_api, 'runtime_database', return_value=True):
-            response = http_api.admin_template_revisions(request)
-        self.assertEqual(response.status_code, 404)
-
-    def test_admin_revision_api_and_csrf(self):
-        before = digest(self.original)
-        templates.capture_baseline(expected_hash=before)
-        actor = SimpleNamespace(email='synthetic-admin@example.test')
-        token = _get_new_csrf_string()
-        factory = RequestFactory()
-        request = factory.post('/enrolment_api/contracts/admin/templates/revisions/fork/',
-            data=json.dumps({'revision': 1, 'contentHash': before}), content_type='application/json',
-            HTTP_X_CSRFTOKEN=token)
-        request.COOKIES[settings.CSRF_COOKIE_NAME] = token
-        with patch.dict(http_api.os.environ, {'CONTRACT_BUILDER_HISTORY_WRITES_ENABLED': '1'}), \
-             patch.object(http_api, 'runtime_database', return_value=True), \
-             patch.object(http_api, 'admin_account', return_value=actor):
-            response = http_api.admin_template_fork(request)
-            self.assertEqual(response.status_code, 201, response.content)
-            history = http_api.admin_template_revisions(factory.get(
-                '/enrolment_api/contracts/admin/templates/revisions/'))
-        self.assertEqual(len(json.loads(history.content)['results']), 2)
-        denied = factory.post('/enrolment_api/contracts/admin/templates/revisions/fork/',
-            data=json.dumps({'revision': 2, 'contentHash': before}), content_type='application/json')
-        with patch.dict(http_api.os.environ, {'CONTRACT_BUILDER_HISTORY_WRITES_ENABLED': '1'}), \
-             patch.object(http_api, 'runtime_database', return_value=True), \
-             patch.object(http_api, 'admin_account', return_value=actor):
-            self.assertEqual(http_api.admin_template_fork(denied).status_code, 403)
-
     def test_builder_write_gate_defaults_off(self):
-        request = RequestFactory().post('/enrolment_api/contracts/admin/templates/revisions/fork/',
+        request = RequestFactory().put('/enrolment_api/contracts/admin/templates/',
             data='{}', content_type='application/json')
         actor = SimpleNamespace(email='synthetic-admin@example.test')
         token = _get_new_csrf_string()
@@ -210,5 +171,5 @@ class ContractDraftRevisionTests(TestCase):
         with patch.dict(http_api.os.environ, {'CONTRACT_BUILDER_HISTORY_WRITES_ENABLED': '0'}), \
              patch.object(http_api, 'runtime_database', return_value=True), \
              patch.object(http_api, 'admin_account', return_value=actor):
-            self.assertEqual(http_api.admin_template_fork(request).status_code, 503)
+            self.assertEqual(http_api.admin_templates(request).status_code, 503)
         self.assertEqual(TemplateDraftRevision.objects.using('enrolment').count(), 0)

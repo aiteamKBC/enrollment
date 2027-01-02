@@ -80,18 +80,16 @@ class InvitationPersistenceTests(TestCase):
         self.assertEqual(self.copy()['share_link'], copied['share_link'])
         self.assertEqual(ContractInvitation.objects.using('enrolment').count(), 1)
 
-    def test_otp_is_still_required_and_consumes_both_legacy_and_copy_links(self):
-        copied = self.copy(); token = copied['share_link'].split('#t=')[1]; original = self.invitation()
-        with patch.object(flow.secrets, 'randbelow', return_value=123456), patch.object(flow, '_mail', return_value=True) as mail:
-            flow.request_otp(original.pk, token=token)
-        self.assertEqual(mail.call_args.args[0], 'rep@example.test')
-        session = flow.verify_otp(original.pk, token=token, code='123456')
-        self.assertEqual(signing.loads(session, salt=flow.SESSION_SALT)['invitation'], str(original.pk))
-        self.assertNotEqual(self.invitation().token_hash, original.token_hash)
-        with self.assertRaises(ContractConflict):
-            flow._load_invitation_for_token(original.pk, token)
-        with self.assertRaises(ContractConflict):
-            self.copy()
+    def test_private_link_can_reopen_the_same_invitation_without_email(self):
+        copied = self.copy()
+        token = copied['share_link'].split('#t=')[1]
+        original = self.invitation()
+        with patch.object(flow, '_mail') as mail:
+            for _ in range(2):
+                session = flow.open_direct_link(original.pk, token=token)
+                self.assertEqual(signing.loads(session, salt=flow.SESSION_SALT)['invitation'], str(original.pk))
+            mail.assert_not_called()
+        self.assertEqual(self.invitation().token_hash, original.token_hash)
         self.assertEqual(ContractInvitation.objects.using('enrolment').count(), 1)
 
     def test_signed_link_is_bound_to_identity_generation_scope_email_and_expiry(self):

@@ -433,10 +433,11 @@ export function ContractFormPage({ live, scenario, createApi }: {
   };
   const requestCode = async (resume: boolean) => {
     if (!previewEnabled) return;
+    const request = resume ? api.requestResumeOtp : api.requestOtp;
+    if (!request) return;
     setBusy(true); setError('');
     try {
-      if (resume) await api.requestResumeOtp(invitationId);
-      else await api.requestOtp(invitationId, tokenRef.current || '');
+      await request.call(api, invitationId, tokenRef.current || '');
       setMode(resume ? 'resume-code' : 'code'); setNotice('A verification code was sent in this local preview.');
     } catch (cause) {
       if (!resume && cause instanceof ContractAccessError
@@ -451,8 +452,9 @@ export function ContractFormPage({ live, scenario, createApi }: {
     if (!previewEnabled) return;
     setBusy(true); setError('');
     try {
-      if (mode === 'resume-code') await api.verifyResumeOtp(invitationId, code);
-      else await api.verifyOtp(invitationId, tokenRef.current || '', code);
+      if (mode === 'resume-code' && api.verifyResumeOtp) await api.verifyResumeOtp(invitationId, code);
+      else if (mode === 'code' && api.verifyOtp) await api.verifyOtp(invitationId, tokenRef.current || '', code);
+      else return;
       tokenRef.current = null; setCode(''); applySavedDraft(await api.loadDraft(), true);
     } catch (cause) { handleError(cause); } finally { setBusy(false); }
   };
@@ -775,8 +777,8 @@ export function ContractFormPage({ live, scenario, createApi }: {
               </section>
               : signingEnabled && draft?.document && draft.status === 'awaiting_employer_signature' ? <div className="contract-signature-placeholder">
                 <h3>Review your agreement</h3>
-                <p>You may open the issued PDF whenever you choose. By signing, you accept the terms of this issued agreement. Confirm both declarations and provide your signature to submit.</p>
-                <button type="button" className="contract-button-secondary" disabled={busy || revisionConflict} onClick={() => void openIssuedPdf()}>Review issued PDF</button>
+                <p>Preview the agreement below. To sign, confirm both declarations, then draw or upload your signature and select Sign &amp; Submit Agreement.</p>
+                <button type="button" className="contract-button-secondary" disabled={busy || revisionConflict} onClick={() => void openIssuedPdf()}>Preview final PDF</button>
                 {pdfUrl ? <><p><a href={pdfUrl} target="_blank" rel="noreferrer">Open PDF in a new tab</a></p><iframe title="Exact issued Contract of Service PDF" src={pdfUrl} className="contract-issued-pdf" />
 
                   <label className="contract-section-confirmation"><input type="checkbox" checked={reviewedPdf} disabled={reviewedPdf || busy || revisionConflict} onChange={() => void confirmPdfReview()} /><span>I have reviewed this exact issued PDF.</span></label></> : null}
@@ -789,9 +791,8 @@ export function ContractFormPage({ live, scenario, createApi }: {
                     ...(!signAuthority ? ['Confirm that you are authorised to sign for the employer.'] : []),
                   ]}
                   onCommit={signIssuedPdf} />
-              </div> : <div className="contract-signature-placeholder"><div className="contract-signature-line">Employer representative signature</div>{preparingDocument ? <p role="status" aria-live="polite">Preparing your agreement PDF…</p> : signingProblems.length || issuanceProblems.length ? <div role="alert"><p>Before you can sign:</p><ul>{[...new Set([...signingProblems,...issuanceProblems])].map(message=><li key={message}>{message}</li>)}</ul></div> : <p>{live ? 'Your agreement PDF will be prepared securely before signing.' : 'Signing is unavailable in this local preview. No document will be issued.'}</p>}
-                {live && api.prepareForSigning && !signingProblems.length && issuanceProblems.length && !revisionConflict ? <button type="button" className="contract-button-secondary" disabled={busy} onClick={()=>setIssuanceRetry(value=>value+1)}>Try preparing PDF again</button>:null}
-                <button type="button" disabled className="contract-button-primary">Sign and submit — unavailable</button><button type="button" disabled className="contract-button-secondary">Preview final PDF — unavailable</button></div>}
+              </div> : <div className="contract-signature-placeholder">{preparingDocument ? <p role="status" aria-live="polite">Preparing your agreement PDF…</p> : signingProblems.length || issuanceProblems.length ? <div role="alert"><p>Before you can sign:</p><ul>{[...new Set([...signingProblems,...issuanceProblems])].map(message=><li key={message}>{message}</li>)}</ul></div> : <p>{live ? 'Your agreement PDF will be prepared securely before signing.' : 'Signing is unavailable in this local preview. No document will be issued.'}</p>}
+                {live && api.prepareForSigning && !signingProblems.length && issuanceProblems.length && !revisionConflict ? <button type="button" className="contract-button-secondary" disabled={busy} onClick={()=>setIssuanceRetry(value=>value+1)}>Try preparing PDF again</button>:null}</div>}
           </>}
           <div className="contract-actions"><button type="button" className="contract-button-secondary" disabled={step === 0 || busy || Boolean(signedStatus) || revisionConflict} onClick={() => void goToSection(step - 1)}><ArrowLeft size={17} /> Previous</button>
             <div>{!signedStatus ? <button type="button" className="contract-button-secondary" disabled={busy || revisionConflict} onClick={saveExit}><Save size={16} /> Save & Exit</button> : null}

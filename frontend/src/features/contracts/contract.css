@@ -149,7 +149,6 @@
 .contract-review-group dt { color: #8b8296; }
 .contract-review-group dd { color: #554b60; text-align: right; word-break: break-word; }
 .contract-signature-placeholder { margin-top: 20px; padding: 24px; background: #f9f7fc; border: 1px dashed #cab9db; border-radius: 10px; }
-.contract-signature-line { width: 100%; max-width: 310px; padding: 18px 0 6px; border-bottom: 1px solid #a99ab8; color: #93869f; font-size: 12px; }
 .contract-signature-placeholder p { margin: 13px 0; color: #867a92; font-size: 11px; }
 .contract-signature-placeholder button+button { margin-left: 9px; }
 .contract-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(32,21,48,.5); }

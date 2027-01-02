@@ -120,7 +120,7 @@ describe('employer form usability and protection',()=>{
     }
     expect(screen.getByRole('heading',{name:'Review & Sign'})).toBeInTheDocument();
     expect(titles).toHaveLength(6);
-    expect(screen.getByRole('button',{name:/Sign and submit/})).toBeDisabled();
+    expect(screen.queryByRole('button',{name:'Sign & Submit Agreement'})).not.toBeInTheDocument();
   });
 });
 

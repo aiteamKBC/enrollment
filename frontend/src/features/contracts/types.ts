@@ -75,12 +75,11 @@ export interface ContractApi {
   renewSession?(signal?: AbortSignal): Promise<void>;
   endSession?(): Promise<void>;
   expireSession?(): void;
-  requestOtp(invitationId: string, linkToken: string): Promise<void>;
-  verifyOtp(invitationId: string, linkToken: string, code: string): Promise<void>;
-  requestResumeOtp(invitationId: string): Promise<void>;
-  verifyResumeOtp(invitationId: string, code: string): Promise<void>;
+  requestOtp?(invitationId: string, linkToken: string): Promise<void>;
+  verifyOtp?(invitationId: string, linkToken: string, code: string): Promise<void>;
+  requestResumeOtp?(invitationId: string): Promise<void>;
+  verifyResumeOtp?(invitationId: string, code: string): Promise<void>;
   loadDraft(): Promise<ContractDraft>;
   saveDraft(answers: ContractAnswers, expectedRevision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts?: boolean, confirmSection?: boolean): Promise<ContractDraft>;
-  confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft>;
   updateHandover?(resend: boolean, revision: number): Promise<ContractDraft>;
 }

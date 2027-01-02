@@ -44,13 +44,13 @@ describe('isolated contract HTTP adapter', () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ verified: true }) });
     vi.stubGlobal('fetch', fetcher);
     const api = new HttpContractApi();
-    await api.verifyOtp('fictional-invitation', 'secret-link', '123456');
+    await api.openLink('fictional-invitation', 'secret-link');
     expect(fetcher).toHaveBeenCalledOnce();
     const [url, options] = fetcher.mock.calls[0];
-    expect(url).toContain('/external/invitations/fictional-invitation/otp/');
+    expect(url).toContain('/external/invitations/fictional-invitation/access/');
     expect(options.credentials).toBe('same-origin');
     expect(options.headers['X-CSRFToken']).toBe('test-csrf');
-    expect(JSON.parse(options.body)).toEqual({ action: 'verify', token: 'secret-link', code: '123456' });
+    expect(JSON.parse(options.body)).toEqual({ token: 'secret-link' });
     expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
   });

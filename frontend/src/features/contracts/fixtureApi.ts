@@ -230,14 +230,6 @@ export class FixtureContractApi implements ContractApi {
     return clone(this.draft);
   }
 
-  async confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', expectedRevision: number): Promise<ContractDraft> {
-    this.session();
-    if (expectedRevision !== this.draft.revision) throw new ContractAccessError('revision_conflict', 'A newer draft was saved. Reload before continuing.');
-    this.draft.sectionConfirmations[section] = true;
-    this.draft.revision += 1;
-    return clone(this.draft);
-  }
-
   expireSession(): void { this.verifiedUntil = 0; }
   isSpent(): boolean { return this.spent; }
 }

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.test import RequestFactory, SimpleTestCase
+from django.urls import Resolver404, resolve
 
 from login.api_gate import rule_for
 from . import http_api, prerequisite, template_management
@@ -15,6 +16,14 @@ from .form_layout import default_layout, redesign_layout, validate_layout
 
 
 class Phase7GuardTests(SimpleTestCase):
+    def test_retired_routes_are_unregistered(self):
+        for path in ('admin/templates/revisions/', 'admin/templates/revisions/compare/',
+                     'admin/templates/revisions/fork/', 'admin/templates/preview/',
+                     'admin/templates/preview/pdf/', 'external/draft/confirm/',
+                     'external/invitations/00000000-0000-4000-8000-000000000001/otp/'):
+            with self.subTest(path=path), self.assertRaises(Resolver404):
+                resolve(f'/{path}', urlconf='enrolment_api.contracts.urls')
+
     def test_explicit_checkpoint_settings_are_supported_on_legacy_and_current_layouts(self):
         for layout in (default_layout(), redesign_layout(refined=True)):
             with self.subTest(section=layout[0]['key']):
@@ -136,7 +145,7 @@ class Phase7GuardTests(SimpleTestCase):
 
     def test_builder_fields_are_checked_and_rendered_without_changing_terms(self):
         import fitz
-        from .pdf import render_builder_preview
+        from .pdf_test_fixtures import render_fixture_pdf
         content = template_management.blank_content()
         content['termsVersion'] = 'FICTIONAL-UNIT-TEST'
         content['termsParts'] = [{'number': number, 'heading': f'Part {number}',
@@ -145,7 +154,7 @@ class Phase7GuardTests(SimpleTestCase):
                                        'body': 'Employer: {{organisation.name}}.'}]
         clean = template_management.validate_content(content)
         self.assertEqual(clean['termsParts'], content['termsParts'])
-        pdf = fitz.open(stream=render_builder_preview(clean), filetype='pdf')
+        pdf = fitz.open(stream=render_fixture_pdf(clean), filetype='pdf')
         text = '\n'.join(page.get_text() for page in pdf)
         self.assertIn('Fictional Example Employer Ltd', text)
         self.assertIn('Fictional original clause 5.', text)
@@ -155,7 +164,8 @@ class Phase7GuardTests(SimpleTestCase):
 
     def test_builder_sections_clauses_and_placeholders_render_without_mutating_legal_parts(self):
         import fitz
-        from .pdf import _builder_text, render_builder_preview
+        from .pdf import _builder_text
+        from .pdf_test_fixtures import render_fixture_pdf
         from reportlab.lib.styles import ParagraphStyle
         content = template_management.blank_content()
         content['termsVersion'] = 'FICTIONAL-EDITOR-TEST'
@@ -171,7 +181,7 @@ class Phase7GuardTests(SimpleTestCase):
         clean = template_management.validate_content(content)
         self.assertEqual(clean['termsParts'], content['termsParts'])
         self.assertEqual([row['key'] for row in clean['builderSections']], ['parties', 'custom-12345678'])
-        pdf = fitz.open(stream=render_builder_preview(clean), filetype='pdf')
+        pdf = fitz.open(stream=render_fixture_pdf(clean), filetype='pdf')
         rendered = '\n'.join(page.get_text() for page in pdf)
         self.assertIn('Fictional Example Employer Ltd', rendered)
         self.assertIn('Kent Business College Ltd', rendered)
@@ -195,7 +205,7 @@ class Phase7GuardTests(SimpleTestCase):
         import fitz
         from copy import deepcopy
         from .form_layout import default_layout
-        from .pdf import render_builder_preview
+        from .pdf_test_fixtures import render_fixture_pdf
         original = default_layout()
         content = template_management.blank_content()
         layout = deepcopy(original)
@@ -213,7 +223,7 @@ class Phase7GuardTests(SimpleTestCase):
         clean = template_management.validate_content(content)
         self.assertEqual(clean['formLayout'], layout)
         self.assertEqual(original, default_layout())
-        pdf = fitz.open(stream=render_builder_preview(clean), filetype='pdf')
+        pdf = fitz.open(stream=render_fixture_pdf(clean), filetype='pdf')
         rendered = '\n'.join(page.get_text() for page in pdf)
         self.assertIn('Approved programme display name', rendered)
         self.assertIn('Workplace learning preference', rendered)

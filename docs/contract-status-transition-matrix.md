@@ -10,7 +10,6 @@ The wizard presents independent, read-only projections of existing contract, inv
 | `draft`; prerequisites ready | Ready to Send | Not Issued or latest invitation state | Not started | Locked unless exception |
 | `invited`; no open/verification evidence | Awaiting Employer | Created, Queued, Sent or Failed; delivery tracked separately | Not started | Locked unless exception |
 | `invited` with open/verification evidence or `ready_to_issue` | Employer Completing | Opened or Verified when evidenced | Not started | Locked unless exception |
-| Pending correction or `correction_pending` | Correction Requested | Latest invitation state | Not started | Locked unless exception |
 | `awaiting_employer_signature` | Awaiting Employer Signature | Latest invitation state | Awaiting / not started | Locked unless exception |
 | `awaiting_provider_signature` | Employer Signed — Awaiting KBC Signature | Latest invitation state | Signed / awaiting | Available after employer requirements and Line Manager provisioning pass the central gate |
 | `completed` | Fully Signed | Latest invitation state | Signature rows show employer and KBC separately; KBC may be Not required | Available when central gate passes |
@@ -21,7 +20,7 @@ The current learner step may start a new draft after a cancelled contract; cance
 
 Initial Assessment shows Completed only when both English and maths BKSB rows have completed evidence. A per-learner Admin Assessment Override can make assessment available while the contract remains outstanding; it defaults off. Existing started assessment evidence can remain viewable without allowing a new launch. The shared guard remains on BKSB status, launch and account entry points. KBC countersignature is separate from the employer and Line Manager prerequisite.
 
-Readiness always reports Organisation details, designated Employer Representative, learner record, Programme Structure and assigned cohort, approved KBC legal template, outstanding corrections and employer declarations. Each item names its source and authorized admin destination. Declarations are employer-owned and do not block creation of an invitation; they block issuance/signing until the employer completes the workflow. An Eligibility Application may be present as provenance, but no missing Organisation, representative, learner or programme value is filled from it. Refreshing the status reloads current master data into unissued drafts; issued and signed documents retain their pinned evidence.
+Readiness always reports Organisation details, designated Employer Representative, learner record, Programme Structure and assigned cohort, approved KBC legal template and employer declarations. Each item names its source and authorized admin destination. Declarations are employer-owned and do not block creation of an invitation; they block issuance/signing until the employer completes the workflow. An Eligibility Application may be present as provenance, but no missing Organisation, representative, learner or programme value is filled from it. Refreshing the status reloads current master data into unissued drafts; issued and signed documents retain their pinned evidence.
 
 ## Verification, 6 December 2026
 

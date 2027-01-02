@@ -27,8 +27,8 @@ development database; this Git commit does not apply it elsewhere.
 
 ## Isolated rehearsal
 
-The repository's `test_draft_revisions` suite exercises the revision writer,
-history, comparison and stale-write behavior against an isolated test database.
+The repository's `test_draft_revisions` suite checks saved snapshots, publication,
+discard and stale writes against an isolated test database.
 Before any new environment applies the SQL, rehearse its triggers, constraints,
 concurrent saves and rollback against a fresh, disposable local PostgreSQL
 database using synthetic data. The private development snapshots and one-off
@@ -53,8 +53,7 @@ rehearsal scripts are not part of this repository commit.
    content, preserves original editor and timestamp, inserts the historical
    snapshot, and links the active row in one transaction. A mismatch aborts.
 5. Verify revision 1 content and hash again. Enable Builder history writes.
-   A separate, explicit fork action creates revision 2; no migration
-   automatically changes the active revision or legal wording.
+   Saving a changed draft records the next snapshot.
 
 ## Recovery and rollback
 

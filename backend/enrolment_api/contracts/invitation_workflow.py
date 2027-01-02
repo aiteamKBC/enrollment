@@ -27,14 +27,10 @@ from .contact_edits import PENDING_EMAIL
 
 DB = 'enrolment'
 INVITATION_TTL = timedelta(days=7)
-OTP_TTL = timedelta(minutes=10)
 SESSION_SECONDS = 60 * 60
 DIRECT_SESSION_MAX_SECONDS = 8 * 60 * 60
 INVITATION_COOLDOWN = timedelta(minutes=1)
-OTP_COOLDOWN = timedelta(minutes=1)
 MAX_INVITATIONS_PER_DAY = 5
-MAX_OTPS_PER_HOUR = 5
-MAX_OTP_ATTEMPTS = 5
 SESSION_SALT = 'contract-representative-v1'
 SHARE_SALT = 'contract-invitation-share-v1'
 logger = logging.getLogger(__name__)
@@ -44,11 +40,6 @@ def _token_hash(token):
     if not isinstance(token, str) or not token or not token.isascii() or len(token) > 200:
         raise ContractConflict('Contract invitation is invalid.')
     return hashlib.sha256(token.encode('ascii')).hexdigest()
-
-
-def _otp_hash(invitation_id, code):
-    return hmac.new(settings.SECRET_KEY.encode(),
-        f'contract-otp:{invitation_id}:{code}'.encode(), hashlib.sha256).hexdigest()
 
 
 def _frontend_url(frontend_url=None):
@@ -76,8 +67,7 @@ def share_link(invitation_id, token, *, frontend_url=None):
 def _share_token(invitation, *, key=None):
     """Recoverable signed capability bound to the existing, revocable token generation.
 
-    No plaintext token is stored or recovered. Legacy random links remain valid;
-    successful OTP rotates token_hash and invalidates both forms of the old link.
+    No plaintext token is stored or recovered. Both link formats are bound to the current token generation.
     """
     identity = ':'.join(str(value) for value in (invitation.pk, invitation.contract_id,
         invitation.scope_id, normalize_email(invitation.recipient_email), invitation.token_hash,
@@ -187,7 +177,7 @@ def create_or_retrieve(contract_id, *, learner_id, actor_account_id):
     _frontend_url()  # Reject bad configuration before persisting an invitation.
     invitation, _token = _issue(contract_id, learner_id, actor_account_id, force=False)
     if invitation.email_verified_at:
-        raise ContractConflict('This invitation has already been verified. Use the existing employer access workflow.')
+        raise ContractConflict('This older invitation has already been used. Ask the enrolment team to send a new invitation.')
     return {'invitation_id': str(invitation.pk), 'status': invitation_status(invitation),
             'share_link': share_link(invitation.pk, _share_token(invitation))}
 
@@ -297,13 +287,6 @@ def invitation_message(link, *, resend=False):
     return subject, html, text
 
 
-def otp_message(code):
-    subject = 'Contract of Services verification code'
-    text = f'Your Contract of Services verification code is {code}. It expires in 10 minutes.'
-    html = f'<p>Your Contract of Services verification code is <strong>{escape(code)}</strong>.</p><p>It expires in 10 minutes.</p>'
-    return subject, html, text
-
-
 def send(contract_id, *, learner_id, actor_account_id, resend=False, request_id=None):
     """Deliver a single invitation; resends rotate the link without revising the contract."""
     started = time.perf_counter()
@@ -335,7 +318,8 @@ def send(contract_id, *, learner_id, actor_account_id, resend=False, request_id=
                     event_type='invitation_delivery_attempted',
                     occurred_at__gte=timezone.now() - timedelta(days=1)).count() >= MAX_INVITATIONS_PER_DAY:
                 raise ContractConflict('Invitation rate limit reached.')
-        invitation, _token = _issue(contract_id, learner_id, actor_account_id, force=resend)
+        invitation, _token = _issue(contract_id, learner_id, actor_account_id,
+                                    force=resend or bool(active and active.email_verified_at))
         link = share_link(invitation.pk, _share_token(invitation))
         _event(contract, 'invitation_delivery_attempted', actor_account_id=actor_account_id,
             details={'invitation_id': str(invitation.pk), 'resend': resend,
@@ -462,151 +446,6 @@ def open_direct_link(invitation_id, *, token):
         payload = {'invitation': str(invitation.pk), 'contract': str(contract.pk),
                    'generation': invitation.token_hash, 'access': 'link', 'session_id': session_id,
                    'started_at': int(time.time())}
-    return signing.dumps(payload, salt=SESSION_SALT, compress=True)
-
-
-def request_otp(invitation_id, *, token):
-    """Always deliver to the stored recipient; caller cannot choose an address."""
-    with transaction.atomic(using=DB):
-        contract, invitation = _load_invitation_for_token(invitation_id, token, lock=True)
-        now = timezone.now()
-        recent = ContractEvent.objects.using(DB).filter(contract=contract, event_type='otp_requested',
-            details__invitation_id=str(invitation.pk), occurred_at__gte=now - timedelta(hours=1))
-        if recent.count() >= MAX_OTPS_PER_HOUR or recent.filter(occurred_at__gte=now - OTP_COOLDOWN).exists():
-            raise ContractConflict('Please wait before requesting another verification code.')
-        code = (settings.CONTRACT_PHASE7_TEST_OTP if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False)
-                else f'{secrets.randbelow(1000000):06d}')
-        invitation.otp_hash = _otp_hash(invitation.pk, code)
-        invitation.otp_expires_at = now + OTP_TTL
-        invitation.otp_attempts = 0
-        invitation.email_verified_at = None
-        invitation.save(using=DB, update_fields=['otp_hash', 'otp_expires_at', 'otp_attempts', 'email_verified_at'])
-        _event(contract, 'otp_requested', actor_email=invitation.recipient_email,
-            details={'invitation_id': str(invitation.pk)})
-        email = invitation.recipient_email
-    sent = _mail(email, otp_message(code))
-    _event(contract, 'otp_delivery', actor_email=email,
-        details={'invitation_id': str(invitation_id), 'sent': sent})
-    return {'delivery': 'sent' if sent else 'retry_available'}
-
-
-def request_resume_otp(invitation_id):
-    """Reverify an already opened invitation by its stored email, never by a new address.
-
-    The spent link token stays unusable. An invitation ID alone grants no draft
-    access; the fresh email challenge and normal attempt limits still apply.
-    """
-    with transaction.atomic(using=DB):
-        try:
-            initial = ContractInvitation.objects.using(DB).get(pk=invitation_id)
-            contract = Contract.objects.using(DB).select_for_update().get(pk=initial.contract_id)
-            invitation = ContractInvitation.objects.using(DB).select_for_update().get(pk=invitation_id, contract=contract)
-        except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-            raise ContractConflict('Contract invitation is invalid.') from exc
-        now = timezone.now()
-        previously_verified = ContractEvent.objects.using(DB).filter(contract=contract,
-            event_type='otp_verified', details__invitation_id=str(invitation.pk)).exists()
-        if (not previously_verified or invitation.revoked_at
-                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}))
-                or invitation.expires_at <= now
-                or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
-            raise ContractConflict('Contract invitation is invalid.')
-        try:
-            scope = ContractScope.objects.using(DB).get(pk=invitation.scope_id, contract=contract, status='active')
-            learner = EnrolmentUser.all_learners.using(DB).get(pk=scope.learner_id)
-        except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-            raise ContractConflict('Contract invitation is invalid.') from exc
-        if learner.organisation_id != contract.organisation_id:
-            raise ContractConflict('Contract invitation is invalid.')
-        recent = ContractEvent.objects.using(DB).filter(contract=contract, event_type='otp_requested',
-            details__invitation_id=str(invitation.pk), occurred_at__gte=now - timedelta(hours=1))
-        if recent.count() >= MAX_OTPS_PER_HOUR or recent.filter(occurred_at__gte=now - OTP_COOLDOWN).exists():
-            raise ContractConflict('Please wait before requesting another verification code.')
-        code = (settings.CONTRACT_PHASE7_TEST_OTP if getattr(settings, 'CONTRACT_PHASE7_ISOLATED', False)
-                else f'{secrets.randbelow(1000000):06d}')
-        invitation.otp_hash = _otp_hash(invitation.pk, code)
-        invitation.otp_expires_at = now + OTP_TTL
-        invitation.otp_attempts = 0
-        invitation.email_verified_at = None
-        invitation.save(using=DB, update_fields=['otp_hash', 'otp_expires_at', 'otp_attempts', 'email_verified_at'])
-        _event(contract, 'otp_requested', actor_email=invitation.recipient_email,
-            details={'invitation_id': str(invitation.pk), 'resume': True})
-        email = invitation.recipient_email
-    sent = _mail(email, otp_message(code))
-    _event(contract, 'otp_delivery', actor_email=email,
-        details={'invitation_id': str(invitation_id), 'sent': sent, 'resume': True})
-    return {'delivery': 'sent' if sent else 'retry_available'}
-
-
-def verify_otp(invitation_id, *, token, code):
-    """Consume the OTP and link token atomically; return a short-lived session."""
-    with transaction.atomic(using=DB):
-        contract, invitation = _load_invitation_for_token(invitation_id, token, lock=True)
-        now = timezone.now()
-        if (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit()
-                or invitation.otp_attempts >= MAX_OTP_ATTEMPTS or not invitation.otp_hash
-                or not invitation.otp_expires_at or invitation.otp_expires_at <= now):
-            raise ContractConflict('Verification code is invalid or expired.')
-        invitation.otp_attempts += 1
-        valid = hmac.compare_digest(invitation.otp_hash, _otp_hash(invitation.pk, code))
-        if valid:
-            invitation.email_verified_at = now
-            invitation.otp_hash = None
-            invitation.otp_expires_at = None
-            invitation.token_hash = _token_hash(secrets.token_urlsafe(32))
-        invitation.save(using=DB, update_fields=['otp_attempts', 'email_verified_at', 'otp_hash',
-            'otp_expires_at', 'token_hash'] if valid else ['otp_attempts'])
-        _event(contract, 'otp_verified' if valid else 'otp_rejected', actor_email=invitation.recipient_email,
-            details={'invitation_id': str(invitation.pk)})
-        payload = {'invitation': str(invitation.pk), 'contract': str(contract.pk),
-            'verified_at': now.isoformat(), 'generation': invitation.token_hash} if valid else None
-    if not valid:
-        raise ContractConflict('Verification code is invalid or expired.')
-    return signing.dumps(payload, salt=SESSION_SALT, compress=True)
-
-
-def verify_resume_otp(invitation_id, *, code):
-    """A second email challenge restores access without reviving the old link."""
-    with transaction.atomic(using=DB):
-        try:
-            initial = ContractInvitation.objects.using(DB).get(pk=invitation_id)
-            contract = Contract.objects.using(DB).select_for_update().get(pk=initial.contract_id)
-            invitation = ContractInvitation.objects.using(DB).select_for_update().get(pk=invitation_id, contract=contract)
-        except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-            raise ContractConflict('Contract invitation is invalid.') from exc
-        now = timezone.now()
-        if (not ContractEvent.objects.using(DB).filter(contract=contract, event_type='otp_verified',
-                    details__invitation_id=str(invitation.pk)).exists()
-                or invitation.revoked_at or invitation.expires_at <= now
-                or (not _signed_read_allowed(contract, invitation) and (invitation.used_at or contract.status not in {'draft', 'invited', 'ready_to_issue', 'awaiting_employer_signature'}))
-                or normalize_email(invitation.recipient_email) != normalize_email(contract.draft_answers.get('representative', {}).get('email'))):
-            raise ContractConflict('Contract invitation is invalid.')
-        try:
-            scope = ContractScope.objects.using(DB).get(pk=invitation.scope_id, contract=contract, status='active')
-            learner = EnrolmentUser.all_learners.using(DB).get(pk=scope.learner_id)
-        except (ObjectDoesNotExist, ValidationError, ValueError) as exc:
-            raise ContractConflict('Contract invitation is invalid.') from exc
-        if learner.organisation_id != contract.organisation_id:
-            raise ContractConflict('Contract invitation is invalid.')
-        if (not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit()
-                or invitation.otp_attempts >= MAX_OTP_ATTEMPTS or not invitation.otp_hash
-                or not invitation.otp_expires_at or invitation.otp_expires_at <= now):
-            raise ContractConflict('Verification code is invalid or expired.')
-        invitation.otp_attempts += 1
-        valid = hmac.compare_digest(invitation.otp_hash, _otp_hash(invitation.pk, code))
-        if valid:
-            invitation.email_verified_at = now
-            invitation.otp_hash = None
-            invitation.otp_expires_at = None
-            invitation.token_hash = _token_hash(secrets.token_urlsafe(32))
-        invitation.save(using=DB, update_fields=['otp_attempts', 'email_verified_at', 'otp_hash',
-            'otp_expires_at', 'token_hash'] if valid else ['otp_attempts'])
-        _event(contract, 'otp_verified' if valid else 'otp_rejected', actor_email=invitation.recipient_email,
-            details={'invitation_id': str(invitation.pk), 'resume': True})
-        payload = {'invitation': str(invitation.pk), 'contract': str(contract.pk),
-            'verified_at': now.isoformat(), 'generation': invitation.token_hash} if valid else None
-    if not valid:
-        raise ContractConflict('Verification code is invalid or expired.')
     return signing.dumps(payload, salt=SESSION_SALT, compress=True)
 
 

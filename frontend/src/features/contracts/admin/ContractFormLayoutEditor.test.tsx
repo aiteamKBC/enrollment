@@ -5,31 +5,16 @@ import { defaultFormLayout } from '../formLayout';
 import { fieldsForStep } from '../fields';
 import type { FormSection } from '../formLayout';
 import { ContractFormLayoutEditor } from './ContractFormLayoutEditor';
-import { EmployerFormPreview } from './EmployerFormPreview';
 
 function Harness() {
   const [layout, setLayout] = useState<FormSection[]>(structuredClone(defaultFormLayout));
   return <><ContractFormLayoutEditor layout={layout} onChange={setLayout} />
-    <EmployerFormPreview content={{ formLayout: layout, termsParts: [], contractDeclarations: [] }} />
     <output data-testid="form-layout">{JSON.stringify(layout)}</output></>;
 }
 const saved = (): FormSection[] => JSON.parse(screen.getByTestId('form-layout').textContent || '[]');
 
 describe('versioned contract form layout editor', () => {
-  it('shows the employer responsibilities confirmation in its own section preview', () => {
-    const layout: FormSection[] = [{ key: 'responsibilities', title: 'Employer Responsibilities',
-      description: 'Review the employer commitments.', fields: [{
-        path: 'declarations.wage_compliance', label: 'I confirm wage and funding compliance',
-        description: 'The employer commitments are listed here.', kind: 'bool',
-        required: true, visible: true, options: [],
-      }] }];
-    render(<EmployerFormPreview content={{ formLayout: layout, termsParts: [], contractDeclarations: [] }} />);
-    expect(screen.getByText('Employer Responsibilities')).toBeTruthy();
-    expect(screen.getByText('The employer commitments are listed here.')).toBeTruthy();
-    expect(screen.getByText('I confirm wage and funding compliance', { selector: '.cos-builder-preview-check' })).toBeTruthy();
-  });
-
-  it('shows actual Programme fields and reflects label, order and custom question in the employer preview', () => {
+  it('updates the Programme fields, order and custom question in the saved layout', () => {
     render(<Harness />);
     const sectionButton = screen.getByRole('button', { name: 'Programme & Funding (6 fields)' });
     expect(sectionButton).toHaveAttribute('aria-expanded', 'false');
@@ -55,11 +40,8 @@ describe('versioned contract form layout editor', () => {
     const customCard = screen.getByText('New question').closest('.cos-builder-field')!;
     fireEvent.change(within(customCard as HTMLElement).getByRole('textbox', { name: 'Question label' }),
       { target: { value: 'Fictional custom question' } });
-    fireEvent.click(screen.getByRole('button', { name: /3\. Programme & Funding/ }));
-    const form = document.querySelector('.cos-builder-form-preview') as HTMLElement;
-    expect(within(form).getByText(/Target commencement/)).toBeTruthy();
-    expect(within(form).getByText('Fictional custom question')).toBeTruthy();
     expect(fieldsForStep(2, saved())[0].label).toBe('Target commencement');
+    expect(fieldsForStep(2, saved()).at(-1)?.label).toBe('Fictional custom question');
   });
 
   it('keeps prefilled identity, system metadata and mandatory fields protected', () => {
@@ -84,10 +66,6 @@ describe('versioned contract form layout editor', () => {
     const option = saved().find(row => row.key === 'programme')?.fields.find(row => row.path === 'funding.option')?.options[0];
     expect(option).toEqual({ value: 'levy', label: 'Levy funded employer',
       description: 'Uses available levy account funds.' });
-    fireEvent.click(screen.getByRole('button', { name: /3\. Programme & Funding/ }));
-    const preview = document.querySelector('.cos-builder-form-preview') as HTMLElement;
-    expect(within(preview).getByText('Levy funded employer')).toBeTruthy();
-    expect(within(preview).getByText('Uses available levy account funds.')).toBeTruthy();
   });
 
   it('adds and reorders a custom section, configures a choice rule and duplicates its field', () => {
@@ -111,9 +89,6 @@ describe('versioned contract form layout editor', () => {
     const programme = screen.getByRole('button', { name: /Programme & Funding \(6 fields\)/ }).closest('.cos-builder-section')!;
     fireEvent.dragOver(programme); fireEvent.drop(programme);
     expect(saved().findIndex(row => row.title === 'Fictional workplace setup')).toBe(2);
-    fireEvent.click(screen.getByRole('button', { name: /3\. Fictional workplace setup/ }));
-    const form = document.querySelector('.cos-builder-form-preview') as HTMLElement;
-    expect(within(form).getByText('Fictional learning location')).toBeTruthy();
     expect(saved()[2].fields[0].when).toEqual({ path: 'line_manager.same_as_representative', equals: false });
   });
 

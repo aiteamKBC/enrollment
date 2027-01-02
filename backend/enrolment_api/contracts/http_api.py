@@ -620,82 +620,10 @@ def admin_templates(request):
 
 
 @guarded(admin=True)
-def admin_template_revisions(request):
-    if problem := method(request, 'GET'):
-        return problem
-    return response(templates.revision_history(
-        limit=int(request.GET.get('limit', '50')), offset=int(request.GET.get('offset', '0'))))
-
-
-@guarded(admin=True)
-def admin_template_revision(request, snapshot_id):
-    if problem := method(request, 'GET'):
-        return problem
-    return response(templates.revision_detail(snapshot_id))
-
-
-@guarded(admin=True)
-def admin_template_revision_compare(request):
-    if problem := method(request, 'GET'):
-        return problem
-    import uuid
-    return response(templates.compare_revisions(
-        uuid.UUID(request.GET['left']), uuid.UUID(request.GET['right'])))
-
-
-@guarded(admin=True)
-def admin_template_fork(request):
-    if problem := method(request, 'POST'):
-        return problem
-    if problem := builder_write_gate():
-        return problem
-    data = body(request)
-    return response({'draft': templates.fork_working_revision(
-        revision=data['revision'], content_hash=data.get('contentHash'),
-        actor=admin_account(request).email)}, 201)
-
-
-@guarded(admin=True)
-def admin_template_restore(request, snapshot_id):
-    if problem := method(request, 'POST'):
-        return problem
-    if problem := builder_write_gate():
-        return problem
-    data = body(request)
-    return response({'draft': templates.restore_revision(snapshot_id,
-        revision=data['revision'], content_hash=data.get('contentHash'),
-        actor=admin_account(request).email)}, 201)
-
-
-@guarded(admin=True)
 def admin_template_placeholders(request):
     if problem := method(request, 'GET'):
         return problem
     return response({'keys': sorted(templates.PLACEHOLDERS)})
-
-
-@guarded(admin=True)
-def admin_template_preview(request):
-    if problem := method(request, 'POST'):
-        return problem
-    return response(templates.preview_draft(revision=body(request)['revision']))
-
-
-@guarded(admin=True)
-def admin_template_pdf_preview(request):
-    if problem := method(request, 'POST'):
-        return problem
-    import hashlib
-    from .pdf import render_builder_preview
-    from .phase8_api import _pdf_response
-    content = templates.validate_content(body(request, max_bytes=524288)['content'])
-    raw = render_builder_preview(content)
-    result = _pdf_response(raw, filename='contract-template-fictional-preview.pdf',
-                           sha256=hashlib.sha256(raw).hexdigest(), binary_transport=True)
-    import fitz
-    with fitz.open(stream=raw, filetype='pdf') as document:
-        result['X-Contract-Preview-Pages'] = str(document.page_count)
-    return result
 
 
 @guarded(admin=True)
@@ -781,27 +709,6 @@ def external_csrf(request):
     return response({'ready': True})
 
 
-@guarded()
-def external_otp(request, invitation_id):
-    if problem := method(request, 'POST'):
-        return problem
-    data = body(request)
-    action = data.get('action')
-    if action == 'request':
-        result = invitations.request_otp(invitation_id, token=str(data.get('token') or ''))
-    elif action == 'verify':
-        token = invitations.verify_otp(invitation_id, token=str(data.get('token') or ''), code=data.get('code'))
-        return _session_response({'verified': True}, token)
-    elif action == 'resume-request':
-        result = invitations.request_resume_otp(invitation_id)
-    elif action == 'resume-verify':
-        token = invitations.verify_resume_otp(invitation_id, code=data.get('code'))
-        return _session_response({'verified': True}, token)
-    else:
-        raise ValueError('Unknown verification action.')
-    return response(result)
-
-
 @guarded(renew_session=True)
 def external_draft(request):
     if problem := method(request, 'GET', 'PATCH'):
@@ -853,18 +760,6 @@ def external_session(request):
     result = response({'ended': True})
     result.delete_cookie(COOKIE, path='/enrolment_api/contracts/external/', samesite='Strict')
     return result
-
-
-@guarded(renew_session=True)
-def external_confirm(request):
-    if problem := method(request, 'POST'):
-        return problem
-    token = _external_token(request)
-    data = body(request)
-    with transaction.atomic(using=DB):
-        contract, _invitation = invitations._verified_context(token, lock=True)
-        services.confirm_section(contract.pk, data.get('section'), expected_revision=data.get('revision'))
-    return response(_draft(Contract.objects.using(DB).get(pk=contract.pk), known_template_hash=data.get('knownTemplateHash')))
 
 
 @guarded(renew_session=True)

@@ -19,7 +19,7 @@ const tone = (status: string): 'ok' | 'warn' | 'bad' | 'neutral' => status === '
 const human = (value: string) => ({ draft: 'Draft', invited: 'Awaiting Employer',
   ready_to_issue: 'Awaiting Issue',
   awaiting_employer_signature: 'Awaiting Employer Signature',
-  awaiting_provider_signature: 'Awaiting Provider Signature', completed: 'Completed',
+  awaiting_provider_signature: 'Awaiting our signature', completed: 'Completed',
   cancelled: 'Cancelled', superseded: 'Superseded' } as Record<string, string>)[value] || value.replaceAll('_', ' ');
 
 export default function ContractAdminPage({ previewData, templateOnly = false, onDirtyChange }: {
@@ -229,7 +229,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       <img className="cos-admin-hero-art" src="/images/contracts-hero.png" alt="" aria-hidden="true" />
       <div className="cos-admin-hero-copy"><span className="cos-admin-hero-icon" aria-hidden="true"><FileText size={38} strokeWidth={1.7}/></span><div><h1 id="cos-admin-hero-title">Contract of Services</h1><p>Review contracts and manage approved template versions.</p></div></div>
     </section>
-    <div className="cos-admin-stats"><div><span>Total Contracts</span><strong>{summary.total}</strong></div><div><span>Needs Review</span><strong>{summary.needsReview}</strong></div><div><span>Completed Contracts</span><strong>{summary.completed}</strong></div></div></> : null}
+    <div className="cos-admin-stats"><div><span>Total Contracts</span><strong>{summary.total}</strong></div><div><span>Awaiting our signature</span><strong>{summary.needsReview}</strong></div><div><span>Completed Contracts</span><strong>{summary.completed}</strong></div></div></> : null}
     {!templateOnly && <div className="cos-admin-tabs" role="tablist" aria-label="Contract management">
       {(['contracts', 'builder'] as const).map(item => <button key={item} type="button" role="tab" aria-selected={tab === item} className={tab === item ? 'active' : ''} onClick={() => { if (tab === 'builder' && item !== 'builder' && draftDirty && !window.confirm('Leave Contract Builder with unsaved changes?')) return; setTab(item); }}>{item === 'contracts' ? 'All Contracts' : 'Contract Builder'}</button>)}
     </div>}
@@ -247,7 +247,7 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
           </div>
         </div>
         <div className="cos-admin-filters"><label><Search size={15} /><input aria-label="Search contracts" placeholder="Search learner, organisation, programme or contract ID" value={query} onChange={event => setQuery(event.target.value)} /></label><label><Filter size={15} /><select aria-label="Filter by status" value={status} onChange={event => { setPage(1); setStatus(event.target.value); }}><option value="">All statuses</option>{(preview ? Array.from(new Set(previewData?.rows.map(row => row.status))) : statuses).map(value => <option key={value} value={value}>{human(value)}</option>)}</select></label></div>
-        <label className="cos-admin-check cos-admin-quick-filter"><input type="checkbox" checked={needsReview} onChange={event => { setPage(1); setNeedsReview(event.target.checked); }} /> Needs My Review</label>
+        <label className="cos-admin-check cos-admin-quick-filter"><input type="checkbox" checked={needsReview} onChange={event => { setPage(1); setNeedsReview(event.target.checked); }} /> Awaiting our signature</label>
         <div aria-busy={listLoading}>
           {listError && <p className="cos-admin-alert error" role="alert">{listError}</p>}
           {listLoading && <p className="cos-admin-muted" role="status">Loading contracts…</p>}
@@ -263,8 +263,8 @@ export default function ContractAdminPage({ previewData, templateOnly = false, o
       <section id="cos-contract-detail" className="cos-admin-card cos-admin-detail">
         {learnerContracts && <section className="cos-admin-detail-content" aria-label="Contract versions">
           <h2>Contract versions for {learnerContracts.learner.name}</h2>
-          <div className="cos-admin-list"><table className="cos-admin-table">
-            <thead><tr><th>Version</th><th>Organisation</th><th>Programme</th><th>Created</th><th>Status</th></tr></thead>
+          <div className="cos-admin-list"><table className="cos-admin-table cos-admin-versions-table">
+            <thead><tr><th scope="col">Version</th><th scope="col">Organisation</th><th scope="col">Programme</th><th scope="col">Created</th><th scope="col">Status</th></tr></thead>
             <tbody>{learnerContracts.versions.map((version, index, versions) => <tr key={version.id} className={selectedId === version.id ? 'selected' : ''}>
               <td><button type="button" aria-pressed={selectedId === version.id} onClick={() => choose(version.id)}><strong>Version {version.versionNumber ?? versions.length - index}</strong><small>Ref {version.id.slice(0, 8).toUpperCase()}</small></button></td>
               <td>{version.organisation.name}</td><td>{version.programmeName || version.programmeRef || 'Programme pending'}</td>

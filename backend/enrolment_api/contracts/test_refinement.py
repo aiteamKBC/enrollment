@@ -7,7 +7,8 @@ from django.test import SimpleTestCase
 from enrolment_api.document_templates.registry import digest
 from .domain import ContractConflict, issuance_missing
 from .form_layout import field_applies, redesign_layout
-from .pdf import render_builder_preview, render_issued
+from .pdf import render_issued
+from .pdf_test_fixtures import render_fixture_pdf
 from .template_management import blank_content, redesigned_content, validate_content
 
 
@@ -57,7 +58,7 @@ class ContractRefinementTests(SimpleTestCase):
                                       {'funding': {'option': 'levy_transfer'}}))
 
     def test_synthetic_pdf_shows_confirmation_but_unapproved_terms_cannot_issue(self):
-        pdf = render_builder_preview(self.content)
+        pdf = render_fixture_pdf(self.content)
         with fitz.open(stream=pdf, filetype='pdf') as document:
             text = ' '.join(' '.join(page.get_text() for page in document).split())
             self.assertIn('proposed training sequence have been shared', text)

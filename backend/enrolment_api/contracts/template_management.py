@@ -289,32 +289,6 @@ def _version(row):
             'legalReviewDecision': deepcopy(row.content.get('legalReviewDecision'))}
 
 
-def revision_history(*, limit=50, offset=0):
-    if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
-        raise ValueError('Invalid revision history page.')
-    draft = TemplateDraft.objects.using(DB).filter(pk=KEY).first()
-    rows = TemplateDraftRevision.objects.using(DB).filter(template_id=KEY).order_by('-created_at', '-revision', '-id')
-    return {'count': rows.count(), 'results': [_snapshot_payload(row, active=bool(
-        draft and draft.head_revision_id == row.pk)) for row in rows[offset:offset + limit]]}
-
-
-def revision_detail(snapshot_id):
-    row = TemplateDraftRevision.objects.using(DB).get(pk=snapshot_id, template_id=KEY)
-    if digest(row.content) != row.content_hash:
-        raise ContractConflict('The contract revision failed its integrity check.')
-    draft = TemplateDraft.objects.using(DB).filter(pk=KEY).first()
-    return {'revision': _snapshot_payload(row, active=bool(draft and draft.head_revision_id == row.pk)),
-            'content': deepcopy(row.content)}
-
-
-def compare_revisions(left_id, right_id):
-    left, right = revision_detail(left_id), revision_detail(right_id)
-    before, after = left['content'], right['content']
-    return {'left': left['revision'], 'right': right['revision'],
-            'changedKeys': sorted(key for key in before.keys() | after.keys()
-                                  if before.get(key) != after.get(key))}
-
-
 def save_draft(content, *, revision, base_version, content_hash, actor):
     if 'legalReviewDecision' in content:
         raise ContractConflict('Legal approval evidence can only be recorded by the authorised publication workflow.')
@@ -394,40 +368,6 @@ def discard_draft(*, revision, snapshot_id, content_hash):
         if connections[DB].vendor == 'postgresql':
             with connections[DB].cursor() as cursor:
                 cursor.execute("SELECT set_config('enrolment.contract_draft_discard_head', '', true)")
-
-
-def fork_working_revision(*, revision, content_hash, actor):
-    with transaction.atomic(using=DB):
-        _template_lock()
-        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
-        head = _check_expected(draft, revision=revision, content_hash=content_hash)
-        row = _append(head.content, series_id=head.draft_series_id, revision=revision + 1,
-                      parent=head, base=draft.base_version, actor=actor, action='fork')
-        return _advance(draft, row, actor=actor)
-
-
-def restore_revision(snapshot_id, *, revision, content_hash, actor):
-    with transaction.atomic(using=DB):
-        _template_lock()
-        draft = TemplateDraft.objects.using(DB).select_for_update().get(pk=KEY, document_key=KEY)
-        head = _check_expected(draft, revision=revision, content_hash=content_hash)
-        source = TemplateDraftRevision.objects.using(DB).get(pk=snapshot_id, template_id=KEY)
-        if digest(source.content) != source.content_hash:
-            raise ContractConflict('The selected contract revision failed its integrity check.')
-        if source.content_hash == head.content_hash:
-            return _draft_payload(draft)
-        restored = validate_content(source.content)
-        row = _append(restored, series_id=head.draft_series_id, revision=revision + 1,
-                      parent=head, base=draft.base_version, actor=actor, action='restore',
-                      restored_from=source)
-        return _advance(draft, row, actor=actor)
-
-
-def preview_draft(*, revision):
-    draft = TemplateDraft.objects.using(DB).filter(pk=KEY).first()
-    if not draft or draft.revision != revision:
-        raise ContractConflict('Save the current draft before previewing.')
-    return {'content': validate_content(draft.content), 'notice': 'Draft preview only. No contract was issued.'}
 
 
 def publish_draft(*, revision, content_hash, actor, approval_note=None,

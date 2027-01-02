@@ -567,18 +567,6 @@ def prepare_invitation(contract_id, *, recipient_email, actor_account_id):
     return create_or_retrieve(contract_id, learner_id=scope.learner_id, actor_account_id=actor_account_id)
 
 
-def prepare_invitation_otp(invitation_id, *, token):
-    """Send the code to the stored recipient, never return the plaintext code."""
-    from .invitation_workflow import request_otp
-    return request_otp(invitation_id, token=token)
-
-
-def verify_invitation_otp(invitation_id, *, token, otp):
-    """Return a short-lived contract session after consuming link and OTP."""
-    from .invitation_workflow import verify_otp
-    return verify_otp(invitation_id, token=token, code=otp)
-
-
 def bind_issued_document(contract_id, *, issue_id, expected_revision):
     """Attach a server-issued, exact PDF without modifying its snapshot or bytes."""
     from enrolment_api.document_templates.models import IssuedTemplate, RenderHistory

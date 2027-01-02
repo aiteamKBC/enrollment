@@ -14,7 +14,7 @@ type Props = {
   onAmend: (reason: string) => Promise<void>;
 };
 const fmt = (value: string) => new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-const label = (value: string) => ({ awaiting_employer_signature: 'Awaiting Employer Signature', awaiting_provider_signature: 'Awaiting Provider Signature', ready_to_issue: 'Awaiting Issue', completed: 'Completed', invited: 'Awaiting Employer', organisation: 'Organisation', employer_representative: 'Employer Representative' } as Record<string, string>)[value] || value.replaceAll(/[._]/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+const label = (value: string) => ({ awaiting_employer_signature: 'Awaiting Employer Signature', awaiting_provider_signature: 'Awaiting our signature', ready_to_issue: 'Awaiting Issue', completed: 'Completed', invited: 'Awaiting Employer', organisation: 'Organisation', employer_representative: 'Employer Representative' } as Record<string, string>)[value] || value.replaceAll(/[._]/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
 const tone = (value: string): 'ok' | 'warn' | 'bad' | 'neutral' => ['completed', 'applied', 'verified'].includes(value) ? 'ok' : ['pending', 'approved', 'awaiting_provider_signature'].includes(value) ? 'warn' : ['rejected', 'stale', 'revoked'].includes(value) ? 'bad' : 'neutral';
 const documentLabel = (item: ContractDocument) => item.kind === 'issued' ? item.current ? 'Issued Contract' : 'Revised / Historical Contract' : item.kind === 'employer' ? 'Employer Signed Copy' : 'Completed Signed Contract';
 

@@ -264,8 +264,8 @@ describe('contract wizard preview', () => {
     await reachTerms();
     fireEvent.click(screen.getByRole('button', { name: /Review draft without signing/i }));
     await screen.findByRole('heading', { name: 'Review & Sign' });
-    expect(screen.getByRole('button', { name: /Sign and submit/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Preview final PDF/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Sign (and|&) submit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Preview final PDF/i })).not.toBeInTheDocument();
   });
 
   it('reverifies after simulated session expiry and reloads the saved draft', async () => {
@@ -395,7 +395,6 @@ describe('contract wizard preview', () => {
 
   it('saves answers and their confirmation together on Continue', async () => {
     const saveDraft = vi.spyOn(FixtureContractApi.prototype, 'saveDraft');
-    const confirmSection = vi.spyOn(FixtureContractApi.prototype, 'confirmSection');
     await openPreview();
     fireEvent.change(screen.getByLabelText(/Company Registration Number/), { target: { value: '12345678' } });
     expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
@@ -404,7 +403,6 @@ describe('contract wizard preview', () => {
     expect(departure.defaultPrevented).toBe(true);
     fireEvent.click(screen.getByLabelText(/I confirm the displayed/i));
     expect(saveDraft).not.toHaveBeenCalled();
-    expect(confirmSection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
     await screen.findByRole('heading', { name: 'Learner details' });
     expect(saveDraft).toHaveBeenCalledTimes(1);

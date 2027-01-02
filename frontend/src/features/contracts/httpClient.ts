@@ -102,24 +102,9 @@ export class HttpContractApi implements ContractApi {
   async renewSession(signal?: AbortSignal): Promise<void> {
     await contractRequest('/external/session/renew/', { method: 'POST', signal });
   }
-  async requestOtp(invitationId: string, linkToken: string): Promise<void> {
-    await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'request', token: linkToken }) });
-  }
-  async verifyOtp(invitationId: string, linkToken: string, code: string): Promise<void> {
-    await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'verify', token: linkToken, code }) });
-  }
-  async requestResumeOtp(invitationId: string): Promise<void> {
-    await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'resume-request' }) });
-  }
-  async verifyResumeOtp(invitationId: string, code: string): Promise<void> {
-    await contractRequest(`/external/invitations/${encodeURIComponent(invitationId)}/otp/`, { method: 'POST', body: json({ action: 'resume-verify', code }) });
-  }
   async loadDraft(): Promise<ContractDraft> { return this.remember(await contractRequest('/external/draft/')); }
   async saveDraft(answers: ContractAnswers, revision: number, progress?: ContractProgress, advanceFrom?: number, commitContacts = false, confirmSection = false): Promise<ContractDraft> {
     return this.remember(await contractRequest('/external/draft/', { method: 'PATCH', body: json({ answers, revision, ...(commitContacts ? { commitContacts } : {}), ...(progress ? { progress } : {}), ...(advanceFrom !== undefined ? {advanceFrom} : {}), ...(confirmSection ? { confirmSection } : {}), ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
-  }
-  async confirmSection(section: 'employer' | 'learner' | 'programme' | 'agreement', revision: number): Promise<ContractDraft> {
-    return this.remember(await contractRequest('/external/draft/confirm/', { method: 'POST', body: json({ section, revision, ...(this.legal?.templateHash ? {knownTemplateHash:this.legal.templateHash} : {}) }) }));
   }
   async updateHandover(resend: boolean, revision: number): Promise<ContractDraft> {
     return this.remember(await contractRequest('/external/draft/email-handover/', {

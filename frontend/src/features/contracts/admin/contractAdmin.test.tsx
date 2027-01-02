@@ -10,6 +10,7 @@ describe('isolated contract admin preview', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(2);
     expect(screen.getByText(/Fictional contract records · original incomplete Terms source/)).toBeTruthy();
     expect(screen.getByRole('row', { name: /Avery Morgan/ })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Awaiting our signature' })).toBeInTheDocument();
     expect(screen.queryByText(/BKSB Initial Assessment/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Search contracts'), { target: { value: 'Riverside' } });
     expect(screen.getByRole('row', { name: /Jordan Ellis/ })).toBeTruthy();

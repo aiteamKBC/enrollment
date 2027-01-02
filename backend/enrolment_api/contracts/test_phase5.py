@@ -96,7 +96,7 @@ class InvitationTests(SimpleTestCase):
         self.assertEqual(invitations.using.return_value.create.call_args.kwargs['token_hash'], flow._token_hash(token))
         event.assert_called_once()
 
-    def test_invitation_and_otp_rate_limits(self):
+    def test_invitation_rate_limit(self):
         events = Mock()
         events.using.return_value.filter.return_value.count.return_value = flow.MAX_INVITATIONS_PER_DAY
         with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
@@ -105,14 +105,6 @@ class InvitationTests(SimpleTestCase):
              patch.object(flow.ContractEvent, 'objects', events):
             with self.assertRaisesRegex(ContractConflict, 'rate limit'):
                 flow._issue('contract-1', 10, 1, force=True)
-        events.using.return_value.filter.return_value.count.return_value = flow.MAX_OTPS_PER_HOUR
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)), \
-             patch.object(flow.ContractEvent, 'objects', events), \
-             patch.object(flow, '_mail') as mail:
-            with self.assertRaisesRegex(ContractConflict, 'wait'):
-                flow.request_otp('inv-1', token='secret')
-        mail.assert_not_called()
 
     def test_link_fragment_and_templates_do_not_put_secret_in_request_path(self):
         link = flow.share_link('inv-1', 'secret', frontend_url='https://app.example.test')
@@ -122,27 +114,13 @@ class InvitationTests(SimpleTestCase):
         self.assertIn('Open your agreement directly', flow.invitation_message(link)[2])
         self.assertNotIn('verification code', flow.invitation_message(link)[2].lower())
         self.assertIn('renewed', flow.invitation_message(link, resend=True)[0])
-        self.assertIn('10 minutes', flow.otp_message('123456')[2])
+        self.assertIn('expires in 7 days', flow.invitation_message(link)[2])
 
     def test_invitation_configuration_rejects_http_and_malformed_urls(self):
         for url in ('http://localhost:3001', 'https://user:pass@app.example.test',
                     'https://app.example.test?token=secret', 'https://app.example.test#secret'):
             with self.subTest(url=url), self.assertRaisesRegex(ContractConflict, 'secure frontend URL'):
                 flow.share_link('inv-1', 'secret', frontend_url=url)
-
-    def test_otp_is_sent_only_to_stored_recipient_and_not_returned(self):
-        events = Mock()
-        events.using.return_value.filter.return_value.count.return_value = 0
-        events.using.return_value.filter.return_value.filter.return_value.exists.return_value = False
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)), \
-             patch.object(flow.ContractEvent, 'objects', events), \
-             patch.object(flow, '_event'), patch.object(flow, '_mail', return_value=True) as mail:
-            result = flow.request_otp('inv-1', token='secret')
-        self.assertEqual(result, {'delivery': 'sent'})
-        self.assertEqual(mail.call_args.args[0], 'rep@example.test')
-        self.assertEqual(len(self.invitation.otp_hash), 64)
-        self.assertNotIn('code', result)
 
     def test_invalid_revoked_and_expired_link_tokens_never_reach_draft(self):
         invitations = Mock()
@@ -159,40 +137,6 @@ class InvitationTests(SimpleTestCase):
                 flow._load_invitation_for_token('inv-1', 'secret')
         with self.assertRaises(ContractConflict):
             flow.verified_draft('not-a-signed-session')
-
-    def test_wrong_otp_attempt_persists_and_correct_otp_consumes_link(self):
-        self.invitation.otp_hash = flow._otp_hash('inv-1', '123456')
-        self.invitation.otp_expires_at = self.now + timedelta(minutes=5)
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)), \
-             patch.object(flow, '_event'):
-            with self.assertRaises(ContractConflict):
-                flow.verify_otp('inv-1', token='secret', code='000000')
-            self.assertEqual(self.invitation.otp_attempts, 1)
-            self.assertEqual(self.invitation.save.call_args.kwargs['update_fields'], ['otp_attempts'])
-            session = flow.verify_otp('inv-1', token='secret', code='123456')
-        self.assertEqual(self.invitation.otp_attempts, 2)
-        self.assertIsNone(self.invitation.otp_hash)
-        self.assertNotEqual(self.invitation.token_hash, flow._token_hash('secret'))
-        payload = signing.loads(session, salt=flow.SESSION_SALT)
-        self.assertEqual(payload['contract'], 'contract-1')
-
-    def test_expiry_revocation_and_attempt_limit(self):
-        self.invitation.expires_at = self.now - timedelta(seconds=1)
-        self.assertEqual(flow.invitation_status(self.invitation), 'expired')
-        self.invitation.revoked_at = self.now
-        self.assertEqual(flow.invitation_status(self.invitation), 'revoked')
-        self.invitation.revoked_at = None
-        self.invitation.otp_hash = flow._otp_hash('inv-1', '123456')
-        self.invitation.otp_expires_at = self.now - timedelta(seconds=1)
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow, '_load_invitation_for_token', return_value=(self.contract, self.invitation)):
-            with self.assertRaises(ContractConflict):
-                flow.verify_otp('inv-1', token='secret', code='123456')
-            self.invitation.otp_expires_at = self.now + timedelta(minutes=5)
-            self.invitation.otp_attempts = flow.MAX_OTP_ATTEMPTS
-            with self.assertRaises(ContractConflict):
-                flow.verify_otp('inv-1', token='secret', code='123456')
 
     def test_session_is_contract_scoped_and_revocation_invalidates_it(self):
         self.invitation.email_verified_at = self.now
@@ -296,7 +240,7 @@ class InvitationTests(SimpleTestCase):
         from login import email_azure
         with patch.object(email_azure, 'is_configured', return_value=False), \
              patch.object(email_azure, 'send_mail') as send:
-            self.assertFalse(flow._mail('rep@example.test', flow.otp_message('123456')))
+            self.assertFalse(flow._mail('rep@example.test', flow.invitation_message('https://app.example.test/fictional')))
         send.assert_not_called()
 
     def test_real_transport_needs_explicit_flag_and_provider_confirmation(self):
@@ -314,47 +258,6 @@ class InvitationTests(SimpleTestCase):
              patch.dict('os.environ', {'CONTRACT_EMAIL_DELIVERY_ENABLED': '1'}):
             self.assertTrue(flow._mail('fictional@example.test', message))
             deliver.assert_called_once()
-
-    def test_spent_link_can_resume_only_through_new_email_challenge(self):
-        invitations, contracts, scopes, learners, events = Mock(), Mock(), Mock(), Mock(), Mock()
-        invitations.using.return_value.get.return_value = self.invitation
-        invitations.using.return_value.select_for_update.return_value.get.return_value = self.invitation
-        contracts.using.return_value.select_for_update.return_value.get.return_value = self.contract
-        scopes.using.return_value.get.return_value = self.scope
-        learners.using.return_value.only.return_value = learners.using.return_value
-        learners.using.return_value.get.return_value = SimpleNamespace(organisation_id=20)
-        events.using.return_value.filter.return_value.exists.return_value = True
-        events.using.return_value.filter.return_value.count.return_value = 0
-        events.using.return_value.filter.return_value.filter.return_value.exists.return_value = False
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow.ContractInvitation, 'objects', invitations), \
-             patch.object(flow.Contract, 'objects', contracts), \
-             patch.object(flow.ContractScope, 'objects', scopes), \
-             patch.object(flow.EnrolmentUser, 'all_learners', learners), \
-             patch.object(flow.ContractEvent, 'objects', events), \
-             patch.object(flow, '_event'), patch.object(flow, '_mail', return_value=True) as mail, \
-             patch.object(flow.secrets, 'randbelow', return_value=123456):
-            self.assertEqual(flow.request_resume_otp('inv-1'), {'delivery': 'sent'})
-            self.assertEqual(mail.call_args.args[0], 'rep@example.test')
-            self.assertIsNone(self.invitation.email_verified_at)
-            session = flow.verify_resume_otp('inv-1', code='123456')
-        self.assertEqual(signing.loads(session, salt=flow.SESSION_SALT)['contract'], 'contract-1')
-        self.assertIsNotNone(self.invitation.email_verified_at)
-        self.assertIsNone(self.invitation.otp_hash)
-
-    def test_unverified_invitation_id_cannot_request_resume_code(self):
-        invitations, contracts, events = Mock(), Mock(), Mock()
-        invitations.using.return_value.get.return_value = self.invitation
-        invitations.using.return_value.select_for_update.return_value.get.return_value = self.invitation
-        contracts.using.return_value.select_for_update.return_value.get.return_value = self.contract
-        events.using.return_value.filter.return_value.exists.return_value = False
-        with patch.object(flow.transaction, 'atomic', return_value=nullcontext()), \
-             patch.object(flow.ContractInvitation, 'objects', invitations), \
-             patch.object(flow.Contract, 'objects', contracts), \
-             patch.object(flow.ContractEvent, 'objects', events), patch.object(flow, '_mail') as mail:
-            with self.assertRaises(ContractConflict):
-                flow.request_resume_otp('inv-1')
-        mail.assert_not_called()
 
     def test_direct_link_creates_scoped_session_without_changing_otp_or_token(self):
         self.contract.current_issue_id = None

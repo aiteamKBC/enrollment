@@ -1,5 +1,4 @@
 """Default-off signing HTTP endpoints for the marked isolated PostgreSQL sandbox."""
-import hashlib
 import json
 import os
 
@@ -10,7 +9,7 @@ from functools import wraps
 
 from learner_api.constants import ACCESS_ENROLMENT, ACCESS_SUPER_ADMIN
 from enrolment_api.auth import _accesses_of
-from enrolment_api.document_templates.models import IssuedTemplate, RenderHistory, TemplateVersion
+from enrolment_api.document_templates.models import IssuedTemplate, RenderHistory
 from . import http_api as base, invitation_workflow as invitations, phase8, services
 from .domain import ContractConflict
 from .models import Contract, ContractEvent, ContractSignature
@@ -251,17 +250,8 @@ def admin_pdf(request, contract_id):
     binary_transport = request.headers.get('Accept') == 'application/octet-stream'
     issue_id = request.GET.get('issueId')
     kind = request.GET.get('kind', 'issued')
-    if kind not in {'issued', 'employer', 'signed', 'draft'}:
+    if kind not in {'issued', 'employer', 'signed'}:
         raise ValueError('Unknown document type.')
-    if kind == 'draft':
-        if issue_id or contract.current_issue_id:
-            raise ContractConflict('An issued contract cannot be previewed as a draft.')
-        from .pdf import render_draft_preview
-        version = TemplateVersion.objects.using(DB).get(pk=contract.template_version_id,
-            document_key='contract-of-services')
-        raw = render_draft_preview(contract, version)
-        return _pdf_response(raw, filename=f'contract-{contract.pk}-draft-preview.pdf',
-                             sha256=hashlib.sha256(raw).hexdigest(), binary_transport=binary_transport)
     if issue_id:
         issue = IssuedTemplate.objects.using(DB).get(pk=issue_id, document_key='contract-of-services')
         if (issue.review_snapshot or {}).get('contractId') != str(contract.pk):
@@ -305,9 +295,6 @@ def admin_documents(request, contract_id):
                     'termsVersion': issue.template_snapshot.get('termsVersion'),
                     'issuedAt': issue.issued_at.isoformat(),
                     'current': str(issue.pk) == str(contract.current_issue_id)})
-    if not contract.current_issue_id and contract.template_version_id and contract.status in {'draft', 'invited', 'ready_to_issue'}:
-        documents.append({'kind': 'draft', 'issueId': None, 'version': None,
-                          'termsVersion': None, 'issuedAt': None, 'current': True})
     return base.response({'documents': documents})
 
 

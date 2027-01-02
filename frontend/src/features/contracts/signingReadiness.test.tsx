@@ -63,7 +63,7 @@ describe('verified representative automatic issuance',()=>{
   it('allows capture immediately and preserves the mark and declarations through exact PDF review',async()=>{
     const {api,document}=readyApi();
     await open(api);
-    const review=await screen.findByRole('button',{name:'Review issued PDF'});
+    const review=await screen.findByRole('button',{name:'Preview final PDF'});
     await waitFor(()=>expect(review).toBeEnabled());
     expect(screen.getByRole('heading',{name:'Your signature'})).toBeInTheDocument();
     const canvas=screen.getByLabelText('Draw your signature');
@@ -175,14 +175,14 @@ describe('verified representative automatic issuance',()=>{
   it('supports an explicit safe retry after a lost response without automatic writes',async()=>{
     const {api}=readyApi();api.prepareForSigning.mockRejectedValueOnce(new Error('Connection interrupted. Please try again.'));
     await open(api);fireEvent.click(await screen.findByRole('button',{name:'Try preparing PDF again'}));
-    await screen.findByRole('button',{name:'Review issued PDF'});
+    await screen.findByRole('button',{name:'Preview final PDF'});
     expect(api.prepareForSigning).toHaveBeenCalledTimes(2);expect(api.signIssuedPdf).not.toHaveBeenCalled();
   });
 
   it('rejects a returned PDF bound to a different issue even if its hash matches',async()=>{
     const {api,document}=readyApi();vi.stubGlobal('URL',{...URL,revokeObjectURL:vi.fn()});
     api.openIssuedPdf.mockResolvedValue({...document,issueId:'different-issue',url:'blob:wrong'});
-    await open(api);fireEvent.click(await screen.findByRole('button',{name:'Review issued PDF'}));
+    await open(api);fireEvent.click(await screen.findByRole('button',{name:'Preview final PDF'}));
     await screen.findByText('The issued PDF changed. Reopen your invitation.');
     expect(screen.queryByTitle('Exact issued Contract of Service PDF')).not.toBeInTheDocument();
     expect(api.reviewIssuedPdf).not.toHaveBeenCalled();
