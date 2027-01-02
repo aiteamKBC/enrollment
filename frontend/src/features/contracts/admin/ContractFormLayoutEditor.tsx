@@ -27,7 +27,7 @@ const newOptionValue = (options: FormField['options']) => {
 export function ContractFormLayoutEditor({ layout, onChange }: {
   layout: FormSection[]; onChange: (layout: FormSection[]) => void;
 }) {
-  const [expanded, setExpanded] = useState('programme');
+  const [expanded, setExpanded] = useState('');
   const [editing, setEditing] = useState('');
   const [dragged, setDragged] = useState<{ section: string; path?: string } | null>(null);
   const updateSection = (key: string, patch: Partial<FormSection>) =>

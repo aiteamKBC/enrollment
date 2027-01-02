@@ -29,6 +29,9 @@ describe('isolated contract admin preview', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Contract Builder' }));
     expect(screen.getByText('Templates & Versions')).toBeTruthy();
     expect(screen.queryByText('Live PDF Preview')).toBeNull();
+    const programme = screen.getByRole('button', { name: /^Programme & Funding/ });
+    expect(programme).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(programme);
     expect(screen.getByRole('button', { name: 'Add question' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Contract wording' }));
     expect(screen.getByRole('button', { name: 'Add wording section' })).toBeTruthy();

@@ -31,8 +31,10 @@ describe('versioned contract form layout editor', () => {
 
   it('shows actual Programme fields and reflects label, order and custom question in the employer preview', () => {
     render(<Harness />);
-    const sectionButton = document.querySelector('.cos-builder-section.open .cos-builder-section-title') as HTMLElement;
-    expect(sectionButton.getAttribute('aria-expanded')).toBe('true');
+    const sectionButton = screen.getByRole('button', { name: 'Programme & Funding (6 fields)' });
+    expect(sectionButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(sectionButton);
+    expect(sectionButton).toHaveAttribute('aria-expanded', 'true');
     const programme = saved().find(row => row.key === 'programme')!;
     expect(programme.fields.map(row => row.path)).toEqual(defaultFormLayout[2].fields.map(row => row.path));
     expect(within(sectionButton).getByText(/6 fields/)).toBeTruthy();
@@ -72,6 +74,7 @@ describe('versioned contract form layout editor', () => {
 
   it('edits funding card wording without changing the stable option value', () => {
     render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Programme & Funding (6 fields)' }));
     const card = screen.getByText('Funding & Payment').closest('.cos-builder-field') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: 'Edit field' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Option 1 title' }),
@@ -116,6 +119,7 @@ describe('versioned contract form layout editor', () => {
 
   it('keeps custom option codes unique after deleting and adding choices', () => {
     render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Programme & Funding (6 fields)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add question' }));
     const question = screen.getByText('New question').closest('.cos-builder-field') as HTMLElement;
     fireEvent.change(within(question).getByLabelText('Question type'), { target: { value: 'radio' } });
